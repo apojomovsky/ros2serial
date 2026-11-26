@@ -38,6 +38,7 @@ Router::Diagnostics connected_snapshot()
   snapshot.time_drift_ppm = 12;
   snapshot.time_round_trip_ns = 2300000;
   snapshot.link_state = "connected";
+  snapshot.mcu_node_name = "mcu_alpha";
   snapshot.session_token = 1u;
   snapshot.resets = 2u;
   snapshot.control_coalesced = 6u;
@@ -51,6 +52,8 @@ Router::Diagnostics connected_snapshot()
   battery.topic_id = 16u;
   battery.topic_name = "battery";
   battery.device_to_host = true;
+  battery.reliability = "reliable";
+  battery.durability = "transient_local";
   battery.seq_gaps = 4u;
   battery.dropped = 0u;
   battery.publish_failures = 1u;
@@ -77,6 +80,7 @@ TEST(DiagnosticsMessage, ReportsConnectedSnapshot)
     EXPECT_EQ(status.level, diagnostic_msgs::msg::DiagnosticStatus::OK);
     EXPECT_EQ(status.message, "connected");
     const std::map<std::string, std::string> values = values_of(status);
+    EXPECT_EQ(values.at("mcu node name"), "mcu_alpha");
     EXPECT_EQ(values.at("session token"), "1");
     EXPECT_EQ(values.at("resets"), "2");
     EXPECT_EQ(values.at("protocol version"), "2");
@@ -92,6 +96,8 @@ TEST(DiagnosticsMessage, ReportsConnectedSnapshot)
     EXPECT_EQ(values.at("mcu error code 6"), "9");
     EXPECT_EQ(values.at("topic 16 battery mcu errors"), "1=0 2=2 3=0 4=0 5=0 6=5");
     EXPECT_EQ(values.at("topic 17 cmd_vel mcu errors"), "1=0 2=0 3=0 4=0 5=0 6=0");
+    EXPECT_EQ(values.at("topic 16 battery reliability"), "reliable");
+    EXPECT_EQ(values.at("topic 16 battery durability"), "transient_local");
     EXPECT_EQ(values.at("topic 16 battery direction"), "device to host");
     EXPECT_EQ(values.at("topic 16 battery route"), "ok");
     EXPECT_EQ(values.at("topic 17 cmd_vel route"), "ok");
@@ -245,6 +251,7 @@ TEST(DiagnosticsMessage, NamesTimeSyncKeysBeforeTheFirstCorrection)
     EXPECT_EQ(values.at("time sync offset"), "not available");
     EXPECT_EQ(values.at("time sync drift"), "not available");
     EXPECT_EQ(values.at("time sync round trip"), "not available");
+    EXPECT_EQ(values.at("mcu node name"), "not available");
 }
 
 TEST(DiagnosticsMessage, MapsLinkStateToLevel)
