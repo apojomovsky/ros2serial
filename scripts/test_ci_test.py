@@ -188,19 +188,22 @@ def stub_toolbox(path: Path) -> Path:
     """
     path.mkdir(parents=True, exist_ok=True)
     (path / 'cmake').write_text('#!/usr/bin/env bash\nexit 0\n', encoding='utf-8')
-    # The stubbed core install plants a stub Xtensa toolchain where the real
-    # install would put it, so the build finds its binutils. The size tool
-    # only needs to exist: the stubbed compiles produce no firmware for the
-    # budgets step to measure.
+    # The stubbed core install plants stub Xtensa and RISC-V toolchains where
+    # the real install would put them, so the build finds every binutils the
+    # board list names. The size tools only need to exist: the stubbed
+    # compiles produce no firmware for the budgets step to measure.
     (path / 'arduino-cli').write_text(
         '#!/usr/bin/env bash\n'
         'if [ "${1:-}" = core ] && [ "${2:-}" = install ]; then\n'
-        '    bindir="$ARDUINO_DIRECTORIES_DATA/packages/esp32/tools/'
-        'xtensa-esp32-elf-gcc/0.0.0/bin"\n'
-        '    mkdir -p "$bindir"\n'
-        '    ln -sf "$(command -v xtensa-esp32-elf-nm)" "$bindir/xtensa-esp32-elf-nm"\n'
-        '    printf "#!/usr/bin/env bash\\nexit 0\\n" > "$bindir/xtensa-esp32-elf-size"\n'
-        '    chmod +x "$bindir/xtensa-esp32-elf-size"\n'
+        '    esp32_tools="$ARDUINO_DIRECTORIES_DATA/packages/esp32/tools"\n'
+        '    xtensa="$esp32_tools/xtensa-esp32-elf-gcc/0.0.0/bin"\n'
+        '    riscv="$esp32_tools/esp-rv32-gcc/0.0.0/bin"\n'
+        '    mkdir -p "$xtensa" "$riscv"\n'
+        '    ln -sf "$(command -v xtensa-esp32-elf-nm)" "$xtensa/xtensa-esp32-elf-nm"\n'
+        '    printf "#!/usr/bin/env bash\\nexit 0\\n" > "$xtensa/xtensa-esp32-elf-size"\n'
+        '    printf "#!/usr/bin/env bash\\nexit 0\\n" > "$xtensa/xtensa-esp32s3-elf-size"\n'
+        '    printf "#!/usr/bin/env bash\\nexit 0\\n" > "$riscv/riscv32-esp-elf-size"\n'
+        '    chmod +x "$xtensa"/xtensa-*-size "$riscv"/riscv32-esp-elf-size\n'
         'fi\n'
         'exit 0\n',
         encoding='utf-8',
@@ -248,7 +251,7 @@ def stub_toolbox(path: Path) -> Path:
         'esac\n',
         encoding='utf-8',
     )
-    (path / 'xtensa-esp32-elf-nm').write_text(
+    esp32_nm = (
         '#!/usr/bin/env bash\n'
         "echo '008001eb b r2s_rx_buf'\n"
         'case "$*" in\n'
@@ -258,9 +261,16 @@ def stub_toolbox(path: Path) -> Path:
         "        echo '00800410 00000050 b r2s_runtime_subscribers'\n"
         "        echo '00800540 00000050 b r2s_runtime_publishers'\n"
         '        ;;\n'
-        'esac\n',
-        encoding='utf-8',
+        'esac\n'
     )
+    # The S3 and C3 builds check their firmware through their own board
+    # toolchain, so every prefix the board list names gets the same nm.
+    for tool in (
+        'xtensa-esp32-elf-nm',
+        'xtensa-esp32s3-elf-nm',
+        'riscv32-esp-elf-nm',
+    ):
+        (path / tool).write_text(esp32_nm, encoding='utf-8')
     # The CH32V firmware builds with the RISC-V toolchain, which the stubbed
     # run lacks: the stubs exit 0 and the static firmware's buffer symbol
     # stands in for the linker, the way the AVR stubs stand in.
@@ -282,6 +292,8 @@ def stub_toolbox(path: Path) -> Path:
         'avr-objdump',
         'avr-nm',
         'xtensa-esp32-elf-nm',
+        'xtensa-esp32s3-elf-nm',
+        'riscv32-esp-elf-nm',
         'riscv-none-elf-gcc',
         'riscv-none-elf-size',
         'riscv-none-elf-nm',

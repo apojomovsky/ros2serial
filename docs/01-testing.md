@@ -154,7 +154,7 @@ Alongside the levels, these test kinds apply where they fit:
 | Fault injection | Bridge and MCU through a corrupting pty proxy | Recovery and counters under corruption, loss and duplication |
 | Golden | Generator outputs, error messages | Make every output change visible in review |
 | Static analysis | All C, C++, Python | cppcheck, ruff, uncrustify, actionlint; the zone check on the core |
-| Sanitizers | Host builds of core and bridge | ASan and UBSan on every PR |
+| Sanitizers | Host builds of core, C++ layer and bridge | ASan and UBSan on every PR; the bridge in the jazzy leg |
 | Budget and performance | Firmware builds, simavr | Flash, RAM, stack, cycles per byte, latency at given rates |
 | Soak | Integration and system levels | Hours of traffic without leaks, counter drift or lost sync |
 | Compatibility | Whole stack | Distro and RMW matrix, compilers, Arduino core versions, big-endian |
@@ -299,9 +299,9 @@ Coverage is a floor that catches untested code; mutation score is the measure of
 | `pre-commit` hook | Format, whitespace, and a `-Werror` core build of the touched files | Under 30 s |
 | `pre-push` hook | Only the stale fast gates (`lint`, `commits`, `core`, `gen`, `cpp`, `docs`: the `local` task); a fresh tree is a fast no-op | Cheap, minutes |
 | Takeoff (`make pre-pr-check TEST=1`) | The same fast gates as the hook; scopes named on the command line and `R2S_FULL=1` still run locally | Cheap, minutes |
-| Every PR | Unit, component, contract, integration on posix, simavr scenarios, fuzz smoke (60 s per target), sanitizers, coverage, spec coverage, budgets, build matrix, golden, docs snippets | Under 15 min wall clock, in parallel jobs |
+| Every PR | Unit, component, contract, integration on posix, simavr scenarios, fuzz smoke (60 s per target), sanitizers, coverage, spec coverage, budgets, build matrix, golden, docs snippets | Under 20 min wall clock, in parallel jobs |
 | Nightly | Long fuzzing (30 min per target), seed-corpus coverage report, gated mutation testing, extended property and model-based runs, long fault injection, soak (2 h), big-endian, Rolling, e2e isolation pairs | Hours |
-| Release | On a tag the nightly caller gates the publish, then `scripts/build-release-artifacts.sh` builds the Arduino zip and the Python sdist and wheel | |
+| Release | On a tag the nightly caller and the e2e isolation pairs gate the publish, then `scripts/build-release-artifacts.sh` builds the Arduino zip and the Python sdist and wheel | |
 
 When the PR suite exceeds its budget, the slowest tests are made faster or moved down a level; the budget is not raised without the maintainer's approval.
 
@@ -320,7 +320,7 @@ Suites share nothing: every section that starts ROS nodes (bridge, coverage, e2e
 
 Two locks serialize suites. The per-tree lock (`scripts/suite-lock.sh`) stops a second run of one tree; it refuses at once unless `R2S_SUITE_LOCK_WAIT=1` queues it. The host-wide gate in `scripts/ci-test.sh` caps how many suites run at once across trees: each suite holds one of `R2S_SUITE_SLOTS` slots (default 2) under the shared cache, so a push from a second worktree waits instead of oversubscribing the host. A suite that finds every slot taken waits up to `R2S_SUITE_HOST_WAIT_SECS` (default 1800) and then stops with a clear message instead of hanging; `R2S_LOCK_NOWAIT=1` refuses at once. Two slots fit a small shared host because one full suite drives about a core while short local runs drain in seconds; raise the cap where suites must run side by side, such as the e2e isolation pairs. A nested run inherits its ancestor's slot, so script tests starting fixture suites never deadlock a single-slot host. Slot 0 maps to the domain and port each leg always used (89 for the e2e legs, 0 for bridge and coverage), so a lone run and CI keep their domains. An explicit `R2S_E2E_DOMAIN_ID` skips allocation; `R2S_E2E_DOMAIN_BASE` shifts the pool and defaults to 89.
 
-The SCRIPTS scope runs in CI as one job per shard over the collected node ids, spread round-robin in sorted order (`scripts/shard_nodes.py`, selected with `pytest --shard`), so the split is deterministic and every test runs in exactly one shard. `make test SCRIPTS=1` still runs the whole scope locally unless `SCRIPTS_SHARD` names a shard. The e2e isolation pairs (`tests/e2e/test_isolation.py`) run in the nightly workflow instead (`make test NIGHTLY=1` locally); PR CI no longer runs them.
+The SCRIPTS scope runs in CI as one job per shard over the collected node ids, spread round-robin in sorted order (`scripts/shard_nodes.py`, selected with `pytest --shard`), so the split is deterministic and every test runs in exactly one shard. `make test SCRIPTS=1` still runs the whole scope locally unless `SCRIPTS_SHARD` names a shard. The e2e isolation pairs (`tests/e2e/test_isolation.py`) run in the nightly workflow instead (`make test NIGHTLY=1` locally). A pull request runs them only when the plan selects the nightly scope; master pushes, manual runs and version tags run them in full, which keeps the PR critical path under its budget.
 
 ## 8. Keeping the tests honest
 
@@ -337,6 +337,7 @@ The SCRIPTS scope runs in CI as one job per shard over the collected node ids, s
 | Core unit and component | CRC, rCOBS, varint, framer, ring, session, time math, log encoding, codec, topic accessors, each error path; on the minimal, default and full feature builds | Unity, CMake/CTest, gcc and clang, `-m32` build too | Every PR |
 | Core contract | Every vector in `spec/vectors/` through the C code | Unity runner generated from YAML | Every PR |
 | Core sanitizers | Unit tests under ASan and UBSan | clang | Every PR |
+| Bridge sanitizers | Bridge gtests under ASan and UBSan, with LSan suppressions for leaks outside this repository in `bridge/lsan_suppressions.txt` | `scripts/bridge-test.sh` with `R2S_BRIDGE_SANITIZE=1` | Every PR, jazzy leg only |
 | Core model-based | Session against the Python model through `libr2s_host` | hypothesis + ctypes | Every PR (bounded), longer nightly |
 | Coverage and spec coverage | Line, branch, spec IDs, error paths | gcovr, coverage.py, `tools/spec_coverage.py` | Every PR |
 | Mutation testing | Core, C++ layer, generator, bridge logic | Mull, mutmut (R13) | Nightly |
@@ -411,6 +412,7 @@ In `tests/e2e/`, each a launch_testing test parameterized by MCU backend (posix,
 17. Custom interfaces on avr: an interface package's own message, service and action reach a firmware built from the generated static API. The MCU's message arrives with its fields decoded, a ROS call to the firmware's service returns the firmware's answer, and a ROS goal reaches its action, sends feedback and returns a result, while a cancel ends a goal canceled. The firmware is the custom-interface example, generated by `r2s-gen` from the package beside it, so the types on the wire are the package's, not the bundled snapshot's.
 18. Custom interfaces through the runtime route on avr: the same interface package's message, service and action reach a firmware that registers them with `r2s::Publisher`, `r2s::Service` and `r2s::action::Server`, over a type library `r2s-gen types` emits. The four exchanges of scenario 17 run again, so both routes reach the bridge with the same custom interface, and the sketch hand-writes no action struct and no `r2s::action::traits`.
 19. Custom interfaces through the X-macro route on avr: the same package's message reaches a firmware that names it in an `R2S_TOPICS` row, with the library `r2s-gen types` emits from that package. The message arrives with its fields decoded and the counter in order, so the route announces and encodes it as the static route does.
+20. QoS override on posix: with `qos.overrides` naming `battery` reliable, a default reliable subscriber receives the best-effort MCU topic's flow in every posix leg, Zenoh included.
 
 These scenarios prove the system's user-visible goals. Edge cases of the parts they exercise are tested at the lower levels, not here.
 

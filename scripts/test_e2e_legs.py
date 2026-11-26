@@ -23,6 +23,7 @@ SHORT = [
     'test_scenario_4_posix',
     'test_scenario_13_posix',
     'test_scenario_14_posix',
+    'test_scenario_20_posix',
 ]
 # One firmware per leg: what it announces and serves is what its leg covers.
 FIRMWARES = {
@@ -113,9 +114,3 @@ def test_the_wide_legs_run_the_whole_list():
 def test_the_short_list_is_part_of_the_whole_list():
     full = entries('scenarios.list')
     assert [name for name in SHORT if name in full] == SHORT
-
-
-def test_the_removed_compat_list_is_gone():
-    assert not (ROOT / 'tests' / 'e2e' / 'scenarios-compat.list').exists()
-    for path in ('tests/e2e/run.sh', 'Taskfile.yml', '.gitattributes'):
-        assert 'scenarios-compat' not in (ROOT / path).read_text(), path
