@@ -5286,7 +5286,7 @@ TEST_F(RouterNode, RefusedTopicSetsNoRepair)
         kHelperControl, 2u,
         helper_topic(1u, kEchoVel, 0x00u, twist_hash.data(), "std_msgs/msg/Float32", "charge"));
     fixture.drain();
-    ASSERT_TRUE(fixture.router().diagnostics().link_state == "connected");
+    ASSERT_EQ(fixture.router().diagnostics().link_state, "connected");
     const auto deadline = fixture.router().next_deadline();
     ASSERT_TRUE(deadline.has_value());
     EXPECT_EQ(*deadline, std::chrono::milliseconds(500));
@@ -5382,7 +5382,7 @@ TEST_F(RouterNode, ReceivePathReportsRepairBeforeFirstPoll)
     fixture.script_frame(
         kServicesTopic, 2u, std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x02u, 0x01u});
     EXPECT_TRUE(fixture.router().receive());
-    ASSERT_TRUE(fixture.router().diagnostics().link_state == "connected");
+    ASSERT_EQ(fixture.router().diagnostics().link_state, "connected");
     // No poll ran yet, so the repair has no record: the deadline still
     // names it through the missing entry.
     const auto deadline = fixture.router().next_deadline();
@@ -5394,7 +5394,7 @@ TEST_F(RouterNode, MissingServiceRepairIsServedOnItsDeadline)
 {
     RouterFixture fixture("dl_svcrepair", remapped(), RouterParams{});
     handshake_with_uncreatable_service(fixture);
-    ASSERT_TRUE(fixture.router().diagnostics().link_state == "connected")
+    ASSERT_EQ(fixture.router().diagnostics().link_state, "connected")
         << "the walk terminates around the uncreatable service";
     const auto count_named = [&fixture]() {
       return std::count_if(
@@ -5446,7 +5446,7 @@ TEST_F(RouterNode, ReceivePathReportsActionRepairBeforeFirstPoll)
     fixture.script_frame(
         kHelperActions, 2u, std::vector<std::uint8_t>{kHelperActStatus, 0x00u, 0x02u, 0x01u});
     EXPECT_TRUE(fixture.router().receive());
-    ASSERT_TRUE(fixture.router().diagnostics().link_state == "connected");
+    ASSERT_EQ(fixture.router().diagnostics().link_state, "connected");
     const auto deadline = fixture.router().next_deadline();
     ASSERT_TRUE(deadline.has_value());
     EXPECT_EQ(*deadline, std::chrono::milliseconds(100));
@@ -5457,7 +5457,7 @@ TEST_F(RouterNode, MissingActionRepairIsServedOnItsDeadline)
     RouterFixture fixture("dl_actrepair", remapped(), RouterParams{},
       512u, true, action_session_config());
     handshake_with_uncreatable_action(fixture);
-    ASSERT_TRUE(fixture.router().diagnostics().link_state == "connected")
+    ASSERT_EQ(fixture.router().diagnostics().link_state, "connected")
         << "the walk terminates around the uncreatable action";
     const auto count_named = [&fixture]() {
       return std::count_if(
