@@ -723,6 +723,36 @@ TEST(SessionHandshake, RefusesAHelloOfAnotherProtocolVersion)
         << "the error names the host version";
 }
 
+TEST(SessionHandshake, NewRefusalReasonLogsAtErrorAgain)
+{
+    std::vector<SessionLog> levels;
+    std::vector<std::string> texts;
+    SessionEvents events;
+    events.log = [&levels, &texts](SessionLog level, const std::string & text) {
+        levels.push_back(level);
+        texts.push_back(text);
+      };
+    Fixture fixture(
+      [](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig{}, events);
+    fixture.advance_to(10);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 0u, 1u));
+    fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 0u, 1u));
+    fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 0u, 4u, 0u, 1500u));
+    fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 0u, 4u, 0u, 1500u));
+    fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 0u, 1u));
+    ASSERT_EQ(levels.size(), 5u);
+    EXPECT_EQ(levels[0], SessionLog::kError);
+    EXPECT_EQ(levels[1], SessionLog::kDebug) << "the same reason repeats at debug";
+    EXPECT_EQ(levels[2], SessionLog::kError) << "a different reason logs at error again";
+    EXPECT_EQ(levels[3], SessionLog::kDebug);
+    EXPECT_EQ(levels[4], SessionLog::kDebug)
+      << "the first reason already logged at error on this port open";
+    EXPECT_EQ(fixture.session().handshake_refused(), texts[4]);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 0u));
+    EXPECT_TRUE(fixture.session().handshake_refused().empty())
+      << "an accepted HELLO clears the refusal";
+}
+
 TEST(SessionHandshake, AcceptsAnMcuWhoseDoubleIs32Bits)
 {
     Fixture fixture;
@@ -970,8 +1000,9 @@ TEST(SessionConnected, HelloWhileConnectedLogsTheReset)
     ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
     logged.clear();
     fixture.deliver_frame(kControl, 0u, hello_payload(1u, 0u));
-    ASSERT_EQ(logged.size(), 1u) << "a HELLO while connected logs its own re-handshake";
+    ASSERT_EQ(logged.size(), 2u) << "a HELLO while connected logs its own re-handshake";
     EXPECT_NE(logged[0].find("HELLO while connected"), std::string::npos) << logged[0];
+    EXPECT_NE(logged[1].find("connected: MCU node 'node'"), std::string::npos) << logged[1];
 }
 
 TEST(SessionHandshake, HelloWhileHandshakingLogsTheRestart)
@@ -1088,6 +1119,52 @@ TEST(SessionLink, DoesNotResumeAWalkOnAReopenedLink)
     }());
     ASSERT_EQ(units.size(), 1u) << "one HELLO_REQ, and no TOPIC_REQ";
     EXPECT_EQ(units[0][2], 0x01u);
+}
+
+TEST(SessionLink, RefusedHelloLogsAtErrorAgainAfterAReopen)
+{
+    ManualClock clock;
+    std::uint32_t now = 0;
+    int opens = 0;
+    FakeTransport first;
+    FakeTransport second;
+    std::vector<SessionLog> levels;
+    SessionEvents events;
+    events.log = [&levels](SessionLog level, const std::string &) {
+        levels.push_back(level);
+      };
+    std::unique_ptr<Session> session;
+    session = std::make_unique<Session>(
+        SessionConfig{}, clock, clock,
+    [&opens, &first, &second]() -> std::unique_ptr<Transport> {
+      ++opens;
+      return std::unique_ptr<Transport>(new Link(opens == 1 ? first : second));
+        },
+    [](const TopicInfo &) {return std::uint8_t{0};}, events);
+    const auto advance = [&clock, &session, &now](std::uint32_t ms) {
+      while (now < ms) {
+        clock.advance(kTick);
+        ++now;
+        session->poll();
+      }
+    };
+    const std::vector<std::uint8_t> wrong =
+      wire_of(with_check(with_topic_frame(hello_payload(0x1000u, 0u, 1u))));
+    first.script_read(wrong);
+    session->poll();
+    ASSERT_EQ(levels.size(), 1u);
+    EXPECT_EQ(levels[0], SessionLog::kError);
+    first.script_read(IoStatus::kClosed);
+    session->poll();
+    ASSERT_EQ(session->state(), SessionState::kDisconnected);
+    EXPECT_TRUE(session->handshake_refused().empty());
+    advance(1100);
+    ASSERT_EQ(opens, 2) << "the port reopened after the reconnect period";
+    second.script_read(wrong);
+    session->poll();
+    ASSERT_EQ(levels.size(), 2u);
+    EXPECT_EQ(levels[1], SessionLog::kError)
+      << "the same reason logs at error again on the reopened port";
 }
 
 TEST(SessionConnected, UsesTheConfiguredHeartbeatPeriod)
@@ -2983,6 +3060,32 @@ TEST(ReliableWalk, CollectsDeclaresForTheParametersLayer)
               std::vector<std::uint8_t>({0x02u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u}));
 }
 
+// covers: PAR-3, ENC-12
+TEST(ReliableWalk, KeepsABinary64F64DeclareOnA32BitDoubleLink)
+{
+    // A parameter travels as binary64 whatever the double width ([PAR-3]):
+    // the 8-byte default is kept on a 32-bit-double link, and the 4-byte
+    // form no build emits is dropped on any link.
+    Fixture narrow_fixture;
+    narrow_fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 4u, 0x14u, 1000u));
+    narrow_fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+    narrow_fixture.deliver_frame(kParams, 0u,
+    {kParamDeclare, 0x00u, 0x02u, 0x00u, 0x04u, 'g', 'a', 'i', 'n',
+      0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xF8u, 0x3Fu});
+    narrow_fixture.deliver_frame(kParams, 1u, {kParamStatus, 0x00u, 0x01u, 0x01u});
+    EXPECT_EQ(narrow_fixture.session().state(), SessionState::kConnected);
+    ASSERT_EQ(narrow_fixture.session().params().size(), 1u) << "the binary64 f64 is kept on narrow";
+    Fixture short_fixture;
+    short_fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 4u, 0x14u, 1000u));
+    short_fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+    short_fixture.deliver_frame(kParams, 0u,
+    {kParamDeclare, 0x00u, 0x02u, 0x00u, 0x04u, 'g', 'a', 'i', 'n',
+      0x00u, 0x00u, 0xC0u, 0x3Fu});
+    short_fixture.deliver_frame(kParams, 1u, {kParamStatus, 0x00u, 0x01u, 0x01u});
+    EXPECT_EQ(short_fixture.session().state(), SessionState::kConnected);
+    EXPECT_TRUE(short_fixture.session().params().empty()) << "a 4-byte f64 default is dropped";
+}
+
 // covers: PAR-1, PAR-3, PAR-7
 TEST(ReliableWalk, SkipsUnparseableDeclares)
 {
@@ -3009,7 +3112,9 @@ TEST(ReliableWalk, SkipsUnparseableDeclares)
     fixture.deliver_frame(kParams, 10u,
     {kParamDeclare, 0x0Au, 0x03u, 0x00u, 0x01u, 'u', 0x01u, 'z', 0xFFu});
     fixture.deliver_frame(kParams, 11u, {kParamDeclare, 0x0Bu, 0x00u, 0x00u, 0x01u, 'v', 0x02u});
-    fixture.deliver_frame(kParams, 12u, {kParamStatus, 0x00u, 0x0Cu, 0x01u});
+    fixture.deliver_frame(kParams, 12u,
+    {kParamDeclare, 0x0Cu, 0x02u, 0x00u, 0x04u, 'g', 'a', 'i', 'n', 0x00u, 0x00u, 0x00u});
+    fixture.deliver_frame(kParams, 13u, {kParamStatus, 0x00u, 0x0Du, 0x01u});
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
     const std::vector<ParamInfo> & params = fixture.session().params();
     ASSERT_EQ(params.size(), 1u);

@@ -69,6 +69,11 @@ CASES = (
         {'bridge', 'core', 'budgets', 'docs'},
     ),
     (
+        ['scripts/fuzz-bridge.sh'],
+        {'lint', 'scripts', 'fuzz-smoke'},
+        {'bridge', 'core', 'budgets', 'docs'},
+    ),
+    (
         ['tools/coverage_gate.py'],
         {'lint', 'scripts', 'coverage'},
         {'bridge', 'core', 'docs', 'budgets'},
@@ -149,6 +154,7 @@ def test_a_shared_tree_runs_the_full_matrix():
         'ports/stm32/build.sh',
         'bridge/src/session.cpp',
         'gen/r2s_gen/cli.py',
+        'rosidl/r2s_rosidl/CMakeLists.txt',
         '.github/workflows/ci.yml',
         '.github/actions/dev-image/action.yml',
         'ci/versions.env',

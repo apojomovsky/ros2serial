@@ -14,6 +14,11 @@
 - **docs:** ESP32, S3 and C3 built versus validated, and how to pick the
   board and port (#709)
 
+### Build
+
+- **gen:** Move `r2s_rosidl` beside `r2s_gen` under `rosidl/`, so a plain
+  colcon build discovers it without an extra base path
+
 ## 0.5.0 (2026-11-19)
 
 ### Breaking
