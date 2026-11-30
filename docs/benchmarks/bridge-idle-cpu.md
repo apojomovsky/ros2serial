@@ -33,17 +33,26 @@ idle figure and the delta against it are what the write-up reads.
 
 Runs on one host, `utime + stime`, each row naming its window:
 
-| Tree | idle | 10 Hz | delta |
-| --- | --- | --- | --- |
-| `master` at `fc1bf3b2`, 1 ms timer, 30 s | 13.53% | 12.80% | -0.73 |
-| `master` at `fc1bf3b2`, 1 ms timer, 30 s | 10.50% | 13.87% | +3.37 |
-| #703, wake on readiness, 10 ms timer, 30 s | 2.23% | 2.53% | +0.30 |
-| #703, wake on readiness, 20 ms timer, 60 s | 1.15% | 1.45% | +0.30 |
-| #703, wake on readiness, 100 ms timer, 30 s | 0.37% | 0.70% | +0.33 |
+| Tree | idle | 10 Hz | delta | idle wakeups/s |
+| --- | --- | --- | --- | --- |
+| `master` at `fc1bf3b2`, 1 ms timer, 30 s | 13.53% | 12.80% | -0.73 | n/a |
+| `master` at `fc1bf3b2`, 1 ms timer, 30 s | 10.50% | 13.87% | +3.37 | n/a |
+| #703, wake on readiness, 10 ms timer, 30 s | 2.23% | 2.53% | +0.30 | n/a |
+| #703, wake on readiness, 20 ms timer, 60 s | 1.15% | 1.45% | +0.30 | n/a |
+| #703, wake on readiness, 100 ms timer, 30 s | 0.37% | 0.70% | +0.33 | n/a |
+| `master` at `ca903391`, 20 ms timer, 30 s | 1.43% | 1.77% | +0.34 | 52.3 |
+| #718, tickless one-shot timer, 30 s | 0.30% | 0.90% | +0.60 | 5.7 |
 
 The 10 Hz case sits within a point of idle on the new tree, which is what the
 ticket asks: forty bytes a second arrive as forty wakeups, and the work each
 one costs is the frame it carries.
+
+The tickless rows arm one timer for the next real deadline instead of
+sampling on a period: idle wakes fall from the timer rate to the due work.
+The 5.7 wakeups/s are the two heartbeats the timer sends, the two the MCU
+sends in return, the 1 Hz diagnostics report, and the time-sync PINGs and
+corrections behind them. Unsent bytes the port refused never arm the timer:
+they ride the next readability or kick-driven transmit instead.
 
 The 10 ms row is why the period is 20 ms and not 10: the merged tree reads
 2.23% idle at 10 ms, above the ticket's 2%, while the pre-merge tree had read
@@ -85,10 +94,14 @@ and not a queue.
 | #703, kick on arrival, 20 ms timer | 3.02 ms | 33.51 ms |
 | #703, kick on arrival, 20 ms timer | 2.82 ms | 5.25 ms |
 | #703, kick on arrival, 20 ms timer | 2.82 ms | 5.71 ms |
+| `master` at `ca903391`, kick on arrival, 20 ms timer | 2.88 ms | 5.15 ms |
+| #718, tickless one-shot timer | 2.56 ms | 5.54 ms |
 
 The timer-only row waits out the period first, which is the regression the
 kick repairs: the median falls from a period to the wakeup's own cost. The
 first kick row's p99 is one scheduling spike on the shared host; the repeats
 put the tail where the median is. The round trip stays above a millisecond
 because both directions cross DDS and the firmware answers between them, so
-the p50 is the wakeup plus two stack crossings, not the wire.
+the p50 is the wakeup plus two stack crossings, not the wire. The tickless
+rows keep the kick's median and tail: the timer never paces the transmit, so
+there is nothing to regress against #703.

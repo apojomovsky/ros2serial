@@ -345,6 +345,124 @@ TEST(SchedulerAddTopic, RejectsANegativeRate)
     EXPECT_THROW(scheduler.add_topic(bad), std::invalid_argument);
 }
 
+// The pacer's next wakeup: an empty pacer never wakes, a queued frame is
+// due at once, and a spent permit or budget names its refill. The bridge
+// arms its one-shot timer for the earliest of these.
+// covers: SES-27, SES-28
+TEST(SchedulerDeadline, EmptyReportsNothing)
+{
+    Scheduler scheduler;
+    scheduler.configure({queued_topic(16)}, 1e9);
+    EXPECT_FALSE(scheduler.next_deadline(ns(0)).has_value());
+}
+
+// covers: SES-27, SES-28
+TEST(SchedulerDeadline, QueuedFrameIsDueAtOnce)
+{
+    Scheduler scheduler;
+    SchedulerTopic topic = queued_topic(16);
+    topic.rate_hz = 4.0;
+    scheduler.configure({topic}, 1e9);
+    scheduler.submit(16, {0x01});
+    // No poll ran yet, so the permit is still whole: the frame is due now.
+    EXPECT_EQ(scheduler.next_deadline(ns(0)), ns(0));
+}
+
+// covers: SES-27
+TEST(SchedulerDeadline, EarliestOfTwoPermitsWins)
+{
+    Scheduler scheduler;
+    SchedulerTopic slow = queued_topic(16);
+    slow.rate_hz = 1.0;
+    SchedulerTopic fast = queued_topic(17);
+    fast.rate_hz = 4.0;
+    scheduler.configure({slow, fast}, 1e9);
+    scheduler.submit(16, {0x0A});
+    scheduler.submit(16, {0x0C});
+    scheduler.submit(17, {0x0B});
+    scheduler.submit(17, {0x0D});
+    Capture first;
+    scheduler.poll(ns(0), std::ref(first));
+    ASSERT_EQ(first.sent.size(), 2u);
+    EXPECT_EQ(scheduler.next_deadline(ns(0)), ns(250'000'000));
+    Capture second;
+    scheduler.poll(ns(250'000'000), std::ref(second));
+    ASSERT_EQ(second.sent.size(), 1u);
+    EXPECT_EQ(second.sent[0].first, 17u);
+}
+
+// covers: SES-27
+TEST(SchedulerDeadline, LaterPermitDoesNotMoveTheDeadline)
+{
+    Scheduler scheduler;
+    SchedulerTopic fast = queued_topic(16);
+    fast.rate_hz = 4.0;
+    SchedulerTopic slow = queued_topic(17);
+    slow.rate_hz = 1.0;
+    scheduler.configure({fast, slow}, 1e9);
+    scheduler.submit(16, {0x0A});
+    scheduler.submit(16, {0x0B});
+    scheduler.submit(17, {0x0C});
+    scheduler.submit(17, {0x0D});
+    Capture first;
+    scheduler.poll(ns(0), std::ref(first));
+    ASSERT_EQ(first.sent.size(), 2u);
+    EXPECT_EQ(scheduler.next_deadline(ns(0)), ns(250'000'000))
+        << "the earlier permit wins";
+}
+
+// covers: SES-27
+TEST(SchedulerDeadline, RateLimitReportsTheNextPermit)
+{
+    Scheduler scheduler;
+    SchedulerTopic topic = queued_topic(16);
+    topic.rate_hz = 4.0;
+    scheduler.configure({topic}, 1e9);
+    scheduler.submit(16, {0x0A});
+    scheduler.submit(16, {0x0B});
+    Capture first;
+    scheduler.poll(ns(0), std::ref(first));
+    ASSERT_EQ(first.sent.size(), 1u);
+    EXPECT_EQ(scheduler.next_deadline(ns(0)), ns(250'000'000))
+        << "the spent 4 Hz permit refills in 250 ms";
+    EXPECT_EQ(scheduler.next_deadline(ns(100'000'000)), ns(250'000'000))
+        << "the deadline is absolute, not a delay";
+    Capture second;
+    scheduler.poll(ns(250'000'000), std::ref(second));
+    ASSERT_EQ(second.sent.size(), 1u) << "the second frame leaves on its permit";
+    EXPECT_FALSE(scheduler.next_deadline(ns(250'000'000)).has_value());
+}
+
+// covers: SES-28
+TEST(SchedulerDeadline, BudgetReportsTheRefill)
+{
+    Scheduler scheduler;
+    scheduler.configure({queued_topic(16), queued_topic(17)}, 10.0);
+    scheduler.submit(16, {0x01, 0x02, 0x03, 0x04});
+    scheduler.submit(17, {0x05, 0x06, 0x07, 0x08});
+    Capture first;
+    scheduler.poll(ns(0), std::ref(first));
+    ASSERT_EQ(first.sent.size(), 1u);
+    EXPECT_EQ(scheduler.next_deadline(ns(0)), ns(1'000'000'000))
+        << "one ten-byte frame spent the ten-byte budget";
+    Capture refilled;
+    scheduler.poll(ns(1'000'000'000), std::ref(refilled));
+    ASSERT_EQ(refilled.sent.size(), 1u);
+}
+
+// covers: SES-28
+TEST(SchedulerDeadline, ZeroBudgetNeverComesDue)
+{
+    Scheduler scheduler;
+    scheduler.configure({queued_topic(16)}, 0.0);
+    scheduler.submit(16, {0x01});
+    Capture capture;
+    scheduler.poll(ns(0), std::ref(capture));
+    EXPECT_TRUE(capture.sent.empty());
+    EXPECT_FALSE(scheduler.next_deadline(ns(0)).has_value())
+        << "a frame no refill can ever earn sets no timer";
+}
+
 }  // namespace
 }  // namespace test
 }  // namespace r2s_bridge

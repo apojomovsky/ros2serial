@@ -220,6 +220,44 @@ protected:
   }
 };
 
+// The one-shot timer never sleeps longer than its one-second ceiling, and
+// never before the earliest real deadline.
+TEST(OneShotTimer, ClampDelayRespectsDeadlineAndCeiling)
+{
+    const auto now = std::chrono::seconds(1000);
+    EXPECT_EQ(
+      Bridge::clamp_delay(now, now + std::chrono::milliseconds(250)),
+      std::chrono::milliseconds(250));
+    EXPECT_EQ(
+      Bridge::clamp_delay(now, now + std::chrono::seconds(10)), std::chrono::seconds(1))
+        << "the safety ceiling caps an idle link at one second";
+    EXPECT_EQ(Bridge::clamp_delay(now, now - std::chrono::seconds(1)), std::chrono::microseconds(1))
+        << "an overdue deadline fires at once, with a positive period";
+}
+
+TEST_F(BridgeDiagnostics, NextDeadlineIsTheEarliestWork)
+{
+    Pty pty;
+    rclcpp::NodeOptions options;
+    options.parameter_overrides(
+    {rclcpp::Parameter("port", pty.path()), rclcpp::Parameter("boot_wait_ms", 60000)});
+    auto bridge = std::make_shared<r2s_bridge::Bridge>(options);
+    // The router runs on the steady clock, so the test reads the same one.
+    const auto clock_now = []() {
+      return std::chrono::steady_clock::now().time_since_epoch();
+    };
+    const auto deadline = bridge->next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    // Diagnostics are due at once, the boot wait in a minute.
+    EXPECT_LE(*deadline, clock_now());
+    bridge->poll();
+    const auto rearmed = bridge->next_deadline();
+    ASSERT_TRUE(rearmed.has_value());
+    EXPECT_GT(*rearmed, clock_now()) << "the poll served the due diagnostics";
+    EXPECT_LE(*rearmed, clock_now() + std::chrono::seconds(1))
+        << "the next wakeup is the diagnostics period, not the boot wait";
+}
+
 TEST_F(BridgeDiagnostics, ThrowingDiagnosticsPublishIsSurvived)
 {
     Pty pty;

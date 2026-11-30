@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -622,6 +623,29 @@ public:
    * \return How many bytes wait.
    */
   std::size_t pending_bytes() const;
+
+  /// Whether unsent bytes fill the MCU cap.
+  /**
+   * True when EAGAIN-blocked bytes reach the MCU's receive capacity, so
+   * send_user would refuse: the router holds its pacer until the link
+   * drains instead of arming a timer for bytes no timer can move.
+   *
+   * \return True when blocked.
+   */
+  bool send_blocked() const;
+
+  /// The next time timed work is due.
+  /**
+   * The earliest deadline run_timers() watches: the reconnect, the boot
+   * wait, the HELLO_REQ repeat, the walk timeouts, the heartbeat, the link
+   * timeout, the reliable retries, the next PING and the correction floor.
+   * A blocked link sets no retry, since EAGAIN-blocked bytes ride the next
+   * receive, transmit or ceiling pass instead of a timer. Absolute, in the
+   * steady clock's domain.
+   *
+   * \return The earliest due time.
+   */
+  std::optional<std::chrono::nanoseconds> next_deadline() const;
 
   /// Control frames a newer frame of the same slot replaced.
   /**
