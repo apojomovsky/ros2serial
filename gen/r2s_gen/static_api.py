@@ -100,17 +100,17 @@ static inline r2s_status_t publish_one(
 class Node
 {
 public:
-    /* Names the node the session announces. */
+  /* Names the node the session announces. */
   explicit Node(const char *name)
   : m_name(name), m_bound(false)
   {
   }
 
-    /* Starts the port at baud. On a board the port glue also takes the
-     * stream, so the core reads it; elsewhere the port is started and
-     * nothing else. The port type must offer begin(unsigned long), as
-     * every Arduino stream does. The session starts on the first spin,
-     * when the node binds the static topic table. */
+  /* Starts the port at baud. On a board the port glue also takes the
+   * stream, so the core reads it; elsewhere the port is started and
+   * nothing else. The port type must offer begin(unsigned long), as
+   * every Arduino stream does. The session starts on the first spin,
+   * when the node binds the static topic table. */
   template<typename PortT> void begin(PortT & port, unsigned long baud)
   {
 #ifdef ARDUINO
@@ -120,9 +120,9 @@ public:
 #endif
   }
 
-    /* Binds the static topic table on the first call, then serves the link
-     * and dispatches user frames. A configure failure leaves the node
-     * unconnected, which connected() reports. */
+  /* Binds the static topic table on the first call, then serves the link
+   * and dispatches user frames. A configure failure leaves the node
+   * unconnected, which connected() reports. */
   void spin_some()
   {
     if (!m_bound) {
@@ -135,13 +135,13 @@ public:
     r2s_spin_some();
   }
 
-    /* True while the handshake completed and user traffic may flow. */
+  /* True while the handshake completed and user traffic may flow. */
   bool connected() const
   {
     return r2s_connected() != 0u;
   }
 
-    /* Milliseconds since boot, taken from the port tick. */
+  /* Milliseconds since boot, taken from the port tick. */
   uint32_t now() const
   {
     uint32_t tick = r2s_port_tick();
@@ -168,17 +168,17 @@ template<typename T>
 class Publisher
 {
 public:
-    /* Holds the topic id the row resolves; the table and the index come
-     * from the message trait when the sketch publishes. */
+  /* Holds the topic id the row resolves; the table and the index come
+   * from the message trait when the sketch publishes. */
   explicit Publisher(uint8_t topic_id)
   : m_topic_id(topic_id)
   {
   }
 
-    /* Sends the message on the wire. Fails with the not-connected error
-     * while the session announces, with the rejected error when the host
-     * did not accept the topic, and with the bounds error when the
-     * message does not fit; each failure sends nothing. */
+  /* Sends the message on the wire. Fails with the not-connected error
+   * while the session announces, with the rejected error when the host
+   * did not accept the topic, and with the bounds error when the
+   * message does not fit; each failure sends nothing. */
   r2s_status_t publish(const T & msg)
   {
     return detail::publish_one(m_topic_id, &msg, msg_traits<T>::table(),
