@@ -154,8 +154,8 @@ TEST(FrameReader, AcceptsADecodedFrameAtTheHostMaximum)
 
 TEST(FrameReader, DropsADecodedFrameOneByteOverTheHostMaximum)
 {
-    // Zero fill keeps the encoding inside the buffer bound, so the decoded
-    // limit is the rule that drops this frame, not the overflow below it.
+  // Zero fill keeps the encoding inside the buffer bound, so the decoded
+  // limit is the rule that drops this frame, not the overflow below it.
     const std::vector<std::uint8_t> wire = wire_of(kHostMaxFrame + 1u, 0x00u);
     EXPECT_LE(wire.size(), 65535u);
 
@@ -228,10 +228,10 @@ TEST(FrameReader, AClosedLinkFaultsOnlyItsOwnReader)
 
 TEST(FrameReader, ADelimiterBeforeAFrameIsIgnoredAndNotDelivered)
 {
-    // [FRM-14]: a sender may flush the line with a 0x00 before a frame, so the
-    // host reads the frame behind it and never sees the empty unit as one.
-    // The counters that show it uncounted are pinned in core/tests/test_framer.c,
-    // which runs this same framer.
+  // [FRM-14]: a sender may flush the line with a 0x00 before a frame, so the
+  // host reads the frame behind it and never sees the empty unit as one.
+  // The counters that show it uncounted are pinned in core/tests/test_framer.c,
+  // which runs this same framer.
     const std::vector<std::uint8_t> wire = wire_of(6u);
     std::vector<std::uint8_t> prefixed{0x00u};
     prefixed.insert(prefixed.end(), wire.begin(), wire.end());

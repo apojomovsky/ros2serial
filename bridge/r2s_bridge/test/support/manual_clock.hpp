@@ -20,8 +20,8 @@ class ManualClock final : public Clock
 public:
   explicit ManualClock(std::chrono::nanoseconds start = std::chrono::nanoseconds::zero());
 
-    // Moves time forward. A negative delta is a test bug: it throws
-    // std::invalid_argument and leaves now() unchanged.
+  // Moves time forward. A negative delta is a test bug: it throws
+  // std::invalid_argument and leaves now() unchanged.
   void advance(std::chrono::nanoseconds delta);
 
   std::chrono::nanoseconds now() const override;

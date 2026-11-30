@@ -190,7 +190,7 @@ static void connect_resolved(r2s::Node & node)
 /* covers: ACT-1, ACT-7 */
 void test_action_registration_binds_the_table_and_walks(void)
 {
-    /* DECLARE index 0, the Fibonacci hash, type and action names. */
+  /* DECLARE index 0, the Fibonacci hash, type and action names. */
   const uint8_t query[] = {0x01u, 0x00u};
   const uint8_t declare[] = {0x02u, 0x00u, 0x11u, 0x12u, 0x13u, 0x14u, 0x15u, 0x16u, 0x17u, 0x18u,
     0x1au,

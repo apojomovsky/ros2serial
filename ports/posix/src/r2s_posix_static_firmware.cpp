@@ -76,8 +76,8 @@ void on_cmd_vel(const geometry_msgs::msg::Twist & msg)
 {
   s_cmd_vel_count++;
   fprintf(stderr, "r2s_posix: cmd_vel n=%lu\n", (unsigned long)s_cmd_vel_count);
-    /* Best effort echo for scenario 3: five messages on an idle link never
-     * fill the port, so the return carries no signal the test would use. */
+  /* Best effort echo for scenario 3: five messages on an idle link never
+   * fill the port, so the return carries no signal the test would use. */
   (void)echo_vel_pub.publish(msg);
 }
 
@@ -308,8 +308,8 @@ static void parse_options(int argc, char **argv, struct options *opts)
     } else if (strcmp(arg, "--no-echo") == 0) {
       reject_list_change(arg, kDefaultEcho);
     } else if (strcmp(arg, "--no-log-text") == 0) {
-            /* The announce keeps the fixed rows, so the flag silences the
-             * log_text traffic instead of dropping the topic. */
+      /* The announce keeps the fixed rows, so the flag silences the
+       * log_text traffic instead of dropping the topic. */
       opts->log_text = NULL;
     } else if (strcmp(arg, "--no-time-now") == 0) {
       reject_list_change(arg, kDefaultTimeNow);
@@ -354,9 +354,9 @@ int main(int argc, char **argv)
     fprintf(stderr, "r2s_posix: cannot open '%s': %s\n", opts.port, strerror(errno));
     return 1;
   }
-    /* The node names the session at runtime; the topics stay the compiled
-     * rows. The option probe above refused an overlong name, so the first
-     * spin binds the static topic table instead of meeting it unconnected. */
+  /* The node names the session at runtime; the topics stay the compiled
+   * rows. The option probe above refused an overlong name, so the first
+   * spin binds the static topic table instead of meeting it unconnected. */
   static r2s::Node node(opts.node);
   node.spin_some();
   fprintf(stderr, "r2s_posix: ready node=%s rate=%u\n", opts.node, opts.rate);
@@ -369,8 +369,8 @@ int main(int argc, char **argv)
     node.spin_some();
     now = node.now();
     if (node.connected() == 0) {
-            /* Offline there are no samples, so the clock resyncs instead of
-             * queueing a burst for the reconnect. */
+      /* Offline there are no samples, so the clock resyncs instead of
+       * queueing a burst for the reconnect. */
       last_pub = now;
       last_time = now;
       sleep_1ms();
@@ -381,15 +381,15 @@ int main(int argc, char **argv)
       last_log = now;
     }
     if (opts.log_text != NULL && log_booted == 0u) {
-            /* A boot line that fails to publish is retried until it sends.
-             * It carries the assigned session token, so the host sees what
-             * the firmware stored. */
+      /* A boot line that fails to publish is retried until it sends.
+       * It carries the assigned session token, so the host sees what
+       * the firmware stored. */
       if (publish_log_text(r2s_session_token()) != 0) {
         log_booted = 1u;
       }
     }
-        /* Every missed tick is still owed: one frame per missed interval
-         * keeps the count whole when the host steals the firmware tick. */
+    /* Every missed tick is still owed: one frame per missed interval
+     * keeps the count whole when the host steals the firmware tick. */
     while ((uint32_t)(now - last_pub) >= interval) {
       std_msgs::msg::Float32 msg;
 
@@ -404,8 +404,8 @@ int main(int argc, char **argv)
       }
     }
     if (r2s_time_synced() != 0u) {
-            /* One stamp per interval, no catch-up: a stalled link skips
-             * samples the host would read as the past. */
+      /* One stamp per interval, no catch-up: a stalled link skips
+       * samples the host would read as the past. */
       if ((uint32_t)(now - last_time) >= interval) {
         builtin_interfaces::msg::Time stamp;
         r2s_time_t anchored = r2s_now();

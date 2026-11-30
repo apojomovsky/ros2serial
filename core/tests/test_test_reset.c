@@ -27,8 +27,8 @@ void test_test_reset_clears_the_framer(void)
   TEST_ASSERT_EQUAL_UINT8(0, r2s_framer_poll(&frame));
   TEST_ASSERT_EQUAL_UINT16(1, r2s_framer_counters()->dropped_frames);
 
-    /* A byte of a frame in progress must not survive the reset: this frame
-     * only decodes and checks out if it starts at its first byte. */
+  /* A byte of a frame in progress must not survive the reset: this frame
+   * only decodes and checks out if it starts at its first byte. */
   fake_port_queue_rx(&stray, 1);
   TEST_ASSERT_EQUAL_UINT8(0, r2s_framer_poll(&frame));
 
@@ -59,8 +59,8 @@ void test_test_reset_clears_the_transmitter(void)
   r2s_test_reset();
   fake_port_tx_clear();
 
-    /* The half-written frame must not survive the reset: the next frame is
-     * what its own topic, sequence and payload make, with nothing before it. */
+  /* The half-written frame must not survive the reset: the next frame is
+   * what its own topic, sequence and payload make, with nothing before it. */
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_begin(16, 0, 1u));
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_byte(payload[0]));
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_end());

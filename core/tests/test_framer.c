@@ -213,8 +213,8 @@ void test_framer_drops_a_decoded_frame_over_the_limit(void)
   r2s_frame_t frame;
   uint16_t len;
 
-    /* All zeros encode to one byte more than the decoded length, so the
-     * frame fits the buffer while decoding to one byte over the limit. */
+  /* All zeros encode to one byte more than the decoded length, so the
+   * frame fits the buffer while decoding to one byte over the limit. */
   memset(payload, 0, sizeof payload);
   len = r2s_test_frame(wire, 16, 0, payload, (uint16_t)(R2S_MAX_FRAME - 3u));
   TEST_ASSERT_LESS_OR_EQUAL_UINT16(WIRE_MAX, len);
@@ -262,7 +262,7 @@ void test_framer_a_ready_frame_is_not_overwritten(void)
   TEST_ASSERT_EQUAL_HEX8(16, frame.data[0]);
   TEST_ASSERT_EQUAL_UINT16(second_len, fake_port_rx_pending());
 
-    /* The same frame comes back and no byte of the next one is read. */
+  /* The same frame comes back and no byte of the next one is read. */
   TEST_ASSERT_EQUAL_UINT8(1, r2s_framer_poll(&frame));
   TEST_ASSERT_EQUAL_HEX8(16, frame.data[0]);
   TEST_ASSERT_EQUAL_UINT16(second_len, fake_port_rx_pending());

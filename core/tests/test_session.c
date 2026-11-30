@@ -141,7 +141,7 @@ static void assert_tx(
   snprintf(label, sizeof label, "tx frame %u", index);
   encoded = fake_port_tx_frame(index, &encoded_len);
   TEST_ASSERT_NOT_NULL_MESSAGE(encoded, label);
-    /* The captured frame stops at its delimiter, which the built wire keeps. */
+  /* The captured frame stops at its delimiter, which the built wire keeps. */
   R2S_ASSERT_BYTES(expected, (uint16_t)(expected_len - 1u), encoded, encoded_len, label);
 }
 
@@ -194,8 +194,8 @@ void test_session_later_hellos_carry_no_flush(void)
   configure(one_topic, 1);
   hello_len = hello_payload(hello, 0u, 1);
 
-    /* The flush belongs to the boot, the only moment a partial frame can be
-     * on the line: the 1 s repeat carries its frame and nothing before it. */
+  /* The flush belongs to the boot, the only moment a partial frame can be
+   * on the line: the 1 s repeat carries its frame and nothing before it. */
   fake_port_tx_clear();
   fake_port_advance(1000);
   r2s_spin_some();
@@ -204,7 +204,7 @@ void test_session_later_hellos_carry_no_flush(void)
   tx = fake_port_tx(&len);
   R2S_ASSERT_BYTES(expected, wire_len, tx, len, "the repeat HELLO alone");
 
-    /* The answer to HELLO_REQ is a frame alone in the same way. */
+  /* The answer to HELLO_REQ is a frame alone in the same way. */
   fake_port_tx_clear();
   feed_host(0, 0, hello_req, sizeof hello_req);
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
@@ -212,7 +212,7 @@ void test_session_later_hellos_carry_no_flush(void)
   tx = fake_port_tx(&len);
   R2S_ASSERT_BYTES(expected, wire_len, tx, len, "the solicited HELLO alone");
 
-    /* So is the rate-limited answer to any other host frame (SES-3). */
+  /* So is the rate-limited answer to any other host frame (SES-3). */
   fake_port_tx_clear();
   fake_port_advance(100);
   feed_host(16, 0, user, sizeof user);
@@ -248,7 +248,7 @@ void test_session_names_of_128_bytes_or_more_travel_whole(void)
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_session_configure(big_node, big, 1));
   r2s_init();
 
-    /* The HELLO carries the 200-byte name behind a two-byte varint. */
+  /* The HELLO carries the 200-byte name behind a two-byte varint. */
   expected[n++] = 0x02u;
   expected[n++] = R2S_PROTOCOL_VERSION;
   expected[n++] = 0x00u;
@@ -272,7 +272,7 @@ void test_session_names_of_128_bytes_or_more_travel_whole(void)
   hello_len = (uint16_t)n;
   assert_tx(0, 0, 0, expected, hello_len);
 
-    /* The TOPIC carries both 200-byte names the same way. */
+  /* The TOPIC carries both 200-byte names the same way. */
   feed_host(0, 0, hello_req, sizeof hello_req);
   n = 0;
   expected[n++] = 0x04u;
@@ -339,7 +339,7 @@ void test_session_a_topic_status_rejecting_one_topic_still_connects(void)
   feed_host(0, 0, hello_req, sizeof hello_req);
   feed_host(0, 1, topic_req, sizeof topic_req);
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
-    /* Index, ID, flags, hash and names of the second table entry. */
+  /* Index, ID, flags, hash and names of the second table entry. */
   {
     const uint8_t announced[] = {0x04u, 0x01u, 0x11u, 0x01u, 0x20u, 0x21u, 0x22u, 0x23u, 0x24u,
       0x25u, 0x26u, 0x27u, 0x17u, 'g', 'e', 'o', 'm', 'e',
@@ -348,8 +348,8 @@ void test_session_a_topic_status_rejecting_one_topic_still_connects(void)
       0x07u, 'c', 'm', 'd', '_', 'v', 'e', 'l'};
     assert_tx(2, 0, 2, announced, sizeof announced);
   }
-    /* The rejection is stored for the codec to gate its publish on; the
-     * handshake itself completes. */
+  /* The rejection is stored for the codec to gate its publish on; the
+   * handshake itself completes. */
   feed_host(0, 2, ok, sizeof ok);
   feed_host(0, 3, mismatch, sizeof mismatch);
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
@@ -365,7 +365,7 @@ void test_session_a_link_timeout_returns_to_announcing(void)
   uint8_t expected[64];
   uint16_t len;
 
-    /* Near the wraparound, so the elapsed time stays an unsigned difference. */
+  /* Near the wraparound, so the elapsed time stays an unsigned difference. */
   fake_port_set_tick(0xFFFFFC00u);
   configure(one_topic, 1);
   feed_host(0, 0, hello_req, sizeof hello_req);
@@ -375,7 +375,7 @@ void test_session_a_link_timeout_returns_to_announcing(void)
   fake_port_advance(1999);
   r2s_spin_some();
   TEST_ASSERT_EQUAL_UINT8(1, r2s_connected());
-    /* One heartbeat went out while the link was still alive. */
+  /* One heartbeat went out while the link was still alive. */
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
   {
     const uint8_t heartbeat[] = {0x02u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
@@ -387,14 +387,14 @@ void test_session_a_link_timeout_returns_to_announcing(void)
   TEST_ASSERT_EQUAL_UINT8(0, r2s_connected());
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
 
-    /* Silence again, so the announce repeats every second. */
+  /* Silence again, so the announce repeats every second. */
   fake_port_advance(999);
   r2s_spin_some();
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
   fake_port_advance(1);
   r2s_spin_some();
   len = hello_payload(expected, 1u, 1);
-    /* The READY reset the counters, so the re-announce answers from 0. */
+  /* The READY reset the counters, so the re-announce answers from 0. */
   assert_tx(3, 0, 0, expected, len);
 }
 
@@ -411,22 +411,22 @@ void test_session_hello_carries_no_token_until_ready_assigns_one(void)
   TEST_ASSERT_EQUAL_HEX32(0u, r2s_session_token());
   len = hello_payload(expected, 0u, 1);
   assert_tx(0, 0, 0, expected, len);
-    /* A zero token is refused: the link stays down and the HELLO keeps
-     * carrying no token. */
+  /* A zero token is refused: the link stays down and the HELLO keeps
+   * carrying no token. */
   feed_host(0, 0, zero_ready, sizeof zero_ready);
   TEST_ASSERT_EQUAL_UINT8(0, r2s_connected());
   TEST_ASSERT_EQUAL_HEX32(0u, r2s_session_token());
   feed_host(0, 1, hello_req, sizeof hello_req);
   assert_tx(1, 0, 1, expected, len);
-    /* The assigned token is stored in RAM and echoed from then on, across a
-     * re-announce that is not a boot. */
+  /* The assigned token is stored in RAM and echoed from then on, across a
+   * re-announce that is not a boot. */
   feed_host(0, 2, ready, sizeof ready);
   TEST_ASSERT_EQUAL_UINT8(1, r2s_connected());
   TEST_ASSERT_EQUAL_HEX32(0xA5A5A5A5u, r2s_session_token());
   len = hello_payload(expected, 0xA5A5A5A5u, 1);
   feed_host(0, 3, hello_req, sizeof hello_req);
   assert_tx(2, 0, 0, expected, len);
-    /* A boot clears the RAM again: the next HELLO carries no token. */
+  /* A boot clears the RAM again: the next HELLO carries no token. */
   r2s_init();
   len = hello_payload(expected, 0u, 1);
   assert_tx(3, 0, 0, expected, len);
@@ -447,7 +447,7 @@ void test_session_announcing_answers_other_frames_with_a_rate_limited_hello(void
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   assert_tx(1, 0, 1, expected, len);
 
-    /* Three more at once: the 100 ms rate limit holds the reply. */
+  /* Three more at once: the 100 ms rate limit holds the reply. */
   feed_host(16, 1, user, sizeof user);
   feed_host(1, 0, ping, sizeof ping);
   feed_host(4, 0, NULL, 0);
@@ -469,8 +469,8 @@ void test_session_later_channels_answer_hello_while_announcing(void)
   configure(one_topic, 1);
   feed_host(2, 0, log_line, sizeof log_line);
 
-    /* The boot HELLO and the rate-limited answer; the frame is accepted, so
-     * no refusal is counted. */
+  /* The boot HELLO and the rate-limited answer; the frame is accepted, so
+   * no refusal is counted. */
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   TEST_ASSERT_EQUAL_UINT16(0, r2s_framer_counters()->dropped_frames);
 }
@@ -481,7 +481,7 @@ void test_session_a_reserved_channel_is_ignored_without_a_reply_or_a_count(void)
   const r2s_framer_counters_t *count;
 
   configure(one_topic, 1);
-    /* The shape of spec/vectors/frames/reserved_channel.yaml. */
+  /* The shape of spec/vectors/frames/reserved_channel.yaml. */
   feed_host(9, 0, NULL, 0);
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   count = r2s_framer_counters();
@@ -521,7 +521,7 @@ void test_session_malformed_control_frames_are_refused(void)
   const uint8_t status_unknown[] = {0x05u, 0x12u, 0x00u};
   const uint8_t topic_req_short[] = {0x03u};
   const uint8_t status_short[] = {0x05u, 0x10u};
-    /* code 2, the unknown 0x12 id, one occurrence, no field. */
+  /* code 2, the unknown 0x12 id, one occurrence, no field. */
   const uint8_t report[] = {0x02u, 0x12u, 0x01u, 0x00u, 0xFFu};
   static uint8_t expected[64];
   uint16_t expected_len = r2s_test_frame(expected, 5u, 0, report, sizeof report);
@@ -542,7 +542,7 @@ void test_session_malformed_control_frames_are_refused(void)
   feed_host(0, 9, status_short, sizeof status_short);
 
   TEST_ASSERT_EQUAL_UINT8(0, r2s_connected());
-    /* The boot HELLO plus the error report the unknown status id sends. */
+  /* The boot HELLO plus the error report the unknown status id sends. */
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   encoded = fake_port_tx_frame(1, &encoded_len);
   TEST_ASSERT_NOT_NULL(encoded);
@@ -582,8 +582,8 @@ void test_session_sequence_numbers_increment_and_restart_after_each_handshake(vo
   r2s_spin_some();
   assert_tx(4, 4, 1, heartbeat, sizeof heartbeat);
 
-    /* The first READY already reset the counters, so the re-announce answers
-     * from 0; the second READY resets them again. */
+  /* The first READY already reset the counters, so the re-announce answers
+   * from 0; the second READY resets them again. */
   fake_port_advance(2000);
   r2s_spin_some();
   TEST_ASSERT_EQUAL_UINT8(0, r2s_connected());
@@ -625,8 +625,8 @@ void test_session_user_frames_with_a_sequence_gap_do_not_disturb_the_link(void)
   feed_host(0, 2, ready, sizeof ready);
   TEST_ASSERT_EQUAL_UINT8(1, r2s_connected());
 
-    /* The gap is accepted, not dropped: gap counters have no reporting
-     * channel in this spec version, so none is kept. */
+  /* The gap is accepted, not dropped: gap counters have no reporting
+   * channel in this spec version, so none is kept. */
   feed_host(16, 0, user, sizeof user);
   feed_host(16, 1, user, sizeof user);
   feed_host(16, 5, user, sizeof user);
@@ -655,7 +655,7 @@ void test_session_the_heartbeat_carries_every_counter(void)
   feed_host(0, 1, ready, sizeof ready);
   fake_port_advance(500);
   r2s_spin_some();
-    /* Two frames accepted, one dropped for its CRC and counted twice. */
+  /* Two frames accepted, one dropped for its CRC and counted twice. */
   assert_tx(2, 4, 0, heartbeat, sizeof heartbeat);
 }
 
@@ -688,7 +688,7 @@ void test_session_a_spin_answers_every_queued_frame_and_ignores_user_topics(void
   feed_host(0, 3, ready, sizeof ready);
   TEST_ASSERT_EQUAL_UINT8(1, r2s_connected());
 
-    /* A user topic has no consumer yet; it is accepted and ignored. */
+  /* A user topic has no consumer yet; it is accepted and ignored. */
   feed_host(16, 0, user, sizeof user);
   TEST_ASSERT_EQUAL_UINT8(1, r2s_connected());
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
@@ -711,7 +711,7 @@ void test_session_an_unannounceable_configuration_is_refused(void)
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_session_configure("node", NULL, 1));
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_session_configure(far_name, one_topic, 1));
 
-    /* The refusals changed nothing: a valid table still configures. */
+  /* The refusals changed nothing: a valid table still configures. */
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_session_configure("node", one_topic, 1));
 }
 
@@ -757,8 +757,8 @@ void test_session_a_refused_configuration_changes_nothing(void)
   configure(one_topic, 1u);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
     r2s_session_configure("other", big, R2S_SESSION_MAX_TOPICS + 1u));
-    /* The next HELLO still carries the configured name and one topic, and
-     * index 0 still resolves the configured entry. */
+  /* The next HELLO still carries the configured name and one topic, and
+   * index 0 still resolves the configured entry. */
   len = hello_payload(expected, 0u, 1);
   feed_host(0, 0, hello_req, sizeof hello_req);
   assert_tx(1, 0, 1, expected, len);
@@ -946,7 +946,7 @@ void test_session_a_spin_serves_at_most_eight_frames(void)
  * idle, and the cancel of an accepted goal is rejected while executing. */
 void test_session_actions_without_layer_refuse_goal_and_cancel(void)
 {
-    /* GOAL rel 0, goal 0, action 0, order 5. CANCEL rel 1, goal 0. */
+  /* GOAL rel 0, goal 0, action 0, order 5. CANCEL rel 1, goal 0. */
   const uint8_t goal[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x05u, 0x00u, 0x00u, 0x00u};
   const uint8_t cancel[] = {0x06u, 0x01u, 0x00u};
   const uint8_t ack_goal[] = {0x08u, 0x00u};

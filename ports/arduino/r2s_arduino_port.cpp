@@ -69,8 +69,8 @@ extern "C" void r2s_test_set_tx_cap(uint16_t cap)
 void r2s_port_write(const uint8_t *buf, uint16_t len)
 {
 #ifdef R2S_TEST_TX_CAP
-    /* Spend the budget the last tx_free report promised; the floor keeps
-     * a short write from wrapping the count. */
+  /* Spend the budget the last tx_free report promised; the floor keeps
+   * a short write from wrapping the count. */
   if (s_tx_left >= len) {
     s_tx_left = (uint16_t)(s_tx_left - len);
   } else {
@@ -90,8 +90,8 @@ uint16_t r2s_port_tx_free(void)
   if (s_tx_cap == 0xFFFFu) {
     return 0xFFFFu;
   }
-    /* The budget refills when the tick moves, so one tick's flood cannot
-     * borrow the next tick's bytes. */
+  /* The budget refills when the tick moves, so one tick's flood cannot
+   * borrow the next tick's bytes. */
   now = r2s_port_tick();
   if (now != s_tx_tick) {
     s_tx_tick = now;

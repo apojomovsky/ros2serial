@@ -111,9 +111,9 @@ uint16_t fake_port_tx_frame_count(void)
     if (port.tx[i] != 0x00) {
       continue;
     }
-        /* A unit with no encoded bytes is the empty frame two consecutive
-         * delimiters make, which a receiver ignores without counting it
-         * (FRM-14). */
+    /* A unit with no encoded bytes is the empty frame two consecutive
+     * delimiters make, which a receiver ignores without counting it
+     * (FRM-14). */
     if (i > start) {
       count++;
     }
@@ -203,7 +203,7 @@ void r2s_port_write(const uint8_t *buf, uint16_t len)
   if (len > port.tx_write_max) {
     port.tx_write_max = len;
   }
-    /* Bytes past tx_free are still captured, so a failing test shows them. */
+  /* Bytes past tx_free are still captured, so a failing test shows them. */
   if (port.tx_free != TX_UNLIMITED) {
     if (len > port.tx_free) {
       port.tx_overruns++;

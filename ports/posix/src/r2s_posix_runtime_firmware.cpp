@@ -80,8 +80,8 @@ void on_cmd_vel(const geometry_msgs::msg::Twist & msg)
 {
   s_cmd_vel_count++;
   fprintf(stderr, "r2s_posix: cmd_vel n=%lu\n", (unsigned long)s_cmd_vel_count);
-    /* Best effort echo for scenario 3: five messages on an idle link never
-     * fill the port, so the return carries no signal the test would use. */
+  /* Best effort echo for scenario 3: five messages on an idle link never
+   * fill the port, so the return carries no signal the test would use. */
   if (s_echo != NULL) {
     (void)s_echo->publish(msg);
   }
@@ -324,8 +324,8 @@ int main(int argc, char **argv)
     fprintf(stderr, "r2s_posix: cannot open '%s': %s\n", opts.port, strerror(errno));
     return 1;
   }
-    /* Function-local objects, so the command line is parsed before anything
-     * registers: a dropped topic is never constructed. */
+  /* Function-local objects, so the command line is parsed before anything
+   * registers: a dropped topic is never constructed. */
   static r2s::Node node(opts.node);
   r2s::Publisher<std_msgs::msg::Float32> *battery_pub = NULL;
   r2s::Publisher<std_msgs::msg::String> *log_pub = NULL;
@@ -352,15 +352,15 @@ int main(int argc, char **argv)
   if (opts.joints != NULL) {
     static r2s::Subscription<sensor_msgs::msg::JointState> joints(node, opts.joints, on_joints);
   }
-    /* The first spin binds the table the objects registered: a name the
-     * announce cannot hold refuses here, before the ready line, instead of
-     * failing the handshake with no detail. */
+  /* The first spin binds the table the objects registered: a name the
+   * announce cannot hold refuses here, before the ready line, instead of
+   * failing the handshake with no detail. */
   node.spin_some();
   if (node.registration_error() != 0) {
     fprintf(stderr, "r2s_posix: cannot configure node '%s'\n", opts.node);
     return 2;
   }
-    /* The parameter table the bridge walks after the topics. */
+  /* The parameter table the bridge walks after the topics. */
   if (r2s_posix_params_init() != 0) {
     fprintf(stderr, "r2s_posix: cannot configure parameters\n");
     return 2;
@@ -375,8 +375,8 @@ int main(int argc, char **argv)
     node.spin_some();
     now = node.now();
     if (node.connected() == 0) {
-            /* Offline there are no samples, so the clock resyncs instead of
-             * queueing a burst for the reconnect. */
+      /* Offline there are no samples, so the clock resyncs instead of
+       * queueing a burst for the reconnect. */
       last_pub = now;
       last_time = now;
       if (cap_armed != 0u) {
@@ -387,31 +387,31 @@ int main(int argc, char **argv)
       continue;
     }
     if (opts.tx_cap != 0xFFFFu && cap_armed == 0u) {
-            /* The cap shapes steady-state traffic only: the handshake above
-             * ran uncapped, so its longer frames always fit. */
+      /* The cap shapes steady-state traffic only: the handshake above
+       * ran uncapped, so its longer frames always fit. */
       r2s_posix_set_tx_cap(opts.tx_cap);
       cap_armed = 1u;
     }
-        /* Applied SETs print here, so the suite reads the live values. */
+    /* Applied SETs print here, so the suite reads the live values. */
     r2s_posix_params_report();
     if (opts.log_lines != 0u && (uint32_t)(now - last_log) >= LOG_PERIOD_MS) {
       emit_log_lines();
       last_log = now;
     }
     if (opts.log_text != NULL && log_booted == 0u) {
-            /* A boot line that fails to publish is retried until it sends.
-             * It carries the assigned session token, so the host sees what
-             * the firmware stored. */
+      /* A boot line that fails to publish is retried until it sends.
+       * It carries the assigned session token, so the host sees what
+       * the firmware stored. */
       if (publish_log_text(log_pub, r2s_session_token()) != 0) {
         log_booted = 1u;
       }
     }
     if (opts.pub != NULL) {
       if (opts.flood != 0u) {
-                /* Saturate the link: publish until the port refuses, one
-                 * sample per attempt so the shed samples show as gaps in
-                 * the received values. Bounded per pass, so a build that
-                 * never refuses still returns to its tick. */
+        /* Saturate the link: publish until the port refuses, one
+         * sample per attempt so the shed samples show as gaps in
+         * the received values. Bounded per pass, so a build that
+         * never refuses still returns to its tick. */
         uint16_t n;
 
         for (n = 0u; n < FLOOD_MAX_PER_PASS; n++) {
@@ -435,8 +435,8 @@ int main(int argc, char **argv)
           last_flood = now;
         }
       } else {
-                /* Every missed tick is still owed: one frame per missed interval
-                 * keeps the count whole when the host steals the firmware tick. */
+        /* Every missed tick is still owed: one frame per missed interval
+         * keeps the count whole when the host steals the firmware tick. */
         while ((uint32_t)(now - last_pub) >= interval) {
           std_msgs::msg::Float32 msg;
 
@@ -455,8 +455,8 @@ int main(int argc, char **argv)
       sleep_1ms();
     }
     if (opts.time_now != NULL && r2s_time_synced() != 0u) {
-            /* One stamp per interval, no catch-up: a stalled link skips
-             * samples the host would read as the past. */
+      /* One stamp per interval, no catch-up: a stalled link skips
+       * samples the host would read as the past. */
       if ((uint32_t)(now - last_time) >= interval) {
         builtin_interfaces::msg::Time stamp;
         r2s_time_t anchored = r2s_now();
