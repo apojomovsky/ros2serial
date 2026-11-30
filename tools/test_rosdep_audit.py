@@ -45,8 +45,45 @@ BRIDGE_PKG = """<?xml version="1.0"?>
   <license>MIT</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <depend>rclcpp</depend>
+  <depend>r2s_core</depend>
   <exec_depend>launch_ros</exec_depend>
   <test_depend>yaml-cpp</test_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>
+"""
+
+CORE_PKG = """<?xml version="1.0"?>
+<package format="3">
+  <name>r2s_core</name>
+  <version>0.2.0</version>
+  <description>probe</description>
+  <maintainer email="t@example.com">t</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>
+"""
+
+CPP_PKG = """<?xml version="1.0"?>
+<package format="3">
+  <name>r2s_cpp</name>
+  <version>0.2.0</version>
+  <description>probe</description>
+  <maintainer email="t@example.com">t</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>
+"""
+
+ARDUINO_PKG = """<?xml version="1.0"?>
+<package format="3">
+  <name>r2s_arduino</name>
+  <version>0.2.0</version>
+  <description>probe</description>
+  <maintainer email="t@example.com">t</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
   <export><build_type>ament_cmake</build_type></export>
 </package>
 """
@@ -59,6 +96,12 @@ ROS_LYRICAL_IMAGE=ros:lyrical-ros-base-resolute@sha256:{DIGEST}
 
 
 def probe_tree(tmp_path: Path) -> Path:
+    (tmp_path / 'core').mkdir()
+    (tmp_path / 'core' / 'package.xml').write_text(CORE_PKG)
+    (tmp_path / 'cpp').mkdir()
+    (tmp_path / 'cpp' / 'package.xml').write_text(CPP_PKG)
+    (tmp_path / 'ports' / 'arduino').mkdir(parents=True)
+    (tmp_path / 'ports' / 'arduino' / 'package.xml').write_text(ARDUINO_PKG)
     (tmp_path / 'gen').mkdir()
     (tmp_path / 'gen' / 'package.xml').write_text(GEN_PKG)
     (tmp_path / 'rosidl' / 'r2s_rosidl').mkdir(parents=True)
@@ -82,8 +125,12 @@ def test_lists_every_declared_dependency_with_its_kind(tmp_path):
     assert ('r2s_gen', 'python3-pytest', 'test_depend') in listed
     assert ('r2s_rosidl', 'r2s_gen', 'buildtool_depend') in listed
     assert ('r2s_bridge', 'rclcpp', 'depend') in listed
+    assert ('r2s_bridge', 'r2s_core', 'depend') in listed
     assert ('r2s_bridge', 'launch_ros', 'exec_depend') in listed
     assert ('r2s_bridge', 'yaml-cpp', 'test_depend') in listed
+    assert ('r2s_core', 'ament_cmake', 'buildtool_depend') in listed
+    assert ('r2s_cpp', 'ament_cmake', 'buildtool_depend') in listed
+    assert ('r2s_arduino', 'ament_cmake', 'buildtool_depend') in listed
     assert gaps == []
 
 
@@ -110,7 +157,7 @@ def test_in_repo_sibling_needs_no_rosdep_key(tmp_path):
     root = probe_tree(tmp_path)
 
     def resolve(dep: str, distro: str, os_version: str) -> str | None:
-        if dep == 'r2s_gen':
+        if dep in ('r2s_gen', 'r2s_core'):
             raise AssertionError('in-repo sibling must not reach rosdep')
         return f'apt:ros-{distro}-{dep}'
 
@@ -118,6 +165,8 @@ def test_in_repo_sibling_needs_no_rosdep_key(tmp_path):
     assert gaps == []
     sibling = next(row for row in rows if row.dep == 'r2s_gen')
     assert sibling.resolved['jazzy'] == 'in-repo'
+    core = next(row for row in rows if row.dep == 'r2s_core')
+    assert core.resolved['jazzy'] == 'in-repo'
 
 
 def test_distros_come_from_the_pinned_images(tmp_path):

@@ -22,12 +22,26 @@ _spec.loader.exec_module(set_version_module)
 
 def tree(tmp_path: Path) -> Path:
     root = tmp_path / 'repo'
+    (root / 'core').mkdir(parents=True)
+    (root / 'cpp').mkdir(parents=True)
+    (root / 'ports' / 'arduino').mkdir(parents=True)
     (root / 'gen' / 'r2s_gen').mkdir(parents=True)
     (root / 'bridge' / 'r2s_bridge').mkdir(parents=True)
     (root / 'bridge' / 'r2s_bridge_tests').mkdir(parents=True)
     (root / 'VERSION').write_text('0.1.0\n')
     (root / 'gen' / 'r2s_gen' / 'version.py').write_text(
         "__version__ = '0.1.0'\nPROTOCOL_VERSION = 1\n"
+    )
+    (root / 'core' / 'package.xml').write_text(
+        '<package format="3">\n  <name>r2s_core</name>\n  <version>0.1.0</version>\n</package>\n'
+    )
+    (root / 'cpp' / 'package.xml').write_text(
+        '<package format="3">\n  <name>r2s_cpp</name>\n  <version>0.1.0</version>\n</package>\n'
+    )
+    arduino_manifest = root / 'ports' / 'arduino' / 'package.xml'
+    arduino_manifest.write_text(
+        '<package format="3">\n  <name>r2s_arduino</name>\n'
+        '  <version>0.1.0</version>\n</package>\n'
     )
     (root / 'gen' / 'package.xml').write_text(
         '<package format="3">\n  <name>r2s_gen</name>\n  <version>0.1.0</version>\n</package>\n'
@@ -58,6 +72,10 @@ def test_every_carrier_gets_the_version(tmp_path):
     assert result.returncode == 0, result.stderr
     assert (root / 'VERSION').read_text() == '0.2.0\n'
     assert "__version__ = '0.2.0'" in (root / 'gen' / 'r2s_gen' / 'version.py').read_text()
+    assert '<version>0.2.0</version>' in (root / 'core' / 'package.xml').read_text()
+    assert '<version>0.2.0</version>' in (root / 'cpp' / 'package.xml').read_text()
+    arduino_manifest = root / 'ports' / 'arduino' / 'package.xml'
+    assert '<version>0.2.0</version>' in arduino_manifest.read_text()
     assert '<version>0.2.0</version>' in (root / 'gen' / 'package.xml').read_text()
     assert (
         '<version>0.2.0</version>' in (root / 'rosidl' / 'r2s_rosidl' / 'package.xml').read_text()

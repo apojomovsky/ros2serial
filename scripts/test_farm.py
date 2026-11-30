@@ -50,8 +50,23 @@ def test_the_farm_job_builds_tests_and_smokes_the_released_packages():
     assert 'colcon' in text and 'build' in text, 'farm must colcon build'
     assert 'colcon' in text and 'test' in text, 'farm must colcon test'
     assert 'r2s-gen' in text or 'r2s_gen' in text, 'farm must smoke the installed generator'
-    for package in ('r2s_gen', 'r2s_bridge', 'r2s_rosidl'):
+    for package in ('r2s_core', 'r2s_cpp', 'r2s_arduino', 'r2s_gen', 'r2s_bridge', 'r2s_rosidl'):
         assert package in text, f'farm covers {package}'
+
+
+def test_the_farm_job_installs_dependencies_from_every_source_root():
+    text = WORKFLOW.read_text(encoding='utf-8')
+    line = next(line for line in text.splitlines() if 'rosdep install' in line)
+    for root in ('gen', 'rosidl', 'bridge', 'core', 'cpp', 'ports/arduino'):
+        assert root in line, f'farm rosdep must see the {root} packages: {line}'
+
+
+def test_the_farm_smokes_the_installed_arduino_library():
+    text = script_text()
+    assert 'r2s-arduino' in text and 'library' in text, (
+        'farm must stage a library from the installed r2s_gen, proving the '
+        'firmware shares resolve outside the checkout'
+    )
 
 
 def test_the_farm_job_refreshes_apt_lists_before_rosdep():
@@ -84,11 +99,14 @@ def test_the_generator_test_tooling_resolves_through_rosdep():
 def test_the_farm_script_discovers_rosidl_beside_gen_not_inside_it():
     text = script_text()
     assert 'gen/r2s_rosidl' not in text
-    assert '--base-paths gen rosidl bridge' in text
+    assert '--base-paths core cpp ports/arduino gen rosidl bridge' in text
 
 
 def test_every_released_package_carries_the_farm_metadata():
     for manifest in (
+        ROOT / 'core' / 'package.xml',
+        ROOT / 'cpp' / 'package.xml',
+        ROOT / 'ports' / 'arduino' / 'package.xml',
         ROOT / 'gen' / 'package.xml',
         ROOT / 'rosidl' / 'r2s_rosidl' / 'package.xml',
         ROOT / 'bridge' / 'r2s_bridge' / 'package.xml',

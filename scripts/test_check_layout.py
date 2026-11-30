@@ -285,3 +285,41 @@ def test_stm32_still_needs_a_build_script_and_an_implementation(tmp_path):
         'ports/stm32 has no build script (build.sh or run.sh)',
         'ports/stm32 has no implementation (a source naming r2s_port_read and r2s_port_tick)',
     ]
+
+
+def test_bridge_cmake_must_not_compile_the_core_checkout(tmp_path):
+    make_skeleton(tmp_path)
+    cmake = tmp_path / 'bridge/r2s_bridge/CMakeLists.txt'
+    cmake.parent.mkdir(parents=True, exist_ok=True)
+    cmake.write_text('  ${CMAKE_CURRENT_SOURCE_DIR}/../../core/src/crc.c\n')
+    assert check_layout.check(tmp_path) == [
+        'bridge/r2s_bridge/CMakeLists.txt names the checkout; '
+        'link the installed r2s_core package instead'
+    ]
+
+
+def test_bridge_cmake_may_guard_test_data_outside_its_directory(tmp_path):
+    make_skeleton(tmp_path)
+    cmake = tmp_path / 'bridge/r2s_bridge/CMakeLists.txt'
+    cmake.parent.mkdir(parents=True, exist_ok=True)
+    cmake.write_text(
+        'find_package(r2s_core REQUIRED)\n'
+        'set(R2S_VECTORS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../spec/vectors")\n'
+    )
+    assert check_layout.check(tmp_path) == []
+
+
+def test_bridge_cmake_comments_do_not_trip_the_rule(tmp_path):
+    make_skeleton(tmp_path)
+    cmake = tmp_path / 'bridge/r2s_bridge/CMakeLists.txt'
+    cmake.parent.mkdir(parents=True, exist_ok=True)
+    cmake.write_text('# no longer compiles ../../core; find_package(r2s_core) instead\n')
+    assert check_layout.check(tmp_path) == []
+
+
+def test_gen_setup_must_not_stage_files_from_outside_gen(tmp_path):
+    make_skeleton(tmp_path)
+    setup = tmp_path / 'gen/setup.py'
+    setup.parent.mkdir(parents=True, exist_ok=True)
+    setup.write_text("CPP_TREE = HERE.parent / 'cpp'\n")
+    assert check_layout.check(tmp_path) == ['gen/setup.py stages files from outside its directory']
