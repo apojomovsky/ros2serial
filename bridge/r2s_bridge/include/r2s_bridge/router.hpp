@@ -169,6 +169,19 @@ public:
    */
   void set_kick(std::function<void()> kick);
 
+  /// The next time timed work is due.
+  /**
+   * The earliest of the session's deadline, the pacer's next permit, the
+   * service and action call timeouts, and the route, service and action
+   * repairs. A call awaiting its ROS answer re-polls on a short quantum,
+   * since no event announces the answer. EAGAIN-blocked bytes set none:
+   * they ride the next receive, transmit or ceiling pass. Absolute, in the
+   * steady clock's domain.
+   *
+   * \return The earliest due time, or empty when nothing is due.
+   */
+  std::optional<std::chrono::nanoseconds> next_deadline() const;
+
 
   /// One announced topic's H8 values.
   /**

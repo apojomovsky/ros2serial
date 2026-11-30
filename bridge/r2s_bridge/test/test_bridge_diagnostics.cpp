@@ -242,8 +242,9 @@ TEST_F(BridgeDiagnostics, NextDeadlineIsTheEarliestWork)
     options.parameter_overrides(
     {rclcpp::Parameter("port", pty.path()), rclcpp::Parameter("boot_wait_ms", 60000)});
     auto bridge = std::make_shared<r2s_bridge::Bridge>(options);
-    const auto clock_now = [&bridge]() {
-      return std::chrono::nanoseconds(bridge->get_clock()->now().nanoseconds());
+    // The router runs on the steady clock, so the test reads the same one.
+    const auto clock_now = []() {
+      return std::chrono::steady_clock::now().time_since_epoch();
     };
     const auto deadline = bridge->next_deadline();
     ASSERT_TRUE(deadline.has_value());

@@ -4,12 +4,13 @@
 // The host bridge node, one instance per serial port. Parameters are declared
 // on construction so `ros2 param` can list and set them before a link exists;
 // a Router owned here moves the traffic, woken by the port's readiness and
-// polled on a wall timer for the pacer and the heartbeats.
+// timed on a one-shot timer armed for the next real deadline.
 #ifndef R2S_BRIDGE__BRIDGE_HPP_
 #define R2S_BRIDGE__BRIDGE_HPP_
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include <rclcpp/rclcpp.hpp>
@@ -27,12 +28,14 @@ namespace r2s_bridge
 /// The host bridge node, one instance per serial port.
 /**
  * Parameters are declared on construction so `ros2 param` can list and set
- * them before a link exists; a Router owned here moves the traffic, polled
- * on a short wall timer.
+ * them before a link exists; a Router owned here moves the traffic, timed
+ * work running on a one-shot timer armed for the next real deadline.
  */
 class Bridge : public rclcpp::Node
 {
 public:
+  /// The safety ceiling: the timer never sleeps longer than this.
+  static constexpr std::chrono::seconds kTimerCeiling{1};
   /// Starts the node and declares its parameters.
   /**
    * \param[in] options the node options.
@@ -59,6 +62,27 @@ public:
    */
   const std::shared_ptr<LinkWaitable> & link_waitable() const;
 
+  /// The next time timed work is due.
+  /**
+   * The earliest of the router's deadline and the /diagnostics period.
+   * The timer arms for this, capped by the ceiling above.
+   *
+   * \return The earliest due time, or empty when nothing is due.
+   */
+  std::optional<std::chrono::nanoseconds> next_deadline() const;
+
+  /// Maps a deadline to the one-shot delay, capped by the ceiling.
+  /**
+   * Overdue deadlines fire at once, with a positive floor so the rcl
+   * timer always has a nonzero period.
+   *
+   * \param[in] now the time to measure from.
+   * \param[in] deadline the earliest due work.
+   * \return The delay to arm, between the floor and the ceiling.
+   */
+  static std::chrono::nanoseconds clamp_delay(
+    std::chrono::nanoseconds now, std::chrono::nanoseconds deadline);
+
 protected:
   /// Publishes one /diagnostics message.
   /**
@@ -69,6 +93,9 @@ protected:
   virtual void publish_diagnostics(const diagnostic_msgs::msg::DiagnosticArray & message);
 
 private:
+  /// Arms the one-shot timer for the next deadline, capped by the ceiling.
+  void arm_timer();
+
   /// Tracks the port the session opened, for the waitable.
   /**
    * The session publishes the descriptor on every open and -1 on every

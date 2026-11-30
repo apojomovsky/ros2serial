@@ -76,6 +76,11 @@ constexpr std::size_t kMaxQueuedRosCalls = 3;
 // One wire status the router answers an MCU call with when it cannot serve
 // it ([SVR-6]).
 constexpr std::uint8_t kSvcStatusOk = 0u;
+
+// How often a transmit re-polls an MCU call awaiting its ROS answer: no
+// event announces the answer, so the future is polled on this cadence
+// instead of the ceiling, but only while such a call is in flight.
+constexpr std::int64_t kRosAnswerPollMs = 5;
 constexpr std::uint8_t kSvcStatusBadPayload = 2u;
 constexpr std::uint8_t kSvcStatusBusy = 3u;
 
@@ -885,6 +890,94 @@ struct Router::Impl
     }
     scheduler_.add_topic(pacing_for(info));
     routes[info.topic_id] = std::move(*route);
+  }
+
+    // Every deadline the polls watch, so the bridge arms one timer for the
+    // earliest instead of sampling on a period: the session's deadline, the
+    // pacer's next permit, the service and action call timeouts, and the
+    // route, service and action repairs. A call awaiting its ROS answer
+    // re-polls on the answer quantum, since no event announces it.
+    // EAGAIN-blocked bytes set none: the router holds the pacer while the
+    // session reports blocked, and the next receive, transmit or ceiling
+    // pass moves them.
+  std::optional<std::chrono::nanoseconds> next_deadline() const
+  {
+    std::optional<std::chrono::nanoseconds> out = session_.next_deadline();
+    if (session_.state() != SessionState::kConnected) {
+      return out;
+    }
+    const auto sooner = [&out](std::chrono::nanoseconds at) {
+      if (!out.has_value() || at < *out) {
+        out = at;
+      }
+    };
+    const std::chrono::nanoseconds now = clock.now();
+    if (!session_.send_blocked()) {
+      if (const auto pacer = scheduler_.next_deadline(now)) {
+        sooner(*pacer);
+      }
+    }
+    const auto at_ms = [](std::int64_t v) {
+      return std::chrono::nanoseconds(v * 1000000LL);
+    };
+    bool ros_waiting = false;
+    for (const auto & entry : service_routes_) {
+      const ServiceRoute & route = *entry.second;
+      for (const auto & inflight : route.ros_inflight) {
+        sooner(at_ms(inflight.second.sent_ms + kServiceCallTimeoutMs));
+      }
+      for (const auto & inflight : route.mcu_inflight) {
+        sooner(at_ms(inflight.second.sent_ms + kServiceCallTimeoutMs));
+      }
+      ros_waiting = ros_waiting || !route.mcu_inflight.empty();
+    }
+    if (ros_waiting) {
+      sooner(now + std::chrono::milliseconds(kRosAnswerPollMs));
+    }
+    for (const auto & entry : action_routes_) {
+      const ActionRoute & route = *entry.second;
+      if (route.pending) {
+        sooner(at_ms(route.pending->sent_ms + kActionCallTimeoutMs));
+      }
+      if (route.pending_cancel) {
+        sooner(at_ms(route.pending_cancel->sent_ms + kActionCallTimeoutMs));
+      }
+      if (route.active) {
+        if (route.active->status_dirty) {
+          sooner(now);
+        } else if (route.active->terminal < 0) {
+          sooner(at_ms(route.active->last_status_ms + kActionStatusPeriodMs));
+        }
+      }
+    }
+    const auto repair_due = [&sooner, now](const RepairState & state) {
+      if (state.attempts >= kMaxRepairAttempts) {
+        return;
+      }
+      if (state.attempts == 0) {
+        sooner(now);
+      } else {
+        sooner(state.last_attempt + std::chrono::milliseconds(kRepairSpacingMs));
+      }
+    };
+    for (const TopicInfo & info : session_.topics()) {
+      if (info.status == kTopicStatusOk && routes.count(info.topic_id) == 0u) {
+        repair_due(repairs_[info.topic_id]);
+      }
+    }
+    for (const ServiceInfo & info : session_.services()) {
+      if (info.status == kServiceStatusOk && service_routes_.count(info.index) == 0u) {
+        const auto found = service_repairs_.find(info.index);
+        repair_due(found == service_repairs_.end() ? RepairState{} : found->second);
+      }
+    }
+    for (const ActionInfo & info : session_.actions()) {
+      if (info.status == kActionStatusOk && action_routes_.count(info.index) == 0u) {
+        const auto found = action_repairs_.find(info.index);
+        repair_due(found == action_repairs_.end() ? RepairState{} : found->second);
+      }
+    }
+    return out;
   }
 
     // Retries routes missing despite an ok verdict: one transient creation
@@ -2647,6 +2740,12 @@ void Router::set_kick(std::function<void()> kick)
 {
   std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   impl_->kick_ = std::move(kick);
+}
+
+std::optional<std::chrono::nanoseconds> Router::next_deadline() const
+{
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
+  return impl_->next_deadline();
 }
 
 bool Router::receive()

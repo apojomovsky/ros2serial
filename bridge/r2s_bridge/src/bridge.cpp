@@ -3,9 +3,10 @@
 
 // The host bridge node: parameters in, a Router out, woken by the port's
 // readiness for the receive path and by ROS arrivals for the transmit path,
-// and polled on a timer for everything else.
+// and timed on a one-shot timer for everything else.
 #include "r2s_bridge/bridge.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <stdexcept>
 #include <string>
@@ -22,15 +23,12 @@ namespace r2s_bridge
 namespace
 {
 
-// The receive and transmit paths no longer wait for this period: a byte
-// wakes the executor through the link waitable and a ROS arrival through
-// the kick waitable, so the timer only paces, beats, reconnects and
-// reports, and backs up both halves. Each of those is due on a deadline of
-// its own, so
-// a period far under the shortest of them (the 500 ms heartbeat) keeps them
-// accurate while the node sleeps instead of running a pass 1000 times a
-// second.
-constexpr std::chrono::milliseconds kPollPeriod{20};
+// Timed work runs on a one-shot timer armed for the next real deadline:
+// the session's reconnect, boot, handshake, heartbeat, retry, ping and
+// correction deadlines, the router's pacer, repairs and call timeouts, and
+// the diagnostics period below. Anything that creates work re-arms it at
+// once, so an idle link sleeps instead of sampling on a period.
+constexpr std::chrono::microseconds kTimerFloor{1};
 // Diagnostics ride the poll timer instead of their own: the snapshot must
 // read on the thread that polls the router, whose session keeps no lock.
 // The deadline is wall-clock, so the period does not drift when polling slows.
@@ -167,7 +165,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   link_group_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
   get_node_waitables_interface()->add_waitable(link_, link_group_);
   link_->watch(link_fd_);
-  timer_ = create_wall_timer(kPollPeriod, [this]() {poll();});
+  arm_timer();
 }
 
 void Bridge::on_port(int fd)
@@ -176,16 +174,59 @@ void Bridge::on_port(int fd)
   if (link_) {
     link_->watch(fd);
   }
+  arm_timer();
 }
 
 void Bridge::on_readable()
 {
   router_->receive();
+  arm_timer();
 }
 
 void Bridge::on_ros_work()
 {
   router_->transmit();
+  arm_timer();
+}
+
+void Bridge::arm_timer()
+{
+    // Every arm replaces the timer: the node holds timers weakly, so the
+    // replaced one is released here. All arms run on the executor's thread,
+    // where the executor itself keeps the firing timer alive.
+  if (!router_) {
+        // The session opens the port while the router is still being built,
+        // so this runs before the member holds it: the arm at the end of
+        // construction covers that open.
+    return;
+  }
+  const auto next = next_deadline();
+  const std::chrono::nanoseconds now = clock_.now();
+  const std::chrono::nanoseconds delay =
+    clamp_delay(now, next.value_or(now + kTimerCeiling));
+  if (timer_) {
+    timer_->cancel();
+  }
+  timer_ = create_wall_timer(delay, [this]() {poll();});
+}
+
+std::optional<std::chrono::nanoseconds> Bridge::next_deadline() const
+{
+  std::optional<std::chrono::nanoseconds> out = router_->next_deadline();
+  const std::chrono::nanoseconds diagnostics_due = last_diagnostics_ + kDiagnosticsPeriod;
+  if (!out.has_value() || diagnostics_due < *out) {
+    out = diagnostics_due;
+  }
+  return out;
+}
+
+std::chrono::nanoseconds Bridge::clamp_delay(
+  std::chrono::nanoseconds now, std::chrono::nanoseconds deadline)
+{
+  if (deadline <= now) {
+    return kTimerFloor;
+  }
+  return std::min(deadline - now, std::chrono::nanoseconds(kTimerCeiling));
 }
 
 const std::shared_ptr<LinkWaitable> & Bridge::link_waitable() const
@@ -210,6 +251,7 @@ void Bridge::poll()
       RCLCPP_WARN(get_logger(), "topic '/diagnostics': failed to publish (%s)", error.what());
     }
   }
+  arm_timer();
 }
 
 void Bridge::publish_diagnostics(const diagnostic_msgs::msg::DiagnosticArray & message)

@@ -5185,12 +5185,22 @@ TEST_F(RouterNode, PacerReportsTheNextPermit)
     geometry_msgs::msg::Twist first;
     first.linear.x = 1.0;
     pub->publish(first);
+    // The publisher matches the subscription while the test spins: a first
+    // publish lost to discovery would leave the pacer empty for the wrong
+    // reason, so the test spins until the frame is out.
+    bool framed = false;
+    for (int i = 0; i < 10 && !framed; ++i) {
+      rclcpp::spin_some(fixture.node());
+      fixture.router().transmit();
+      framed = !fixture.drain().empty();
+    }
+    ASSERT_TRUE(framed) << "the first frame leaves at once";
     geometry_msgs::msg::Twist second;
     second.linear.x = 2.0;
     pub->publish(second);
     rclcpp::spin_some(fixture.node());
     fixture.router().transmit();
-    EXPECT_EQ(fixture.drain().size(), 1u) << "the first frame leaves at once";
+    EXPECT_TRUE(fixture.drain().empty()) << "the second frame waits for its permit";
     const auto deadline = fixture.router().next_deadline();
     ASSERT_TRUE(deadline.has_value());
     EXPECT_EQ(*deadline, std::chrono::milliseconds(250)) << "the pacer beats the heartbeat";
@@ -5322,10 +5332,13 @@ TEST_F(RouterNode, PendingGoalTimeoutIsServedOnItsDeadline)
       }
     }
     ASSERT_TRUE(sent) << "the GOAL reaches the wire";
-    // The clock never advanced, so the goal was sent at zero.
+    // The clock never advanced, so the goal was sent at zero. The MCU acks
+    // the GOAL, so no retry outlives the pending goal itself.
     for (int i = 0; i < 9; ++i) {
       fixture.advance(500);
       rclcpp::spin_some(fixture.node());
+      fixture.deliver_frame(
+        kAckTopic, static_cast<std::uint8_t>(i), {kHelperActions, 0x00u});
     }
     const auto deadline = fixture.router().next_deadline();
     ASSERT_TRUE(deadline.has_value());

@@ -23,7 +23,8 @@ ticket's bar is idle under 2% of a core with 10 Hz within one point of idle.
 The script prints a table and, with --json, the same numbers as data. It never
 decides pass or fail: the numbers are for the write-up, and a bound judged
 here would read as a gate that a slower host could not distinguish from a
-regression.
+regression. Wakeups come from the bridge's own voluntary context switches,
+which is what an idle link pays for every timer pass.
 """
 
 import argparse
@@ -112,6 +113,20 @@ def cpu_seconds(pid):
     return ticks / os.sysconf('SC_CLK_TCK')
 
 
+def wakeups(pid):
+    """Voluntary context switches of pid, from /proc/<pid>/status.
+
+    Each sleep-to-wakeup cycle of the executor is one voluntary switch, so
+    the rate over the window is the bridge's wakeups per second.
+    """
+    voluntary = 0
+    with open(f'/proc/{pid}/status', encoding='utf-8') as handle:
+        for line in handle:
+            if line.startswith('voluntary_ctxt_switches:'):
+                voluntary = int(line.split()[1])
+    return voluntary
+
+
 def wait_for_link(node, link_states, deadline_s):
     """Spin until /diagnostics reports a connected link, or give up.
 
@@ -177,16 +192,19 @@ def measure(bridge_bin, firmware_bin, publish_hz, window_s, probe):
         took = wait_for_link(node, link_states, READY_TIMEOUT_S)
         time.sleep(SETTLE_S)
         before = cpu_seconds(bridge.pid)
+        before_wakeups = wakeups(bridge.pid)
         started = time.monotonic()
         time.sleep(window_s)
         elapsed = time.monotonic() - started
         after = cpu_seconds(bridge.pid)
+        after_wakeups = wakeups(bridge.pid)
         return {
             'publish_hz': publish_hz,
             'handshake_s': round(took, 2),
             'window_s': round(elapsed, 2),
             'cpu_s': round(after - before, 3),
             'core_pct': round(100.0 * (after - before) / elapsed, 2),
+            'wakeups_s': round((after_wakeups - before_wakeups) / elapsed, 2),
         }
     finally:
         for proc in (firmware, bridge):
@@ -215,7 +233,8 @@ def main():
         rows.append(row)
         print(
             f'bridge idle CPU: {"idle" if hz == 0 else f"{hz} Hz"}: '
-            f'{row["core_pct"]:.2f}% of a core over {row["window_s"]:.1f} s',
+            f'{row["core_pct"]:.2f}% of a core over {row["window_s"]:.1f} s, '
+            f'{row["wakeups_s"]:.1f} wakeups/s',
             flush=True,
         )
     probe[0].destroy_node()

@@ -2115,6 +2115,79 @@ struct Session::Impl
     emit_set(rel_out_index_, rel_out_value_, rel_out_rel_);
   }
 
+    // Every deadline run_timers() watches, so the bridge arms one timer for
+    // the earliest instead of sampling on a period. A retry whose queue the
+    // link has not drained sets none: the flush on the next receive,
+    // transmit or ceiling pass moves it, not a timer.
+  std::optional<std::chrono::nanoseconds> next_deadline() const
+  {
+    using ns = std::chrono::nanoseconds;
+    const auto ms = [](std::int64_t v) {return ns(v * 1000000LL);};
+    switch (state) {
+      case SessionState::kDisconnected:
+        return ms(next_open_ms);
+      case SessionState::kBootWait:
+        return ms(boot_wait_deadline_ms);
+      case SessionState::kHandshaking:
+        if (awaiting_topic) {
+          return ms(topic_deadline_ms);
+        }
+        if (awaiting_param_) {
+          return ms(param_deadline_ms_);
+        }
+        if (awaiting_svc_) {
+          return ms(svc_deadline_ms_);
+        }
+        if (awaiting_act_) {
+          return ms(act_deadline_ms_);
+        }
+        return ms(next_hello_req_ms);
+      case SessionState::kConnected: {
+        ns out = ms(last_rx_ms + config.link_timeout_ms);
+        const auto sooner = [&out](ns at) {
+          if (at < out) {
+            out = at;
+          }
+        };
+        sooner(ms(next_heartbeat_ms));
+        if (rel_out_active_ && queue_.empty()) {
+          sooner(ms(rel_out_deadline_ms_));
+        }
+        if (svc_out_active_ && queue_.empty()) {
+          sooner(ms(svc_out_deadline_ms_));
+        }
+        if (act_out_active_ && queue_.empty()) {
+          sooner(ms(act_out_deadline_ms_));
+        }
+        if (config.time_sync_enabled && sync && time_supported_) {
+          sooner(ms(next_ping_ms_));
+        }
+        if (sync && sync->has_estimate()) {
+          if (!correction_sent_ && pings_sent >= kPingBurst) {
+            sooner(ns(now_ns()));
+          } else if (correction_sent_) {
+            if (sync->moved_since(last_correction_)) {
+              sooner(ns(now_ns()));
+            } else {
+              sooner(ns(last_correction_ns_ + kCorrectionFloorNs));
+            }
+          }
+        }
+        return out;
+      }
+    }
+    return std::nullopt;
+  }
+
+  bool send_blocked() const
+  {
+    if (state != SessionState::kConnected) {
+      return false;
+    }
+    const std::size_t cap = std::max<std::uint16_t>(hello.rx_capacity, hello.max_frame);
+    return pending_bytes_ > 0u && pending_bytes_ >= cap;
+  }
+
   void run_timers()
   {
     const std::int64_t now = now_ms();
@@ -2549,6 +2622,16 @@ std::int64_t Session::time_round_trip_ns() const
 std::size_t Session::pending_bytes() const
 {
   return impl_->pending_bytes_;
+}
+
+bool Session::send_blocked() const
+{
+  return impl_->send_blocked();
+}
+
+std::optional<std::chrono::nanoseconds> Session::next_deadline() const
+{
+  return impl_->next_deadline();
 }
 
 std::uint32_t Session::control_coalesced() const
