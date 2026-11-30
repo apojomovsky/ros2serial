@@ -254,7 +254,7 @@ def test_installed_mode_without_examples_omits_the_menu(tmp_path, monkeypatch, c
     assert arduino.main(['library', '--out', str(out)]) == 0
     assert (out / 'src/session.c').is_file()
     assert not (out / 'examples').exists()
-    assert 'example' in capsys.readouterr().out.lower()
+    assert 'example' in capsys.readouterr().err.lower()
 
 
 def test_library_rejects_an_incomplete_installation(tmp_path, monkeypatch, capsys):

@@ -165,7 +165,10 @@ def _library(args: argparse.Namespace) -> int:
     layouts._write(str(destination), files)
     stage_runtime(destination)
     if examples is None:
-        print('r2s-arduino: no examples installed; the sketches ship in the release ZIP')
+        print(
+            'r2s-arduino: no examples installed; the sketches ship in the release ZIP',
+            file=sys.stderr,
+        )
     else:
         for sketch in examples.glob(EXAMPLE_GLOB):
             name = sketch.parent.name.removeprefix('arduino_')
