@@ -968,18 +968,14 @@ struct Router::Impl
     }
     for (const ServiceInfo & info : session_.services()) {
       if (info.status == kServiceStatusOk && service_routes_.count(info.index) == 0u) {
-        const auto found = service_repairs_.find(info.index);
-        // Sync records every failure, so a missing route always has one;
-        // the default only guards a record lost outside the repair flow.
-        repair_due(found == service_repairs_.end() ? RepairState{} : found->second);  // GCOVR_EXCL_LINE: sync records every failure.
+        // Sync records every failure, so a missing route always has one.
+        repair_due(service_repairs_[info.index]);
       }
     }
     for (const ActionInfo & info : session_.actions()) {
       if (info.status == kActionStatusOk && action_routes_.count(info.index) == 0u) {
-        const auto found = action_repairs_.find(info.index);
-        // Sync records every failure, so a missing route always has one;
-        // the default only guards a record lost outside the repair flow.
-        repair_due(found == action_repairs_.end() ? RepairState{} : found->second);  // GCOVR_EXCL_LINE: sync records every failure.
+        // Sync records every failure, so a missing route always has one.
+        repair_due(action_repairs_[info.index]);
       }
     }
     return out;
@@ -2681,13 +2677,14 @@ struct Router::Impl
     // diagnostics snapshot below needs no fallback branch.
   std::array<RepairState, 256> repairs_;
     // One route per ok service by walk index, with repair attempts by index
-    // for routes missing despite an ok verdict.
+    // for routes missing despite an ok verdict. Mutable: the deadline query
+    // below reads the attempts through the same lookup the repairs write.
   std::map<std::uint8_t, std::unique_ptr<ServiceRoute>> service_routes_;
-  std::map<std::uint8_t, RepairState> service_repairs_;
+  mutable std::map<std::uint8_t, RepairState> service_repairs_;
     // One route per ok action by walk index, with repair attempts by index
     // for routes missing despite an ok verdict.
   std::map<std::uint8_t, std::unique_ptr<ActionRoute>> action_routes_;
-  std::map<std::uint8_t, RepairState> action_repairs_;
+  mutable std::map<std::uint8_t, RepairState> action_repairs_;
   RclClock rcl_clock_;
   std::set<std::string> qos_warned_;
   bool qos_event_unavailable_logged_ = false;
