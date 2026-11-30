@@ -246,8 +246,8 @@ void ServerWaker::run()
         if (!armed_ || pending_) {
           return false;
         }
-      // A transmit that took nothing leaves the latch set, which parks the
-      // helper until the next watch or unwatch clears it.
+        // A transmit that took nothing leaves the latch set, which parks the
+        // helper until the next watch or unwatch clears it.
         return !signalled_;
     });
     if (quit_) {
@@ -262,9 +262,9 @@ void ServerWaker::run()
     // servers the last pass pruned.
     try {
       rebuild(actions, watched);
-    // GCOVR_EXCL_START: a rebuild fails only on a dead server or a refused
-    // allocation, which no test stages; the waiter then retries at the
-    // timer rate instead of spinning or dying with the thread.
+      // GCOVR_EXCL_START: a rebuild fails only on a dead server or a refused
+      // allocation, which no test stages; the waiter then retries at the
+      // timer rate instead of spinning or dying with the thread.
     } catch (const std::runtime_error &) {
       lock.lock();
       pending_ = true;

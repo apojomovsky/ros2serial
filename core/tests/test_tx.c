@@ -88,8 +88,8 @@ void test_tx_the_line_flush_writes_one_delimiter_and_no_frame(void)
   R2S_ASSERT_BYTES((const uint8_t *)"\x00", 1, tx, len, "the lone delimiter");
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 
-    /* The delimiter closes whatever the line held, so the frame after it is
-     * its own unit and not a continuation of the empty one. */
+  /* The delimiter closes whatever the line held, so the frame after it is
+   * its own unit and not a continuation of the empty one. */
   send(16, 0, payload, sizeof payload);
   expected[0] = 0x00u;
   expected_len = r2s_test_frame(expected + 1u, 16, 0, payload, sizeof payload);
@@ -225,8 +225,8 @@ void test_tx_a_short_payload_is_cut_off_and_refused(void)
   TEST_ASSERT_TRUE(len > 0u);
   TEST_ASSERT_EQUAL_HEX8(0x00, tx[len - 1u]);
 
-    /* The receiver drops the cut-off frame and starts the next one after its
-     * delimiter, so the following frame is not glued onto it. */
+  /* The receiver drops the cut-off frame and starts the next one after its
+   * delimiter, so the following frame is not glued onto it. */
   fake_port_queue_rx(tx, len);
   TEST_ASSERT_EQUAL_UINT8(0, r2s_framer_poll(&frame));
   TEST_ASSERT_EQUAL_UINT16(1, r2s_framer_counters()->dropped_frames);

@@ -40,7 +40,7 @@ void test_framer_links_decode_on_separate_links_without_sharing(void)
   TEST_ASSERT_EQUAL_UINT8(1, r2s_framer_poll_inst(&first, &frame_a));
   TEST_ASSERT_EQUAL_UINT8(1, r2s_framer_poll_inst(&second, &frame_b));
 
-    /* Both frames wait unreleased, so shared state would have aliased them. */
+  /* Both frames wait unreleased, so shared state would have aliased them. */
   TEST_ASSERT_EQUAL_HEX8(16, frame_a.data[0]);
   TEST_ASSERT_EQUAL_HEX8(17, frame_b.data[0]);
   TEST_ASSERT_EQUAL_HEX8_ARRAY(payload_a, frame_a.data + 2, sizeof payload_a);

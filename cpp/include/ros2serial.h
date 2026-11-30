@@ -422,8 +422,8 @@ void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, u
   uint8_t narrow;
   uint8_t field = 0xFFu;
 
-    /* A publish-only list expands no case below, so every name here is
-     * unused there; the casts keep that list warning-free. */
+  /* A publish-only list expands no case below, so every name here is
+   * unused there; the casts keep that list warning-free. */
   (void)seq;
   (void)payload;
   (void)len;
@@ -1271,8 +1271,8 @@ void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, u
   uint8_t narrow;
   uint8_t field = 0xFFu;
 
-    /* A publish-only list expands no case below, so every name here is
-     * unused there; the casts keep that list warning-free. */
+  /* A publish-only list expands no case below, so every name here is
+   * unused there; the casts keep that list warning-free. */
   (void)seq;
   (void)payload;
   (void)len;

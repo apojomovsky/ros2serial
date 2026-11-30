@@ -149,13 +149,13 @@ private:
     std::int64_t rtt_ns = 0;
     std::uint64_t tick = 0;
   };
-    // The window, oldest first; the ticks unwrap the 32-bit counter, so the
-    // wraparound never looks like a drift step.
+  // The window, oldest first; the ticks unwrap the 32-bit counter, so the
+  // wraparound never looks like a drift step.
   Sample samples_[kWindow]{};
   std::size_t count_ = 0;
   std::size_t head_ = 0;
-    // The raw tick of the previous sample, for the unwrap, and the unwrapped
-    // absolute tick of the latest one the offset anchors to.
+  // The raw tick of the previous sample, for the unwrap, and the unwrapped
+  // absolute tick of the latest one the offset anchors to.
   std::uint32_t prev_raw_ = 0;
   std::uint64_t latest_tick_ = 0;
   bool has_base_ = false;

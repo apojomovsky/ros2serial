@@ -57,7 +57,7 @@ TEST(CorePort, DetachFreesTheSlotForReuse)
 
     const std::uint8_t link = attach_core_port(transport, clock);
     detach_core_port(link);
-    // Attaching again after the detach must not throw: the slot is free.
+  // Attaching again after the detach must not throw: the slot is free.
     detach_core_port(attach_core_port(transport, clock));
 }
 
@@ -101,8 +101,8 @@ TEST(CorePort, AFaultMarksOnlyItsOwnSlot)
 
 TEST(CorePort, PlainSeamReachesTheDefaultLink)
 {
-    // The plain seam is the singleton's link. An empty table hands the first
-    // attach slot 0, so the plain functions below reach that slot's pair.
+  // The plain seam is the singleton's link. An empty table hands the first
+  // attach slot 0, so the plain functions below reach that slot's pair.
     FakeTransport transport;
     ManualClock clock(std::chrono::milliseconds(40));
     std::vector<std::uint8_t> links;

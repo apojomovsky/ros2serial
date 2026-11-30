@@ -52,7 +52,7 @@ static void assert_tx(
   snprintf(label, sizeof label, "tx frame %u", index);
   encoded = fake_port_tx_frame(index, &encoded_len);
   TEST_ASSERT_NOT_NULL_MESSAGE(encoded, label);
-    /* The captured frame stops at its delimiter, which the built wire keeps. */
+  /* The captured frame stops at its delimiter, which the built wire keeps. */
   R2S_ASSERT_BYTES(expected, (uint16_t)(expected_len - 1u), encoded, encoded_len, label);
 }
 

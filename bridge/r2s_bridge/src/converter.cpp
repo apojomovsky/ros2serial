@@ -347,8 +347,8 @@ ConvertFail decode_element(
   std::uint32_t here, std::uint32_t & counter, std::uint8_t & field)
 {
   if (op.type == ROS_TYPE_MESSAGE) {
-        // Only addressable elements reach here; a null getter means boolean
-        // scalars, handled below.
+    // Only addressable elements reach here; a null getter means boolean
+    // scalars, handled below.
     return decode_ops(op.nested, static_cast<std::uint8_t *>(op.get(base, i)), reader, narrow,
           counter,
                           field);
@@ -479,8 +479,8 @@ bool build_ops(
   const MessageMembers *members, const std::string & prefix, std::vector<Op> & ops,
   std::size_t depth, std::size_t & count)
 {
-    // Storage is constructed and destroyed through the top type's functions;
-    // a plan without them cannot convert. Nested types never construct.
+  // Storage is constructed and destroyed through the top type's functions;
+  // a plan without them cannot convert. Nested types never construct.
   if (members == nullptr || depth > kMaxPlanDepth) {
     return false;
   }
@@ -515,10 +515,10 @@ bool build_ops(
       }
     }
     if (member.is_array_) {
-            // A null getter means a boolean sequence, whose std::vector<bool>
-            // has no addressable elements; its assign callback fills elements
-            // through a temporary instead. Anything else without a getter
-            // cannot be read back, so refusing beats mis-converting.
+      // A null getter means a boolean sequence, whose std::vector<bool>
+      // has no addressable elements; its assign callback fills elements
+      // through a temporary instead. Anything else without a getter
+      // cannot be read back, so refusing beats mis-converting.
       if (member.get_function == nullptr) {
         if (member.type_id_ != ROS_TYPE_BOOLEAN || member.assign_function == nullptr) {
           return false;
@@ -578,32 +578,32 @@ void serialize_message(
 {
   SerializedGuard guard;
   rcutils_allocator_t allocator = rcutils_get_default_allocator();
-    // GCOVR_EXCL_START: the middleware fails only when it cannot allocate,
-    // which a unit test cannot inject.
+  // GCOVR_EXCL_START: the middleware fails only when it cannot allocate,
+  // which a unit test cannot inject.
   if (rmw_serialized_message_init(&guard.msg, kSerializeCapacity, &allocator) != RMW_RET_OK) {
     throw std::runtime_error("r2s_bridge::Converter: cannot initialize serialized message");
   }
-    // GCOVR_EXCL_STOP
+  // GCOVR_EXCL_STOP
   guard.owned = true;
   const auto run = [&]() {return rmw_serialize(storage, cpp_ts, &guard.msg);};
   std::memset(guard.msg.buffer, 0, guard.msg.buffer_capacity);
-    // GCOVR_EXCL_START: rmw fails only when it cannot grow the buffer.
+  // GCOVR_EXCL_START: rmw fails only when it cannot grow the buffer.
   if (run() != RMW_RET_OK) {
     throw std::runtime_error("r2s_bridge::Converter: rmw_serialize failed");
   }
-    // GCOVR_EXCL_STOP
+  // GCOVR_EXCL_STOP
   if (guard.msg.buffer_capacity > kSerializeCapacity) {
     std::memset(guard.msg.buffer, 0, guard.msg.buffer_capacity);
-        // GCOVR_EXCL_START: the second run cannot grow the buffer again.
+    // GCOVR_EXCL_START: the second run cannot grow the buffer again.
     if (run() != RMW_RET_OK) {
       throw std::runtime_error("r2s_bridge::Converter: rmw_serialize failed");
     }
-        // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP
   }
-    // A success still leaves the middleware's failed first probe in the
-    // error state (fastrtps tries the C identifier before the C++ one), so a
-    // later failure would report that text. Dropping it keeps the next error
-    // truthful.
+  // A success still leaves the middleware's failed first probe in the
+  // error state (fastrtps tries the C identifier before the C++ one), so a
+  // later failure would report that text. Dropping it keeps the next error
+  // truthful.
   rmw_reset_error();   // GCOVR_EXCL_BR_LINE: a unit test cannot throw out of this call
   cdr.assign(guard.msg.buffer, guard.msg.buffer + guard.msg.buffer_length);
 }
@@ -743,8 +743,8 @@ ConvertFail encode_element(
     return ConvertFail::kUnsupportedField;
     // GCOVR_EXCL_STOP
   }
-    // A boolean element encodes as one byte and cannot fail, so there is no
-    // field to report.
+  // A boolean element encodes as one byte and cannot fail, so there is no
+  // field to report.
   bool value = false;
   op.fetch(base, i, &value);
   put_byte(out, value ? 1u : 0u);
@@ -814,30 +814,30 @@ std::shared_ptr<Converter::Plan> Converter::get_plan(
   }
   auto plan = std::make_shared<Plan>();
   try {
-        // The libraries stay loaded inside the cached plan, which is what the
-        // handles point into; type_support.hpp loads the same way and closes
-        // its library again because it keeps no plan.
+    // The libraries stay loaded inside the cached plan, which is what the
+    // handles point into; type_support.hpp loads the same way and closes
+    // its library again because it keeps no plan.
     plan->intro_lib = rclcpp::get_typesupport_library(type_name, kIntrospectionId);
     plan->intro_ts =
       rclcpp::get_message_typesupport_handle(type_name, kIntrospectionId, *plan->intro_lib);
     plan->cpp_lib = rclcpp::get_typesupport_library(type_name, kCppId);
     plan->cpp_ts = rclcpp::get_message_typesupport_handle(type_name, kCppId, *plan->cpp_lib);
   } catch (const std::exception &) {
-        // A malformed name, a missing package and an unloadable library all
-        // refuse the topic the same way ([CTL-13]).
+    // A malformed name, a missing package and an unloadable library all
+    // refuse the topic the same way ([CTL-13]).
     why = ConvertFail::kUnknownType;
     return nullptr;
   }
   plan->members = static_cast<const MessageMembers *>(plan->intro_ts->data);
-    // GCOVR_EXCL_START: installed generators reject unbuildable layouts, so
-    // no installed type fails here; hand-built failures go through
-    // install_plan_for_test, and unknown names through the load above.
+  // GCOVR_EXCL_START: installed generators reject unbuildable layouts, so
+  // no installed type fails here; hand-built failures go through
+  // install_plan_for_test, and unknown names through the load above.
   std::size_t count = 0;
   if (!build_ops(plan->members, "", plan->fields, 0, count)) {
     why = ConvertFail::kUnsupportedField;
     return nullptr;
   }
-    // GCOVR_EXCL_STOP
+  // GCOVR_EXCL_STOP
   plans_[type_name] = plan;
   return plan;
 }
@@ -866,8 +866,8 @@ ConvertResult Converter::to_cdr(
     return ConvertResult{ConvertFail::kTrailing, 0xFFu};
   }
   if (plan->cpp_ts == nullptr) {
-        // Hand-installed plans carry no middleware handle: they decode far
-        // enough to report errors, never to CDR.
+    // Hand-installed plans carry no middleware handle: they decode far
+    // enough to report errors, never to CDR.
     return ConvertResult{ConvertFail::kUnsupportedField, 0xFFu};
   }
   serialize_message(plan->cpp_ts, storage.data(), cdr);
@@ -880,7 +880,7 @@ ConvertResult Converter::from_cdr(
 {
   packed.clear();
   if (size == 0u) {
-        // An empty CDR message names no fields and reads nothing back.
+    // An empty CDR message names no fields and reads nothing back.
     return ConvertResult{ConvertFail::kUnsupportedField, 0xFFu};
   }
   ConvertFail why = ConvertFail::kNone;
@@ -889,8 +889,8 @@ ConvertResult Converter::from_cdr(
     return ConvertResult{why, 0xFFu};
   }
   if (plan->cpp_ts == nullptr) {
-        // Hand-installed plans carry no middleware handle: nothing is
-        // deserialized through them.
+    // Hand-installed plans carry no middleware handle: nothing is
+    // deserialized through them.
     return ConvertResult{ConvertFail::kUnsupportedField, 0xFFu};
   }
   std::vector<std::uint8_t> storage(plan->members->size_of_);

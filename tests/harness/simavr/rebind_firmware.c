@@ -108,8 +108,8 @@ int main(void)
   UBRR0 = (uint16_t)UBRR_VALUE;
   UCSR0B = (1 << RXEN0) | (1 << TXEN0);
   UCSR0C = (1 << UCSZ01) | (1 << UCSZ00);
-    /* A rejected table still boots and announces what it bound, so the test
-     * sees the refusal as a count of zero instead of silence. */
+  /* A rejected table still boots and announces what it bound, so the test
+   * sees the refusal as a count of zero instead of silence. */
   (void)r2s_session_configure("rebind", flash_topics, 2u);
   r2s_init();
   for (;; ) {

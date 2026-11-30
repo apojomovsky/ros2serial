@@ -94,9 +94,9 @@ static r2s_status_t bind(const r2s_action_t *actions, uint8_t count, uint8_t fro
     if (strlen(entry.type_name) > R2S_VARINT_MAX || strlen(entry.action_name) > R2S_VARINT_MAX) {
       return R2S_ERR_BOUNDS;
     }
-        /* Opcode, index, hash, the length varints and the names: exact. The
-         * sums run in 32 bits, because on a 16-bit size_t a name near 64 KB
-         * would wrap a size_t sum back under the limit. */
+    /* Opcode, index, hash, the length varints and the names: exact. The
+     * sums run in 32 bits, because on a 16-bit size_t a name near 64 KB
+     * would wrap a size_t sum back under the limit. */
     if (declare_need(&entry) > (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD)) {
       return R2S_ERR_BOUNDS;
     }
@@ -198,8 +198,8 @@ static void send_reliable_now(const uint8_t *payload, uint16_t len, uint32_t now
     return;
   }
   send_bytes(payload, len);
-    /* The begin reserved the frame and the loop feeds exactly its length,
-     * while port errors never surface, so the end below cannot fail. */
+  /* The begin reserved the frame and the loop feeds exactly its length,
+   * while port errors never surface, so the end below cannot fail. */
   (void)r2s_tx_end();
   act.tx_seq_act++;
   act.rel_out_deadline = now;
@@ -316,8 +316,8 @@ r2s_status_t r2s_actions_answer_cancel(uint8_t index, uint8_t goal_seq, uint8_t 
     return R2S_ERR_TX_BUSY;
   }
   queue_response(R2S_ACT_OP_CANCEL_RESP, goal_seq, decision, NULL, 0u, r2s_port_tick());
-    /* The checks above already matched the goal seq, so only the state can
-     * still refuse the transition. */
+  /* The checks above already matched the goal seq, so only the state can
+   * still refuse the transition. */
   if (decision == R2S_ACT_CANCEL_ACCEPTED && act.state[index] == R2S_ACT_EXECUTING) {
     act.state[index] = R2S_ACT_CANCELING;
   }
@@ -342,7 +342,7 @@ r2s_status_t r2s_actions_feedback(
   if (payload == NULL && len != 0u) {
     return R2S_ERR_BOUNDS;
   }
-    /* Opcode, goal seq, action index and the packed Feedback. */
+  /* Opcode, goal seq, action index and the packed Feedback. */
   need = (uint32_t)3u + (uint32_t)len;
   if (fits_on_wire(need) == 0u) {
     return R2S_ERR_BOUNDS;
@@ -378,7 +378,7 @@ r2s_status_t r2s_actions_result(
   if (payload == NULL && len != 0u) {
     return R2S_ERR_BOUNDS;
   }
-    /* Opcode, rel seq, goal seq, outcome and the packed Result. */
+  /* Opcode, rel seq, goal seq, outcome and the packed Result. */
   need = (uint32_t)4u + (uint32_t)len;
   if (fits_on_wire(need) == 0u) {
     return R2S_ERR_BOUNDS;
@@ -402,8 +402,8 @@ static void send_declare(uint8_t index)
   size_t action_len;
   uint16_t i;
 
-    /* on_frame answers a QUERY for an announced index only, so the copy
-     * holds and the length below is not zero. */
+  /* on_frame answers a QUERY for an announced index only, so the copy
+   * holds and the length below is not zero. */
   (void)r2s_actions_copy(index, &entry);
   len = r2s_actions_declare_len(index);
   if (r2s_tx_begin(8u, act.tx_seq_act, len) != R2S_OK) {
@@ -440,8 +440,8 @@ static void send_declare(uint8_t index)
   for (i = 0u; i < (uint16_t)action_len; i++) {
     (void)r2s_tx_byte((uint8_t)entry.action_name[i]);
   }
-    /* The begin reserved the frame and the loop feeds exactly its length,
-     * while port errors never surface, so the end below cannot fail. */
+  /* The begin reserved the frame and the loop feeds exactly its length,
+   * while port errors never surface, so the end below cannot fail. */
   (void)r2s_tx_end();
   act.tx_seq_act++;
 }
@@ -533,18 +533,18 @@ static void on_exchange(const uint8_t *payload, uint16_t len, uint32_t now)
     rel = payload[1];
     goal_seq = payload[2];
     index = payload[3];
-        /* Every reliable frame is acked, duplicates included, and the payload
-         * applies at most once: only the expected rel_seq applies and
-         * advances the counter (REL-3). */
+    /* Every reliable frame is acked, duplicates included, and the payload
+     * applies at most once: only the expected rel_seq applies and
+     * advances the counter (REL-3). */
     if (rel != act.rx_rel_expected) {
       r2s_session_send_ack(8u, rel);
       return;
     }
-        /* The answer rides the same reliable stream: when both slots are
-         * full no answer can go out, so the frame stays unacked and the
-         * host's retry brings it back to a free slot (REL-2). Acking it
-         * first would consume the retry while the answer is lost. A held
-         * frame is not a refused one: only the TX_BUSY note reports it. */
+    /* The answer rides the same reliable stream: when both slots are
+     * full no answer can go out, so the frame stays unacked and the
+     * host's retry brings it back to a free slot (REL-2). Acking it
+     * first would consume the retry while the answer is lost. A held
+     * frame is not a refused one: only the TX_BUSY note reports it. */
     if (response_slot_free() == 0u) {
       r2s_error_note(R2S_ERROR_TX_BUSY, 8u, index, 1u);
       return;
@@ -573,9 +573,9 @@ static void on_exchange(const uint8_t *payload, uint16_t len, uint32_t now)
       r2s_session_send_ack(8u, rel);
       return;
     }
-        /* As above: no answer can go out with both slots full, so the frame
-         * stays unacked for the host's retry. A held frame is not a
-         * refused one: only the TX_BUSY note reports it. */
+    /* As above: no answer can go out with both slots full, so the frame
+     * stays unacked for the host's retry. A held frame is not a
+     * refused one: only the TX_BUSY note reports it. */
     if (response_slot_free() == 0u) {
       r2s_error_note(R2S_ERROR_TX_BUSY, 8u, 0xFFu, 1u);
       return;
@@ -599,8 +599,8 @@ void r2s_actions_on_frame(const uint8_t *payload, uint16_t len, uint32_t now, ui
     r2s_framer_count_refused();
     return;
   }
-    /* The walk owns every announcing frame: a non-walk opcode is refused
-     * there, next to the short and mispredicted ones. */
+  /* The walk owns every announcing frame: a non-walk opcode is refused
+   * there, next to the short and mispredicted ones. */
   if (connected == 0u) {
     on_walk(payload, len);
     return;

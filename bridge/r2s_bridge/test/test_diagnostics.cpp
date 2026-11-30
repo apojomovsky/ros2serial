@@ -93,9 +93,9 @@ public:
     clock_.advance(std::chrono::milliseconds(ms));
     router_->poll();
   }
-    // Discovery runs on background threads, so an endpoint created an instant
-    // ago may not be matched yet. The wait polls the condition with a
-    // deadline and returns as soon as it holds.
+  // Discovery runs on background threads, so an endpoint created an instant
+  // ago may not be matched yet. The wait polls the condition with a
+  // deadline and returns as soon as it holds.
   template<typename Ready> void wait_until(Ready ready)
   {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -114,8 +114,8 @@ public:
     router_->poll();
   }
 
-    // Caps the link so every write blocks, or opens it again. Pending frames
-    // stay queued while blocked, which is how the test wedges the link.
+  // Caps the link so every write blocks, or opens it again. Pending frames
+  // stay queued while blocked, which is how the test wedges the link.
   void block_writes()
   {
     transport_.limit_write(0u);
@@ -130,9 +130,9 @@ public:
     router_->poll();
   }
 
-    // flags bit 0 set means the MCU subscribes (host to MCU); bit 2 selects
-    // the keep-latest queue. features carries the HELLO feature bits
-    // ([CTL-2]); the time bit lets the host PING.
+  // flags bit 0 set means the MCU subscribes (host to MCU); bit 2 selects
+  // the keep-latest queue. features carries the HELLO feature bits
+  // ([CTL-2]); the time bit lets the host PING.
   void handshake_full(
     std::uint32_t token, std::uint8_t cmd_vel_flags,
     std::uint8_t features = 0x00u, const std::string & node_name = "node")
@@ -272,9 +272,9 @@ TEST_F(DiagnosticsNode, ReportsMcuNodeNameInConnectLogAndDiagnostics)
     fixture.handshake_named("mcu_alpha");
     const bool connect_line_names_mcu = std::any_of(
         fixture.logged().begin(), fixture.logged().end(),
-        [](const std::string & line) {
-          return line.find("connected") != std::string::npos &&
-          line.find("mcu_alpha") != std::string::npos;
+    [](const std::string & line) {
+      return line.find("connected") != std::string::npos &&
+             line.find("mcu_alpha") != std::string::npos;
         });
     EXPECT_TRUE(connect_line_names_mcu) << "the connect log line names the MCU node";
     const diagnostic_msgs::msg::DiagnosticArray message =
@@ -374,8 +374,8 @@ TEST_F(DiagnosticsNode, CountsSkippedMcuFramesAsGaps)
     fixture.deliver_frame(kBattery, 0u, one);
     fixture.deliver_frame(kBattery, 1u, one);
     fixture.deliver_frame(kBattery, 4u, one);
-    // Delivery runs on background threads, so the test waits for every
-    // sample instead of assuming one spin is enough.
+  // Delivery runs on background threads, so the test waits for every
+  // sample instead of assuming one spin is enough.
     fixture.wait_until([&received]() {return received.size() >= 3u;});
     const Diagnostics diagnostics = fixture.snapshot();
     const TopicDiagnostics *battery = find_topic(diagnostics, kBattery);
@@ -440,8 +440,8 @@ TEST_F(DiagnosticsNode, WrongVersionHelloLogsOnceAndReportsInDiagnostics)
     std::vector<std::uint8_t> bad_version = helper_hello(7u, 0u);
     bad_version[1] = 99u;
     for (int i = 0; i < 10; ++i) {
-      fixture.advance(500u);
-      fixture.deliver_frame(kHelperControl, 0u, bad_version);
+    fixture.advance(500u);
+    fixture.deliver_frame(kHelperControl, 0u, bad_version);
     }
     const std::vector<SessionLog> levels = fixture.log_levels_for("HELLO refused");
     ASSERT_EQ(levels.size(), 10u) << "every refusal still logs, at some level";
@@ -450,19 +450,19 @@ TEST_F(DiagnosticsNode, WrongVersionHelloLogsOnceAndReportsInDiagnostics)
       "the same reason logs at error only the first time";
     EXPECT_EQ(std::count(levels.begin(), levels.end(), SessionLog::kDebug), 9);
     const std::string expected = "HELLO refused: the MCU protocol version is 99, "
-      "the host protocol version is " + std::to_string(R2S_PROTOCOL_VERSION);
+    "the host protocol version is " + std::to_string(R2S_PROTOCOL_VERSION);
     const Diagnostics diagnostics = fixture.snapshot();
     EXPECT_EQ(diagnostics.handshake_refused, expected);
     const diagnostic_msgs::msg::DiagnosticArray message =
-      diagnostics_message(diagnostics, "test_node", "");
+    diagnostics_message(diagnostics, "test_node", "");
     ASSERT_EQ(message.status.size(), 1u);
     EXPECT_EQ(message.status[0].level, diagnostic_msgs::msg::DiagnosticStatus::ERROR);
     bool found = false;
     for (const auto & value : message.status[0].values) {
-      if (value.key == "handshake refused") {
-        found = true;
-        EXPECT_EQ(value.value, expected);
-      }
+    if (value.key == "handshake refused") {
+      found = true;
+      EXPECT_EQ(value.value, expected);
+    }
     }
     EXPECT_TRUE(found) << "the diagnostics carry the refusal";
     fixture.deliver_frame(kHelperControl, 0u, helper_hello(7u, 0u));
@@ -470,9 +470,9 @@ TEST_F(DiagnosticsNode, WrongVersionHelloLogsOnceAndReportsInDiagnostics)
     EXPECT_EQ(cleared.link_state, "connected");
     EXPECT_TRUE(cleared.handshake_refused.empty()) << "an accepted HELLO clears the refusal";
     const diagnostic_msgs::msg::DiagnosticArray cleared_message =
-      diagnostics_message(cleared, "test_node", "");
+    diagnostics_message(cleared, "test_node", "");
     for (const auto & value : cleared_message.status[0].values) {
-      EXPECT_NE(value.key, "handshake refused");
+    EXPECT_NE(value.key, "handshake refused");
     }
 }
 
@@ -625,9 +625,9 @@ TEST_F(DiagnosticsNode, RefusedTopicCarriesNoTraffic)
     auto sub = fixture.node()->create_subscription<std_msgs::msg::Float32>(
         "battery", rclcpp::QoS(10).best_effort(),
     [&received](const std_msgs::msg::Float32 & msg) {received.push_back(msg.data);});
-    // No match wait: the refused topic has no publisher, so none can appear.
-    // The structural fact is the missing route above; these spins only flush
-    // anything already in flight.
+  // No match wait: the refused topic has no publisher, so none can appear.
+  // The structural fact is the missing route above; these spins only flush
+  // anything already in flight.
     const std::vector<std::uint8_t> one{0x00, 0x00, 0x80, 0x3F};
     fixture.deliver_frame(kBattery, 3u, one);
     rclcpp::spin_some(fixture.node());
@@ -713,10 +713,10 @@ TEST_F(DiagnosticsNode, ReportsQueueOverflowAsDrop)
     fixture.node()->create_publisher<geometry_msgs::msg::Twist>("cmd_vel",
           rclcpp::QoS(10).best_effort());
     fixture.wait_until([&pub]() {return pub->get_subscription_count() > 0u;});
-    // No poll runs between the batches, so the scheduler queues every batch;
-    // the bound is the default depth of 10. Each batch waits for its own
-    // arrival first, so a slow match fails loudly instead of skewing the
-    // count.
+  // No poll runs between the batches, so the scheduler queues every batch;
+  // the bound is the default depth of 10. Each batch waits for its own
+  // arrival first, so a slow match fails loudly instead of skewing the
+  // count.
     int submitted = 0;
     for (int batch = 0; batch < 3; ++batch) {
     for (int i = 0; i < 5; ++i) {
@@ -739,8 +739,8 @@ TEST_F(DiagnosticsNode, ReportsTimeSyncOncePongsAnswerTheBurst)
 {
     DiagnosticsFixture fixture("sync", RouterParams{});
     fixture.handshake_full(7u, 0x01u, 0x01u);
-    // Eight PONGs, 2 ms after each burst PING, the 1 MHz tick stamped at the
-    // arrival, so the round trip is symmetric: PING k leaves at 50 k.
+  // Eight PONGs, 2 ms after each burst PING, the 1 MHz tick stamped at the
+  // arrival, so the round trip is symmetric: PING k leaves at 50 k.
     for (std::uint8_t k = 0; k < 8; ++k) {
     fixture.advance(k == 0 ? 2u : 48u);
     if (k != 0) {
@@ -765,9 +765,9 @@ TEST_F(DiagnosticsNode, CountsCoalescedControlFrames)
     DiagnosticsFixture fixture("coalesced", RouterParams{});
     fixture.handshake();
     EXPECT_EQ(fixture.snapshot().control_coalesced, 0u);
-    // Wedged writes with MCU heartbeats keeping the link alive: six host
-    // heartbeats collapse into one slot, and the H8 snapshot counts the five
-    // the newer replaced.
+  // Wedged writes with MCU heartbeats keeping the link alive: six host
+  // heartbeats collapse into one slot, and the H8 snapshot counts the five
+  // the newer replaced.
     fixture.block_writes();
     for (std::uint8_t seq = 0; seq < 6; ++seq) {
     fixture.advance(500u);

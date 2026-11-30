@@ -14,11 +14,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
-    /* The decoder works in place, so it needs a buffer it may write to, and
-     * a copy of the input to compare against afterwards. The largest frame
-     * the protocol allows is 65277 bytes; anything longer is cut, since the
-     * decoder would refuse it anyway. The re-encoding of a full buffer needs
-     * the bound of COB-8 on top of it. */
+  /* The decoder works in place, so it needs a buffer it may write to, and
+   * a copy of the input to compare against afterwards. The largest frame
+   * the protocol allows is 65277 bytes; anything longer is cut, since the
+   * decoder would refuse it anyway. The re-encoding of a full buffer needs
+   * the bound of COB-8 on top of it. */
   static uint8_t buffer[65535];
   static uint8_t original[65535];
   static uint8_t reencoded[65535 + 65535 / 254 + 2];
@@ -35,8 +35,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
   if (status != R2S_RCOBS_OK) {
     return 0;
   }
-    /* The decoded frame must lie inside the buffer, and its length must fit
-     * in it. */
+  /* The decoded frame must lie inside the buffer, and its length must fit
+   * in it. */
   if (decoded < buffer || decoded > buffer + size) {
     abort();
   }
@@ -44,10 +44,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     abort();
   }
 
-    /* Whatever the decoder accepted must be the encoding of the bytes it
-     * decoded, or a frame would have a second reading. The empty input is
-     * the one exception: it decodes to an empty frame, whose encoding is
-     * one byte. */
+  /* Whatever the decoder accepted must be the encoding of the bytes it
+   * decoded, or a frame would have a second reading. The empty input is
+   * the one exception: it decodes to an empty frame, whose encoding is
+   * one byte. */
   if (size == 0) {
     return 0;
   }

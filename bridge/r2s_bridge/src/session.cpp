@@ -260,7 +260,7 @@ public:
     return true;
   }
 
-    // A varint length and its bytes, as [ENC-7] lays a string out.
+  // A varint length and its bytes, as [ENC-7] lays a string out.
   bool string(std::string & out)
   {
     std::uint32_t length = 0;
@@ -272,8 +272,8 @@ public:
       }
       length |= static_cast<std::uint32_t>(byte & 0x7Fu) << shift;
       if ((byte & 0x80u) == 0u) {
-                // A zero group above the first means the value had a shorter
-                // form, which [VAR-4] refuses.
+        // A zero group above the first means the value had a shorter
+        // form, which [VAR-4] refuses.
         if (shift != 0u && byte == 0u) {
           return false;
         }
@@ -297,8 +297,8 @@ public:
     return pos_ == len_;
   }
 
-    // The bytes past what u8/u16/u32/string consumed, for a trailing value
-    // the caller shapes itself.
+  // The bytes past what u8/u16/u32/string consumed, for a trailing value
+  // the caller shapes itself.
   bool rest(std::vector<std::uint8_t> & out)
   {
     out.assign(data_ + pos_, data_ + len_);
@@ -413,16 +413,16 @@ struct Session::Impl
     clear_queue();
     state = SessionState::kBootWait;
     boot_wait_deadline_ms = now_ms() + config.boot_wait_ms;
-        // The receiver waits on this descriptor instead of sampling the
-        // timer, so it learns of the open here and of the close below.
+    // The receiver waits on this descriptor instead of sampling the
+    // timer, so it learns of the open here and of the close below.
     config.on_port(transport->native_handle());
   }
 
   void close_link()
   {
     reader.reset();
-        // Disarm the receiver before the number stops meaning this link:
-        // the callback keeps the descriptor until this returns.
+    // Disarm the receiver before the number stops meaning this link:
+    // the callback keeps the descriptor until this returns.
     config.on_port(-1);
     if (transport) {
       transport->close();
@@ -437,8 +437,8 @@ struct Session::Impl
     next_open_ms = now_ms() + config.reconnect_period_ms;
   }
 
-    // The estimator and the schedule start over: a correction anchored the
-    // old handshake's ticks, and a PONG still in flight answers its PINGs.
+  // The estimator and the schedule start over: a correction anchored the
+  // old handshake's ticks, and a PONG still in flight answers its PINGs.
   void reset_time()
   {
     sync.reset();
@@ -456,8 +456,8 @@ struct Session::Impl
     front_offset_ = 0;
   }
 
-    // Drops the fully unsent control frames. The MCU never saw them, so the
-    // new handshake answers instead of the old session's retries ([SES-33]).
+  // Drops the fully unsent control frames. The MCU never saw them, so the
+  // new handshake answers instead of the old session's retries ([SES-33]).
   void clear_pending_control()
   {
     std::deque<QueuedFrame> kept;
@@ -475,12 +475,12 @@ struct Session::Impl
     pending_bytes_ = kept_bytes;
   }
 
-    // Queues one frame: the payload through the check, then rCOBS and the
-    // delimiter, so the bytes are the ones [FRM-1] and [CHK-3] give. A
-    // control frame whose slot is already queued replaces it in place, so
-    // the wire order never changes and the queue stays bounded ([SES-33]).
-    // The replaced frame never reached the wire, so the new one keeps its
-    // seq and [FRM-5] continuity holds.
+  // Queues one frame: the payload through the check, then rCOBS and the
+  // delimiter, so the bytes are the ones [FRM-1] and [CHK-3] give. A
+  // control frame whose slot is already queued replaces it in place, so
+  // the wire order never changes and the queue stays bounded ([SES-33]).
+  // The replaced frame never reached the wire, so the new one keeps its
+  // seq and [FRM-5] continuity holds.
   void queue_frame(
     std::uint8_t topic_id, std::uint8_t seq, const std::vector<std::uint8_t> & payload,
     bool use_slot = true)
@@ -556,15 +556,15 @@ struct Session::Impl
         }
         front_offset_ += wrote.bytes;
       }
-            // The time topic is a control channel, so every frame on it is a
-            // control frame: queue_frame puts it through the slot that sets
-            // control, and the check would never read false.
+      // The time topic is a control channel, so every frame on it is a
+      // control frame: queue_frame puts it through the slot that sets
+      // control, and the check would never read false.
       if (front.topic_id == kTimeTopic && front.opcode == kPing) {
-            // The round trip starts when the port accepted the last byte, not
-            // when the frame was queued: the poll may write it a period later,
-            // and a send stamped at the queue reads the trip long. A non-blocking
-            // write leaves up to one frame time still to drain, which is the same
-            // order as the link itself and stays on the send side alone.
+        // The round trip starts when the port accepted the last byte, not
+        // when the frame was queued: the poll may write it a period later,
+        // and a send stamped at the queue reads the trip long. A non-blocking
+        // write leaves up to one frame time still to drain, which is the same
+        // order as the link itself and stays on the send side alone.
         last_ping_send_ns_ = now_ns();
       }
       pending_bytes_ -= front.bytes.size();
@@ -591,9 +591,9 @@ struct Session::Impl
     topic_deadline_ms = now_ms() + kTopicTimeoutMs;
   }
 
-    // One PARAM_REQ for the walk's current index ([PAR-7]). The REQ joins
-    // the [SES-33] slot list, so a blocked link keeps the newest with the
-    // first seq; a timer retry is a new emission with the next seq.
+  // One PARAM_REQ for the walk's current index ([PAR-7]). The REQ joins
+  // the [SES-33] slot list, so a blocked link keeps the newest with the
+  // first seq; a timer retry is a new emission with the next seq.
   void send_param_req()
   {
     queue_frame(kParamsTopic, seq_params_, {kParamReq, param_index_});
@@ -601,8 +601,8 @@ struct Session::Impl
     param_deadline_ms_ = now_ms() + kParamTimeoutMs;
   }
 
-    // The walk after the topic walk ([PAR-7]): REQ per index while the MCU
-    // announced parameters, the service walk at once when it did not.
+  // The walk after the topic walk ([PAR-7]): REQ per index while the MCU
+  // announced parameters, the service walk at once when it did not.
   void start_param_walk()
   {
     awaiting_topic = false;
@@ -618,10 +618,10 @@ struct Session::Impl
     send_param_req();
   }
 
-    // One SVC_QUERY for the walk's current index ([SVR-7]). The QUERY joins
-    // the [SES-33] slot list like PARAM_REQ, so a blocked link keeps the
-    // newest with the first seq; a timer retry is a new emission with the
-    // next seq.
+  // One SVC_QUERY for the walk's current index ([SVR-7]). The QUERY joins
+  // the [SES-33] slot list like PARAM_REQ, so a blocked link keeps the
+  // newest with the first seq; a timer retry is a new emission with the
+  // next seq.
   void send_svc_query()
   {
     queue_frame(kServicesTopic, seq_svc_, {kSvcQuery, svc_index_});
@@ -630,8 +630,8 @@ struct Session::Impl
     svc_deadline_ms_ = now_ms() + kSvcTimeoutMs;
   }
 
-    // The walk after the parameter walk ([SVR-7]): QUERY per index while the
-    // MCU announced services, the action walk at once when it did not.
+  // The walk after the parameter walk ([SVR-7]): QUERY per index while the
+  // MCU announced services, the action walk at once when it did not.
   void start_service_walk()
   {
     awaiting_param_ = false;
@@ -647,10 +647,10 @@ struct Session::Impl
     send_svc_query();
   }
 
-    // One ACT_QUERY for the walk's current index ([ACT-7]). The QUERY joins
-    // the [SES-33] slot list like SVC_QUERY, so a blocked link keeps the
-    // newest with the first seq; a timer retry is a new emission with the
-    // next seq.
+  // One ACT_QUERY for the walk's current index ([ACT-7]). The QUERY joins
+  // the [SES-33] slot list like SVC_QUERY, so a blocked link keeps the
+  // newest with the first seq; a timer retry is a new emission with the
+  // next seq.
   void send_act_query()
   {
     queue_frame(kActionsTopic, seq_act_, {kActQuery, act_index_});
@@ -659,8 +659,8 @@ struct Session::Impl
     act_deadline_ms_ = now_ms() + kActTimeoutMs;
   }
 
-    // The walk after the service walk ([ACT-7]): QUERY per index while the
-    // MCU announced actions, READY at once when it did not.
+  // The walk after the service walk ([ACT-7]): QUERY per index while the
+  // MCU announced actions, READY at once when it did not.
   void start_action_walk()
   {
     awaiting_svc_ = false;
@@ -676,9 +676,9 @@ struct Session::Impl
     send_act_query();
   }
 
-    // One PARAM_SET emission with a fresh rel_seq: the index and the value
-    // travel after the opcode and rel_seq ([PAR-1]). Plain queueing, never
-    // a slot: pending SETs replace at the API level instead ([REL-7]).
+  // One PARAM_SET emission with a fresh rel_seq: the index and the value
+  // travel after the opcode and rel_seq ([PAR-1]). Plain queueing, never
+  // a slot: pending SETs replace at the API level instead ([REL-7]).
   void emit_set(std::uint8_t index, const std::vector<std::uint8_t> & value, std::uint8_t rel_seq)
   {
     std::vector<std::uint8_t> payload;
@@ -692,9 +692,9 @@ struct Session::Impl
     flush();
   }
 
-    // One ack naming the channel and rel_seq of a reliable frame ([REL-1]).
-    // The ack joins the slot list, so a blocked link keeps one pending ack
-    // per channel with the first seq, each replaced frame counted ([REL-6]).
+  // One ack naming the channel and rel_seq of a reliable frame ([REL-1]).
+  // The ack joins the slot list, so a blocked link keeps one pending ack
+  // per channel with the first seq, each replaced frame counted ([REL-6]).
   void send_ack_frame(std::uint8_t channel, std::uint8_t rel_seq)
   {
     queue_frame(kAckTopic, seq_ack_, {channel, rel_seq});
@@ -702,8 +702,8 @@ struct Session::Impl
     flush();
   }
 
-    // The oldest pending SET becomes outstanding with the next rel_seq and
-    // goes out at once ([REL-7]).
+  // The oldest pending SET becomes outstanding with the next rel_seq and
+  // goes out at once ([REL-7]).
   void promote_pending()
   {
     if (rel_pending_.empty()) {
@@ -721,12 +721,12 @@ struct Session::Impl
     rel_pending_.erase(next);
   }
 
-    // A re-handshake drops the reliable state ([REL-5]): the outstanding
-    // SET, the pending ones and their queued frames, even a partially
-    // written one. Bytes already on the wire get a closing delimiter, so
-    // the next frame decodes instead of merging into the stale prefix,
-    // and a stale SET never completes under a new handshake's numbering.
-    // Queued acks are control frames, dropped with the rest ([SES-33]).
+  // A re-handshake drops the reliable state ([REL-5]): the outstanding
+  // SET, the pending ones and their queued frames, even a partially
+  // written one. Bytes already on the wire get a closing delimiter, so
+  // the next frame decodes instead of merging into the stale prefix,
+  // and a stale SET never completes under a new handshake's numbering.
+  // Queued acks are control frames, dropped with the rest ([SES-33]).
   void drop_reliable()
   {
     rel_out_active_ = false;
@@ -761,9 +761,9 @@ struct Session::Impl
     queue_ = std::move(kept);
     pending_bytes_ = kept_bytes;
     if (drop_front) {
-            // A bare delimiter ends the stale prefix on the wire, so the
-            // next frame decodes instead of merging into it. The closed
-            // fragment fails its check and counts once ([FRM-8]).
+      // A bare delimiter ends the stale prefix on the wire, so the
+      // next frame decodes instead of merging into it. The closed
+      // fragment fails its check and counts once ([FRM-8]).
       if (front_offset_ > 0) {
         QueuedFrame delimiter;
         delimiter.bytes.push_back(0x00u);
@@ -790,11 +790,11 @@ struct Session::Impl
 
   void send_ping()
   {
-        // The frame carries the id the PONG answers with ([TIM-2]); the send
-        // time that starts the round trip is taken when flush() puts its last
-        // byte on the wire, since the queue can hold it a poll longer. One
-        // slot holds the PINGs ([SES-33]), so a wedged link keeps the newest
-        // id with the first seq.
+    // The frame carries the id the PONG answers with ([TIM-2]); the send
+    // time that starts the round trip is taken when flush() puts its last
+    // byte on the wire, since the queue can hold it a poll longer. One
+    // slot holds the PINGs ([SES-33]), so a wedged link keeps the newest
+    // id with the first seq.
     last_ping_id_ = ping_id;
     std::vector<std::uint8_t> ping;
     ping.reserve(2u);
@@ -831,8 +831,8 @@ struct Session::Impl
       return;
     }
     if (pings_sent >= kPingBurst) {
-            // The burst is over: one PING every second for the first 10 s,
-            // then every configured period ([SES-23]).
+      // The burst is over: one PING every second for the first 10 s,
+      // then every configured period ([SES-23]).
       send_ping();
       const std::int64_t age = now - connected_ms_;
       next_ping_ms_ = now + (age <
@@ -875,8 +875,8 @@ struct Session::Impl
     awaiting_act_ = false;
     clear_pending_control();
     drop_reliable();
-        // A re-handshake drops the reliable state ([REL-5]); the walk and
-        // the connected stream number their channel frames from 0.
+    // A re-handshake drops the reliable state ([REL-5]); the walk and
+    // the connected stream number their channel frames from 0.
     rel_next_ = 0;
     rel_next_svc_ = 0;
     rel_next_act_ = 0;
@@ -892,8 +892,8 @@ struct Session::Impl
     }
   }
 
-    // A fresh nonzero token for the handshake: 0 means no token yet, so the
-    // counter wraps from 2^32 - 1 to 1 without a branch ([SES-10], [SES-17]).
+  // A fresh nonzero token for the handshake: 0 means no token yet, so the
+  // counter wraps from 2^32 - 1 to 1 without a branch ([SES-10], [SES-17]).
   std::uint32_t assign_token()
   {
     next_token = next_token % 0xFFFFFFFFu + 1u;
@@ -903,7 +903,7 @@ struct Session::Impl
   void finish_handshake()
   {
     awaiting_topic = false;
-        // The first handshake has no previous table, so nothing can match it.
+    // The first handshake has no previous table, so nothing can match it.
     const bool identical = had_handshake && collected == topics;
     topics = collected;
     params = collected_params;
@@ -916,24 +916,24 @@ struct Session::Impl
         static_cast<std::uint8_t>((hello.token >> 8u) & 0xFFu),
         static_cast<std::uint8_t>((hello.token >> 16u) & 0xFFu),
         static_cast<std::uint8_t>((hello.token >> 24u) & 0xFFu)});
-        // The handshake is over, so every counter restarts at 0 ([FRM-4]).
-        // The walk's REQs and the connected SETs number separately: the
-        // vectors show the first SET at frame seq 0 after the walk.
+    // The handshake is over, so every counter restarts at 0 ([FRM-4]).
+    // The walk's REQs and the connected SETs number separately: the
+    // vectors show the first SET at frame seq 0 after the walk.
     seq_control = 0;
     seq_heartbeat = 0;
     seq_params_ = 0;
     seq_svc_ = 0;
     seq_ack_ = 0;
-        // The actions channel keeps numbering across READY: the walk's
-        // QUERYs and the connected GOALs share one frame seq, as the MCU
-        // core and the session vectors show (spec/vectors/session). Only
-        // a re-handshake restarts it, in start_topic_walk.
+    // The actions channel keeps numbering across READY: the walk's
+    // QUERYs and the connected GOALs share one frame seq, as the MCU
+    // core and the session vectors show (spec/vectors/session). Only
+    // a re-handshake restarts it, in start_topic_walk.
     user_seq_.clear();
     expected_seq.clear();
     last_rx_ms = now_ms();
     next_heartbeat_ms = now_ms() + config.heartbeat_period_ms;
-        // The burst starts with READY: the first PING leaves in the same
-        // poll ([SES-22]). The HELLO already proved the tick form ([CTL-8]).
+    // The burst starts with READY: the first PING leaves in the same
+    // poll ([SES-22]). The HELLO already proved the tick form ([CTL-8]).
     reset_time();
     sync.emplace(hello.tick_hz);
     time_supported_ = (hello.features & 0x01u) != 0u;
@@ -948,7 +948,7 @@ struct Session::Impl
     }
   }
 
-    // A HELLO is the MCU announcing itself. Returns whether it was accepted.
+  // A HELLO is the MCU announcing itself. Returns whether it was accepted.
   bool on_hello(const std::uint8_t *payload, std::uint16_t len)
   {
     if (len < 1u) {
@@ -999,15 +999,15 @@ struct Session::Impl
     handshake_refused_.clear();
     const bool same_token = seen_hello && facts.token == hello.token;
     if (state == SessionState::kHandshaking && awaiting_topic && same_token) {
-            // The MCU repeats HELLO while it hears nothing; the walk under way
-            // is the answer to the first one, so a repeat changes nothing.
+      // The MCU repeats HELLO while it hears nothing; the walk under way
+      // is the answer to the first one, so a repeat changes nothing.
       return true;
     }
     hello = facts;
     seen_hello = true;
-        // A HELLO that lands while connected is a reset, and the same HELLO
-        // announces the new handshake, so no extra HELLO_REQ is needed
-        // ([SES-19], [SES-21]).
+    // A HELLO that lands while connected is a reset, and the same HELLO
+    // announces the new handshake, so no extra HELLO_REQ is needed
+    // ([SES-19], [SES-21]).
     if (state == SessionState::kConnected) {
       ++resets;
       log(SessionLog::kWarning,
@@ -1051,8 +1051,8 @@ struct Session::Impl
       return;
     }
     std::uint8_t verdict = resolve ? resolve(info) : kTopicStatusOk;
-        // The MCU stores the verdict per topic ([SES-2]); the host logs the
-        // refusals, since the wire carries only the code.
+    // The MCU stores the verdict per topic ([SES-2]); the host logs the
+    // refusals, since the wire carries only the code.
     if (verdict == kTopicStatusUnknownType) {
       log(SessionLog::kError,
                 "TOPIC refused: unknown type '" + info.type_name + "' for topic '" +
@@ -1062,9 +1062,9 @@ struct Session::Impl
                                         "' is not the installed one, for topic '" +
           info.topic_name + "'");
     } else {
-            // A name announced twice is one conflict, whatever the
-            // directions ([CTL-13]): with one type the MCU would get its
-            // own publications back through the bridge.
+      // A name announced twice is one conflict, whatever the
+      // directions ([CTL-13]): with one type the MCU would get its
+      // own publications back through the bridge.
       for (const TopicInfo & seen : collected) {
         if (seen.topic_name == info.topic_name) {
           verdict = kTopicStatusNameConflict;
@@ -1099,22 +1099,22 @@ struct Session::Impl
         on_topic(payload, len);
         break;
       default:
-            // A control opcode the host does not receive here is ignored;
-            // the link's health already counted the frame.
+        // A control opcode the host does not receive here is ignored;
+        // the link's health already counted the frame.
         break;
     }
   }
 
-    // One walk DECLARE kept for the parameters layer: the index, the PAR-2
-    // type, the PAR-4 flags, the name and the default in its wire form.
-    // Only a fully parseable DECLARE is kept: a short payload, an unknown
-    // type, reserved flag bits, a name the length overruns, or a default
-    // outside its type's shape ([PAR-3]) leaves no entry, while the walk
-    // still advances.
+  // One walk DECLARE kept for the parameters layer: the index, the PAR-2
+  // type, the PAR-4 flags, the name and the default in its wire form.
+  // Only a fully parseable DECLARE is kept: a short payload, an unknown
+  // type, reserved flag bits, a name the length overruns, or a default
+  // outside its type's shape ([PAR-3]) leaves no entry, while the walk
+  // still advances.
   void collect_declare(const std::uint8_t *payload, std::uint16_t len)
   {
-        // The caller only delivers walk answers of two bytes or more
-        // ([PAR-8]): the opcode and the declare index always parse.
+    // The caller only delivers walk answers of two bytes or more
+    // ([PAR-8]): the opcode and the declare index always parse.
     ParamInfo info;
     info.index = payload[1];
     Reader reader(payload + 2u, static_cast<std::uint16_t>(len - 2u));
@@ -1150,10 +1150,10 @@ struct Session::Impl
     collected_params.push_back(info);
   }
 
-    // The parameters channel ([PAR-7], [PAR-8], [REL-3]). Walk answers
-    // arrive while handshaking and are never acked; STATUS applies at most
-    // once while connected, acked every time and reported to the
-    // parameters layer through the param_status event.
+  // The parameters channel ([PAR-7], [PAR-8], [REL-3]). Walk answers
+  // arrive while handshaking and are never acked; STATUS applies at most
+  // once while connected, acked every time and reported to the
+  // parameters layer through the param_status event.
   void on_params(const std::uint8_t *payload, std::uint16_t len)
   {
     if (len < 1u) {
@@ -1161,8 +1161,8 @@ struct Session::Impl
     }
     switch (payload[0]) {
       case kParamDeclare: {
-            // A DECLARE moves the walk to the next index and is never acked
-            // ([PAR-8]). The parameters layer keeps a parseable one.
+          // A DECLARE moves the walk to the next index and is never acked
+          // ([PAR-8]). The parameters layer keeps a parseable one.
           if (state == SessionState::kHandshaking && awaiting_param_ && len >= 2u &&
             payload[1] == param_index_)
           {
@@ -1190,7 +1190,7 @@ struct Session::Impl
     const std::uint8_t index = payload[2];
     const std::uint8_t status = payload[3];
     if (state == SessionState::kHandshaking && awaiting_param_) {
-            // A plain reply under the requester's retry ([PAR-8]).
+      // A plain reply under the requester's retry ([PAR-8]).
       if (index != param_index_) {
         return;
       }
@@ -1217,14 +1217,14 @@ struct Session::Impl
     }
   }
 
-    // One walk DECLARE kept for the services layer: the index, the SVR-2
-    // role, the hash and the names. Only a fully parseable DECLARE is kept:
-    // a short payload, an unknown role or names the length overruns leave
-    // no entry, while the walk still advances ([SVR-1], [SVR-2]).
+  // One walk DECLARE kept for the services layer: the index, the SVR-2
+  // role, the hash and the names. Only a fully parseable DECLARE is kept:
+  // a short payload, an unknown role or names the length overruns leave
+  // no entry, while the walk still advances ([SVR-1], [SVR-2]).
   void collect_svc_declare(const std::uint8_t *payload, std::uint16_t len)
   {
-        // The caller only delivers walk answers of two bytes or more
-        // ([SVR-7]): the opcode and the declare index always parse.
+    // The caller only delivers walk answers of two bytes or more
+    // ([SVR-7]): the opcode and the declare index always parse.
     ServiceInfo info;
     info.index = payload[1];
     Reader reader(payload + 2u, static_cast<std::uint16_t>(len - 2u));
@@ -1248,9 +1248,9 @@ struct Session::Impl
     collected_services.push_back(info);
   }
 
-    // One SVC_DECLARE answer ([SVR-7]): the entry is kept when it parses,
-    // named with the resolver's verdict, and answered with STATUS. The walk
-    // moves to the next index either way.
+  // One SVC_DECLARE answer ([SVR-7]): the entry is kept when it parses,
+  // named with the resolver's verdict, and answered with STATUS. The walk
+  // moves to the next index either way.
   void on_service_declare(const std::uint8_t *payload, std::uint16_t len)
   {
     const std::size_t kept = collected_services.size();
@@ -1289,9 +1289,9 @@ struct Session::Impl
     send_svc_query();
   }
 
-    // The service walk's STATUS ([SVR-7]): 1 ends the walk at the index
-    // under request, anything else advances it. Plain replies under the
-    // requester's retry, never acked.
+  // The service walk's STATUS ([SVR-7]): 1 ends the walk at the index
+  // under request, anything else advances it. Plain replies under the
+  // requester's retry, never acked.
   void on_service_status(const std::uint8_t *payload, std::uint16_t len)
   {
     if (len != 4u) {
@@ -1310,14 +1310,14 @@ struct Session::Impl
     }
   }
 
-    // One walk DECLARE kept for the actions layer: the index, the hash and
-    // the names. Only a fully parseable DECLARE is kept: a short payload
-    // or names the length overruns leave no entry, while the walk still
-    // advances ([ACT-1]).
+  // One walk DECLARE kept for the actions layer: the index, the hash and
+  // the names. Only a fully parseable DECLARE is kept: a short payload
+  // or names the length overruns leave no entry, while the walk still
+  // advances ([ACT-1]).
   void collect_act_declare(const std::uint8_t *payload, std::uint16_t len)
   {
-        // The caller only delivers walk answers of two bytes or more
-        // ([ACT-7]): the opcode and the declare index always parse.
+    // The caller only delivers walk answers of two bytes or more
+    // ([ACT-7]): the opcode and the declare index always parse.
     ActionInfo info;
     info.index = payload[1];
     Reader reader(payload + 2u, static_cast<std::uint16_t>(len - 2u));
@@ -1336,9 +1336,9 @@ struct Session::Impl
     collected_actions.push_back(info);
   }
 
-    // One ACT_DECLARE answer ([ACT-7]): the entry is kept when it parses,
-    // named with the resolver's verdict, and answered with STATUS. The walk
-    // moves to the next index either way.
+  // One ACT_DECLARE answer ([ACT-7]): the entry is kept when it parses,
+  // named with the resolver's verdict, and answered with STATUS. The walk
+  // moves to the next index either way.
   void on_action_declare(const std::uint8_t *payload, std::uint16_t len)
   {
     const std::size_t kept = collected_actions.size();
@@ -1377,9 +1377,9 @@ struct Session::Impl
     send_act_query();
   }
 
-    // The action walk's STATUS ([ACT-7]): 1 ends the walk at the index
-    // under request, anything else advances it. Plain replies under the
-    // requester's retry, never acked.
+  // The action walk's STATUS ([ACT-7]): 1 ends the walk at the index
+  // under request, anything else advances it. Plain replies under the
+  // requester's retry, never acked.
   void on_action_status(const std::uint8_t *payload, std::uint16_t len)
   {
     if (len != 4u) {
@@ -1398,12 +1398,12 @@ struct Session::Impl
     }
   }
 
-    // One SVC_REQUEST emission with a fresh rel_seq: the index, the req_id
-    // and the packed request travel after the opcode ([SVR-4]). Plain
-    // queueing, never a slot: pending REQUESTs replace at the index level
-    // instead ([SVR-10]).
-    // One REQUEST emission: the frame goes out and the stream tracks it,
-    // with the host's call under its req_id for the answer ([SVR-5]).
+  // One SVC_REQUEST emission with a fresh rel_seq: the index, the req_id
+  // and the packed request travel after the opcode ([SVR-4]). Plain
+  // queueing, never a slot: pending REQUESTs replace at the index level
+  // instead ([SVR-10]).
+  // One REQUEST emission: the frame goes out and the stream tracks it,
+  // with the host's call under its req_id for the answer ([SVR-5]).
   void emit_svc_request(
     std::uint8_t index, std::uint8_t req, const std::vector<std::uint8_t> & payload,
     std::uint8_t rel_seq)
@@ -1427,8 +1427,8 @@ struct Session::Impl
     svc_host_req_ = req;
   }
 
-    // One RESPONSE emission: the frame goes out and the MCU's tracked call
-    // retires with it ([SVR-5]).
+  // One RESPONSE emission: the frame goes out and the MCU's tracked call
+  // retires with it ([SVR-5]).
   void emit_svc_response(
     std::uint8_t req, std::uint8_t status, const std::vector<std::uint8_t> & payload,
     std::uint8_t rel_seq)
@@ -1451,8 +1451,8 @@ struct Session::Impl
     svc_mcu_req_active_ = false;
   }
 
-    // The pending answer goes out before the pending REQUESTs: it answers a
-    // live call under its own timeout ([SVR-5]).
+  // The pending answer goes out before the pending REQUESTs: it answers a
+  // live call under its own timeout ([SVR-5]).
   void promote_svc_pending()
   {
     if (svc_pending_response_) {
@@ -1476,11 +1476,11 @@ struct Session::Impl
     emit_svc_request(index, req, payload, rel_seq);
   }
 
-    // The outstanding service frame's retry ([REL-2]): the same rel_seq
-    // under the next frame seq. Nothing unsent may wait for the link: a
-    // blocked link holds the retry without spending one, like a frame the
-    // link never carried. Spent retries drop the frame, count it and
-    // promote the next.
+  // The outstanding service frame's retry ([REL-2]): the same rel_seq
+  // under the next frame seq. Nothing unsent may wait for the link: a
+  // blocked link holds the retry without spending one, like a frame the
+  // link never carried. Spent retries drop the frame, count it and
+  // promote the next.
   void poll_svc_reliable(std::int64_t now)
   {
     if (!svc_out_active_ || now < svc_out_deadline_ms_) {
@@ -1503,9 +1503,9 @@ struct Session::Impl
     flush();
   }
 
-    // One ACT_GOAL emission with a fresh rel_seq: the goal_seq, the index
-    // and the packed goal travel after the opcode ([ACT-1]). Plain
-    // queueing, never a slot: pending GOALs replace at the index level.
+  // One ACT_GOAL emission with a fresh rel_seq: the goal_seq, the index
+  // and the packed goal travel after the opcode ([ACT-1]). Plain
+  // queueing, never a slot: pending GOALs replace at the index level.
   void emit_act_goal(
     std::uint8_t index, std::uint8_t goal_seq, const std::vector<std::uint8_t> & payload,
     std::uint8_t rel_seq)
@@ -1528,8 +1528,8 @@ struct Session::Impl
     act_host_goals_.insert(goal_seq);
   }
 
-    // One ACT_CANCEL emission with a fresh rel_seq: the goal_seq travels
-    // after the opcode ([ACT-1]).
+  // One ACT_CANCEL emission with a fresh rel_seq: the goal_seq travels
+  // after the opcode ([ACT-1]).
   void emit_act_cancel(std::uint8_t goal_seq, std::uint8_t rel_seq)
   {
     act_out_payload_ = {kActCancel, rel_seq, goal_seq};
@@ -1543,8 +1543,8 @@ struct Session::Impl
     act_host_cancels_.insert(goal_seq);
   }
 
-    // The pending CANCEL goes out before the pending GOALs: it answers a
-    // live goal under its own retry. GOALs promote in index order.
+  // The pending CANCEL goes out before the pending GOALs: it answers a
+  // live goal under its own retry. GOALs promote in index order.
   void promote_act_pending()
   {
     if (act_pending_cancel_) {
@@ -1566,9 +1566,9 @@ struct Session::Impl
     emit_act_goal(index, goal_seq, payload, rel_seq);
   }
 
-    // The outstanding action frame's retry ([REL-2]): the same rel_seq
-    // under the next frame seq. Spent retries drop the frame, count it and
-    // promote the next.
+  // The outstanding action frame's retry ([REL-2]): the same rel_seq
+  // under the next frame seq. Spent retries drop the frame, count it and
+  // promote the next.
   void poll_act_reliable(std::int64_t now)
   {
     if (!act_out_active_ || now < act_out_deadline_ms_) {
@@ -1581,8 +1581,8 @@ struct Session::Impl
       log(SessionLog::kWarning, "no ack for the action frame; the frame is dropped");
       ++reliable_dropped_;
       act_out_active_ = false;
-        // A dropped frame ends that wire goal: a late answer names a seq
-        // nothing tracks anymore and is ignored as stale.
+      // A dropped frame ends that wire goal: a late answer names a seq
+      // nothing tracks anymore and is ignored as stale.
       // Only GOAL and CANCEL frames retry, both carrying the goal_seq
       // at index 2, so a drop ends that wire goal or cancel outright.
       if (act_out_payload_[0] == kActGoal) {
@@ -1600,10 +1600,10 @@ struct Session::Impl
     flush();
   }
 
-    // One incoming service frame ([SVR-4] to [SVR-7], [REL-3]). Walk answers
-    // arrive while handshaking and are never acked; REQUEST and RESPONSE
-    // frames ride the reliable channel while connected, acked every time
-    // and applied at most once.
+  // One incoming service frame ([SVR-4] to [SVR-7], [REL-3]). Walk answers
+  // arrive while handshaking and are never acked; REQUEST and RESPONSE
+  // frames ride the reliable channel while connected, acked every time
+  // and applied at most once.
   void on_services(const std::uint8_t *payload, std::uint16_t len)
   {
     if (len < 1u) {
@@ -1684,10 +1684,10 @@ struct Session::Impl
     }
   }
 
-    // One incoming action frame ([ACT-1], [ACT-3] to [ACT-8]). Walk answers
-    // arrive while handshaking and are never acked; GOAL_RESP, CANCEL_RESP
-    // and RESULT ride the reliable channel while connected, acked every
-    // time and applied at most once. FEEDBACK is best effort: never acked.
+  // One incoming action frame ([ACT-1], [ACT-3] to [ACT-8]). Walk answers
+  // arrive while handshaking and are never acked; GOAL_RESP, CANCEL_RESP
+  // and RESULT ride the reliable channel while connected, acked every
+  // time and applied at most once. FEEDBACK is best effort: never acked.
   void on_actions(const std::uint8_t *payload, std::uint16_t len)
   {
     if (len < 1u) {
@@ -1792,8 +1792,8 @@ struct Session::Impl
     }
   }
 
-    // An ack for the outstanding SET clears it and promotes the oldest
-    // pending one; anything else is a duplicate or a stranger ([REL-2]).
+  // An ack for the outstanding SET clears it and promotes the oldest
+  // pending one; anything else is a duplicate or a stranger ([REL-2]).
   void on_ack_frame(const std::uint8_t *payload, std::uint16_t len)
   {
     if (state != SessionState::kConnected || len != 2u) {
@@ -1833,13 +1833,13 @@ struct Session::Impl
       return;
     }
     if (correction_sent_) {
-            // The floor resends on schedule; otherwise only a move past the
-            // threshold since the last correction earns a new one ([SES-25]).
+      // The floor resends on schedule; otherwise only a move past the
+      // threshold since the last correction earns a new one ([SES-25]).
       if (now - last_correction_ns_ < kCorrectionFloorNs && !sync->moved_since(last_correction_)) {
         return;
       }
     } else if (pings_sent < kPingBurst) {
-            // The first correction waits for the burst ([SES-25]).
+      // The first correction waits for the burst ([SES-25]).
       return;
     }
     send_correction(fresh);
@@ -1853,8 +1853,8 @@ struct Session::Impl
     if (state != SessionState::kConnected || !config.time_sync_enabled || !sync) {
       return;
     }
-        // A PONG is the id it answers plus the delimiter tick ([TIM-2]).
-        // Anything else on the channel is a later ticket's system frame.
+    // A PONG is the id it answers plus the delimiter tick ([TIM-2]).
+    // Anything else on the channel is a later ticket's system frame.
     if (len != 6u || payload[0] != kPong) {
       return;
     }
@@ -1872,12 +1872,12 @@ struct Session::Impl
     maybe_send_correction(now);
   }
 
-    // A log line ([LOG-1]): the level, the text, the value kind and the
-    // value. The line carries the value after the text, since a log sink
-    // takes one string; floats render with 9 significant digits, which
-    // round-trips a 32-bit value. A short payload, trailing bytes, a
-    // reserved kind ([LOG-4]) or an unknown level refuses the frame
-    // ([SYS-5]). Lines decode in any state, so boot lines are not lost.
+  // A log line ([LOG-1]): the level, the text, the value kind and the
+  // value. The line carries the value after the text, since a log sink
+  // takes one string; floats render with 9 significant digits, which
+  // round-trips a 32-bit value. A short payload, trailing bytes, a
+  // reserved kind ([LOG-4]) or an unknown level refuses the frame
+  // ([SYS-5]). Lines decode in any state, so boot lines are not lost.
   void on_log(const std::uint8_t *payload, std::uint16_t len)
   {
     Reader reader(payload, len);
@@ -1887,8 +1887,8 @@ struct Session::Impl
     if (!reader.u8(level) || !reader.string(text) || !reader.u8(kind)) {
       return;
     }
-        // A NUL byte never belongs in a string ([ENC-14]); the MCU holds
-        // strings NUL-terminated, so one truncates the line for its reader.
+    // A NUL byte never belongs in a string ([ENC-14]); the MCU holds
+    // strings NUL-terminated, so one truncates the line for its reader.
     if (text.find('\0') != std::string::npos) {
       return;
     }
@@ -1967,12 +1967,12 @@ struct Session::Impl
     }
   }
 
-    // An error report ([ERR-1], [ERR-2]): the code, the topic, the count
-    // and the field. Reports decode in any state like log lines: a code 5
-    // arrives while the link is not connected. A short payload or an
-    // unknown code refuses the frame ([SYS-5]). The topic names its
-    // announcement when the handshake knows it, and a code 1 field its
-    // introspected path ([ERR-5]); otherwise both stay numeric.
+  // An error report ([ERR-1], [ERR-2]): the code, the topic, the count
+  // and the field. Reports decode in any state like log lines: a code 5
+  // arrives while the link is not connected. A short payload or an
+  // unknown code refuses the frame ([SYS-5]). The topic names its
+  // announcement when the handshake knows it, and a code 1 field its
+  // introspected path ([ERR-5]); otherwise both stay numeric.
   void on_error(const std::uint8_t *payload, std::uint16_t len)
   {
     Reader reader(payload, len);
@@ -2033,7 +2033,7 @@ struct Session::Impl
       return;
     }
     if (topic_id == kLogTopic) {
-            // Boot lines arrive before READY, so any state decodes them.
+      // Boot lines arrive before READY, so any state decodes them.
       on_log(payload, len);
       return;
     }
@@ -2071,13 +2071,13 @@ struct Session::Impl
       return;
     }
     if (topic_id < 16u || state != SessionState::kConnected) {
-            // A later ticket's system channel, or traffic outside a session:
-            // the frame still keeps the link alive.
+      // A later ticket's system channel, or traffic outside a session:
+      // the frame still keeps the link alive.
       return;
     }
-        // [FRM-15] A gap is not an error and does not drop the frame; it only
-        // counts here, per topic, for the H8 diagnostics. The first frame
-        // after a handshake expects seq 0.
+    // [FRM-15] A gap is not an error and does not drop the frame; it only
+    // counts here, per topic, for the H8 diagnostics. The first frame
+    // after a handshake expects seq 0.
     const std::uint8_t seq = frame.data[1];
     const auto expected = expected_seq.find(topic_id);
     const std::uint8_t want = expected == expected_seq.end() ? 0u : expected->second;
@@ -2091,10 +2091,10 @@ struct Session::Impl
     }
   }
 
-    // The outstanding SET's retry ([REL-2]): the same rel_seq under the
-    // next frame seq. Nothing unsent may wait for the link: a blocked link
-    // holds the retry without spending one, like a frame the link never
-    // carried. Spent retries drop the SET, count it and promote the next.
+  // The outstanding SET's retry ([REL-2]): the same rel_seq under the
+  // next frame seq. Nothing unsent may wait for the link: a blocked link
+  // holds the retry without spending one, like a frame the link never
+  // carried. Spent retries drop the SET, count it and promote the next.
   void poll_reliable(std::int64_t now)
   {
     if (!rel_out_active_ || now < rel_out_deadline_ms_) {
@@ -2127,8 +2127,8 @@ struct Session::Impl
     switch (state) {
       case SessionState::kBootWait:
         if (now >= boot_wait_deadline_ms) {
-                // The board is either done booting or not talking at all;
-                // ask for its HELLO from now on ([SES-13], [SES-14]).
+          // The board is either done booting or not talking at all;
+          // ask for its HELLO from now on ([SES-13], [SES-14]).
           begin_handshake_wait();
           send_hello_req();
         }
@@ -2195,8 +2195,8 @@ struct Session::Impl
           poll_svc_reliable(now);
           poll_act_reliable(now);
           maybe_send_ping(now);
-                // The correction floor needs no new PONG: with the estimate
-                // standing still the timer resends it on schedule ([SES-25]).
+          // The correction floor needs no new PONG: with the estimate
+          // standing still the timer resends it on schedule ([SES-25]).
           if (correction_sent_) {
             maybe_send_correction(now_ns());
           }
@@ -2207,8 +2207,8 @@ struct Session::Impl
     }
   }
 
-    // The receive half both entrants run: bytes in, frames handled, the
-    // queue flushed, a dead link closed. Returns whether anything moved.
+  // The receive half both entrants run: bytes in, frames handled, the
+  // queue flushed, a dead link closed. Returns whether anything moved.
   bool drain()
   {
     bool worked = false;
@@ -2221,7 +2221,7 @@ struct Session::Impl
         reader->release();
         flush();
       }
-            // A close inside the loop already dropped the reader.
+      // A close inside the loop already dropped the reader.
       if (reader && reader->link_faulted()) {
         close_link();
         return true;
@@ -2233,8 +2233,8 @@ struct Session::Impl
   void poll()
   {
     drain();
-        // A dead link closed above leaves nothing for the timers to watch,
-        // and run_timers() owns the reconnect that a closed link schedules.
+    // A dead link closed above leaves nothing for the timers to watch,
+    // and run_timers() owns the reconnect that a closed link schedules.
     run_timers();
     flush();
   }
@@ -2255,12 +2255,12 @@ struct Session::Impl
 
   std::unique_ptr<Transport> transport;
   std::unique_ptr<FrameReader> reader;
-    // The frames the link has not taken yet, oldest first, with their total
-    // encoded size. The front frame may be partially written.
+  // The frames the link has not taken yet, oldest first, with their total
+  // encoded size. The front frame may be partially written.
   std::deque<QueuedFrame> queue_;
   std::size_t pending_bytes_ = 0;
   std::size_t front_offset_ = 0;
-    // Control frames a newer frame of the same slot replaced ([SES-33]).
+  // Control frames a newer frame of the same slot replaced ([SES-33]).
   std::uint32_t control_coalesced_ = 0;
 
   SessionState state = SessionState::kDisconnected;
@@ -2270,24 +2270,24 @@ struct Session::Impl
   std::int64_t topic_deadline_ms = 0;
   std::int64_t next_heartbeat_ms = 0;
   std::int64_t last_rx_ms = 0;
-    // The PING schedule: the handshake's time for the warm window, the next
-    // due PING, and how many of the burst went out ([SES-22], [SES-23]).
+  // The PING schedule: the handshake's time for the warm window, the next
+  // due PING, and how many of the burst went out ([SES-22], [SES-23]).
   std::int64_t connected_ms_ = 0;
   std::int64_t next_ping_ms_ = 0;
   std::int64_t pings_sent = 0;
-    // Whether the MCU announced time support ([CTL-2] bit 0). Without it the
-    // host sends no PING: the firmware could never answer one.
+  // Whether the MCU announced time support ([CTL-2] bit 0). Without it the
+  // host sends no PING: the firmware could never answer one.
   bool time_supported_ = false;
-    // Whether the MCU's `double` is 32 bits ([CTL-2] bit 4). Services and
-    // actions ride it where topics ride their narrow flag: neither walk
-    // announces flags of its own.
+  // Whether the MCU's `double` is 32 bits ([CTL-2] bit 4). Services and
+  // actions ride it where topics ride their narrow flag: neither walk
+  // announces flags of its own.
   bool narrow_float64_ = false;
   bool ping_outstanding = false;
   std::uint8_t ping_id = 0;
   std::uint8_t last_ping_id_ = 0;
   std::int64_t last_ping_send_ns_ = 0;
-    // The estimator behind the CORRECTIONs, alive only while connected, and
-    // the last correction sent for the move and floor checks ([SES-25]).
+  // The estimator behind the CORRECTIONs, alive only while connected, and
+  // the last correction sent for the move and floor checks ([SES-25]).
   std::optional<TimeSync> sync;
   bool correction_sent_ = false;
   TimeCorrection last_correction_{};
@@ -2300,17 +2300,17 @@ struct Session::Impl
   bool awaiting_topic = false;
   std::uint8_t requested_index = 0;
   int retries = 0;
-    // The parameter walk ([PAR-7]): whether the topic walk handed over,
-    // the index under request, its retries and its deadline.
+  // The parameter walk ([PAR-7]): whether the topic walk handed over,
+  // the index under request, its retries and its deadline.
   bool awaiting_param_ = false;
   std::uint8_t param_index_ = 0;
   int param_retries_ = 0;
   std::int64_t param_deadline_ms_ = 0;
-    // The reliable engine ([REL-2], [REL-7]): one outstanding SET with its
-    // timer and retries, one pending SET per index, the next rel_seq and
-    // the per-channel expected rel_seq, with the giveup and replace counts.
-    // Plain fields behind an active flag: the engaged check is one branch,
-    // and every use reads the same shape the core keeps.
+  // The reliable engine ([REL-2], [REL-7]): one outstanding SET with its
+  // timer and retries, one pending SET per index, the next rel_seq and
+  // the per-channel expected rel_seq, with the giveup and replace counts.
+  // Plain fields behind an active flag: the engaged check is one branch,
+  // and every use reads the same shape the core keeps.
   bool rel_out_active_ = false;
   std::uint8_t rel_out_rel_ = 0;
   std::uint8_t rel_out_index_ = 0;
@@ -2318,17 +2318,17 @@ struct Session::Impl
   int rel_out_retries_ = 0;
   std::int64_t rel_out_deadline_ms_ = 0;
   std::map<std::uint8_t, std::vector<std::uint8_t>> rel_pending_;
-    // The services walk ([SVR-7]): whether the parameter walk handed over,
-    // the index under request, its retries and its deadline.
+  // The services walk ([SVR-7]): whether the parameter walk handed over,
+  // the index under request, its retries and its deadline.
   bool awaiting_svc_ = false;
   std::uint8_t svc_index_ = 0;
   int svc_retries_ = 0;
   std::int64_t svc_deadline_ms_ = 0;
-    // The services reliable stream ([REL-2], [SVR-4], [SVR-10]): one
-    // outstanding REQUEST or RESPONSE with its timer and retries, one
-    // pending REQUEST per index, one pending RESPONSE, and the next rel_seq
-    // of the channel's own stream. The MCU's outstanding call travels as
-    // its req_id and index, and the host's outstanding REQUEST as its req_id.
+  // The services reliable stream ([REL-2], [SVR-4], [SVR-10]): one
+  // outstanding REQUEST or RESPONSE with its timer and retries, one
+  // pending REQUEST per index, one pending RESPONSE, and the next rel_seq
+  // of the channel's own stream. The MCU's outstanding call travels as
+  // its req_id and index, and the host's outstanding REQUEST as its req_id.
   bool svc_out_active_ = false;
   std::uint8_t svc_out_rel_ = 0;
   std::vector<std::uint8_t> svc_out_payload_;
@@ -2349,17 +2349,17 @@ struct Session::Impl
   std::uint8_t svc_mcu_index_ = 0;
   bool svc_host_req_active_ = false;
   std::uint8_t svc_host_req_ = 0;
-    // The actions walk ([ACT-7]): whether the service walk handed over,
-    // the index under request, its retries and its deadline.
+  // The actions walk ([ACT-7]): whether the service walk handed over,
+  // the index under request, its retries and its deadline.
   bool awaiting_act_ = false;
   std::uint8_t act_index_ = 0;
   int act_retries_ = 0;
   std::int64_t act_deadline_ms_ = 0;
-    // The actions reliable stream ([REL-2], [ACT-3]): one outstanding GOAL
-    // or CANCEL with its timer and retries, one pending GOAL per index,
-    // one pending CANCEL, and the next rel_seq of the channel's own
-    // stream. The host's outstanding GOAL and CANCEL travel with their
-    // goal_seq for the answer.
+  // The actions reliable stream ([REL-2], [ACT-3]): one outstanding GOAL
+  // or CANCEL with its timer and retries, one pending GOAL per index,
+  // one pending CANCEL, and the next rel_seq of the channel's own
+  // stream. The host's outstanding GOAL and CANCEL travel with their
+  // goal_seq for the answer.
   bool act_out_active_ = false;
   std::uint8_t act_out_rel_ = 0;
   std::vector<std::uint8_t> act_out_payload_;
@@ -2373,9 +2373,9 @@ struct Session::Impl
   std::map<std::uint8_t, ActPendingGoal> act_pending_goals_;
   bool act_pending_cancel_ = false;
   std::uint8_t act_pending_cancel_goal_ = 0;
-    // The host's GOALs and CANCELs awaiting the MCU's answer, by wire
-    // goal_seq. Several actions may hold one each while connected, and
-    // answers may arrive in any order, so one slot per kind is not enough.
+  // The host's GOALs and CANCELs awaiting the MCU's answer, by wire
+  // goal_seq. Several actions may hold one each while connected, and
+  // answers may arrive in any order, so one slot per kind is not enough.
   std::set<std::uint8_t> act_host_goals_;
   std::set<std::uint8_t> act_host_cancels_;
   std::uint8_t rel_next_ = 0;
@@ -2387,16 +2387,16 @@ struct Session::Impl
 
   std::vector<TopicInfo> collected;
   std::vector<TopicInfo> topics;
-    // The parameter walk's DECLAREs ([PAR-7]): the walk collects them and
-    // READY keeps them for the parameters layer.
+  // The parameter walk's DECLAREs ([PAR-7]): the walk collects them and
+  // READY keeps them for the parameters layer.
   std::vector<ParamInfo> collected_params;
   std::vector<ParamInfo> params;
-    // The service walk's DECLAREs ([SVR-7]): the walk collects them and
-    // READY keeps them for the services layer.
+  // The service walk's DECLAREs ([SVR-7]): the walk collects them and
+  // READY keeps them for the services layer.
   std::vector<ServiceInfo> collected_services;
   std::vector<ServiceInfo> services_;
-    // The action walk's DECLAREs ([ACT-7]): the walk collects them and
-    // READY keeps them for the actions layer.
+  // The action walk's DECLAREs ([ACT-7]): the walk collects them and
+  // READY keeps them for the actions layer.
   std::vector<ActionInfo> collected_actions;
   std::vector<ActionInfo> actions_;
   Converter converter_;
@@ -2404,35 +2404,35 @@ struct Session::Impl
   std::uint32_t next_token = 0u;
   McuCounters mcu;
   std::uint32_t resets = 0;
-    // The expected seq per MCU-to-host user topic, and the lost frames each
-    // one skipped ([FRM-15]). The expectation restarts after each handshake,
-    // the counts never do.
+  // The expected seq per MCU-to-host user topic, and the lost frames each
+  // one skipped ([FRM-15]). The expectation restarts after each handshake,
+  // the counts never do.
   std::map<std::uint8_t, std::uint8_t> expected_seq;
   std::map<std::uint8_t, std::uint32_t> gaps;
-    // The running error report sums per code ([ERR-6]), and the same counts
-    // per naming topic id. A report adds its count to its code's sum, and
-    // to its topic's slot unless it names no topic (0xFF). The sums never
-    // wrap; unreported codes and ids read zero.
+  // The running error report sums per code ([ERR-6]), and the same counts
+  // per naming topic id. A report adds its count to its code's sum, and
+  // to its topic's slot unless it names no topic (0xFF). The sums never
+  // wrap; unreported codes and ids read zero.
   std::array<std::uint64_t, 6> error_sums_{};
   std::map<std::uint8_t, std::array<std::uint64_t, 6>> error_by_topic_;
 
   std::uint8_t seq_control = 0;
   std::uint8_t seq_heartbeat = 0;
-    // The frame seqs of the parameters channel and the ack channel,
-    // restarting at each handshake and at READY ([FRM-4], [REL-5]).
+  // The frame seqs of the parameters channel and the ack channel,
+  // restarting at each handshake and at READY ([FRM-4], [REL-5]).
   std::uint8_t seq_params_ = 0;
   std::uint8_t seq_ack_ = 0;
-    // The frame seq of the services channel, restarting at each handshake
-    // and at READY ([FRM-4], [SVR-4]).
+  // The frame seq of the services channel, restarting at each handshake
+  // and at READY ([FRM-4], [SVR-4]).
   std::uint8_t seq_svc_ = 0;
-    // The frame seq of the actions channel, restarting at each handshake
-    // and at READY ([FRM-4], [ACT-3]).
+  // The frame seq of the actions channel, restarting at each handshake
+  // and at READY ([FRM-4], [ACT-3]).
   std::uint8_t seq_act_ = 0;
-    // The seq the time channel shares between its PINGs and CORRECTIONs,
-    // restarting at 0 after each handshake ([FRM-4], [FRM-5]).
+  // The seq the time channel shares between its PINGs and CORRECTIONs,
+  // restarting at 0 after each handshake ([FRM-4], [FRM-5]).
   std::uint8_t seq_time = 0;
-    // The next seq per host-to-MCU topic id, restarting at 0 after each
-    // handshake ([FRM-4], [SES-11]).
+  // The next seq per host-to-MCU topic id, restarting at 0 after each
+  // handshake ([FRM-4], [SES-11]).
   std::map<std::uint8_t, std::uint8_t> user_seq_;
 };
 

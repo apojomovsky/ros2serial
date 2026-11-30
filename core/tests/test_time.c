@@ -97,7 +97,7 @@ static void assert_tx(
   snprintf(label, sizeof label, "tx frame %u", index);
   encoded = fake_port_tx_frame(index, &encoded_len);
   TEST_ASSERT_NOT_NULL_MESSAGE(encoded, label);
-    /* The captured frame stops at its delimiter, which the built wire keeps. */
+  /* The captured frame stops at its delimiter, which the built wire keeps. */
   R2S_ASSERT_BYTES(expected, (uint16_t)(expected_len - 1u), encoded, encoded_len, label);
 }
 
@@ -126,8 +126,8 @@ static void send_correction(uint32_t tick0, int32_t sec0, uint32_t nanosec0, int
 /* covers: TIM-1, TIM-2 */
 void test_time_pong_carries_ping_id_and_delimiter_tick(void)
 {
-    /* The tick moves between the first byte and the delimiter, so the PONG
-     * proves which arrival it stamps. */
+  /* The tick moves between the first byte and the delimiter, so the PONG
+   * proves which arrival it stamps. */
   static const uint8_t ping[] = {0x01u, 0x7Eu};
   uint8_t expected[6];
   uint16_t wire_len;
@@ -149,7 +149,7 @@ void test_time_pong_carries_ping_id_and_delimiter_tick(void)
   put_le32(expected + 2u, 50200u);
   assert_tx(0, 1u, 0u, expected, sizeof expected);
 
-    /* The next PONG advances the time channel's own seq. */
+  /* The next PONG advances the time channel's own seq. */
   feed_host(1u, ping, sizeof ping);
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   assert_tx(1, 1u, 1u, expected, sizeof expected);
@@ -158,8 +158,8 @@ void test_time_pong_carries_ping_id_and_delimiter_tick(void)
 /* covers: TIM-1, TIM-2 */
 void test_time_pong_busy_port_sends_nothing(void)
 {
-    /* A PONG is best effort: without room for its whole frame the session
-     * drops it instead of sending half a frame. */
+  /* A PONG is best effort: without room for its whole frame the session
+   * drops it instead of sending half a frame. */
   static const uint8_t ping[] = {0x01u, 0x2au};
 
   fake_port_set_tick(50000u);
@@ -228,7 +228,7 @@ void test_time_drift_applies_per_elapsed_millisecond(void)
 /* covers: TIM-4, TIM-5, TIM-11 */
 void test_time_compute_refuses_inputs_the_wire_refuses(void)
 {
-    /* A sentinel: a refusal leaves *out untouched. */
+  /* A sentinel: a refusal leaves *out untouched. */
   r2s_time_t out = {7, 8};
 
   TEST_ASSERT_EQUAL_UINT8(0, r2s_time_compute(999u, 0u, 0, 0u, 0, 0u, &out));
@@ -317,7 +317,7 @@ void test_time_correction_outside_the_drift_limit_is_refused(void)
   send_correction(50000u, 200, 0u, 20001);
   send_correction(50000u, 200, 0u, -20001);
 
-    /* The refused corrections change nothing: the old anchor still answers. */
+  /* The refused corrections change nothing: the old anchor still answers. */
   fake_port_set_tick(51000u);
   TEST_ASSERT_EQUAL_UINT8(1, r2s_time_synced());
   got = r2s_now();
@@ -352,7 +352,7 @@ void test_time_malformed_time_frames_are_refused(void)
   feed_host(1u, unknown_opcode, sizeof unknown_opcode);
   feed_host(1u, short_correction, sizeof short_correction);
 
-    /* The handshake's three frames, and nothing the refused frames answer. */
+  /* The handshake's three frames, and nothing the refused frames answer. */
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
   TEST_ASSERT_EQUAL_UINT16(4, r2s_framer_counters()->dropped_frames);
   TEST_ASSERT_EQUAL_UINT8(0, r2s_time_synced());
@@ -365,7 +365,7 @@ void test_time_empty_time_frame_is_refused(void)
   connect();
   feed_host(1u, NULL, 0);
 
-    /* The handshake's three frames, and nothing the refused frame answers. */
+  /* The handshake's three frames, and nothing the refused frame answers. */
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
   TEST_ASSERT_EQUAL_UINT16(1, r2s_framer_counters()->dropped_frames);
   TEST_ASSERT_EQUAL_UINT8(0, r2s_time_synced());
@@ -384,7 +384,7 @@ void test_time_ping_while_announcing_answers_hello(void)
   r2s_init();
   feed_host(1u, ping, sizeof ping);
 
-    /* The boot HELLO and the rate-limited answer, and no PONG. */
+  /* The boot HELLO and the rate-limited answer, and no PONG. */
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   expected[len++] = 0x02u;
   expected[len++] = R2S_PROTOCOL_VERSION;

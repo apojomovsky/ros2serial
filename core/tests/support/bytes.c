@@ -58,7 +58,7 @@ void r2s_hex_format(const uint8_t *data, uint16_t len, char *out, size_t size)
   }
   out[0] = '\0';
   for (uint16_t i = 0; i < len; i++) {
-        /* Each byte needs 3 characters, and " ..." plus the NUL must still fit. */
+    /* Each byte needs 3 characters, and " ..." plus the NUL must still fit. */
     if (pos + 3u + 5u > size) {
       memcpy(out + pos, pos > 0 ? " ..." : "...", pos > 0 ? 5u : 4u);
       return;

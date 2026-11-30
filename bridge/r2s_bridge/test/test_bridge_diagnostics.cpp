@@ -125,8 +125,8 @@ TEST_F(BridgeDiagnostics, PublishesBootWaitThenHandshaking)
     both();
     }
     ASSERT_FALSE(received.empty()) << "the bridge publishes /diagnostics on its poll timer";
-    // boot_wait_ms outlasts any loaded poll loop, so the first message still
-    // reports the wait even when polling slows down.
+  // boot_wait_ms outlasts any loaded poll loop, so the first message still
+  // reports the wait even when polling slows down.
     EXPECT_EQ(received.back().status[0].message, "boot_wait");
     EXPECT_EQ(values_of(received.back()).at("session token"), "0");
     EXPECT_NE(received.back().header.stamp, builtin_interfaces::msg::Time())
@@ -175,8 +175,8 @@ TEST_F(BridgeDiagnostics, AReadablePortDrivesTheSessionWithNoPoll)
     both();
     }
     ASSERT_FALSE(received.empty());
-    // The node's waitable watches the descriptor the session opened, so the
-    // wakeup below travels the receive path and not the timer.
+  // The node's waitable watches the descriptor the session opened, so the
+  // wakeup below travels the receive path and not the timer.
     EXPECT_GE(bridge->link_waitable()->watched(), 0)
         << "the bridge must wait on the port it opened";
 
@@ -185,10 +185,10 @@ TEST_F(BridgeDiagnostics, AReadablePortDrivesTheSessionWithNoPoll)
     decoded.insert(decoded.end(), hello.begin(), hello.end());
     pty.write_all(helper_wire_of(helper_with_check(decoded)));
 
-    // The wait set holds the timer as well as the waitable, so this loop
-    // proves delivery through the wired node, not waitable-only delivery:
-    // the isolation lives in test_link_waitable.cpp, which drives the wait
-    // set by hand with no timer.
+  // The wait set holds the timer as well as the waitable, so this loop
+  // proves delivery through the wired node, not waitable-only delivery:
+  // the isolation lives in test_link_waitable.cpp, which drives the wait
+  // set by hand with no timer.
     const auto shaking = [&received]() {
       return !received.empty() && received.back().status[0].message == "handshaking";
     };
@@ -237,12 +237,12 @@ TEST_F(BridgeDiagnostics, ThrowingDiagnosticsPublishIsSurvived)
     rclcpp::spin_some(probe);
     }
     ASSERT_FALSE(received.empty()) << "the bridge publishes /diagnostics while healthy";
-    // The injected failure stands in for the teardown race: the poll entry
-    // must swallow it instead of aborting.
+  // The injected failure stands in for the teardown race: the poll entry
+  // must swallow it instead of aborting.
     bridge->fail_publish = true;
     std::this_thread::sleep_for(std::chrono::milliseconds(1100));
     EXPECT_NO_THROW(bridge->poll()) << "a failed /diagnostics publish never aborts the bridge";
-    // The bridge keeps polling: the next period publishes again.
+  // The bridge keeps polling: the next period publishes again.
     bridge->fail_publish = false;
     std::this_thread::sleep_for(std::chrono::milliseconds(1100));
     const std::size_t before = received.size();

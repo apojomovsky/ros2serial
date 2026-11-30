@@ -28,8 +28,8 @@ static struct
 
 static void flush(void)
 {
-    /* A frame that ends on a chunk boundary leaves the chunk empty, and an
-     * empty write is a call the port does not need. */
+  /* A frame that ends on a chunk boundary leaves the chunk empty, and an
+   * empty write is a call the port does not need. */
   if (tx.chunk_len > 0u) {
     r2s_port_write(tx.chunk, tx.chunk_len);
     tx.chunk_len = 0u;
@@ -72,9 +72,9 @@ r2s_status_t r2s_tx_begin(uint8_t topic_id, uint8_t seq, uint16_t payload_len)
   if (tx.active != 0u || payload_len > max_payload) {
     return R2S_ERR_BOUNDS;
   }
-    /* The whole frame is reserved before the first byte moves: a port that
-     * cannot take all of it now gets nothing, so no frame is left half-sent
-     * and the caller never blocks on a slow link. */
+  /* The whole frame is reserved before the first byte moves: a port that
+   * cannot take all of it now gets nothing, so no frame is left half-sent
+   * and the caller never blocks on a slow link. */
   bound = r2s_tx_wire_bound(payload_len);
   free_bytes = r2s_port_tx_free();
   if (free_bytes != TX_FREE_BLOCKING && free_bytes < bound) {
@@ -113,9 +113,9 @@ r2s_status_t r2s_tx_end(void)
   }
   tx.active = 0u;
   if (tx.fed != tx.payload_len) {
-        /* The frame cannot be finished without the bytes it declared, and
-         * leaving it open would run the next frame into its bytes: the
-         * delimiter cuts it off and the receiver drops it. */
+    /* The frame cannot be finished without the bytes it declared, and
+     * leaving it open would run the next frame into its bytes: the
+     * delimiter cuts it off and the receiver drops it. */
     emit(0x00u);
     flush();
     return R2S_ERR_BOUNDS;

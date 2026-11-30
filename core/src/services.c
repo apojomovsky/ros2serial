@@ -33,9 +33,9 @@ static struct
   uint8_t count;
   uint8_t table_in_flash;
   uint8_t verdict[R2S_SERVICE_MAX_COUNT];
-    /* The MCU-to-host stream of channel 7 (REL-2, REL-3, SVR-4): one frame
-     * outstanding with its timer and retries, one rel_seq stream. A second
-     * send while one is outstanding fails busy, nothing queues. */
+  /* The MCU-to-host stream of channel 7 (REL-2, REL-3, SVR-4): one frame
+   * outstanding with its timer and retries, one rel_seq stream. A second
+   * send while one is outstanding fails busy, nothing queues. */
   uint8_t tx_seq;
   uint8_t rel_next;
   uint8_t rx_expected;
@@ -45,21 +45,21 @@ static struct
   uint32_t out_deadline;
   uint16_t out_len;
   uint8_t out_payload[R2S_MAX_FRAME];
-    /* One waiting server REQUEST (SVR-5): the slot frees on a take. */
+  /* One waiting server REQUEST (SVR-5): the slot frees on a take. */
   uint8_t req_active;
   uint8_t req_index;
   uint8_t req_id;
   uint16_t req_len;
   uint8_t req_payload[R2S_MAX_FRAME];
-    /* One call outcome (SVR-5, SVR-8): a stored RESPONSE, or a timeout the
-     * take reports and retires. */
+  /* One call outcome (SVR-5, SVR-8): a stored RESPONSE, or a timeout the
+   * take reports and retires. */
   uint8_t resp_active;
   uint8_t resp_req;
   uint8_t resp_status;
   uint16_t resp_len;
   uint8_t resp_payload[R2S_MAX_FRAME];
-    /* The outstanding client call: its req_id and the tick it started on,
-     * for the SVR-8 timeout. */
+  /* The outstanding client call: its req_id and the tick it started on,
+   * for the SVR-8 timeout. */
   uint8_t call_active;
   uint8_t call_req;
   uint32_t call_start;
@@ -131,10 +131,10 @@ static r2s_status_t check_entry(const r2s_service_t *service)
   if (service->role != R2S_SVC_SERVER && service->role != R2S_SVC_CLIENT) {
     return R2S_ERR_BOUNDS;
   }
-    /* 11 fixed bytes, the hashes and each name length varint with its name:
-     * exact, so names of 128 bytes or more, whose varint takes two bytes,
-     * fit exactly. The sums run in 32 bits, because on a 16-bit size_t a
-     * name near 64 KB would wrap a size_t sum back under the limit. */
+  /* 11 fixed bytes, the hashes and each name length varint with its name:
+   * exact, so names of 128 bytes or more, whose varint takes two bytes,
+   * fit exactly. The sums run in 32 bits, because on a 16-bit size_t a
+   * name near 64 KB would wrap a size_t sum back under the limit. */
   if (declare_len(service) > (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD)) {
     return R2S_ERR_BOUNDS;
   }
@@ -256,8 +256,8 @@ static r2s_status_t send_frame(const uint8_t *payload, uint16_t payload_len)
   for (i = 0u; i < payload_len; i++) {
     (void)r2s_tx_byte(payload[i]);
   }
-    /* The begin reserved the frame and the loop feeds exactly its length,
-     * while port errors never surface, so the end below cannot fail. */
+  /* The begin reserved the frame and the loop feeds exactly its length,
+   * while port errors never surface, so the end below cannot fail. */
   (void)r2s_tx_end();
   services.tx_seq++;
   return R2S_OK;
@@ -292,8 +292,8 @@ static r2s_status_t queue_reliable(
     services.out_payload[4u + i] = payload[i];
     (void)r2s_tx_byte(payload[i]);
   }
-    /* The begin reserved the frame and the loop feeds exactly its length,
-     * while port errors never surface, so the end below cannot fail. */
+  /* The begin reserved the frame and the loop feeds exactly its length,
+   * while port errors never surface, so the end below cannot fail. */
   (void)r2s_tx_end();
   services.tx_seq++;
   services.out_active = 1u;
@@ -317,8 +317,8 @@ static void send_declare(uint8_t index)
   uint16_t i;
   uint16_t len;
 
-    /* The caller answers a QUERY for an announced index, so the copy holds
-     * and its DECLARE does not fit in zero bytes. */
+  /* The caller answers a QUERY for an announced index, so the copy holds
+   * and its DECLARE does not fit in zero bytes. */
   (void)entry_copy(index, &entry);
   type_len = strlen(entry.type_name);
   name_len = strlen(entry.service_name);
@@ -349,8 +349,8 @@ static void send_declare(uint8_t index)
   for (i = 0u; i < (uint16_t)name_len; i++) {
     (void)r2s_tx_byte((uint8_t)entry.service_name[i]);
   }
-    /* The begin reserved the frame and the loop feeds exactly its length,
-     * while port errors never surface, so the end below cannot fail. */
+  /* The begin reserved the frame and the loop feeds exactly its length,
+   * while port errors never surface, so the end below cannot fail. */
   (void)r2s_tx_end();
   services.tx_seq++;
 }
@@ -379,8 +379,8 @@ r2s_status_t r2s_service_call(uint8_t index, const uint8_t *payload, uint16_t le
   uint32_t now;
 
   if (r2s_connected() == 0u) {
-        /* A client send while not connected fails and sends nothing,
-         * reported once per connection like a publish (SVR-9, ERR-3). */
+    /* A client send while not connected fails and sends nothing,
+     * reported once per connection like a publish (SVR-9, ERR-3). */
     r2s_error_note(R2S_ERROR_NOT_CONNECTED, 7u, 0xFFu, 1u);
     return R2S_ERR_NOT_CONNECTED;
   }
@@ -390,9 +390,9 @@ r2s_status_t r2s_service_call(uint8_t index, const uint8_t *payload, uint16_t le
   {
     return R2S_ERR_BOUNDS;
   }
-    /* A second send while one is outstanding fails busy and sends nothing:
-     * at most one reliable payload is outstanding per direction (REL-2),
-     * and at most one call is outstanding (SVR-10). */
+  /* A second send while one is outstanding fails busy and sends nothing:
+   * at most one reliable payload is outstanding per direction (REL-2),
+   * and at most one call is outstanding (SVR-10). */
   if (services.out_active != 0u || services.call_active != 0u) {
     return R2S_ERR_TX_BUSY;
   }
@@ -418,8 +418,8 @@ r2s_status_t r2s_service_take_request(
   if (services.req_active == 0u) {
     return R2S_SVC_EMPTY;
   }
-    /* A buffer the REQUEST does not fit in fails without freeing the slot,
-     * so the application retries with room. */
+  /* A buffer the REQUEST does not fit in fails without freeing the slot,
+   * so the application retries with room. */
   if (cap < services.req_len) {
     return R2S_ERR_BOUNDS;
   }
@@ -457,8 +457,8 @@ r2s_status_t r2s_service_take_response(
   uint16_t i;
 
   if (services.resp_active != 0u) {
-        /* A buffer the outcome does not fit in fails without freeing the
-         * slot, so the application retries with room. */
+    /* A buffer the outcome does not fit in fails without freeing the
+     * slot, so the application retries with room. */
     if (cap < services.resp_len) {
       return R2S_ERR_BOUNDS;
     }
@@ -471,8 +471,8 @@ r2s_status_t r2s_service_take_response(
     services.resp_active = 0u;
     return R2S_OK;
   }
-    /* A call with no RESPONSE within the timeout reports the timeout and
-     * retires the req_id (SVR-8). */
+  /* A call with no RESPONSE within the timeout reports the timeout and
+   * retires the req_id (SVR-8). */
   if (services.call_active != 0u &&
     (uint32_t)(r2s_port_tick() - services.call_start) >= ms_to_ticks(R2S_SVC_CALL_TIMEOUT_MS))
   {
@@ -540,8 +540,8 @@ int r2s_services_apply_response(
 
 void r2s_services_note_ack(uint8_t rel_seq)
 {
-    /* An ack for the outstanding frame frees the stream; anything else is a
-     * duplicate or a stranger (REL-2). */
+  /* An ack for the outstanding frame frees the stream; anything else is a
+   * duplicate or a stranger (REL-2). */
   if (services.out_active != 0u && rel_seq == services.out_rel) {
     services.out_active = 0u;
   }
@@ -571,7 +571,7 @@ void r2s_services_poll(uint32_t now)
 
 void r2s_services_note_reconnect(void)
 {
-    /* A re-handshake drops all reliable state on both sides (REL-5). */
+  /* A re-handshake drops all reliable state on both sides (REL-5). */
   services.tx_seq = 0u;
   services.rel_next = 0u;
   services.rx_expected = 0u;
@@ -579,8 +579,8 @@ void r2s_services_note_reconnect(void)
   services.out_retries = 0u;
   services.req_active = 0u;
   services.resp_active = 0u;
-    /* The outstanding call retires with the stream: the take reports
-     * nothing further for it. */
+  /* The outstanding call retires with the stream: the take reports
+   * nothing further for it. */
   services.call_active = 0u;
 }
 #endif

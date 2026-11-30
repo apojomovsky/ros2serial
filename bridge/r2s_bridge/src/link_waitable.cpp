@@ -24,17 +24,17 @@ LinkWaitable::LinkWaitable(const rclcpp::Context::SharedPtr & context, ReadyCall
     throw std::invalid_argument("LinkWaitable: a ready callback is required");
   }
   int pipe_fds[2] = {-1, -1};
-    // GCOVR_EXCL_START: a test cannot make the kernel refuse a pipe, and a
-    // node without one could never wake the executor at all.
+  // GCOVR_EXCL_START: a test cannot make the kernel refuse a pipe, and a
+  // node without one could never wake the executor at all.
   if (::pipe2(pipe_fds, O_CLOEXEC | O_NONBLOCK) != 0) {
     throw std::system_error(
       errno, std::generic_category(), "LinkWaitable: cannot make the wakeup pipe");
   }
-    // GCOVR_EXCL_STOP
+  // GCOVR_EXCL_STOP
   wake_read_ = pipe_fds[0];
   wake_write_ = pipe_fds[1];
-    // GCOVR_EXCL_START: a thread that cannot start leaves the node with no
-    // receive path, which no test can inject without a failing allocator.
+  // GCOVR_EXCL_START: a thread that cannot start leaves the node with no
+  // receive path, which no test can inject without a failing allocator.
   try {
     thread_ = std::thread([this]() {run();});
   } catch (...) {
@@ -42,7 +42,7 @@ LinkWaitable::LinkWaitable(const rclcpp::Context::SharedPtr & context, ReadyCall
     ::close(wake_write_);
     throw;
   }
-    // GCOVR_EXCL_STOP
+  // GCOVR_EXCL_STOP
 }
 
 LinkWaitable::~LinkWaitable()
@@ -89,12 +89,12 @@ void LinkWaitable::unwatch()
   wake();
   lock.lock();
   if (polling) {
-        // Only this class notifies idle_, and it does so after clearing
-        // in_poll_ so the predicate never reads false after a spurious wakeup.
-        // GCOVR_EXCL_BR_START: the false edge needs a notify no other thread
-        // sends, so no test can reach it.
+    // Only this class notifies idle_, and it does so after clearing
+    // in_poll_ so the predicate never reads false after a spurious wakeup.
+    // GCOVR_EXCL_BR_START: the false edge needs a notify no other thread
+    // sends, so no test can reach it.
     idle_.wait(lock, [this] {return !in_poll_ || quit_;});
-        // GCOVR_EXCL_BR_STOP
+    // GCOVR_EXCL_BR_STOP
   }
 }
 
@@ -154,11 +154,11 @@ void LinkWaitable::run()
     // No timeout: a quiet line costs nothing until a byte, a hangup or a
     // disarm arrives.
     pollfd fds[2] = {{wake_fd, POLLIN, 0}, {fd, POLLIN, 0}};
-        // A -1 return leaves every revents clear, so the loop polls again
-        // instead of treating an error as readiness. POLLERR and POLLNVAL
-        // arrive through revents instead, and without POLLIN the loop polls
-        // again at once: that needs the descriptor closed without unwatch(),
-        // which the contract forbids, and the timer backstops the receive.
+    // A -1 return leaves every revents clear, so the loop polls again
+    // instead of treating an error as readiness. POLLERR and POLLNVAL
+    // arrive through revents instead, and without POLLIN the loop polls
+    // again at once: that needs the descriptor closed without unwatch(),
+    // which the contract forbids, and the timer backstops the receive.
     (void)::poll(fds, 2u, -1);
     lock.lock();
     in_poll_ = false;
@@ -166,21 +166,21 @@ void LinkWaitable::run()
     if (quit_) {
       return;
     }
-        // The wakeup is drained before the state is read, so a disarm that
-        // arrived while poll() slept is seen below rather than a loop later.
+    // The wakeup is drained before the state is read, so a disarm that
+    // arrived while poll() slept is seen below rather than a loop later.
     if ((fds[0].revents & POLLIN) != 0) {
       drain_wake();
     }
-        // A disarm, or a watch of another descriptor, happened while poll()
-        // slept: that readiness belongs to a link this loop no longer owns,
-        // and crediting it to the next one would wake on a byte it never had.
-        // GCOVR_EXCL_BR_START: one edge of this test opens only when the
-        // helper's poll returns in the instant a watch or disarm lands, which
-        // a test cannot place; the swap test covers the outcome, not the race.
+    // A disarm, or a watch of another descriptor, happened while poll()
+    // slept: that readiness belongs to a link this loop no longer owns,
+    // and crediting it to the next one would wake on a byte it never had.
+    // GCOVR_EXCL_BR_START: one edge of this test opens only when the
+    // helper's poll returns in the instant a watch or disarm lands, which
+    // a test cannot place; the swap test covers the outcome, not the race.
     if (!armed_ || fd != fd_) {
       continue;
     }
-        // GCOVR_EXCL_BR_STOP
+    // GCOVR_EXCL_BR_STOP
     if ((fds[1].revents & POLLIN) != 0) {
       // The bytes stay in the kernel queue, so the descriptor reports
       // readable while the executor has not drained it: pending_ keeps the
@@ -193,14 +193,14 @@ void LinkWaitable::run()
 
 void LinkWaitable::add_to_wait_set(rcl_wait_set_t & wait_set)
 {
-    // GCOVR_EXCL_START: the wait set is the executor's own, sized from the
-    // same count this class reports, so the add cannot refuse its entry.
+  // GCOVR_EXCL_START: the wait set is the executor's own, sized from the
+  // same count this class reports, so the add cannot refuse its entry.
   const rcl_ret_t status = rcl_wait_set_add_guard_condition(
     &wait_set, &guard_->get_rcl_guard_condition(), nullptr);
   if (status != RCL_RET_OK) {
     throw std::runtime_error("LinkWaitable: cannot add its guard condition to the wait set");
   }
-    // GCOVR_EXCL_STOP
+  // GCOVR_EXCL_STOP
 }
 
 bool LinkWaitable::is_ready(const rcl_wait_set_t & wait_set)
