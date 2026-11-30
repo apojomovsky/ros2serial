@@ -2123,56 +2123,58 @@ struct Session::Impl
   {
     using ns = std::chrono::nanoseconds;
     const auto ms = [](std::int64_t v) {return ns(v * 1000000LL);};
-    switch (state) {
-      case SessionState::kDisconnected:
-        return ms(next_open_ms);
-      case SessionState::kBootWait:
-        return ms(boot_wait_deadline_ms);
-      case SessionState::kHandshaking:
-        if (awaiting_topic) {
-          return ms(topic_deadline_ms);
-        }
-        if (awaiting_param_) {
-          return ms(param_deadline_ms_);
-        }
-        if (awaiting_svc_) {
-          return ms(svc_deadline_ms_);
-        }
-        if (awaiting_act_) {
-          return ms(act_deadline_ms_);
-        }
-        return ms(next_hello_req_ms);
-      case SessionState::kConnected: {
-        ns out = ms(last_rx_ms + config.link_timeout_ms);
-        const auto sooner = [&out](ns at) {
-          if (at < out) {
-            out = at;
-          }
-        };
-        sooner(ms(next_heartbeat_ms));
-        if (rel_out_active_ && queue_.empty()) {
-          sooner(ms(rel_out_deadline_ms_));
-        }
-        if (svc_out_active_ && queue_.empty()) {
-          sooner(ms(svc_out_deadline_ms_));
-        }
-        if (act_out_active_ && queue_.empty()) {
-          sooner(ms(act_out_deadline_ms_));
-        }
-        if (config.time_sync_enabled && sync && time_supported_) {
-          sooner(ms(next_ping_ms_));
-        }
-        if (sync && sync->has_estimate() && correction_sent_) {
-          // Only the resend floor needs a timer: the first correction
-          // leaves on the PONG that earns the estimate, and every moving
-          // estimate after that arrives on a PONG too, both on the receive
-          // path that re-arms the timer at once.
-          sooner(ns(last_correction_ns_ + kCorrectionFloorNs));
-        }
-        return out;
-      }
+    if (state == SessionState::kDisconnected) {
+      return ms(next_open_ms);
     }
-    return std::nullopt;  // GCOVR_EXCL_LINE: the switch names every session state.
+    if (state == SessionState::kBootWait) {
+      return ms(boot_wait_deadline_ms);
+    }
+    if (state == SessionState::kHandshaking) {
+      if (awaiting_topic) {
+        return ms(topic_deadline_ms);
+      }
+      if (awaiting_param_) {
+        return ms(param_deadline_ms_);
+      }
+      if (awaiting_svc_) {
+        return ms(svc_deadline_ms_);
+      }
+      if (awaiting_act_) {
+        return ms(act_deadline_ms_);
+      }
+      return ms(next_hello_req_ms);
+    }
+    // Connected, the only state left: every deadline run_timers() watches.
+    ns out = ms(last_rx_ms + config.link_timeout_ms);
+    const auto sooner = [&out](ns at) {
+      if (at < out) {
+        out = at;
+      }
+    };
+    sooner(ms(next_heartbeat_ms));
+    if (rel_out_active_ && queue_.empty()) {
+      sooner(ms(rel_out_deadline_ms_));
+    }
+    if (svc_out_active_ && queue_.empty()) {
+      sooner(ms(svc_out_deadline_ms_));
+    }
+    if (act_out_active_ && queue_.empty()) {
+      sooner(ms(act_out_deadline_ms_));
+    }
+    // The estimator lives for the whole connection: it is emplaced on
+    // every READY and reset only when the link leaves Connected, so no
+    // engaged check belongs here.
+    if (config.time_sync_enabled && time_supported_) {
+      sooner(ms(next_ping_ms_));
+    }
+    if (sync->has_estimate() && correction_sent_) {
+      // Only the resend floor needs a timer: the first correction leaves
+      // on the PONG that earns the estimate, and every moving estimate
+      // after that arrives on a PONG too, both on the receive path that
+      // re-arms the timer at once.
+      sooner(ns(last_correction_ns_ + kCorrectionFloorNs));
+    }
+    return out;
   }
 
   bool send_blocked() const

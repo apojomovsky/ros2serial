@@ -133,26 +133,20 @@ std::optional<std::chrono::nanoseconds> Scheduler::next_deadline(
         rate_need_s = (1.0 - tokens) / entry.topic.rate_hz;
       }
     }
-    // The global bytes, the same way.
+    // The global bytes, the same way. A zero budget holds no tokens
+    // against a nonzero frame, so a queued frame under one never comes due.
     double budget_need_s = 0.0;
-    bool never = false;
     if (budget_bytes_per_sec_ <= 0.0) {
-      if (budget_tokens_ < static_cast<double>(bytes)) {
-        never = true;
-      }
-    } else {
-      double tokens = budget_tokens_;
-      if (budget_started_) {
-        const double elapsed =
-          std::chrono::duration<double>(now - budget_seen).count();
-        tokens = std::min(budget_capacity_, tokens + elapsed * budget_bytes_per_sec_);
-      }
-      if (tokens < static_cast<double>(bytes)) {
-        budget_need_s = (static_cast<double>(bytes) - tokens) / budget_bytes_per_sec_;
-      }
-    }
-    if (never) {
       continue;
+    }
+    double tokens = budget_tokens_;
+    if (budget_started_) {
+      const double elapsed =
+        std::chrono::duration<double>(now - budget_seen).count();
+      tokens = std::min(budget_capacity_, tokens + elapsed * budget_bytes_per_sec_);
+    }
+    if (tokens < static_cast<double>(bytes)) {
+      budget_need_s = (static_cast<double>(bytes) - tokens) / budget_bytes_per_sec_;
     }
     const auto need = std::chrono::duration_cast<std::chrono::nanoseconds>(
       std::chrono::duration<double>(std::max(rate_need_s, budget_need_s)));

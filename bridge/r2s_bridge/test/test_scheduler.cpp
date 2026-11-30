@@ -360,9 +360,35 @@ TEST(SchedulerDeadline, EmptyReportsNothing)
 TEST(SchedulerDeadline, QueuedFrameIsDueAtOnce)
 {
     Scheduler scheduler;
-    scheduler.configure({queued_topic(16)}, 1e9);
+    SchedulerTopic topic = queued_topic(16);
+    topic.rate_hz = 4.0;
+    scheduler.configure({topic}, 1e9);
     scheduler.submit(16, {0x01});
+    // No poll ran yet, so the permit is still whole: the frame is due now.
     EXPECT_EQ(scheduler.next_deadline(ns(0)), ns(0));
+}
+
+// covers: SES-27
+TEST(SchedulerDeadline, EarliestOfTwoPermitsWins)
+{
+    Scheduler scheduler;
+    SchedulerTopic slow = queued_topic(16);
+    slow.rate_hz = 1.0;
+    SchedulerTopic fast = queued_topic(17);
+    fast.rate_hz = 4.0;
+    scheduler.configure({slow, fast}, 1e9);
+    scheduler.submit(16, {0x0A});
+    scheduler.submit(16, {0x0C});
+    scheduler.submit(17, {0x0B});
+    scheduler.submit(17, {0x0D});
+    Capture first;
+    scheduler.poll(ns(0), std::ref(first));
+    ASSERT_EQ(first.sent.size(), 2u);
+    EXPECT_EQ(scheduler.next_deadline(ns(0)), ns(250'000'000));
+    Capture second;
+    scheduler.poll(ns(250'000'000), std::ref(second));
+    ASSERT_EQ(second.sent.size(), 1u);
+    EXPECT_EQ(second.sent[0].first, 17u);
 }
 
 // covers: SES-27

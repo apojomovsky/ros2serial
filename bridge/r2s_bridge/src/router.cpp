@@ -902,12 +902,14 @@ struct Router::Impl
     // blocked bytes instead of a timer.
   std::optional<std::chrono::nanoseconds> next_deadline() const
   {
-    std::optional<std::chrono::nanoseconds> out = session_.next_deadline();
+    // The session always reports one: every state has a deadline, so the
+    // fallback below never runs and the earliest comparison stays total.
+    std::chrono::nanoseconds out = session_.next_deadline().value_or(clock.now());
     if (session_.state() != SessionState::kConnected) {
       return out;
     }
     const auto sooner = [&out](std::chrono::nanoseconds at) {
-      if (!out.has_value() || at < *out) {
+      if (at < out) {
         out = at;
       }
     };
@@ -929,7 +931,9 @@ struct Router::Impl
       for (const auto & inflight : route.mcu_inflight) {
         sooner(at_ms(inflight.second.sent_ms + kServiceCallTimeoutMs));
       }
-      ros_waiting = ros_waiting || !route.mcu_inflight.empty();
+      if (!route.mcu_inflight.empty()) {
+        ros_waiting = true;
+      }
     }
     if (ros_waiting) {
       sooner(now + std::chrono::milliseconds(kRosAnswerPollMs));

@@ -189,6 +189,38 @@ std::vector<std::uint8_t> topic_payload(
   return p;
 }
 
+// One walk DECLARE for a service the test resolves as ok: the opcode, the
+// index, the server role, the hash, and the names with their lengths.
+std::vector<std::uint8_t> svc_declare_payload(
+  std::uint8_t index, const std::string & type, const std::string & name)
+{
+  std::vector<std::uint8_t> p{0x02u, index, 0x00u};
+  for (std::uint8_t i = 0; i < 8u; ++i) {
+    p.push_back(i);
+  }
+  p.push_back(static_cast<std::uint8_t>(type.size()));
+  p.insert(p.end(), type.begin(), type.end());
+  p.push_back(static_cast<std::uint8_t>(name.size()));
+  p.insert(p.end(), name.begin(), name.end());
+  return p;
+}
+
+// One walk DECLARE for an action the test resolves as ok: the opcode, the
+// index, the hash, and the names with their lengths.
+std::vector<std::uint8_t> act_declare_payload(
+  std::uint8_t index, const std::string & type, const std::string & name)
+{
+  std::vector<std::uint8_t> p{0x02u, index};
+  for (std::uint8_t i = 0; i < 8u; ++i) {
+    p.push_back(i);
+  }
+  p.push_back(static_cast<std::uint8_t>(type.size()));
+  p.insert(p.end(), type.begin(), type.end());
+  p.push_back(static_cast<std::uint8_t>(name.size()));
+  p.insert(p.end(), name.begin(), name.end());
+  return p;
+}
+
 // The session opens the test's own fake, so a reopen keeps its script and
 // capture. It never closes that fake.
 class Link final : public Transport
@@ -6116,6 +6148,68 @@ TEST(SessionDeadline, RetryIsServedOnItsDeadline)
 }
 
 // covers: SES-22, SES-23
+TEST(SessionDeadline, DisabledTimeSyncSetsNoPing)
+{
+    SessionConfig config;
+    config.time_sync_enabled = false;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.advance_to(100);
+    connect_empty(fixture);
+    fixture.drain_units();
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(600))
+        << "no PING without time sync";
+    fixture.advance_to(150);
+    EXPECT_TRUE(drain_time(fixture).empty()) << "the burst stays silent";
+}
+
+// covers: REL-2
+TEST(SessionDeadline, BlockedServiceRetrySetsNoTimer)
+{
+    SessionConfig config;
+    config.heartbeat_period_ms = 700;
+    Fixture fixture{
+      [](const TopicInfo &) {return std::uint8_t{0};}, config, SessionEvents{},
+      [](const ServiceInfo &) {return kServiceStatusOk;}};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 4u, 0x48u));
+    fixture.deliver_frame(
+      0x07u, 0u, svc_declare_payload(0u, "std_srvs/srv/Trigger", "reset"));
+    fixture.deliver_frame(0x07u, 1u, {0x03u, 0x00u, 0x01u, 0x01u});
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    fixture.drain_units();
+    fixture.block_writes();
+    ASSERT_TRUE(fixture.session().send_service_request(0u, 0x07u, {0x01u}));
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(800))
+        << "the blocked retry arms nothing: the heartbeat is the next wakeup";
+}
+
+// covers: REL-2
+TEST(SessionDeadline, BlockedActionRetrySetsNoTimer)
+{
+    SessionConfig config;
+    config.heartbeat_period_ms = 700;
+    Fixture fixture{
+      [](const TopicInfo &) {return std::uint8_t{0};}, config, SessionEvents{},
+      ServiceResolver(), [](const ActionInfo &) {return kActionStatusOk;}};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 4u, 0x88u));
+    fixture.deliver_frame(
+      0x08u, 0u, act_declare_payload(0u, "tf2_msgs/action/LookupTransform", "spin"));
+    fixture.deliver_frame(0x08u, 1u, {0x03u, 0x00u, 0x01u, 0x01u});
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    fixture.drain_units();
+    fixture.block_writes();
+    ASSERT_TRUE(fixture.session().send_action_goal(0u, 0x00u, {0x01u}));
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(800))
+        << "the blocked retry arms nothing: the heartbeat is the next wakeup";
+}
+
 TEST(SessionDeadline, PingBurstReportsTheNextPing)
 {
     Fixture fixture;
