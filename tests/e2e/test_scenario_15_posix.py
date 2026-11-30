@@ -126,7 +126,7 @@ class TestScenario15(unittest.TestCase):
             link_ready_at,
             TOPIC_BUDGET,
             'handshake',
-            lambda: rclpy.spin_once(node, checks.HANDSHAKE_SPIN),
+            lambda: rclpy.spin_once(node, timeout_sec=checks.HANDSHAKE_SPIN),
             clock=time.monotonic,
         )
         self.assertLessEqual(took, TOPIC_BUDGET, 'handshake took longer than 3 s')
@@ -137,7 +137,7 @@ class TestScenario15(unittest.TestCase):
             handshake_done_at,
             checks.DISCOVERY_TIMEOUT,
             'announced topics',
-            lambda: rclpy.spin_once(node, bridge_support.DISCOVERY_SPIN),
+            lambda: rclpy.spin_once(node, timeout_sec=bridge_support.DISCOVERY_SPIN),
         )
         client = ActionClient(node, LookupTransform, '/spin')
         self.addCleanup(lambda: node.destroy_client(client))
@@ -257,7 +257,7 @@ class TestScenario15(unittest.TestCase):
                 link_ready_at,
                 TOPIC_BUDGET,
                 're-handshake',
-                lambda: rclpy.spin_once(node, checks.HANDSHAKE_SPIN),
+                lambda: rclpy.spin_once(node, timeout_sec=checks.HANDSHAKE_SPIN),
                 clock=time.monotonic,
             )
             self.assertLessEqual(took, TOPIC_BUDGET, 're-handshake took longer than 3 s')
