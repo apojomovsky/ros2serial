@@ -6104,6 +6104,30 @@ TEST(SessionDeadline, PingBurstReportsTheNextPing)
 }
 
 // covers: SES-25
+// covers: SES-25
+TEST(SessionDeadline, EstimateWithoutCorrectionSetsNoTimer)
+{
+    SessionConfig config;
+    config.link_timeout_ms = 3600000;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.advance_to(100);
+    connect_empty(fixture);
+    fixture.drain_units();
+    // The first seven PONGs converge the estimator while the burst gate
+    // still withholds the first correction.
+    for (std::uint8_t k = 0; k < 7; ++k) {
+      const std::uint32_t at = 100u + 50u * k + 2u;
+      fixture.advance_to(at);
+      fixture.deliver_frame(0x01u, k, pong_payload(k, (100u + 50u * k + 1u) * 1000u));
+    }
+    fixture.advance_to(450);
+    EXPECT_TRUE(drain_time(fixture, 0x03u).empty());
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_GT(*deadline, std::chrono::milliseconds(450))
+        << "an estimate awaiting its first correction arms no immediate timer";
+}
+
 TEST(SessionDeadline, CorrectionFloorReportsFiveSeconds)
 {
     SessionConfig config;

@@ -897,9 +897,9 @@ struct Router::Impl
     // pacer's next permit, the service and action call timeouts, and the
     // route, service and action repairs. A call awaiting its ROS answer
     // re-polls on the answer quantum, since no event announces it.
-    // EAGAIN-blocked bytes set none: the router holds the pacer while the
-    // session reports blocked, and the next receive, transmit or ceiling
-    // pass moves them.
+    // EAGAIN-blocked bytes set no pacer deadline: the transmit still runs
+    // the pacer, but the next receive, transmit or ceiling pass moves the
+    // blocked bytes instead of a timer.
   std::optional<std::chrono::nanoseconds> next_deadline() const
   {
     std::optional<std::chrono::nanoseconds> out = session_.next_deadline();
