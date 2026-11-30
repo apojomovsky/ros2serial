@@ -5925,6 +5925,32 @@ TEST(SessionDeadline, BootWaitReportsItsDeadline)
     const auto deadline = fixture.session().next_deadline();
     ASSERT_TRUE(deadline.has_value());
     EXPECT_EQ(*deadline, std::chrono::milliseconds(2500));
+    EXPECT_FALSE(fixture.session().send_blocked()) << "nothing is unsent before a link exists";
+}
+
+// covers: REL-2
+TEST(SessionDeadline, RetryReportsItsDeadline)
+{
+    SessionConfig config;
+    config.heartbeat_period_ms = 700;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    fixture.drain_units();
+    ASSERT_TRUE(fixture.session().send_param_set(0u, {0x01u}));
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(600))
+        << "the unblocked retry beats the heartbeat";
+    fixture.advance_to(600);
+    bool retried = false;
+    for (const auto & unit : fixture.drain_units()) {
+      const std::vector<std::uint8_t> decoded = decoded_of(unit);
+      if (decoded.size() >= 4u && decoded[0] == 0x03u && decoded[2] == 0x03u) {
+        retried = true;
+      }
+    }
+    EXPECT_TRUE(retried) << "the retry leaves on its deadline";
 }
 
 // covers: SES-13, SES-14

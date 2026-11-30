@@ -2163,20 +2163,16 @@ struct Session::Impl
           sooner(ms(next_ping_ms_));
         }
         if (sync && sync->has_estimate() && correction_sent_) {
-          // The first correction leaves on the PONG that earns the estimate,
-          // on the receive path that re-arms the timer at once, so only the
-          // resend floor needs a timer here. Reporting `now` before the
-          // first correction would arm a floor the timer passes never clear.
-          if (sync->moved_since(last_correction_)) {
-            sooner(ns(now_ns()));
-          } else {
-            sooner(ns(last_correction_ns_ + kCorrectionFloorNs));
-          }
+          // Only the resend floor needs a timer: the first correction
+          // leaves on the PONG that earns the estimate, and every moving
+          // estimate after that arrives on a PONG too, both on the receive
+          // path that re-arms the timer at once.
+          sooner(ns(last_correction_ns_ + kCorrectionFloorNs));
         }
         return out;
       }
     }
-    return std::nullopt;
+    return std::nullopt;  // GCOVR_EXCL_LINE: the switch names every session state.
   }
 
   bool send_blocked() const

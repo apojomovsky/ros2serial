@@ -942,23 +942,20 @@ struct Router::Impl
       if (route.pending_cancel) {
         sooner(at_ms(route.pending_cancel->sent_ms + kActionCallTimeoutMs));
       }
-      if (route.active) {
-        if (route.active->status_dirty) {
-          sooner(now);
-        } else if (route.active->terminal < 0) {
-          sooner(at_ms(route.active->last_status_ms + kActionStatusPeriodMs));
-        }
+      // A dirty status never survives its poll: the takes mark it and the
+      // same transmit publishes it, so the period below is the only timer.
+      if (route.active && route.active->terminal < 0) {
+        sooner(at_ms(route.active->last_status_ms + kActionStatusPeriodMs));
       }
     }
-    const auto repair_due = [&sooner, now](const RepairState & state) {
+    const auto repair_due = [&sooner](const RepairState & state) {
       if (state.attempts >= kMaxRepairAttempts) {
         return;
       }
-      if (state.attempts == 0) {
-        sooner(now);
-      } else {
-        sooner(state.last_attempt + std::chrono::milliseconds(kRepairSpacingMs));
-      }
+      // A route the handshake just reported has no record yet, which reads
+      // as an epoch attempt: its first retry is due at once when the clock
+      // stands past the spacing, and on the spacing otherwise.
+      sooner(state.last_attempt + std::chrono::milliseconds(kRepairSpacingMs));
     };
     for (const TopicInfo & info : session_.topics()) {
       if (info.status == kTopicStatusOk && routes.count(info.topic_id) == 0u) {

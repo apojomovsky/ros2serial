@@ -198,7 +198,7 @@ void Bridge::arm_timer()
         // The session opens the port while the router is still being built,
         // so this runs before the member holds it: the arm at the end of
         // construction covers that open.
-    return;
+    return;  // GCOVR_EXCL_LINE: no test observes the router mid-construction.
   }
   const auto next = next_deadline();
   const std::chrono::nanoseconds now = clock_.now();

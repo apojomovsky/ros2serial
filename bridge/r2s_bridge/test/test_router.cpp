@@ -5284,7 +5284,14 @@ TEST_F(RouterNode, MissingRouteRepairIsServedOnItsDeadline)
     const auto rearmed = fixture.router().next_deadline();
     ASSERT_TRUE(rearmed.has_value());
     EXPECT_EQ(*rearmed, std::chrono::milliseconds(200));
-}
+    // Spending the episode retires the repair: eleven more polls take the
+    // attempts past the cap, and the heartbeat stands alone again.
+    for (int i = 0; i < 11; ++i) {
+      fixture.advance(100);
+    }
+    const auto spent = fixture.router().next_deadline();
+    ASSERT_TRUE(spent.has_value());
+    EXPECT_EQ(*spent, std::chrono::milliseconds(1500));
 
 // The verdict checks the type, never the name, so an action with an
 // uncreatable name still resolves: the handshake reports it ok while no
@@ -5516,6 +5523,10 @@ TEST_F(RouterNode, RosCallTimeoutIsServedOnItsDeadline)
       }
     }
     ASSERT_TRUE(requested) << "the REQUEST reaches the wire on the kick";
+    const auto retrying = fixture.router().next_deadline();
+    ASSERT_TRUE(retrying.has_value());
+    EXPECT_EQ(*retrying, std::chrono::milliseconds(500))
+        << "the unacked REQUEST arms its retry";
     // The MCU stays silent: acks keep the link alive past the call timeout.
     for (int i = 0; i < 9; ++i) {
       fixture.advance(500);
@@ -5590,6 +5601,10 @@ TEST_F(RouterNode, PendingGoalTimeoutIsServedOnItsDeadline)
       }
     }
     ASSERT_TRUE(sent) << "the GOAL reaches the wire";
+    const auto retrying = fixture.router().next_deadline();
+    ASSERT_TRUE(retrying.has_value());
+    EXPECT_EQ(*retrying, std::chrono::milliseconds(500))
+        << "the unacked GOAL arms its retry";
     // The clock never advanced, so the goal was sent at zero. The MCU acks
     // the GOAL, so no retry outlives the pending goal itself.
     for (int i = 0; i < 9; ++i) {
