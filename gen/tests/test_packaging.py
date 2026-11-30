@@ -45,8 +45,8 @@ def clean_env(**overrides: str) -> dict:
     return env
 
 
-def test_pip_installs_the_generator_into_a_fresh_venv(tmp_path):
-    # System site packages carry the pinned setuptools, so the build runs offline.
+def install_package(tmp_path: Path):
+    """Pip-install the generator into a fresh venv, returning its bin directory."""
     venv = tmp_path / 'venv'
     created = run([sys.executable, '-m', 'venv', '--system-site-packages', str(venv)])
     assert created.returncode == 0, created.stderr
@@ -62,11 +62,17 @@ def test_pip_installs_the_generator_into_a_fresh_venv(tmp_path):
         env=clean_env(),
     )
     assert installed.returncode == 0, installed.stdout + installed.stderr
-    printed = run([str(venv / 'bin' / 'r2s-gen'), 'version'], env=clean_env())
+    return venv / 'bin'
+
+
+def test_pip_installs_the_generator_into_a_fresh_venv(tmp_path):
+    # System site packages carry the pinned setuptools, so the build runs offline.
+    bindir = install_package(tmp_path)
+    printed = run([str(bindir / 'r2s-gen'), 'version'], env=clean_env())
     assert printed.returncode == 0, printed.stderr
     assert f'r2s-gen {__version__}' in printed.stdout
     assert f'protocol version {PROTOCOL_VERSION}' in printed.stdout
-    site_packages = next((venv / 'lib').glob('python*/site-packages'))
+    site_packages = next((tmp_path / 'venv' / 'lib').glob('python*/site-packages'))
     assert (
         site_packages / 'r2s_gen' / 'snapshots' / 'jazzy' / 'sensor_msgs' / 'msg' / 'Imu.msg'
     ).is_file()
@@ -74,41 +80,30 @@ def test_pip_installs_the_generator_into_a_fresh_venv(tmp_path):
         site_packages / 'r2s_gen' / 'snapshots' / 'jazzy' / 'std_srvs' / 'srv' / 'Trigger.srv'
     ).is_file()
     assert (site_packages / 'r2s_gen' / 'schema' / 'r2s.schema.json').is_file()
-    library = tmp_path / 'standalone-library'
+
+
+def test_the_wheel_ships_no_firmware_trees(tmp_path):
+    # The firmware trees travel through the installed ROS shares, not the
+    # wheel: a pip install carries the generator but no firmware (#736).
+    install_package(tmp_path)
+    site_packages = next((tmp_path / 'venv' / 'lib').glob('python*/site-packages'))
+    assert not (site_packages / 'r2s_gen' / 'cpp').exists()
+    assert not (site_packages / 'r2s_gen' / 'firmware').exists()
+
+
+def test_pip_install_cannot_stage_a_library_without_the_ros_shares(tmp_path):
+    # Without a checkout or an installed ROS workspace the firmware trees are
+    # nowhere to be found, so the library command fails naming the package
+    # instead of shipping an incomplete library.
+    bindir = install_package(tmp_path)
     staged = run(
-        [str(venv / 'bin' / 'r2s-arduino'), 'library', '--out', str(library)],
+        [str(bindir / 'r2s-arduino'), 'library', '--out', str(tmp_path / 'library')],
         cwd=tmp_path,
         env=clean_env(),
     )
-    assert staged.returncode == 0, staged.stdout + staged.stderr
-    assert (library / 'src/session.c').is_file()
-    assert (library / 'examples/button_led/button_led.ino').is_file()
-
-
-def test_the_wheel_ships_the_cpp_tree(tmp_path):
-    # The C++ layer travels with the wheel, so an installed generator can
-    # hand the message headers to a build without a checkout.
-    venv = tmp_path / 'venv'
-    created = run([sys.executable, '-m', 'venv', '--system-site-packages', str(venv)])
-    assert created.returncode == 0, created.stderr
-    installed = run(
-        [
-            str(venv / 'bin' / 'pip'),
-            'install',
-            '--no-index',
-            '--no-build-isolation',
-            '--disable-pip-version-check',
-            str(copied_package(tmp_path)),
-        ],
-        env=clean_env(),
-    )
-    assert installed.returncode == 0, installed.stdout + installed.stderr
-    site_packages = next((venv / 'lib').glob('python*/site-packages'))
-    cpp_tree = site_packages / 'r2s_gen' / 'cpp'
-    assert (cpp_tree / 'include' / 'std_msgs' / 'msg' / 'float32.hpp').is_file()
-    assert (cpp_tree / 'include' / 'r2s' / 'runtime.hpp').is_file()
-    assert (cpp_tree / 'include' / 'r2s_bundled.h').is_file()
-    assert (cpp_tree / 'include' / 'ros2serial.h').is_file()
+    assert staged.returncode != 0
+    assert 'r2s_core' in staged.stderr
+    assert not (tmp_path / 'library').exists()
 
 
 @pytest.mark.skipif(shutil.which('colcon') is None, reason='colcon is not installed')
