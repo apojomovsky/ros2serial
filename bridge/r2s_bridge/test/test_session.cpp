@@ -5898,6 +5898,233 @@ TEST(SessionPort, ReportsTheDescriptorOnOpenAndLosesItOnClose)
     EXPECT_EQ(reported.back(), -1) << "a closed link publishes no descriptor";
 }
 
+// Every timed piece of the session reports its next deadline, so the bridge
+// arms one one-shot timer for the earliest instead of sampling on a period.
+// A blocked link sets none: EAGAIN-blocked bytes ride the next receive or
+// transmit, never a timer.
+// covers: SES-13, SES-14
+TEST(SessionDeadline, DisconnectedReportsTheReconnect)
+{
+    ManualClock clock;
+    FakeTransport transport;
+    Session session(
+      SessionConfig{}, clock, clock,
+      []() {return std::unique_ptr<Transport>(nullptr);},
+      [](const TopicInfo &) {return std::uint8_t{0};});
+    ASSERT_EQ(session.state(), SessionState::kDisconnected);
+    const auto deadline = session.next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(1000));
+}
+
+// covers: SES-13, SES-14
+TEST(SessionDeadline, BootWaitReportsItsDeadline)
+{
+    Fixture fixture;
+    ASSERT_EQ(fixture.session().state(), SessionState::kBootWait);
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(2500));
+}
+
+// covers: SES-13, SES-14
+TEST(SessionDeadline, HandshakingRepeatsHelloReqOnSchedule)
+{
+    Fixture fixture;
+    fixture.advance_to(2500);
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value()) << "the HELLO_REQ repeat arms the timer";
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(3000));
+    fixture.drain_units();
+    fixture.advance_to(2999);
+    EXPECT_TRUE(fixture.drain_units().empty());
+    fixture.advance_to(3000);
+    const auto units = fixture.drain_units();
+    ASSERT_EQ(units.size(), 1u) << "the HELLO_REQ repeats on its deadline";
+    EXPECT_EQ(decoded_of(units[0])[2], 0x01u);
+}
+
+// covers: SES-16
+TEST(SessionDeadline, WalkReportsTheTopicDeadline)
+{
+    Fixture fixture;
+    fixture.advance_to(10);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 1u));
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(210));
+    fixture.drain_units();
+    fixture.advance_to(209);
+    EXPECT_TRUE(fixture.drain_units().empty());
+    fixture.advance_to(210);
+    const auto units = fixture.drain_units();
+    ASSERT_EQ(units.size(), 1u) << "the TOPIC_REQ retries on its deadline";
+    EXPECT_EQ(decoded_of(units[0])[2], 0x03u);
+}
+
+// covers: SES-16
+TEST(SessionDeadline, ParamWalkReportsItsDeadline)
+{
+    Fixture fixture;
+    fixture.advance_to(10);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 4u, 0x04u));
+    ASSERT_EQ(fixture.session().state(), SessionState::kHandshaking);
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(210));
+    fixture.drain_units();
+    fixture.advance_to(210);
+    const auto units = fixture.drain_units();
+    ASSERT_EQ(units.size(), 1u) << "the PARAM_REQ retries on its deadline";
+    const std::vector<std::uint8_t> decoded = decoded_of(units[0]);
+    EXPECT_EQ(decoded[0], 0x03u);
+    EXPECT_EQ(decoded[2], 0x01u);
+}
+
+// covers: SES-16
+TEST(SessionDeadline, ServiceWalkReportsItsDeadline)
+{
+    Fixture fixture;
+    fixture.advance_to(10);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 4u, 0x48u));
+    ASSERT_EQ(fixture.session().state(), SessionState::kHandshaking);
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(210));
+    fixture.drain_units();
+    fixture.advance_to(210);
+    const auto units = fixture.drain_units();
+    ASSERT_EQ(units.size(), 1u) << "the SVC_QUERY retries on its deadline";
+    const std::vector<std::uint8_t> decoded = decoded_of(units[0]);
+    EXPECT_EQ(decoded[0], 0x07u);
+    EXPECT_EQ(decoded[2], 0x01u);
+}
+
+// covers: SES-16
+TEST(SessionDeadline, ActionWalkReportsItsDeadline)
+{
+    Fixture fixture;
+    fixture.advance_to(10);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 4u, 0x88u));
+    ASSERT_EQ(fixture.session().state(), SessionState::kHandshaking);
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(210));
+    fixture.drain_units();
+    fixture.advance_to(210);
+    const auto units = fixture.drain_units();
+    ASSERT_EQ(units.size(), 1u) << "the ACT_QUERY retries on its deadline";
+    const std::vector<std::uint8_t> decoded = decoded_of(units[0]);
+    EXPECT_EQ(decoded[0], 0x08u);
+    EXPECT_EQ(decoded[2], 0x01u);
+}
+
+TEST(SessionDeadline, ConnectedReportsTheHeartbeat)
+{
+    Fixture fixture;
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(600))
+        << "heartbeats beat the link timeout, and nothing else is due";
+}
+
+TEST(SessionDeadline, HeartbeatIsServedOnItsDeadline)
+{
+    Fixture fixture;
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    fixture.drain_units();
+    fixture.advance_to(599);
+    EXPECT_TRUE(fixture.drain_units().empty());
+    fixture.advance_to(600);
+    const auto units = fixture.drain_units();
+    ASSERT_EQ(units.size(), 1u) << "the heartbeat leaves on its deadline";
+    EXPECT_EQ(decoded_of(units[0])[0], 0x04u);
+}
+
+// covers: REL-2
+TEST(SessionDeadline, BlockedBytesSetNoTimer)
+{
+    SessionConfig config;
+    config.heartbeat_period_ms = 700;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    fixture.drain_units();
+    fixture.block_writes();
+    ASSERT_TRUE(fixture.session().send_param_set(0u, {0x01u}));
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(800))
+        << "the blocked retry arms nothing: the heartbeat is the next wakeup";
+    fixture.advance_to(600);
+    EXPECT_TRUE(fixture.drain_units().empty()) << "no retry leaves while blocked";
+}
+
+// covers: REL-2
+TEST(SessionDeadline, RetryIsServedOnItsDeadline)
+{
+    SessionConfig config;
+    config.heartbeat_period_ms = 700;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    fixture.drain_units();
+    fixture.block_writes();
+    ASSERT_TRUE(fixture.session().send_param_set(0u, {0x01u}));
+    fixture.advance_to(600);
+    EXPECT_TRUE(fixture.drain_units().empty());
+    fixture.allow_writes();
+    fixture.advance_to(601);
+    bool retried = false;
+    for (const auto & unit : fixture.drain_units()) {
+      const std::vector<std::uint8_t> decoded = decoded_of(unit);
+      if (decoded.size() >= 4u && decoded[0] == 0x03u && decoded[2] == 0x03u) {
+        retried = true;
+      }
+    }
+    EXPECT_TRUE(retried) << "the retry leaves on the first pass at its deadline";
+}
+
+// covers: SES-22, SES-23
+TEST(SessionDeadline, PingBurstReportsTheNextPing)
+{
+    Fixture fixture;
+    fixture.advance_to(100);
+    connect_empty(fixture);
+    fixture.drain_units();
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(150));
+    fixture.advance_to(150);
+    ASSERT_EQ(drain_time(fixture).size(), 1u) << "the next PING leaves on its deadline";
+}
+
+// covers: SES-25
+TEST(SessionDeadline, CorrectionFloorReportsFiveSeconds)
+{
+    SessionConfig config;
+    config.link_timeout_ms = 3600000;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.advance_to(100);
+    connect_empty(fixture);
+    fixture.drain_units();
+    answer_pings(fixture, 100);
+    ASSERT_EQ(drain_time(fixture, 0x03u).size(), 1u) << "the burst earns one correction";
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(600))
+        << "heartbeats beat the five-second floor, which rides along";
+    fixture.advance_to(5451);
+    EXPECT_TRUE(drain_time(fixture, 0x03u).empty());
+    fixture.advance_to(5452);
+    EXPECT_EQ(drain_time(fixture, 0x03u).size(), 1u)
+        << "the correction resends on its floor, not on the ceiling";
+}
+
 }  // namespace
 }  // namespace test
 }  // namespace r2s_bridge

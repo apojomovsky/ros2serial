@@ -5149,6 +5149,192 @@ TEST_F(RouterNode, DropsAnEarlyDeclareBeforeTheActionsWalk)
       << "the bridge recovers from an early declare";
 }
 
+// The router reports the earliest of its session, pacer, repairs and call
+// timeouts, so the bridge arms one one-shot timer for the earliest instead
+// of sampling on a period.
+// covers: SES-27
+TEST_F(RouterNode, DeadlineWhenIdleIsTheHeartbeat)
+{
+    RouterFixture fixture("dl_idle", remapped(), RouterParams{});
+    fixture.handshake();
+    const auto deadline = fixture.router().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(500));
+}
+
+// covers: SES-27
+TEST_F(RouterNode, HeartbeatIsServedOnItsDeadline)
+{
+    RouterFixture fixture("dl_hb", remapped(), RouterParams{});
+    fixture.handshake();
+    fixture.drain();
+    fixture.advance(499);
+    EXPECT_TRUE(fixture.drain().empty());
+    fixture.advance(1);
+    EXPECT_EQ(fixture.drain().size(), 1u) << "the heartbeat leaves on its deadline";
+}
+
+// covers: SES-27
+TEST_F(RouterNode, PacerReportsTheNextPermit)
+{
+    RouterParams params;
+    params.rate_limits = {{"cmd_vel", 4.0}};
+    RouterFixture fixture("dl_pacer", remapped(), params);
+    fixture.handshake();
+    auto pub = fixture.node()->create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 10);
+    geometry_msgs::msg::Twist first;
+    first.linear.x = 1.0;
+    pub->publish(first);
+    geometry_msgs::msg::Twist second;
+    second.linear.x = 2.0;
+    pub->publish(second);
+    rclcpp::spin_some(fixture.node());
+    fixture.router().transmit();
+    EXPECT_EQ(fixture.drain().size(), 1u) << "the first frame leaves at once";
+    const auto deadline = fixture.router().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(250)) << "the pacer beats the heartbeat";
+    fixture.advance(250);
+    const auto units = fixture.drain();
+    ASSERT_EQ(units.size(), 1u) << "the second frame leaves on its permit, with no heartbeat";
+    EXPECT_EQ(fixture.checked_decode(units[0])[0], kCmdVel);
+    const auto idle = fixture.router().next_deadline();
+    ASSERT_TRUE(idle.has_value());
+    EXPECT_EQ(*idle, std::chrono::milliseconds(500));
+}
+
+TEST_F(RouterNode, MissingRouteRepairIsServedOnItsDeadline)
+{
+    RouterFixture fixture("dl_repair", remapped(), RouterParams{});
+    handshake_with_uncreatable_echo(fixture);
+    const auto count_named = [&fixture]() {
+      return std::count_if(
+            fixture.logged().begin(), fixture.logged().end(),
+        [](const std::string & line) {
+              return line.find("not a topic name") != std::string::npos;
+            });
+    };
+    const auto missed_before = count_named();
+    const auto deadline = fixture.router().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(100));
+    fixture.advance(99);
+    EXPECT_EQ(count_named(), missed_before) << "no repair before the spacing";
+    fixture.advance(1);
+    EXPECT_GT(count_named(), missed_before) << "the repair runs on its deadline";
+    const auto rearmed = fixture.router().next_deadline();
+    ASSERT_TRUE(rearmed.has_value());
+    EXPECT_EQ(*rearmed, std::chrono::milliseconds(200));
+}
+
+// covers: SVR-8
+TEST_F(RouterNode, RosCallTimeoutIsServedOnItsDeadline)
+{
+    RouterFixture fixture("dl_svctimeout", remapped(), RouterParams{});
+    fixture.handshake_with_services();
+    auto client = fixture.node()->create_client<std_srvs::srv::Trigger>("reset");
+    ASSERT_TRUE(client->wait_for_service(std::chrono::seconds(10)));
+    auto future = client->async_send_request(std::make_shared<std_srvs::srv::Trigger::Request>());
+    static_cast<void>(future);
+    rclcpp::spin_some(fixture.node());
+    fixture.router().transmit();
+    bool requested = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
+        decoded[2] == kHelperSvcRequest)
+      {
+        requested = true;
+      }
+    }
+    ASSERT_TRUE(requested) << "the REQUEST reaches the wire on the kick";
+    // The MCU stays silent: acks keep the link alive past the call timeout.
+    for (int i = 0; i < 9; ++i) {
+      fixture.advance(500);
+      rclcpp::spin_some(fixture.node());
+      fixture.deliver_frame(kAckTopic, static_cast<std::uint8_t>(i), {kServicesTopic, 0x00u});
+    }
+    const auto deadline = fixture.router().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(5000));
+    fixture.advance(500);
+    EXPECT_TRUE(logged_has(fixture.logged(), "never answered"))
+        << "the call drops on its timeout, not on the ceiling";
+}
+
+// covers: SVR-8
+TEST_F(RouterNode, McuCallWaitsOnARosAnswerQuantum)
+{
+    RouterFixture fixture("dl_mcucall", remapped(), RouterParams{});
+    fixture.handshake_with_services();
+    // No ROS server: the call goes out, and the host timeout answers busy.
+    fixture.deliver_frame(kServicesTopic, 0u, {kHelperSvcRequest, 0x00u, 0x07u, 0x01u});
+    const auto deadline = fixture.router().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(5))
+        << "a call awaiting its ROS answer re-polls on a short quantum";
+    for (int i = 0; i < 9; ++i) {
+      fixture.advance(500);
+      rclcpp::spin_some(fixture.node());
+      fixture.deliver_frame(kAckTopic, static_cast<std::uint8_t>(i), {kServicesTopic, 0x00u});
+    }
+    const auto late = fixture.router().next_deadline();
+    ASSERT_TRUE(late.has_value());
+    EXPECT_EQ(*late, std::chrono::milliseconds(4505));
+    fixture.advance(495);
+    const auto due = fixture.router().next_deadline();
+    ASSERT_TRUE(due.has_value());
+    EXPECT_EQ(*due, std::chrono::milliseconds(5000));
+    fixture.advance(5);
+    bool busy = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
+        decoded[2] == kHelperSvcResponse && decoded[4] == 0x07u)
+      {
+        busy = true;
+      }
+    }
+    EXPECT_TRUE(busy) << "the busy answer leaves on the call timeout";
+}
+
+// covers: SVR-8
+TEST_F(RouterNode, PendingGoalTimeoutIsServedOnItsDeadline)
+{
+    RouterFixture fixture("dl_acttimeout", remapped(), RouterParams{},
+      512u, true, action_session_config());
+    handshake_with_actions(fixture);
+    auto client = rclcpp_action::create_client<tf2_msgs::action::LookupTransform>(
+        fixture.node(), "spin");
+    ASSERT_TRUE(client->wait_for_action_server(std::chrono::seconds(10)));
+    static_cast<void>(client->async_send_goal(make_spin_goal()));
+    bool sent = false;
+    for (int i = 0; i < 10 && !sent; ++i) {
+      rclcpp::spin_some(fixture.node());
+      fixture.router().transmit();
+      for (const auto & unit : fixture.drain()) {
+        const auto decoded = fixture.checked_decode(unit);
+        if (decoded.size() >= 7u && decoded[0] == kHelperActions &&
+          decoded[2] == kHelperActGoal)
+        {
+          sent = true;
+        }
+      }
+    }
+    ASSERT_TRUE(sent) << "the GOAL reaches the wire";
+    // The clock never advanced, so the goal was sent at zero.
+    for (int i = 0; i < 9; ++i) {
+      fixture.advance(500);
+      rclcpp::spin_some(fixture.node());
+    }
+    const auto deadline = fixture.router().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(5000));
+    fixture.advance(500);
+    EXPECT_TRUE(logged_has(fixture.logged(), "never answered the goal"))
+        << "the goal refuses on its timeout, not on the ceiling";
+}
+
 }  // namespace
 }  // namespace test
 }  // namespace r2s_bridge
