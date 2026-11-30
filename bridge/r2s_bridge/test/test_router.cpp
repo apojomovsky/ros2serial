@@ -5292,6 +5292,7 @@ TEST_F(RouterNode, MissingRouteRepairIsServedOnItsDeadline)
     const auto spent = fixture.router().next_deadline();
     ASSERT_TRUE(spent.has_value());
     EXPECT_EQ(*spent, std::chrono::milliseconds(1500));
+}
 
 // The verdict checks the type, never the name, so an action with an
 // uncreatable name still resolves: the handshake reports it ok while no
