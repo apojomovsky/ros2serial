@@ -15,6 +15,7 @@
 #include <deque>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -44,6 +45,7 @@
 
 #include "r2s_bridge/action_types.hpp"
 #include "r2s_bridge/converter.hpp"
+#include "r2s_bridge/server_waker.hpp"
 #include "r2s_bridge/service_types.hpp"
 #include "r2s_bridge/type_support.hpp"
 extern "C" {
@@ -74,6 +76,11 @@ constexpr std::size_t kMaxQueuedRosCalls = 3;
 // One wire status the router answers an MCU call with when it cannot serve
 // it ([SVR-6]).
 constexpr std::uint8_t kSvcStatusOk = 0u;
+
+// How often a transmit re-polls an MCU call awaiting its ROS answer: no
+// event announces the answer, so the future is polled on this cadence
+// instead of the ceiling, but only while such a call is in flight.
+constexpr std::int64_t kRosAnswerPollMs = 5;
 constexpr std::uint8_t kSvcStatusBadPayload = 2u;
 constexpr std::uint8_t kSvcStatusBusy = 3u;
 
@@ -280,6 +287,50 @@ std::map<std::string, double> parse_rate_overrides(
   return rates;
 }
 
+std::map<std::string, QosOverride> parse_qos_overrides(
+  const std::vector<std::string> & entries)
+{
+  std::map<std::string, QosOverride> out;
+  for (const std::string & entry : entries) {
+    const std::string why_prefix = "qos.overrides: invalid entry '" + entry + "': ";
+    const std::string::size_type at = entry.find('=');
+    if (at == std::string::npos || at == 0u || at + 1u >= entry.size()) {
+      throw std::invalid_argument(
+              why_prefix + "want <topic>=reliable or <topic>=best_effort");
+    }
+    const std::string value = entry.substr(at + 1u);
+    std::vector<std::string> tokens;
+    std::string::size_type begin = 0u;
+    while (true) {
+      const std::string::size_type comma = value.find(',', begin);
+      tokens.push_back(value.substr(begin, comma == std::string::npos ? comma : comma - begin));
+      if (comma == std::string::npos) {
+        break;
+      }
+      begin = comma + 1u;
+    }
+    QosOverride parsed;
+    if (tokens[0] == "reliable") {
+      parsed.reliable = true;
+    } else if (tokens[0] == "best_effort") {
+      parsed.reliable = false;
+    } else {
+      throw std::invalid_argument(
+              why_prefix + "want reliable or best_effort, got '" + tokens[0] + "'");
+    }
+    for (std::size_t i = 1u; i < tokens.size(); ++i) {
+      if (tokens[i] != "transient_local" || parsed.transient_local) {
+        throw std::invalid_argument(why_prefix + "unknown option '" + tokens[i] + "'");
+      }
+      parsed.transient_local = true;
+    }
+    if (!out.emplace(entry.substr(0u, at), parsed).second) {
+      throw std::invalid_argument(why_prefix + "duplicate topic");
+    }
+  }
+  return out;
+}
+
 struct Router::Impl
 {
   Impl(
@@ -320,225 +371,243 @@ struct Router::Impl
       }
       (void)name;
     }
-        // The on-set hook carries every ROS parameter set on the node; the
-        // handler answers only the MCU's own. Kept alive here, or the node
-        // unregisters it.
+    // The on-set hook carries every ROS parameter set on the node; the
+    // handler answers only the MCU's own. Kept alive here, or the node
+    // unregisters it.
     if (node_params_ != nullptr) {
       param_hook_ = node_params_->add_on_set_parameters_callback(
         [this](const std::vector<rclcpp::Parameter> & params) {return on_mcu_param_set(params);});
     }
+    // The waker watches the action servers for ROS arrivals, so a goal
+    // waits for no timer pass before the takes run. Without node services
+    // no server can exist, so no waiter is needed either.
+    if (node_services_.base != nullptr) {
+      waker_ = std::make_unique<ServerWaker>(node_services_.base->get_context(), [this] {
+            if (kick_) {
+              kick_();
+            }
+        });
+    }
   }
 
-    // One routed topic's endpoints. Declared up here because the route
-    // builders below name it in their signatures.
+  // One routed topic's endpoints. Declared up here because the route
+  // builders below name it in their signatures.
   struct Route
   {
-    TopicInfo info;
-    rclcpp::GenericPublisher::SharedPtr pub;
-    rclcpp::GenericSubscription::SharedPtr sub;
-    std::size_t publish_failures = 0;
+  TopicInfo info;
+  rclcpp::GenericPublisher::SharedPtr pub;
+  rclcpp::GenericSubscription::SharedPtr sub;
+  std::size_t publish_failures = 0;
   };
 
-    // One ROS request taken for an MCU-served service, packed and waiting
-    // for its turn on the wire, or sent and waiting for the MCU.
+  // One ROS request taken for an MCU-served service, packed and waiting
+  // for its turn on the wire, or sent and waiting for the MCU.
   struct RosCall
   {
-    RosCallHeader header;
-    std::vector<std::uint8_t> packed;
+  RosCallHeader header;
+  std::vector<std::uint8_t> packed;
   };
 
-    // One ROS call in flight toward the MCU: the header answers the ROS
-    // caller when the MCU RESPONSE arrives, and the deadline prunes it
-    // ([SVR-8]).
+  // One ROS call in flight toward the MCU: the header answers the ROS
+  // caller when the MCU RESPONSE arrives, and the deadline prunes it
+  // ([SVR-8]).
   struct InflightRosCall
   {
-    RosCallHeader header;
-    std::int64_t sent_ms = 0;
+  RosCallHeader header;
+  std::int64_t sent_ms = 0;
   };
 
-    // One MCU call in flight toward ROS: the future carries the ROS answer,
-    // and the deadline answers busy when ROS stays silent ([SVR-8]).
+  // One MCU call in flight toward ROS: the future carries the ROS answer,
+  // and the deadline answers busy when ROS stays silent ([SVR-8]).
   struct InflightMcuCall
   {
-    InflightMcuCall(
-      std::uint8_t req_in, ServiceTypes::Struct request_in,
-      rclcpp::GenericClient::FutureAndRequestId future_in, std::int64_t seq_in,
-      std::int64_t sent_in)
-    : mcu_req(req_in), request(std::move(request_in)), future(std::move(future_in)),
-      future_seq(seq_in), sent_ms(sent_in) {}
-    std::uint8_t mcu_req = 0;
-    ServiceTypes::Struct request;
-    rclcpp::GenericClient::FutureAndRequestId future;
-    std::int64_t future_seq = 0;
-    std::int64_t sent_ms = 0;
+  InflightMcuCall(
+    std::uint8_t req_in, ServiceTypes::Struct request_in,
+    rclcpp::GenericClient::FutureAndRequestId future_in, std::int64_t seq_in,
+    std::int64_t sent_in)
+  : mcu_req(req_in), request(std::move(request_in)), future(std::move(future_in)),
+    future_seq(seq_in), sent_ms(sent_in) {}
+  std::uint8_t mcu_req = 0;
+  ServiceTypes::Struct request;
+  rclcpp::GenericClient::FutureAndRequestId future;
+  std::int64_t future_seq = 0;
+  std::int64_t sent_ms = 0;
   };
 
-    // The rcl clock behind the action servers: goal bookkeeping reads it
-    // for expiry, while stamps come from the router's own ROS clock.
+  // The rcl clock behind the action servers: goal bookkeeping reads it
+  // for expiry, while stamps come from the router's own ROS clock.
   struct RclClock
   {
-    rcl_clock_t clock{};
-    RclClock()
-    {
-      // Steady time for goal bookkeeping: the bridge measures timeouts and
-      // expiry, never ROS timestamps, so a time source it cannot observe
-      // would only stall it.
-      rcl_allocator_t allocator = rcl_get_default_allocator();
-      // GCOVR_EXCL_START: the clock init fails only when it cannot
-      // allocate, which a unit test cannot stage without breaking itself.
-      if (rcl_clock_init(RCL_STEADY_TIME, &clock, &allocator) != RCL_RET_OK) {
-        rcl_reset_error();
-        throw std::runtime_error("rcl_clock_init failed");
-      }
-      // GCOVR_EXCL_STOP
+  rcl_clock_t clock{};
+  RclClock()
+  {
+    // Steady time for goal bookkeeping: the bridge measures timeouts and
+    // expiry, never ROS timestamps, so a time source it cannot observe
+    // would only stall it.
+    rcl_allocator_t allocator = rcl_get_default_allocator();
+    // GCOVR_EXCL_START: the clock init fails only when it cannot
+    // allocate, which a unit test cannot stage without breaking itself.
+    if (rcl_clock_init(RCL_STEADY_TIME, &clock, &allocator) != RCL_RET_OK) {
+      rcl_reset_error();
+      throw std::runtime_error("rcl_clock_init failed");
     }
-    ~RclClock()
-    {
-      [[maybe_unused]] const rcl_ret_t fini = rcl_clock_fini(&clock);
-      (void)fini;
-    }
-    RclClock(const RclClock &) = delete;
-    RclClock & operator=(const RclClock &) = delete;
+    // GCOVR_EXCL_STOP
+  }
+  ~RclClock()
+  {
+    [[maybe_unused]] const rcl_ret_t fini = rcl_clock_fini(&clock);
+    (void)fini;
+  }
+  RclClock(const RclClock &) = delete;
+  RclClock & operator=(const RclClock &) = delete;
   };
 
-    // One routed service's endpoints. A server-role service is a ROS service
-    // answered from the MCU; a client-role service is a ROS client fed by
-    // MCU calls. Move-only: the rcl handle and the futures do not copy.
+  // One routed service's endpoints. A server-role service is a ROS service
+  // answered from the MCU; a client-role service is a ROS client fed by
+  // MCU calls. Move-only: the rcl handle and the futures do not copy.
   struct ServiceRoute
   {
-    ServiceRoute(ServiceInfo in_info, ServiceTypes in_types)
-    : info(std::move(in_info)), types(std::move(in_types)) {}
+  ServiceRoute(ServiceInfo in_info, ServiceTypes in_types)
+  : info(std::move(in_info)), types(std::move(in_types)) {}
 #if !defined(R2S_HAS_GENERIC_SERVICE)
-    ~ServiceRoute()
-    {
-      if (rcl_valid) {
-        [[maybe_unused]] const rcl_ret_t fini = rcl_service_fini(&rcl_service, rcl_node.get());
-        (void)fini;
-      }
+  ~ServiceRoute()
+  {
+    if (rcl_valid) {
+      [[maybe_unused]] const rcl_ret_t fini = rcl_service_fini(&rcl_service, rcl_node.get());
+      (void)fini;
     }
+  }
 #endif
-    ServiceInfo info;
-    ServiceTypes types;
+  ServiceInfo info;
+  ServiceTypes types;
 #if defined(R2S_HAS_GENERIC_SERVICE)
-    rclcpp::GenericService::SharedPtr service;
+  rclcpp::GenericService::SharedPtr service;
 #else
-    rcl_service_t rcl_service = rcl_get_zero_initialized_service();
-    std::shared_ptr<rcl_node_t> rcl_node;
-    bool rcl_valid = false;
-    ServiceTypes::Struct take_storage;
+  rcl_service_t rcl_service = rcl_get_zero_initialized_service();
+  std::shared_ptr<rcl_node_t> rcl_node;
+  bool rcl_valid = false;
+  ServiceTypes::Struct take_storage;
 #endif
-    rclcpp::GenericClient::SharedPtr client;
-    std::map<std::uint8_t, InflightRosCall> ros_inflight;
-    std::uint8_t next_req = 0;
-    std::deque<RosCall> ros_queue;
-    std::map<std::uint8_t, InflightMcuCall> mcu_inflight;
+  rclcpp::GenericClient::SharedPtr client;
+  std::map<std::uint8_t, InflightRosCall> ros_inflight;
+  std::uint8_t next_req = 0;
+  std::deque<RosCall> ros_queue;
+  std::map<std::uint8_t, InflightMcuCall> mcu_inflight;
   };
 
-    // A ROS goal request taken but not yet answered by the MCU: the header
-    // answers the ROS client once the GOAL_RESP arrives ([ACT-4]).
+  // A ROS goal request taken but not yet answered by the MCU: the header
+  // answers the ROS client once the GOAL_RESP arrives ([ACT-4]).
   struct PendingGoal
   {
-    rmw_request_id_t header{};
-    std::array<std::uint8_t, 16> uuid{};
-    std::uint8_t wire_seq = 0;
-    std::int64_t sent_ms = 0;
+  rmw_request_id_t header{};
+  std::array<std::uint8_t, 16> uuid{};
+  std::uint8_t wire_seq = 0;
+  std::int64_t sent_ms = 0;
   };
 
-    // A ROS cancel request taken but not yet answered by the MCU ([ACT-5]).
+  // A ROS cancel request taken but not yet answered by the MCU ([ACT-5]).
   struct PendingCancel
   {
-    rmw_request_id_t header{};
-    std::int64_t sent_ms = 0;
+  rmw_request_id_t header{};
+  std::int64_t sent_ms = 0;
   };
 
-    // One ROS goal the bridge owns for the MCU: the UUID ROS knows it by,
-    // the wire seq the MCU knows it by, and the stored terminal result.
-    // A new goal replaces a terminal one; an abort keeps nobody waiting.
+  // One ROS goal the bridge owns for the MCU: the UUID ROS knows it by,
+  // the wire seq the MCU knows it by, and the stored terminal result.
+  // A new goal replaces a terminal one; an abort keeps nobody waiting.
   struct ActiveGoal
   {
-    std::array<std::uint8_t, 16> uuid{};
-    std::uint8_t wire_seq = 0;
-    std::int32_t accept_sec = 0;
-    std::uint32_t accept_nanosec = 0;
-    bool cancel_requested = false;
-    // A copy of the server-tracked handle: the server frees its own struct
-    // when the goal expires or the server ends, and this copy frees the
-    // shared goal state once nothing tracks it.
-    rcl_action_goal_handle_t handle = rcl_action_get_zero_initialized_goal_handle();
-    // A live goal always holds a valid handle: the only clear runs as the
-    // goal itself is reset, in poll_actions.
-    bool handle_valid = false;
-    std::int8_t terminal = -1;
-    // The terminal result as wire bytes: unpacked fresh for every waiter,
-    // so no struct is ever copied with its heap buffers ([SES-35]).
-    std::optional<std::vector<std::uint8_t>> packed_result;
-    std::vector<rmw_request_id_t> result_waiters;
-    std::int64_t last_status_ms = 0;
-    bool status_dirty = true;
+  std::array<std::uint8_t, 16> uuid{};
+  std::uint8_t wire_seq = 0;
+  std::int32_t accept_sec = 0;
+  std::uint32_t accept_nanosec = 0;
+  bool cancel_requested = false;
+  // A copy of the server-tracked handle: the server frees its own struct
+  // when the goal expires or the server ends, and this copy frees the
+  // shared goal state once nothing tracks it.
+  rcl_action_goal_handle_t handle = rcl_action_get_zero_initialized_goal_handle();
+  // A live goal always holds a valid handle: the only clear runs as the
+  // goal itself is reset, in poll_actions.
+  bool handle_valid = false;
+  std::int8_t terminal = -1;
+  // The terminal result as wire bytes: unpacked fresh for every waiter,
+  // so no struct is ever copied with its heap buffers ([SES-35]).
+  std::optional<std::vector<std::uint8_t>> packed_result;
+  std::vector<rmw_request_id_t> result_waiters;
+  std::int64_t last_status_ms = 0;
+  bool status_dirty = true;
   };
 
-    // One terminal goal replaced before it expired: its handle copy is
-    // freed once the server stops tracking it, or with the route.
-    struct RetiredGoal
-    {
-      rcl_action_goal_handle_t handle = rcl_action_get_zero_initialized_goal_handle();
-      std::array<std::uint8_t, 16> uuid{};
-    };
+  // One terminal goal replaced before it expired: its handle copy is
+  // freed once the server stops tracking it, or with the route.
+  struct RetiredGoal
+  {
+    rcl_action_goal_handle_t handle = rcl_action_get_zero_initialized_goal_handle();
+    std::array<std::uint8_t, 16> uuid{};
+  };
 
-    // One routed action's endpoints: the rcl action server the ROS clients
-    // talk to, answered from the MCU over the reliable channel. Move-only:
-    // the rcl handle and the introspection structs do not copy.
+  // One routed action's endpoints: the rcl action server the ROS clients
+  // talk to, answered from the MCU over the reliable channel. Move-only:
+  // the rcl handle and the introspection structs do not copy.
   struct ActionRoute
   {
-    ActionRoute(ActionInfo in_info, ActionTypes in_types)
-    : info(std::move(in_info)), types(std::move(in_types)) {}
-    ~ActionRoute()
-    {
-      if (active) {
-        [[maybe_unused]] const rcl_ret_t handle_fini =
-          rcl_action_goal_handle_fini(&active->handle);
-        (void)handle_fini;
-        active->handle_valid = false;
-      }
-      for (auto & retired : retired_handles) {
-        [[maybe_unused]] const rcl_ret_t handle_fini =
-          rcl_action_goal_handle_fini(&retired.handle);
-        (void)handle_fini;
-      }
-      retired_handles.clear();
-      if (rcl_valid) {
-        [[maybe_unused]] const rcl_ret_t fini =
-          rcl_action_server_fini(&server, rcl_node.get());
-        (void)fini;
-      }
+  ActionRoute(ActionInfo in_info, ActionTypes in_types)
+  : info(std::move(in_info)), types(std::move(in_types)) {}
+  ~ActionRoute()
+  {
+    if (active) {
+      [[maybe_unused]] const rcl_ret_t handle_fini =
+        rcl_action_goal_handle_fini(&active->handle);
+      (void)handle_fini;
+      active->handle_valid = false;
     }
-    ActionInfo info;
-    ActionTypes types;
-    rcl_action_server_t server = rcl_action_get_zero_initialized_server();
-    std::shared_ptr<rcl_node_t> rcl_node;
-    // The status array goes out over a plain rclcpp publisher: rcl's own
-    // status publish hangs in the dev image (see the follow-up), while
-    // takes, sends and the goal state machine all behave.
-    rclcpp::Publisher<action_msgs::msg::GoalStatusArray>::SharedPtr status_pub;
-    bool rcl_valid = false;
-    std::uint8_t next_seq = 0;
-    std::optional<PendingGoal> pending;
-    std::optional<PendingCancel> pending_cancel;
-    std::optional<ActiveGoal> active;
-    std::vector<RetiredGoal> retired_handles;
-    ActionTypes::Struct goal_request_take;
-    ActionTypes::Struct result_request_take;
-    ActionTypes::Struct cancel_request_take;
+    for (auto & retired : retired_handles) {
+      [[maybe_unused]] const rcl_ret_t handle_fini =
+        rcl_action_goal_handle_fini(&retired.handle);
+      (void)handle_fini;
+    }
+    retired_handles.clear();
+    if (rcl_valid) {
+      [[maybe_unused]] const rcl_ret_t fini =
+        rcl_action_server_fini(&server, rcl_node.get());
+      (void)fini;
+    }
+  }
+  ActionInfo info;
+  ActionTypes types;
+  rcl_action_server_t server = rcl_action_get_zero_initialized_server();
+  std::shared_ptr<rcl_node_t> rcl_node;
+  // The status array goes out over a plain rclcpp publisher: rcl's own
+  // status publish hangs in the dev image (see the follow-up), while
+  // takes, sends and the goal state machine all behave.
+  rclcpp::Publisher<action_msgs::msg::GoalStatusArray>::SharedPtr status_pub;
+  bool rcl_valid = false;
+  std::uint8_t next_seq = 0;
+  std::optional<PendingGoal> pending;
+  std::optional<PendingCancel> pending_cancel;
+  std::optional<ActiveGoal> active;
+  std::vector<RetiredGoal> retired_handles;
+  ActionTypes::Struct goal_request_take;
+  ActionTypes::Struct result_request_take;
+  ActionTypes::Struct cancel_request_take;
   };
 
-    // Poll-time repair attempts per topic missing despite an ok verdict: how
-    // many ran, when the last ran, and why creation failed. A handshake
-    // clears the table, renewing every missing route's episode.
+  // Poll-time repair attempts per topic missing despite an ok verdict: how
+  // many ran, when the last ran, and why creation failed. A handshake
+  // clears the table, renewing every missing route's episode.
   struct RepairState
   {
-    int attempts = 0;
-    std::chrono::nanoseconds last_attempt{0};
-    std::string reason;
+  int attempts = 0;
+  std::chrono::nanoseconds last_attempt{0};
+  std::string reason;
+  };
+  struct McuParam
+  {
+    std::uint8_t index = 0;
+    std::uint8_t type = 0;
+        // A stale entry left the announced table. The ROS parameter stays:
+        // a standard node cannot undeclare it, so its sets fail instead.
+    bool stale = false;
   };
 
   std::function<void(SessionLog, const std::string & )> log_event()
@@ -546,8 +615,8 @@ struct Router::Impl
     return [this](SessionLog level, const std::string & text) {emit(level, text);};
   }
 
-    // The MCU's own lines go to their own sink when one is set, so the node
-    // can log them under its child name; otherwise they join the log sink.
+  // The MCU's own lines go to their own sink when one is set, so the node
+  // can log them under its child name; otherwise they join the log sink.
   std::function<void(SessionLog, const std::string & )> mcu_log_event()
   {
     return [this](SessionLog level, const std::string & text) {
@@ -632,9 +701,28 @@ struct Router::Impl
     sink(level, text);
   }
 
+  static const char * reliability_name(bool reliable)
+  {
+    return reliable ? "reliable" : "best_effort";
+  }
+
   rclcpp::QoS route_qos(const TopicInfo & info) const
   {
     rclcpp::QoS qos(params.qos_depth);
+    const auto override = params.qos_overrides.find(info.topic_name);
+    if (override != params.qos_overrides.end()) {
+      if (override->second.reliable) {
+        qos.reliable();
+      } else {
+        qos.best_effort();
+      }
+      if (override->second.transient_local) {
+        qos.transient_local();
+      } else {
+        qos.durability_volatile();
+      }
+      return qos;
+    }
     if ((info.flags & kReliableFlag) != 0u) {
       qos.reliable();
     } else {
@@ -643,25 +731,131 @@ struct Router::Impl
     return qos;
   }
 
-    // Creates one route's endpoint, reporting the failure through the sink at
-    // the caller's level. Empty when the middleware refuses the endpoint, and
-    // the error text explains why for the diagnostics snapshot.
+  bool effective_reliable(const TopicInfo & info) const
+  {
+    const auto override = params.qos_overrides.find(info.topic_name);
+    if (override != params.qos_overrides.end()) {
+      return override->second.reliable;
+    }
+    return (info.flags & kReliableFlag) != 0u;
+  }
+
+  void on_incompatible_qos(
+    const TopicInfo & info, bool publisher_route, std::int32_t total_count,
+    rmw_qos_policy_kind_t policy_kind)
+  {
+    // Event callbacks run on the executor thread, while the session thread
+    // clears qos_warned_ on a handshake: the same mutex guards both.
+    std::lock_guard<std::recursive_mutex> guard(mutex);
+    const std::string key = info.topic_name + "#" +
+      std::to_string(static_cast<unsigned>(info.topic_id)) + "#" +
+      (publisher_route ? "pub" : "sub") + "#" + std::to_string(total_count) + "#" +
+      std::to_string(static_cast<int>(policy_kind));
+    // GCOVR_EXCL_START: the middleware reports each pairing once, so a
+    // second event with the same key cannot be staged in a unit test.
+    if (!qos_warned_.insert(key).second) {
+      return;
+    }
+    // GCOVR_EXCL_STOP
+    const bool ours = effective_reliable(info);
+    const rclcpp::QoS effective = route_qos(info);
+    const bool transient = effective.durability() == rclcpp::DurabilityPolicy::TransientLocal;
+    const std::string durability_suffix = transient ? ",transient_local" : "";
+    if (policy_kind == RMW_QOS_POLICY_DURABILITY) {
+      std::string fix = info.topic_name + "=" + reliability_name(ours);
+      const char * remote_need = "offers volatile";
+      if (publisher_route) {
+        fix += ",transient_local";
+        remote_need = "requires transient_local";
+      }
+      emit(SessionLog::kWarning,
+          "topic '" + info.topic_name + "': incompatible QoS durability: host endpoint is " +
+          reliability_name(ours) + (transient ? " transient_local" : " volatile") +
+          ", remote endpoint " + remote_need +
+          " durability; set qos.overrides entry '" + fix + "' to match (qos.overrides)");
+      return;
+    }
+    // GCOVR_EXCL_START: other policy kinds need a remote deadline or
+    // liveliness mismatch, which the endpoints here never offer.
+    if (policy_kind != RMW_QOS_POLICY_RELIABILITY) {
+      emit(SessionLog::kWarning,
+          "topic '" + info.topic_name + "': incompatible QoS: host endpoint is " +
+          reliability_name(ours) + (transient ? " transient_local" : " volatile"));
+      return;
+    }
+    // GCOVR_EXCL_STOP
+    const bool remote = !ours;
+    emit(SessionLog::kWarning,
+        "topic '" + info.topic_name + "': incompatible QoS: host endpoint is " +
+        reliability_name(ours) + ", remote endpoint is " + reliability_name(remote) +
+        "; set qos.overrides entry '" + info.topic_name + "=" + reliability_name(remote) +
+        durability_suffix + "' to match (qos.overrides)");
+  }
+
+  // GCOVR_EXCL_START: only an RMW without the event reaches this, which
+  // the unit test RMW supports.
+  void log_qos_event_unavailable()
+  {
+    if (qos_event_unavailable_logged_) {
+      return;
+    }
+    qos_event_unavailable_logged_ = true;
+    emit(SessionLog::kDebug,
+        "incompatible QoS warning unavailable on this RMW");
+  }
+  // GCOVR_EXCL_STOP
+
+  // Creates one route's endpoint, reporting the failure through the sink at
+  // the caller's level. Empty when the middleware refuses the endpoint, and
+  // the error text explains why for the diagnostics snapshot.
   std::optional<Route> make_route(
     const TopicInfo & info, SessionLog failure_level,
     std::string & error)
   {
     Route route;
     route.info = info;
+    const rclcpp::QoS qos = route_qos(info);
     try {
       if (info.device_to_host()) {
-        route.pub = rclcpp::create_generic_publisher(topics, info.topic_name, info.type_name,
-                                                             route_qos(info));
+        rclcpp::PublisherOptions options;
+        options.event_callbacks.incompatible_qos_callback =
+          [this, info](rclcpp::QOSOfferedIncompatibleQoSInfo & event) {
+            on_incompatible_qos(info, true, event.total_count, event.last_policy_kind);
+          };
+        try {
+          route.pub = rclcpp::create_generic_publisher(
+            topics, info.topic_name, info.type_name, qos, options);
+          // GCOVR_EXCL_START: only an RMW without the event throws here,
+          // which the unit test RMW supports.
+        } catch (const rclcpp::UnsupportedEventTypeException &) {
+          log_qos_event_unavailable();
+          route.pub = rclcpp::create_generic_publisher(
+            topics, info.topic_name, info.type_name, qos);
+        }
+        // GCOVR_EXCL_STOP
       } else {
-        route.sub = rclcpp::create_generic_subscription(
-                    topics, info.topic_name, info.type_name, route_qos(info),
-          [this, id = info.topic_id](std::shared_ptr<rclcpp::SerializedMessage> msg) {
-            on_ros_message(id, std::move(msg));
-                    });
+        rclcpp::SubscriptionOptions options;
+        options.event_callbacks.incompatible_qos_callback =
+          [this, info](rclcpp::QOSRequestedIncompatibleQoSInfo & event) {
+            on_incompatible_qos(info, false, event.total_count, event.last_policy_kind);
+          };
+        try {
+          route.sub = rclcpp::create_generic_subscription(
+            topics, info.topic_name, info.type_name, qos,
+            [this, id = info.topic_id](std::shared_ptr<rclcpp::SerializedMessage> msg) {
+              on_ros_message(id, std::move(msg));
+            }, options);
+          // GCOVR_EXCL_START: only an RMW without the event throws here,
+          // which the unit test RMW supports.
+        } catch (const rclcpp::UnsupportedEventTypeException &) {
+          log_qos_event_unavailable();
+          route.sub = rclcpp::create_generic_subscription(
+            topics, info.topic_name, info.type_name, qos,
+            [this, id = info.topic_id](std::shared_ptr<rclcpp::SerializedMessage> msg) {
+              on_ros_message(id, std::move(msg));
+            });
+        }
+        // GCOVR_EXCL_STOP
       }
     } catch (const std::exception & failure) {
       error = failure.what();
@@ -669,11 +863,17 @@ struct Router::Impl
           "topic '" + info.topic_name + "': no publisher or subscription: " + error);
       return std::nullopt;
     }
+    emit(SessionLog::kDebug,
+        "topic '" + info.topic_name + "': qos " +
+        std::string(reliability_name(qos.reliability() == rclcpp::ReliabilityPolicy::Reliable)) +
+        " " +
+      (qos.durability() == rclcpp::DurabilityPolicy::TransientLocal ? "transient_local" :
+      "volatile"));
     error.clear();
     return route;
   }
 
-    // The pacer entry the handshake registers for one routed topic.
+  // The pacer entry the handshake registers for one routed topic.
   SchedulerTopic pacing_for(const TopicInfo & info) const
   {
     SchedulerTopic paced;
@@ -685,9 +885,9 @@ struct Router::Impl
     return paced;
   }
 
-    // Gives one ok topic its route and pacing, creating the endpoint when
-    // missing. Records a failed attempt for the repair schedule, so the
-    // handshake and the polls share one creation path.
+  // Gives one ok topic its route and pacing, creating the endpoint when
+  // missing. Records a failed attempt for the repair schedule, so the
+  // handshake and the polls share one creation path.
   void ensure_route(const TopicInfo & info, SessionLog failure_level)
   {
     std::string error;
@@ -700,63 +900,153 @@ struct Router::Impl
     routes[info.topic_id] = std::move(*route);
   }
 
+    // Every deadline the polls watch, so the bridge arms one timer for the
+    // earliest instead of sampling on a period: the session's deadline, the
+    // pacer's next permit, the service and action call timeouts, and the
+    // route, service and action repairs. A call awaiting its ROS answer
+    // re-polls on the answer quantum, since no event announces it.
+    // EAGAIN-blocked bytes set no pacer deadline: the transmit still runs
+    // the pacer, but the next receive, transmit or ceiling pass moves the
+    // blocked bytes instead of a timer.
+  std::optional<std::chrono::nanoseconds> next_deadline() const
+  {
+    // The session always reports one: every state has a deadline, so the
+    // fallback below never runs and the earliest comparison stays total.
+    std::chrono::nanoseconds out = session_.next_deadline().value_or(clock.now());
+    if (session_.state() != SessionState::kConnected) {
+      return out;
+    }
+    const auto sooner = [&out](std::chrono::nanoseconds at) {
+      if (at < out) {
+        out = at;
+      }
+    };
+    const std::chrono::nanoseconds now = clock.now();
+    if (!session_.send_blocked()) {
+      if (const auto pacer = scheduler_.next_deadline(now)) {
+        sooner(*pacer);
+      }
+    }
+    const auto at_ms = [](std::int64_t v) {
+      return std::chrono::nanoseconds(v * 1000000LL);
+    };
+    bool ros_waiting = false;
+    for (const auto & entry : service_routes_) {
+      const ServiceRoute & route = *entry.second;
+      for (const auto & inflight : route.ros_inflight) {
+        sooner(at_ms(inflight.second.sent_ms + kServiceCallTimeoutMs));
+      }
+      for (const auto & inflight : route.mcu_inflight) {
+        sooner(at_ms(inflight.second.sent_ms + kServiceCallTimeoutMs));
+      }
+      if (!route.mcu_inflight.empty()) {
+        ros_waiting = true;
+      }
+    }
+    if (ros_waiting) {
+      sooner(now + std::chrono::milliseconds(kRosAnswerPollMs));
+    }
+    for (const auto & entry : action_routes_) {
+      const ActionRoute & route = *entry.second;
+      if (route.pending) {
+        sooner(at_ms(route.pending->sent_ms + kActionCallTimeoutMs));
+      }
+      if (route.pending_cancel) {
+        sooner(at_ms(route.pending_cancel->sent_ms + kActionCallTimeoutMs));
+      }
+      // A dirty status never survives its poll: the takes mark it and the
+      // same transmit publishes it, so the period below is the only timer.
+      if (route.active && route.active->terminal < 0) {
+        sooner(at_ms(route.active->last_status_ms + kActionStatusPeriodMs));
+      }
+    }
+    const auto repair_due = [&sooner](const RepairState & state) {
+      if (state.attempts >= kMaxRepairAttempts) {
+        return;
+      }
+      // A route the handshake just reported has no record yet, which reads
+      // as an epoch attempt: its first retry is due at once when the clock
+      // stands past the spacing, and on the spacing otherwise.
+      sooner(state.last_attempt + std::chrono::milliseconds(kRepairSpacingMs));
+    };
+    for (const TopicInfo & info : session_.topics()) {
+      if (info.status == kTopicStatusOk && routes.count(info.topic_id) == 0u) {
+        repair_due(repairs_[info.topic_id]);
+      }
+    }
+    for (const ServiceInfo & info : session_.services()) {
+      if (info.status == kServiceStatusOk && service_routes_.count(info.index) == 0u) {
+        // Sync records every failure, so a missing route always has one.
+        repair_due(service_repairs_[info.index]);
+      }
+    }
+    for (const ActionInfo & info : session_.actions()) {
+      if (info.status == kActionStatusOk && action_routes_.count(info.index) == 0u) {
+        // Sync records every failure, so a missing route always has one.
+        repair_due(action_repairs_[info.index]);
+      }
+    }
+    return out;
+  }
+
     // Retries routes missing despite an ok verdict: one transient creation
     // failure must not lose the topic forever while the handshake keeps
     // reporting it ok. Only connected polls repair, so a walk in progress
     // never races the handshake completing it; a healed subscription joins
     // the pacing the way the handshake would have registered it.
-  void repair_missing_routes(std::chrono::nanoseconds now)
-  {
-    if (session_.state() != SessionState::kConnected) {
-      return;
+    void repair_missing_routes(std::chrono::nanoseconds now)
+    {
+      if (session_.state() != SessionState::kConnected) {
+        return;
+      }
+      for (const TopicInfo & info : session_.topics()) {
+        if (info.status != kTopicStatusOk || routes.count(info.topic_id) != 0u) {
+          continue;
+        }
+        RepairState & state = repairs_[info.topic_id];
+        if (state.attempts >= kMaxRepairAttempts) {
+          continue;
+        }
+        if (state.attempts > 0 &&
+          now - state.last_attempt < std::chrono::milliseconds(kRepairSpacingMs))
+        {
+          continue;
+        }
+        state.last_attempt = now;
+        ++state.attempts;
+        ensure_route(info, SessionLog::kDebug);
+      }
     }
-    for (const TopicInfo & info : session_.topics()) {
-      if (info.status != kTopicStatusOk || routes.count(info.topic_id) != 0u) {
-        continue;
-      }
-      RepairState & state = repairs_[info.topic_id];
-      if (state.attempts >= kMaxRepairAttempts) {
-        continue;
-      }
-      if (state.attempts > 0 &&
-        now - state.last_attempt < std::chrono::milliseconds(kRepairSpacingMs))
-      {
-        continue;
-      }
-      state.last_attempt = now;
-      ++state.attempts;
-      ensure_route(info, SessionLog::kDebug);
-    }
-  }
 
   void on_handshake(bool identical)
   {
     std::lock_guard<std::recursive_mutex> guard(mutex);
-        // A new handshake renews the repair attempts: a still-missing route
-        // retries from scratch instead of inheriting a spent episode.
+    // A new handshake renews the repair attempts: a still-missing route
+    // retries from scratch instead of inheriting a spent episode.
     repairs_.fill(RepairState{});
     if (identical && !routes.empty()) {
-            // The endpoints stay, but the MCU's new limits may exceed the old
-            // bucket: refresh the burst without touching the queues.
+      // The endpoints stay, but the MCU's new limits may exceed the old
+      // bucket: refresh the burst without touching the queues.
       scheduler_.set_max_burst(
                 static_cast<double>(Scheduler::encoded_frame_bound(session_.mcu_max_frame())));
     } else {
       sync_routes();
     }
-        // Every handshake re-syncs the parameters: a reboot resets the MCU
-        // to its defaults, so the current values go out again ([PAR-9]).
+    // Every handshake re-syncs the parameters: a reboot resets the MCU
+    // to its defaults, so the current values go out again ([PAR-9]).
     sync_params();
-        // Services rebuild the same way: a re-handshake drops every
-        // in-flight call on both sides ([SVR-8], [REL-5]), so no ROS caller
-        // survives it.
+    // Services rebuild the same way: a re-handshake drops every
+    // in-flight call on both sides ([SVR-8], [REL-5]), so no ROS caller
+    // survives it.
     sync_services();
-        // Actions rebuild the same way: a re-handshake aborts every active
-        // goal ([SES-35], [REL-5]), so no ROS client waits on a dead MCU.
+    // Actions rebuild the same way: a re-handshake aborts every active
+    // goal ([SES-35], [REL-5]), so no ROS client waits on a dead MCU.
     sync_actions();
   }
 
   void sync_routes()
   {
+    qos_warned_.clear();
     routes.clear();
     const double budget_bytes_per_sec =
       static_cast<double>(params.baud) / 10.0 * static_cast<double>(params.tx_budget_pct) / 100.0;
@@ -771,10 +1061,10 @@ struct Router::Impl
     }
   }
 
-    // One ROS server for an MCU-served service: the distro's generic
-    // service where it has one, the rcl handle with introspection support
-    // where it does not (research ticket R4). Throws naming the service on
-    // any failure, so the caller refuses the route instead of serving it.
+  // One ROS server for an MCU-served service: the distro's generic
+  // service where it has one, the rcl handle with introspection support
+  // where it does not (research ticket R4). Throws naming the service on
+  // any failure, so the caller refuses the route instead of serving it.
   void make_ros_server(ServiceRoute & route)
   {
     if (node_services_.base == nullptr || node_services_.services == nullptr) {
@@ -792,8 +1082,8 @@ struct Router::Impl
         nullptr);
 #else
     route.rcl_node = node_services_.base->get_shared_rcl_node_handle();
-        // rcl takes the name as given, so expand and remap it the way the
-        // node would for a managed service.
+    // rcl takes the name as given, so expand and remap it the way the
+    // node would for a managed service.
     const std::string expanded =
       node_services_.base->resolve_topic_or_service_name(route.info.service_name, true);
     rcl_service_options_t options = rcl_service_get_default_options();
@@ -811,8 +1101,8 @@ struct Router::Impl
 #endif
   }
 
-    // One ROS client for an MCU-called service: the generic client on every
-    // distro (research ticket R4). Throws naming the service on failure.
+  // One ROS client for an MCU-called service: the generic client on every
+  // distro (research ticket R4). Throws naming the service on failure.
   void make_ros_client(ServiceRoute & route)
   {
     if (node_services_.base == nullptr || node_services_.graph == nullptr ||
@@ -824,9 +1114,9 @@ struct Router::Impl
         node_services_.services, route.info.service_name, route.info.type_name);
   }
 
-    // Gives one ok service its route: the introspection handles, then the
-    // ROS endpoints its role needs. A service whose type does not load
-    // never reaches here: the walk verdict refused it ([SVR-7]).
+  // Gives one ok service its route: the introspection handles, then the
+  // ROS endpoints its role needs. A service whose type does not load
+  // never reaches here: the walk verdict refused it ([SVR-7]).
   void ensure_service_route(const ServiceInfo & info)
   {
     std::unique_ptr<ServiceRoute> route;
@@ -882,6 +1172,11 @@ struct Router::Impl
         route.client->remove_pending_request(mcu.second.future_seq);
       }
     }
+    // The helper may wait on these servers: disarm it before the clear
+    // hands their numbers to somebody else.
+    if (waker_) {
+      waker_->unwatch();
+    }
     service_routes_.clear();
     service_repairs_.clear();
     for (const ServiceInfo & info : session_.services()) {
@@ -890,12 +1185,13 @@ struct Router::Impl
       }
       ensure_service_route(info);
     }
+    arm_waker();
   }
 
-    // One ROS action server for an MCU action: the rcl server the ROS
-    // clients talk to, with the introspection handles the conversions use.
-    // Throws naming the action on any failure, so the caller refuses the
-    // route instead of serving it.
+  // One ROS action server for an MCU action: the rcl server the ROS
+  // clients talk to, with the introspection handles the conversions use.
+  // Throws naming the action on any failure, so the caller refuses the
+  // route instead of serving it.
   void make_ros_action_server(ActionRoute & route)
   {
     if (node_services_.base == nullptr) {
@@ -937,9 +1233,9 @@ struct Router::Impl
     route.cancel_request_take = route.types.make_cancel_request();
   }
 
-    // Gives one ok action its route: the introspection handles, then the
-    // rcl action server. An action whose type does not load never reaches
-    // here: the walk verdict refused it ([ACT-7]).
+  // Gives one ok action its route: the introspection handles, then the
+  // rcl action server. An action whose type does not load never reaches
+  // here: the walk verdict refused it ([ACT-7]).
   void ensure_action_route(const ActionInfo & info)
   {
     std::unique_ptr<ActionRoute> route;
@@ -968,9 +1264,36 @@ struct Router::Impl
     action_routes_[info.index] = std::move(route);
   }
 
-    // Every handshake aborts the live goals first ([SES-35]): the MCU drops
-    // its side on the re-handshake ([REL-5]), so every ROS client learns
-    // the abort instead of waiting. Then the ok actions get new servers.
+  // Arms the waker on the live servers: goals, cancels, results and
+  // (where the middleware needs them) service requests wake the executor
+  // from here on, instead of waiting for a timer take. Runs wherever the
+  // server set changes, on the executor's thread.
+  void arm_waker()
+  {
+    if (!waker_) {
+      return;
+    }
+    std::vector<const rcl_action_server_t *> actions;
+    for (const auto & entry : action_routes_) {
+      actions.push_back(&entry.second->server);
+    }
+    std::vector<const rcl_service_t *> services;
+#if !defined(R2S_HAS_GENERIC_SERVICE)
+    for (const auto & entry : service_routes_) {
+      const ServiceRoute & route = *entry.second;
+      // Only server roles hold an rcl service: ensure inserts a route only
+      // after its init succeeds, so a listed server role is always valid.
+      if (route.info.role == kServiceRoleServer) {
+        services.push_back(&route.rcl_service);
+      }
+    }
+#endif
+    waker_->watch(actions, services);
+  }
+
+  // Every handshake aborts the live goals first ([SES-35]): the MCU drops
+  // its side on the re-handshake ([REL-5]), so every ROS client learns
+  // the abort instead of waiting. Then the ok actions get new servers.
   void sync_actions()
   {
     // Takes first: requests the clients sent before the re-handshake would
@@ -986,6 +1309,11 @@ struct Router::Impl
         route.active->last_status_ms = now_ms();
       }
     }
+    // The helper may wait on these servers: disarm it before the clear
+    // hands their numbers to somebody else.
+    if (waker_) {
+      waker_->unwatch();
+    }
     action_routes_.clear();
     action_repairs_.clear();
     for (const ActionInfo & info : session_.actions()) {
@@ -994,11 +1322,12 @@ struct Router::Impl
       }
       ensure_action_route(info);
     }
+    arm_waker();
   }
 
-    // Retries actions missing despite an ok verdict, the way the service
-    // repair does: a transient creation failure must not lose the action
-    // while the handshake keeps reporting it ok.
+  // Retries actions missing despite an ok verdict, the way the service
+  // repair does: a transient creation failure must not lose the action
+  // while the handshake keeps reporting it ok.
   void repair_missing_actions(std::chrono::nanoseconds now)
   {
     if (session_.state() != SessionState::kConnected) {
@@ -1021,6 +1350,9 @@ struct Router::Impl
       ++state.attempts;
       ensure_action_route(info);
     }
+    // Watching what is already watched is a no-op inside the waker, so a
+    // steady-state poll never rebuilds the wait set.
+    arm_waker();
   }
 
   // A zero uuid means "every goal". Compared as a whole instead of byte
@@ -1049,11 +1381,11 @@ struct Router::Impl
     return now_ns / 1000000000LL;
   }
 
-    // The wire seq for a new goal on a route: its own counter, skipping seqs
-    // another route still holds, so every live goal has a unique seq even
-    // though RESULT names no action ([ACT-1]). Pending goals count too: the
-    // MCU may accept them all, and then they are live with equal standing.
-    // The counter restarts with each handshake ([ACT-2]).
+  // The wire seq for a new goal on a route: its own counter, skipping seqs
+  // another route still holds, so every live goal has a unique seq even
+  // though RESULT names no action ([ACT-1]). Pending goals count too: the
+  // MCU may accept them all, and then they are live with equal standing.
+  // The counter restarts with each handshake ([ACT-2]).
   std::uint8_t choose_goal_seq(ActionRoute & route)
   {
     // GCOVR_EXCL_BR_START: exhaust needs 256 simultaneous goals
@@ -1086,7 +1418,7 @@ struct Router::Impl
     // GCOVR_EXCL_STOP
   }
 
-    // Answers one taken goal request, accepted or not.
+  // Answers one taken goal request, accepted or not.
   void answer_goal(
     ActionRoute & route, const rmw_request_id_t & header, bool accepted, std::int32_t sec,
     std::uint32_t nanosec)
@@ -1113,16 +1445,16 @@ struct Router::Impl
     // GCOVR_EXCL_STOP
   }
 
-    // One taken ROS goal request: rejected at once when another goal is
-    // live, packed and sent to the MCU otherwise ([SES-35], [ACT-3]).
-  void on_ros_goal_request(ActionRoute & route)
+  // One taken ROS goal request: rejected at once when another goal is
+  // live, packed and sent to the MCU otherwise ([SES-35], [ACT-3]).
+  bool on_ros_goal_request(ActionRoute & route)
   {
     rmw_request_id_t header{};
     if (rcl_action_take_goal_request(
           &route.server, &header, route.goal_request_take.storage.data()) != RCL_RET_OK)
     {
       rcl_reset_error();
-      return;
+      return false;
     }
     std::array<std::uint8_t, 16> uuid{};
     // GCOVR_EXCL_START: typed ROS clients always set the goal id; the
@@ -1133,7 +1465,7 @@ struct Router::Impl
       std::uint32_t nanosec = 0;
       const std::int64_t sec = ros_now_sec(nanosec);
       answer_goal(route, header, false, static_cast<std::int32_t>(sec), nanosec);
-      return;
+      return true;
     }
     // GCOVR_EXCL_STOP
     if (route.pending || (route.active && route.active->terminal < 0)) {
@@ -1142,7 +1474,7 @@ struct Router::Impl
       answer_goal(route, header, false, static_cast<std::int32_t>(sec), nanosec);
       emit(SessionLog::kWarning,
         "action '" + route.info.action_name + "': rejected, a goal is already active");
-      return;
+      return true;
     }
     const void *goal = route.types.goal_of(route.goal_request_take);
     std::vector<std::uint8_t> packed;
@@ -1160,7 +1492,7 @@ struct Router::Impl
       std::uint32_t nanosec = 0;
       const std::int64_t sec = ros_now_sec(nanosec);
       answer_goal(route, header, false, static_cast<std::int32_t>(sec), nanosec);
-      return;
+      return true;
     }
     const std::uint8_t seq = choose_goal_seq(route);
     if (!session_.send_action_goal(route.info.index, seq, packed)) {
@@ -1169,7 +1501,7 @@ struct Router::Impl
       std::uint32_t nanosec = 0;
       const std::int64_t sec = ros_now_sec(nanosec);
       answer_goal(route, header, false, static_cast<std::int32_t>(sec), nanosec);
-      return;
+      return true;
     }
     PendingGoal pending;
     pending.header = header;
@@ -1177,9 +1509,10 @@ struct Router::Impl
     pending.wire_seq = seq;
     pending.sent_ms = now_ms();
     route.pending = pending;
+    return true;
   }
 
-    // Answers one taken cancel request against one route.
+  // Answers one taken cancel request against one route.
   void answer_cancel(
     ActionRoute & route, const rmw_request_id_t & header, std::int8_t code, bool canceling,
     const ActiveGoal *goal = nullptr)
@@ -1225,16 +1558,16 @@ struct Router::Impl
     // GCOVR_EXCL_STOP
   }
 
-    // One taken ROS cancel request: matched against the live goal, forwarded
-    // to the MCU, and answered when the MCU answers ([ACT-5]).
-  void on_ros_cancel_request(ActionRoute & route)
+  // One taken ROS cancel request: matched against the live goal, forwarded
+  // to the MCU, and answered when the MCU answers ([ACT-5]).
+  bool on_ros_cancel_request(ActionRoute & route)
   {
     rmw_request_id_t header{};
     if (rcl_action_take_cancel_request(
           &route.server, &header, route.cancel_request_take.storage.data()) != RCL_RET_OK)
     {
       rcl_reset_error();
-      return;
+      return false;
     }
     std::array<std::uint8_t, 16> uuid{};
     std::int32_t sec = 0;
@@ -1245,47 +1578,48 @@ struct Router::Impl
       emit(SessionLog::kWarning,
         "action '" + route.info.action_name + "': dropped ROS cancel without an id");
       answer_cancel(route, header, kCancelRejected, false);
-      return;
+      return true;
     }
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_START: a cancel always names its accepted goal, so a
     // taker without one cannot come from a typed client.
     if (!route.active) {
       answer_cancel(route, header, kCancelUnknownGoal, false);
-      return;
+      return true;
     }
     // GCOVR_EXCL_STOP
     if (route.active->terminal >= 0) {
       answer_cancel(route, header, kCancelTerminated, false);
-      return;
+      return true;
     }
     // GCOVR_EXCL_START: a mismatch names another goal's id, which only a
     // hostile client sends; typed cancels always name their own goal.
     if (!cancel_matches(*route.active, uuid, sec, nanosec)) {
       answer_cancel(route, header, kCancelUnknownGoal, false);
-      return;
+      return true;
     }
     // GCOVR_EXCL_STOP
     if (route.active->cancel_requested) {
       answer_cancel(route, header, kCancelNone, true, &*route.active);
-      return;
+      return true;
     }
     if (!session_.send_action_cancel(route.active->wire_seq)) {
       emit(SessionLog::kWarning,
         "action '" + route.info.action_name + "': the link refused the ROS cancel");
       answer_cancel(route, header, kCancelRejected, false);
-      return;
+      return true;
     }
     PendingCancel pending;
     pending.header = header;
     pending.sent_ms = now_ms();
     route.pending_cancel = pending;
     route.active->cancel_requested = true;
+    return true;
   }
 
-    // Answers one waiting result request from the stored terminal result:
-    // the packed bytes unpack into a fresh struct per waiter, so nothing
-    // is ever copied with its heap buffers.
+  // Answers one waiting result request from the stored terminal result:
+  // the packed bytes unpack into a fresh struct per waiter, so nothing
+  // is ever copied with its heap buffers.
   void answer_result_waiter(
     ActionRoute & route, const rmw_request_id_t & header, std::int8_t status,
     const std::optional<std::vector<std::uint8_t>> & packed_result)
@@ -1309,7 +1643,7 @@ struct Router::Impl
       if (into == nullptr) {
         emit(SessionLog::kWarning,
           "action '" + route.info.action_name + "': cannot fill the stored result");
-      // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP
       } else {
         const ConvertResult converted = converter_.unpack_to_struct(
           route.types.result_type_name(), session_.narrow_float64(),
@@ -1338,16 +1672,16 @@ struct Router::Impl
     // GCOVR_EXCL_STOP
   }
 
-    // One taken ROS result request: answered from the stored result when
-    // terminal, queued behind the MCU otherwise.
-  void on_ros_result_request(ActionRoute & route)
+  // One taken ROS result request: answered from the stored result when
+  // terminal, queued behind the MCU otherwise.
+  bool on_ros_result_request(ActionRoute & route)
   {
     rmw_request_id_t header{};
     if (rcl_action_take_result_request(
           &route.server, &header, route.result_request_take.storage.data()) != RCL_RET_OK)
     {
       rcl_reset_error();
-      return;
+      return false;
     }
     std::array<std::uint8_t, 16> uuid{};
     // GCOVR_EXCL_START: typed ROS clients always set the result id, and
@@ -1357,33 +1691,40 @@ struct Router::Impl
       emit(SessionLog::kWarning,
         "action '" + route.info.action_name + "': dropped ROS result without an id");
       answer_result_waiter(route, header, kGoalUnknown, std::nullopt);
-      return;
+      return true;
     }
     if (!route.active || route.active->uuid != uuid) {
       answer_result_waiter(route, header, kGoalUnknown, std::nullopt);
-      return;
+      return true;
     }
     // GCOVR_EXCL_STOP
     if (route.active->terminal >= 0) {
       answer_result_waiter(route, header, route.active->terminal, route.active->packed_result);
-      return;
+      return true;
     }
     route.active->result_waiters.push_back(header);
+    return true;
   }
 
-    // Takes pending ROS requests on every action server: a take that finds
-    // nothing resets the middleware error and moves on; the next poll takes
-    // again.
-  void take_action_requests()
+  // Takes pending ROS requests on every action server: a take that finds
+  // nothing resets the middleware error and moves on; the next transmit
+  // takes again. True when any take found a request, so the waker serving
+  // the transmit knows the entities drained.
+  bool take_action_requests()
   {
     // Every mapped route finished construction: ensure inserts only after
     // the server and the status publisher are both up.
+    bool took = false;
     for (auto & entry : action_routes_) {
       ActionRoute & route = *entry.second;
-      on_ros_goal_request(route);
-      on_ros_cancel_request(route);
-      on_ros_result_request(route);
+      // Every take runs even after one found work: a goal, a cancel and
+      // a result may all wait on the same server.
+      const bool goal = on_ros_goal_request(route);
+      const bool cancel = on_ros_cancel_request(route);
+      const bool result = on_ros_result_request(route);
+      took = took || goal || cancel || result;
     }
+    return took;
   }
 
   ActionRoute * action_route_for(std::uint8_t index)
@@ -1402,9 +1743,9 @@ struct Router::Impl
     return found->second.get();
   }
 
-    // One GOAL_RESP the MCU sent while connected: the pending ROS goal is
-    // accepted or refused ([ACT-4]). A response for no pending goal is a
-    // stale duplicate and is ignored.
+  // One GOAL_RESP the MCU sent while connected: the pending ROS goal is
+  // accepted or refused ([ACT-4]). A response for no pending goal is a
+  // stale duplicate and is ignored.
   void on_action_goal_response(std::uint8_t seq, std::uint8_t decision)
   {
     std::lock_guard<std::recursive_mutex> guard(mutex);
@@ -1466,9 +1807,9 @@ struct Router::Impl
     }
   }
 
-    // One CANCEL_RESP the MCU sent while connected: the pending ROS cancel
-    // is accepted or refused ([ACT-5]). A response for no pending cancel is
-    // a stale duplicate and is ignored.
+  // One CANCEL_RESP the MCU sent while connected: the pending ROS cancel
+  // is accepted or refused ([ACT-5]). A response for no pending cancel is
+  // a stale duplicate and is ignored.
   void on_action_cancel_response(std::uint8_t seq, std::uint8_t decision)
   {
     std::lock_guard<std::recursive_mutex> guard(mutex);
@@ -1502,9 +1843,9 @@ struct Router::Impl
     }
   }
 
-    // One FEEDBACK the MCU sent while connected: published to the ROS goal
-    // when it names the live one, dropped otherwise. Feedback rides best
-    // effort and is never acked ([ACT-3]).
+  // One FEEDBACK the MCU sent while connected: published to the ROS goal
+  // when it names the live one, dropped otherwise. Feedback rides best
+  // effort and is never acked ([ACT-3]).
   void on_action_feedback(
     std::uint8_t seq, std::uint8_t index, const std::vector<std::uint8_t> & payload)
   {
@@ -1555,11 +1896,11 @@ struct Router::Impl
     // GCOVR_EXCL_STOP
   }
 
-    // One RESULT the MCU sent while connected: the live ROS goal completes
-    // with its outcome, and every waiter learns it ([ACT-6], [ACT-8]). A
-    // result for no live goal is a stale duplicate and is ignored. The
-    // bridge owns the goal seqs uniquely across actions, so at most one
-    // live goal carries the seq.
+  // One RESULT the MCU sent while connected: the live ROS goal completes
+  // with its outcome, and every waiter learns it ([ACT-6], [ACT-8]). A
+  // result for no live goal is a stale duplicate and is ignored. The
+  // bridge owns the goal seqs uniquely across actions, so at most one
+  // live goal carries the seq.
   void on_action_result(
     std::uint8_t seq, std::uint8_t outcome, const std::vector<std::uint8_t> & payload)
   {
@@ -1590,7 +1931,7 @@ struct Router::Impl
     }
   }
 
-    // Reports one terminal goal to its ROS waiters and the status array.
+  // Reports one terminal goal to its ROS waiters and the status array.
   void complete_action_goal(ActionRoute & route, std::int8_t status)
   {
     ActiveGoal & goal = *route.active;
@@ -1617,8 +1958,8 @@ struct Router::Impl
     goal.status_dirty = true;
   }
 
-    // Aborts every live ROS goal: disconnects, timeouts and resets end the
-    // goal as ABORTED instead of leaving the client waiting ([SES-35]).
+  // Aborts every live ROS goal: disconnects, timeouts and resets end the
+  // goal as ABORTED instead of leaving the client waiting ([SES-35]).
   void abort_all_actions()
   {
     for (auto & entry : action_routes_) {
@@ -1642,11 +1983,11 @@ struct Router::Impl
     }
   }
 
-    // Publishes one route's status array over a plain rclcpp publisher.
-    // rcl_action_publish_status hangs in the dev image (both stock RMWs,
-    // with a valid server and array and no prior error): the goal tracking
-    // still comes from rcl, only the transport is worked around. Filed as a
-    // follow-up for whoever can reproduce it outside this tree.
+  // Publishes one route's status array over a plain rclcpp publisher.
+  // rcl_action_publish_status hangs in the dev image (both stock RMWs,
+  // with a valid server and array and no prior error): the goal tracking
+  // still comes from rcl, only the transport is worked around. Filed as a
+  // follow-up for whoever can reproduce it outside this tree.
   void publish_action_status(ActionRoute & route)
   {
     rcl_action_goal_status_array_t array = rcl_action_get_zero_initialized_goal_status_array();
@@ -1677,17 +2018,18 @@ struct Router::Impl
     route.status_pub->publish(message);
   }
 
-    // Moves every action route: ROS requests taken, pending MCU answers
-    // timed out, terminal goals expired per the rcl defaults, and the
-    // status array published on change and while a goal is live.
-  void poll_actions()
+  // Moves every action route: ROS requests taken, pending MCU answers
+  // timed out, terminal goals expired per the rcl defaults, and the
+  // status array published on change and while a goal is live. True when
+  // the takes found a request, so the transmit knows the entities drained.
+  bool poll_actions()
   {
     const bool connected = session_.state() == SessionState::kConnected;
     const std::int64_t now = now_ms();
     // Takes run whether or not the link is up: the ROS side answers from
     // stored state while down, and a disconnect aborts below instead of
     // stranding the take.
-    take_action_requests();
+    const bool took = take_action_requests();
     if (!connected) {
       abort_all_actions();
     } else {
@@ -1731,7 +2073,7 @@ struct Router::Impl
             }
           }
           for (auto retired = route.retired_handles.begin();
-            retired != route.retired_handles.end();)
+            retired != route.retired_handles.end(); )
           {
             // The existence check names a goal by its uuid alone.
             const rcl_action_goal_info_t info = goal_info_of(retired->uuid, 0, 0u);
@@ -1760,11 +2102,12 @@ struct Router::Impl
         route.active->last_status_ms = now;
       }
     }
+    return took;
   }
 
-    // One packed ROS request from the take path: queued behind the
-    // in-flight one, or answered empty when the queue is full. The packed
-    // bytes are already converted; the header answers the ROS caller.
+  // One packed ROS request from the take path: queued behind the
+  // in-flight one, or answered empty when the queue is full. The packed
+  // bytes are already converted; the header answers the ROS caller.
   void enqueue_ros_call(std::uint8_t index, RosCall call)
   {
     const auto found = service_routes_.find(index);
@@ -1788,8 +2131,8 @@ struct Router::Impl
   }
 
 #if defined(R2S_HAS_GENERIC_SERVICE)
-    // One ROS request the generic service took: pack it now, so a failure
-    // answers its caller straight away instead of queueing garbage.
+  // One ROS request the generic service took: pack it now, so a failure
+  // answers its caller straight away instead of queueing garbage.
   void on_ros_request(
     std::uint8_t index, std::shared_ptr<rmw_request_id_t> header,
     rclcpp::GenericService::SharedRequest request)
@@ -1811,12 +2154,15 @@ struct Router::Impl
       return;
     }
     enqueue_ros_call(index, std::move(call));
+    if (kick_) {
+      kick_();
+    }
   }
 #endif
 
-    // One MCU call while connected: unpack it into a ROS call, or answer
-    // busy when it does not unpack ([SVR-6]). A call for an index with no
-    // client is a caller bug; busy tells it to back off.
+  // One MCU call while connected: unpack it into a ROS call, or answer
+  // busy when it does not unpack ([SVR-6]). A call for an index with no
+  // client is a caller bug; busy tells it to back off.
   void on_service_request(
     std::uint8_t index, std::uint8_t req, const std::vector<std::uint8_t> & payload)
   {
@@ -1868,9 +2214,9 @@ struct Router::Impl
     // GCOVR_EXCL_STOP
   }
 
-    // One MCU answer while connected: the req names the ROS caller it
-    // belongs to. A nonzero status answers empty; anything for an unknown
-    // req already timed out and is ignored ([SVR-5], [SVR-6], [SVR-8]).
+  // One MCU answer while connected: the req names the ROS caller it
+  // belongs to. A nonzero status answers empty; anything for an unknown
+  // req already timed out and is ignored ([SVR-5], [SVR-6], [SVR-8]).
   void on_service_response(
     std::uint8_t req, std::uint8_t status, const std::vector<std::uint8_t> & payload)
   {
@@ -1906,8 +2252,8 @@ struct Router::Impl
     }
   }
 
-    // Answers one taken ROS request from a filled response struct. A zero
-    // response is the honest answer when the MCU never produced one.
+  // Answers one taken ROS request from a filled response struct. A zero
+  // response is the honest answer when the MCU never produced one.
   void answer_ros_call(
     ServiceRoute & route, const RosCallHeader & header, ServiceTypes::Struct response)
   {
@@ -1933,9 +2279,9 @@ struct Router::Impl
 #endif
   }
 
-    // Sends the next queued ROS call while none is in flight: the session
-    // holds one outstanding frame per channel, so one in flight per service
-    // keeps every caller answerable ([SVR-4], [SVR-10]).
+  // Sends the next queued ROS call while none is in flight: the session
+  // holds one outstanding frame per channel, so one in flight per service
+  // keeps every caller answerable ([SVR-4], [SVR-10]).
   void pump_ros_queue(ServiceRoute & route)
   {
     if (!route.ros_inflight.empty() || route.ros_queue.empty()) {
@@ -1964,18 +2310,19 @@ struct Router::Impl
     route.ros_inflight[req] = std::move(inflight);
   }
 
-    // The session clock in milliseconds, for the call deadlines ([SVR-8]).
+  // The session clock in milliseconds, for the call deadlines ([SVR-8]).
   std::int64_t now_ms() const
   {
     return std::chrono::duration_cast<std::chrono::milliseconds>(clock.now()).count();
   }
 
-    // Takes pending ROS requests on the rcl fallback: the generic service
-    // feeds its own callback instead. A take that finds nothing resets the
-    // middleware error and moves on; the next poll takes again.
-  void take_ros_requests()
+  // Takes pending ROS requests on the rcl fallback: the generic service
+  // feeds its own callback instead. A take that finds nothing resets the
+  // middleware error and moves on; the next poll takes again.
+  bool take_ros_requests()
   {
 #if !defined(R2S_HAS_GENERIC_SERVICE)
+    bool took = false;
     for (auto & entry : service_routes_) {
       ServiceRoute & route = *entry.second;
       if (!route.rcl_valid || route.info.role != kServiceRoleServer) {
@@ -1988,6 +2335,7 @@ struct Router::Impl
         rcl_reset_error();
         continue;
       }
+      took = true;
       RosCall call;
       call.header = header.request_id;
       const ConvertResult result = converter_.pack_from_struct(
@@ -2002,18 +2350,21 @@ struct Router::Impl
       }
       enqueue_ros_call(route.info.index, std::move(call));
     }
+    return took;
+#else
+    return false;
 #endif
   }
 
-    // Moves every service route: queued ROS calls go out, answered MCU
-    // calls complete, and calls older than the call timeout report back
-    // ([SVR-8]) instead of leaking (research ticket R4).
-  void poll_services()
+  // Moves every service route: queued ROS calls go out, answered MCU
+  // calls complete, and calls older than the call timeout report back
+  // ([SVR-8]) instead of leaking (research ticket R4).
+  bool poll_services()
   {
     if (session_.state() != SessionState::kConnected) {
-      return;
+      return false;
     }
-    take_ros_requests();
+    const bool took = take_ros_requests();
     const std::int64_t now = now_ms();
     for (auto & entry : service_routes_) {
       ServiceRoute & route = *entry.second;
@@ -2060,11 +2411,12 @@ struct Router::Impl
         it = route.mcu_inflight.erase(it);
       }
     }
+    return took;
   }
 
-    // Retries service routes missing despite an ok verdict, the way the
-    // topic repair does: a transient creation failure must not lose the
-    // service while the handshake keeps reporting it ok.
+  // Retries service routes missing despite an ok verdict, the way the
+  // topic repair does: a transient creation failure must not lose the
+  // service while the handshake keeps reporting it ok.
   void repair_missing_services(std::chrono::nanoseconds now)
   {
     if (session_.state() != SessionState::kConnected) {
@@ -2087,10 +2439,13 @@ struct Router::Impl
       ++state.attempts;
       ensure_service_route(info);
     }
+    // Watching what is already watched is a no-op inside the waker, so a
+    // steady-state poll never rebuilds the wait set.
+    arm_waker();
   }
 
-    // One refused SET the MCU reported while connected ([PAR-5]): applied
-    // ones need no log, the reliable channel already acked them.
+  // One refused SET the MCU reported while connected ([PAR-5]): applied
+  // ones need no log, the reliable channel already acked them.
   void on_param_status(std::uint8_t index, std::uint8_t status)
   {
     if (status == 0u) {
@@ -2108,9 +2463,9 @@ struct Router::Impl
              "parameter " + name + ": the MCU refused the set (" + param_status_name(status) + ")");
   }
 
-    // The parameters layer: the walk's DECLAREs become ROS parameters with
-    // the MCU defaults, and every current value that differs goes out with
-    // SET, on this handshake and every re-handshake ([PAR-9]).
+  // The parameters layer: the walk's DECLAREs become ROS parameters with
+  // the MCU defaults, and every current value that differs goes out with
+  // SET, on this handshake and every re-handshake ([PAR-9]).
   void sync_params()
   {
     if (node_params_ == nullptr) {
@@ -2149,12 +2504,12 @@ struct Router::Impl
           continue;
         }
       }
-            // A returning name unstales: the entry below overwrites the flag.
+      // A returning name unstales: the entry below overwrites the flag.
       mcu_params_[info.name] = McuParam{info.index, info.type, false};
-            // Declared above or already present: the get cannot miss.
+      // Declared above or already present: the get cannot miss.
       const rclcpp::Parameter current = node_params_->get_parameter(info.name);
-            // The middleware fixes a ROS type at declare, so a mismatch
-            // means the MCU reflashed the type: nothing goes out ([PAR-9]).
+      // The middleware fixes a ROS type at declare, so a mismatch
+      // means the MCU reflashed the type: nothing goes out ([PAR-9]).
       if (current.get_type() != kRosType[info.type]) {
         emit(SessionLog::kWarning, "parameter '" + info.name + "': type changed, not pushed");
         continue;
@@ -2167,12 +2522,12 @@ struct Router::Impl
     }
   }
 
-    // One ROS parameter set on the node: only the MCU's own parameters go
-    // out as SETs, everything else belongs to the node's own callbacks. The
-    // middleware already refused read-only and wrong-typed sets before
-    // calling, so only a stale entry or a down link still fails here. A
-    // rejection names its parameter; a set while disconnected fails, so
-    // `ros2 param set` reports the link instead of vanishing.
+  // One ROS parameter set on the node: only the MCU's own parameters go
+  // out as SETs, everything else belongs to the node's own callbacks. The
+  // middleware already refused read-only and wrong-typed sets before
+  // calling, so only a stale entry or a down link still fails here. A
+  // rejection names its parameter; a set while disconnected fails, so
+  // `ros2 param set` reports the link instead of vanishing.
   rcl_interfaces::msg::SetParametersResult on_mcu_param_set(
     const std::vector<rclcpp::Parameter> & params)
   {
@@ -2216,21 +2571,21 @@ struct Router::Impl
     try {
       result = converter_.to_cdr(route.info.type_name, route.info.narrow(), payload.data(),
                                        payload.size(), cdr);
-            // GCOVR_EXCL_START: the middleware fails only when it cannot
-            // allocate or serialize, which a unit test cannot inject.
+      // GCOVR_EXCL_START: the middleware fails only when it cannot
+      // allocate or serialize, which a unit test cannot inject.
     } catch (const std::exception & error) {
-            // A failed serialize (the middleware short under load) is a
-            // dropped frame, never an abort: it names its topic and counts.
+      // A failed serialize (the middleware short under load) is a
+      // dropped frame, never an abort: it names its topic and counts.
       emit(SessionLog::kWarning,
                  "topic '" + route.info.topic_name + "': failed to serialize (" + error.what() +
           ")");
-            // The route exists: only the poll thread mutates the table, so
-            // the entry looked up above is still there.
+      // The route exists: only the poll thread mutates the table, so
+      // the entry looked up above is still there.
       std::lock_guard<std::recursive_mutex> guard(mutex);
       ++routes[topic_id].publish_failures;
       return;
     }
-        // GCOVR_EXCL_STOP: the brace above runs only with the catch.
+    // GCOVR_EXCL_STOP: the brace above runs only with the catch.
     if (result.fail != ConvertFail::kNone) {
       emit(SessionLog::kWarning, "topic '" + route.info.topic_name + "': dropped packed payload (" +
                                            fail_name(result.fail) + " at '" +
@@ -2243,20 +2598,20 @@ struct Router::Impl
     rcl.buffer_length = cdr.size();
     try {
       route.pub->publish(out);
-            // GCOVR_EXCL_BR_START: a unit test cannot throw out of the logging,
-            // locking, or counting calls below, nor inject a foreign exception
-            // type, so the unwind edges never run.
+      // GCOVR_EXCL_BR_START: a unit test cannot throw out of the logging,
+      // locking, or counting calls below, nor inject a foreign exception
+      // type, so the unwind edges never run.
     } catch (const std::exception & error) {
-            // A failed publish (a context shutting down under the poll loop)
-            // is a dropped frame, never an abort: it names its topic and counts.
+      // A failed publish (a context shutting down under the poll loop)
+      // is a dropped frame, never an abort: it names its topic and counts.
       emit(SessionLog::kWarning,
                  "topic '" + route.info.topic_name + "': failed to publish (" + error.what() + ")");
-            // The route exists: only the poll thread mutates the table, so
-            // the entry looked up above is still there.
+      // The route exists: only the poll thread mutates the table, so
+      // the entry looked up above is still there.
       std::lock_guard<std::recursive_mutex> guard(mutex);
       ++routes[topic_id].publish_failures;
       return;
-            // GCOVR_EXCL_BR_STOP
+      // GCOVR_EXCL_BR_STOP
     }
   }
 
@@ -2291,6 +2646,9 @@ struct Router::Impl
     }
     std::lock_guard<std::recursive_mutex> guard(mutex);
     scheduler_.submit(topic_id, std::move(packed));
+    if (kick_) {
+      kick_();
+    }
   }
 
   std::string field_text(const std::string & type, std::uint8_t field)
@@ -2311,14 +2669,6 @@ struct Router::Impl
     // One MCU parameter by ROS name: the SETs route by index. Only names
     // the layer itself declared are tracked, so a colliding node
     // parameter never sends MCU traffic.
-  struct McuParam
-  {
-    std::uint8_t index = 0;
-    std::uint8_t type = 0;
-        // A stale entry left the announced table. The ROS parameter stays:
-        // a standard node cannot undeclare it, so its sets fail instead.
-    bool stale = false;
-  };
   std::map<std::string, McuParam> mcu_params_;
   Converter converter_;
   Scheduler scheduler_;
@@ -2327,18 +2677,23 @@ struct Router::Impl
     // diagnostics snapshot below needs no fallback branch.
   std::array<RepairState, 256> repairs_;
     // One route per ok service by walk index, with repair attempts by index
-    // for routes missing despite an ok verdict.
+    // for routes missing despite an ok verdict. Mutable: the deadline query
+    // below reads the attempts through the same lookup the repairs write.
   std::map<std::uint8_t, std::unique_ptr<ServiceRoute>> service_routes_;
-  std::map<std::uint8_t, RepairState> service_repairs_;
+  mutable std::map<std::uint8_t, RepairState> service_repairs_;
     // One route per ok action by walk index, with repair attempts by index
     // for routes missing despite an ok verdict.
   std::map<std::uint8_t, std::unique_ptr<ActionRoute>> action_routes_;
-  std::map<std::uint8_t, RepairState> action_repairs_;
+  mutable std::map<std::uint8_t, RepairState> action_repairs_;
   RclClock rcl_clock_;
+  std::set<std::string> qos_warned_;
+  bool qos_event_unavailable_logged_ = false;
     // Recursive: declaring a ROS parameter reenters through the on-set
     // hook on the same thread, which takes the guard again.
   std::recursive_mutex mutex;
   Session session_;
+  std::function<void()> kick_;
+  std::unique_ptr<ServerWaker> waker_;
 };
 
 Router::Router(
@@ -2360,15 +2715,44 @@ void Router::poll()
 {
   impl_->session_.poll();
   const std::chrono::nanoseconds now = impl_->clock.now();
+  {
+    std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
+    impl_->repair_missing_routes(now);
+    impl_->repair_missing_services(now);
+    impl_->repair_missing_actions(now);
+  }
+  transmit();
+}
+
+void Router::transmit()
+{
   std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
-  impl_->repair_missing_routes(now);
-  impl_->repair_missing_services(now);
-  impl_->repair_missing_actions(now);
-  impl_->poll_services();
-  impl_->poll_actions();
+  const bool took_services = impl_->poll_services();
+  const bool took_actions = impl_->poll_actions();
+  const std::chrono::nanoseconds now = impl_->clock.now();
   impl_->scheduler_.poll(now, [this](std::uint8_t id, const std::vector<std::uint8_t> & payload) {
       return impl_->session_.send_user(id, payload);
     });
+  if (impl_->waker_) {
+    impl_->waker_->notify_served(took_services || took_actions);
+  }
+}
+
+void Router::set_kick(std::function<void()> kick)
+{
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
+  impl_->kick_ = std::move(kick);
+}
+
+std::optional<std::chrono::nanoseconds> Router::next_deadline() const
+{
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
+  return impl_->next_deadline();
+}
+
+bool Router::receive()
+{
+  return impl_->session_.receive();
 }
 
 std::size_t Router::publisher_count() const
@@ -2445,6 +2829,12 @@ Router::Diagnostics Router::diagnostics() const
     topic.device_to_host = info.device_to_host();
     topic.status = info.status;
     topic.seq_gaps = impl_->session_.seq_gaps(info.topic_id);
+    const rclcpp::QoS effective = impl_->route_qos(info);
+    topic.reliability =
+      effective.reliability() == rclcpp::ReliabilityPolicy::Reliable ? "reliable" : "best_effort";
+    topic.durability =
+      effective.durability() == rclcpp::DurabilityPolicy::TransientLocal ? "transient_local" :
+      "volatile";
     topic.dropped = impl_->scheduler_.dropped(info.topic_id);
     const auto route = impl_->routes.find(info.topic_id);
     topic.publish_failures = route == impl_->routes.end() ? 0u : route->second.publish_failures;

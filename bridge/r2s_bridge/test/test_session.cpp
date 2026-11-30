@@ -189,6 +189,38 @@ std::vector<std::uint8_t> topic_payload(
   return p;
 }
 
+// One walk DECLARE for a service the test resolves as ok: the opcode, the
+// index, the server role, the hash, and the names with their lengths.
+std::vector<std::uint8_t> svc_declare_payload(
+  std::uint8_t index, const std::string & type, const std::string & name)
+{
+  std::vector<std::uint8_t> p{0x02u, index, 0x00u};
+  for (std::uint8_t i = 0; i < 8u; ++i) {
+    p.push_back(i);
+  }
+  p.push_back(static_cast<std::uint8_t>(type.size()));
+  p.insert(p.end(), type.begin(), type.end());
+  p.push_back(static_cast<std::uint8_t>(name.size()));
+  p.insert(p.end(), name.begin(), name.end());
+  return p;
+}
+
+// One walk DECLARE for an action the test resolves as ok: the opcode, the
+// index, the hash, and the names with their lengths.
+std::vector<std::uint8_t> act_declare_payload(
+  std::uint8_t index, const std::string & type, const std::string & name)
+{
+  std::vector<std::uint8_t> p{0x02u, index};
+  for (std::uint8_t i = 0; i < 8u; ++i) {
+    p.push_back(i);
+  }
+  p.push_back(static_cast<std::uint8_t>(type.size()));
+  p.insert(p.end(), type.begin(), type.end());
+  p.push_back(static_cast<std::uint8_t>(name.size()));
+  p.insert(p.end(), name.begin(), name.end());
+  return p;
+}
+
 // The session opens the test's own fake, so a reopen keeps its script and
 // capture. It never closes that fake.
 class Link final : public Transport
@@ -208,6 +240,10 @@ public:
   }
   void close() override
   {
+  }
+  int native_handle() const override
+  {
+    return inner_.native_handle();
   }
 
 private:
@@ -239,8 +275,8 @@ public:
       std::move(action_resolve));
   }
 
-    // Moves time one tick at a time, polling after each, so a timer fires on
-    // the first tick at which its deadline has passed.
+  // Moves time one tick at a time, polling after each, so a timer fires on
+  // the first tick at which its deadline has passed.
   void advance_to(std::uint32_t ms)
   {
     while (now_ms_ < ms) {
@@ -257,8 +293,8 @@ public:
     session_->poll();
   }
 
-    // Delivers one decoded frame: the caller passes topic, seq and payload,
-    // and the check is appended here, as [CHK-3] lays it out.
+  // Delivers one decoded frame: the caller passes topic, seq and payload,
+  // and the check is appended here, as [CHK-3] lays it out.
   void deliver_frame(
     std::uint8_t topic_id, std::uint8_t seq,
     const std::vector<std::uint8_t> & payload)
@@ -273,7 +309,7 @@ public:
     deliver(decoded);
   }
 
-    // The host frames written since the last drain.
+  // The host frames written since the last drain.
   std::vector<std::vector<std::uint8_t>> drain_units()
   {
     std::vector<std::uint8_t> all;
@@ -284,8 +320,8 @@ public:
     return units_of(all);
   }
 
-    // Caps the link so every write blocks, or opens it again. Pending frames
-    // stay queued while blocked, which is how the tests wedge the link.
+  // Caps the link so every write blocks, or opens it again. Pending frames
+  // stay queued while blocked, which is how the tests wedge the link.
   void block_writes()
   {
     transport_.limit_write(0u);
@@ -296,10 +332,44 @@ public:
     transport_.limit_write(1000000u);
   }
 
-    // Queues one scripted write outcome on the fake link.
+  // Queues one scripted write outcome on the fake link.
   void script_write(IoResult outcome)
   {
     transport_.script_write(outcome);
+  }
+
+  // Queues one read outcome that carries no bytes, such as a hangup.
+  void script_read(IoStatus status)
+  {
+    transport_.script_read(status);
+  }
+
+  // Queues one frame's wire bytes for the next read, without polling.
+  void script_frame(
+    std::uint8_t topic_id, std::uint8_t seq,
+    const std::vector<std::uint8_t> & payload)
+  {
+    std::vector<std::uint8_t> decoded{topic_id, seq};
+    decoded.insert(decoded.end(), payload.begin(), payload.end());
+    const std::uint16_t crc =
+      r2s_crc16_update_buf(R2S_CRC16_INIT, decoded.data(),
+            static_cast<std::uint16_t>(decoded.size()));
+    decoded.push_back(static_cast<std::uint8_t>(crc & 0xFFu));
+    decoded.push_back(static_cast<std::uint8_t>(crc >> 8u));
+    transport_.script_read(wire_of(decoded));
+  }
+
+  // The descriptor the fake reports, so a test can script the number the
+  // reopen publishes without a real port.
+  void set_native_handle(int fd)
+  {
+    transport_.set_native_handle(fd);
+  }
+
+  // Opens the fake link again, the way a reconnect's own port arrives.
+  void reopen_link()
+  {
+    transport_.reopen();
   }
 
   Session & session()
@@ -372,8 +442,8 @@ std::pair<std::string, std::vector<Step>> load_steps(const std::string & path)
   const YAML::Node root = YAML::LoadFile(path);
   const std::string name = root["name"].as<std::string>();
   std::vector<Step> steps;
-    // A step without its own time runs with the previous one: the walk
-    // vectors leave it off the same-tick answers.
+  // A step without its own time runs with the previous one: the walk
+  // vectors leave it off the same-tick answers.
   std::uint32_t at_ms = 0;
   for (const auto & node : root["steps"]) {
     Step step;
@@ -419,15 +489,15 @@ void replay_transcript(
     for (const auto & unit : written) {
       ASSERT_LT(next, expected.size()) << name << ": the session wrote more than the transcript";
       const Step & want = steps[expected[next]];
-            // The capture is the wire form, and so is a transcript step's bytes.
+      // The capture is the wire form, and so is a transcript step's bytes.
       EXPECT_EQ(hex_of(unit), hex_of(wire_of(want.decoded)))
                 << name << " host step " << expected[next] << " at " << fixture.now_ms() << " ms";
       ++next;
     }
   }
 
-    // A transcript may end on a host frame the session has not sent yet: the
-    // timer is due, so give it the tick it waits for.
+  // A transcript may end on a host frame the session has not sent yet: the
+  // timer is due, so give it the tick it waits for.
   if (next < expected.size()) {
     fixture.advance_to(steps.back().at_ms + 500);
     for (const auto & unit : fixture.drain_units()) {
@@ -729,11 +799,11 @@ TEST(SessionHandshake, NewRefusalReasonLogsAtErrorAgain)
     std::vector<std::string> texts;
     SessionEvents events;
     events.log = [&levels, &texts](SessionLog level, const std::string & text) {
-        levels.push_back(level);
-        texts.push_back(text);
-      };
+      levels.push_back(level);
+      texts.push_back(text);
+    };
     Fixture fixture(
-      [](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig{}, events);
+    [](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig{}, events);
     fixture.advance_to(10);
     fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 0u, 1u));
     fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 0u, 1u));
@@ -757,7 +827,7 @@ TEST(SessionHandshake, AcceptsAnMcuWhoseDoubleIs32Bits)
 {
     Fixture fixture;
     fixture.advance_to(10);
-    // Bit 4 is informational, and every AVR build sets it ([CTL-2]).
+  // Bit 4 is informational, and every AVR build sets it ([CTL-2]).
     fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 0u, 4u, 0x10u));
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
 }
@@ -877,7 +947,7 @@ TEST(SessionHandshake, ReportsWhetherTheNewTableMatchesTheOldOne)
         session.poll();
       }
     };
-    // One topic, then the same one again after a reset, then a different one.
+  // One topic, then the same one again after a reset, then a different one.
     advance(10);
     const std::vector<std::uint8_t> hello = hello_payload(0x1000u, 1u);
     std::vector<std::uint8_t> hello_frame{kControl, 0u};
@@ -892,7 +962,7 @@ TEST(SessionHandshake, ReportsWhetherTheNewTableMatchesTheOldOne)
     ASSERT_EQ(identical.size(), 1u);
     EXPECT_FALSE(identical[0]) << "there was no previous table to match";
 
-    // The same table comes back after a reset: kept, not rebuilt.
+  // The same table comes back after a reset: kept, not rebuilt.
     transport.script_read(wire_of(with_check(hello_frame)));
     session.poll();
     std::vector<std::uint8_t> again{kControl, 0u};
@@ -902,7 +972,7 @@ TEST(SessionHandshake, ReportsWhetherTheNewTableMatchesTheOldOne)
     ASSERT_EQ(identical.size(), 2u);
     EXPECT_TRUE(identical[1]) << "an identical table keeps its publishers and subscriptions";
 
-    // A different name changes the table.
+  // A different name changes the table.
     const std::vector<std::uint8_t> second = topic_payload(0u, 0x10u, "charge");
     transport.script_read(wire_of(with_check(hello_frame)));
     session.poll();
@@ -1045,8 +1115,8 @@ TEST(SessionHandshake, StartsTheHandshakeOverWhenTheRetriesAreSpent)
     fixture.advance_to(900);
     EXPECT_EQ(fixture.session().state(), SessionState::kHandshaking);
     fixture.drain_units();
-    // The walk is abandoned, so the cadence is HELLO_REQ's again: no TOPIC_REQ
-    // in between, and the request lands 500 ms later.
+  // The walk is abandoned, so the cadence is HELLO_REQ's again: no TOPIC_REQ
+  // in between, and the request lands 500 ms later.
     for (std::uint32_t t = 901; t < 1400; ++t) {
     fixture.advance_to(t);
     EXPECT_TRUE(fixture.drain_units().empty()) <<
@@ -1065,12 +1135,12 @@ TEST(SessionHandshake, AcceptsTheHelloThatAnswersTheRestart)
     fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u));
     fixture.advance_to(900);
     fixture.drain_units();
-    // One tick past the restart, the abandoned walk would fire its stale
-    // deadline; only a disarmed walk stays silent here.
+  // One tick past the restart, the abandoned walk would fire its stale
+  // deadline; only a disarmed walk stays silent here.
     fixture.advance_to(901);
     EXPECT_TRUE(fixture.drain_units().empty()) <<
           "the abandoned walk sends nothing after the restart";
-    // The restart's HELLO_REQ is answered, so the walk begins again from it.
+  // The restart's HELLO_REQ is answered, so the walk begins again from it.
     fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u));
     const auto units = fixture.drain_units();
     ASSERT_EQ(units.size(), 1u);
@@ -1082,7 +1152,7 @@ TEST(SessionLink, DoesNotResumeAWalkOnAReopenedLink)
     ManualClock clock;
     std::uint32_t now = 0;
     int opens = 0;
-    // The faulted link latches closed, so a reopen is a second fake port.
+  // The faulted link latches closed, so a reopen is a second fake port.
     FakeTransport first;
     FakeTransport second;
     std::unique_ptr<Session> session;
@@ -1106,8 +1176,8 @@ TEST(SessionLink, DoesNotResumeAWalkOnAReopenedLink)
     first.script_read(IoStatus::kClosed);
     session->poll();
     ASSERT_EQ(session->state(), SessionState::kDisconnected);
-    // The second open waits its boot wait out in silence. Only HELLO_REQ may
-    // go out: the dead link's walk must not resume here ([SES-13], [SES-14]).
+  // The second open waits its boot wait out in silence. Only HELLO_REQ may
+  // go out: the dead link's walk must not resume here ([SES-13], [SES-14]).
     advance(3700);
     EXPECT_EQ(session->state(), SessionState::kHandshaking);
     const std::vector<std::vector<std::uint8_t>> units = units_of([&second]() {
@@ -1131,8 +1201,8 @@ TEST(SessionLink, RefusedHelloLogsAtErrorAgainAfterAReopen)
     std::vector<SessionLog> levels;
     SessionEvents events;
     events.log = [&levels](SessionLog level, const std::string &) {
-        levels.push_back(level);
-      };
+      levels.push_back(level);
+    };
     std::unique_ptr<Session> session;
     session = std::make_unique<Session>(
         SessionConfig{}, clock, clock,
@@ -1149,7 +1219,7 @@ TEST(SessionLink, RefusedHelloLogsAtErrorAgainAfterAReopen)
       }
     };
     const std::vector<std::uint8_t> wrong =
-      wire_of(with_check(with_topic_frame(hello_payload(0x1000u, 0u, 1u))));
+    wire_of(with_check(with_topic_frame(hello_payload(0x1000u, 0u, 1u))));
     first.script_read(wrong);
     session->poll();
     ASSERT_EQ(levels.size(), 1u);
@@ -1229,8 +1299,8 @@ TEST(SessionHandshake, RefusesAVarintThatIsNotTheShortestForm)
     Fixture fixture;
     fixture.advance_to(10);
     std::vector<std::uint8_t> hello = hello_payload(0x1000u, 0u);
-    // The name length is one byte at the end of the fixed fields; write it as
-    // the two-byte form of a value below 128 ([VAR-4]).
+  // The name length is one byte at the end of the fixed fields; write it as
+  // the two-byte form of a value below 128 ([VAR-4]).
     hello[17] = 0x84u;
     hello.insert(hello.begin() + 18, 0x00u);
     fixture.deliver_frame(kControl, 0u, hello);
@@ -1270,8 +1340,8 @@ TEST(SessionLink, ReturnsToDisconnectedOnAWriteError)
     ManualClock clock;
     std::uint32_t now = 0;
     FakeTransport incoming;
-    // Reads reach the fake, writes fail: the port died while the host was
-    // answering the HELLO with its TOPIC_REQ.
+  // Reads reach the fake, writes fail: the port died while the host was
+  // answering the HELLO with its TOPIC_REQ.
     class FailingWrites final : public Transport
   {
 public:
@@ -1304,8 +1374,8 @@ private:
     session.poll();
     }
     incoming.script_read(wire_of(with_check(with_topic_frame(hello_payload(0x1000u, 1u)))));
-    // A second frame waits behind the one being answered: the loop must stop
-    // at the close, not read it through the reader the close dropped.
+  // A second frame waits behind the one being answered: the loop must stop
+  // at the close, not read it through the reader the close dropped.
     incoming.script_read(wire_of(with_check(with_topic_frame(hello_payload(0x2000u, 0u)))));
     session.poll();
     EXPECT_EQ(session.state(), SessionState::kDisconnected)
@@ -1498,8 +1568,8 @@ TEST(SessionControl, CoalescesHeartbeatsWhenWritesBlock)
     fixture.drain_units();
     ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
     fixture.block_writes();
-    // The MCU heartbeats below only keep the link alive; the host answers
-    // with ten of its own, one every 500 ms, all wedged.
+  // The MCU heartbeats below only keep the link alive; the host answers
+  // with ten of its own, one every 500 ms, all wedged.
     const std::vector<std::uint8_t> counters(8u, 0u);
     for (std::uint32_t at = 1000; at <= 5000; at += 1000) {
     fixture.advance_to(at);
@@ -1521,8 +1591,8 @@ TEST(SessionControl, CoalescesTopicStatusPerTopicWhenWritesBlock)
     fixture.block_writes();
     fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 2u));
     fixture.deliver_frame(kControl, 1u, topic_payload(0u, 16u, "a"));
-    // The walk answers every index, even one reusing a topic id: the second
-    // verdict for the id replaces the first instead of queueing behind it.
+  // The walk answers every index, even one reusing a topic id: the second
+  // verdict for the id replaces the first instead of queueing behind it.
     fixture.deliver_frame(kControl, 2u, topic_payload(1u, 16u, "b"));
     ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
     fixture.allow_writes();
@@ -1548,7 +1618,7 @@ TEST(SessionControl, CoalescesTopicReqRetriesWhenWritesBlock)
     fixture.advance_to(10);
     fixture.block_writes();
     fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u));
-    // The first TOPIC_REQ plus three retries, all wedged, all for index 0.
+  // The first TOPIC_REQ plus three retries, all wedged, all for index 0.
     fixture.advance_to(710);
     fixture.deliver_frame(kControl, 1u, topic_payload(0u, 16u, "x"));
     ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
@@ -1578,8 +1648,8 @@ TEST(SessionControl, DropsPendingControlOnRehandshake)
     ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
     fixture.block_writes();
     fixture.advance_to(1010);
-    // A reset while two heartbeats are wedged: the walk that follows must not
-    // carry the old session's heartbeat with it.
+  // A reset while two heartbeats are wedged: the walk that follows must not
+  // carry the old session's heartbeat with it.
     fixture.deliver_frame(kControl, 2u, hello_payload(0x2000u, 1u));
     fixture.allow_writes();
     fixture.session().poll();
@@ -1619,8 +1689,8 @@ TEST(SessionControl, BoundsPendingControlOverALongBlockedStretch)
     for (const auto & unit : fixture.drain_units()) {
     bytes += unit.size();
     }
-    // One slot per singleton plus one TOPIC_STATUS per topic id is below 64
-    // bytes for two topics; 128 leaves margin without hiding growth.
+  // One slot per singleton plus one TOPIC_STATUS per topic id is below 64
+  // bytes for two topics; 128 leaves margin without hiding growth.
     EXPECT_LE(bytes, 128u) << "pending control stays bounded on a wedged link";
 }
 
@@ -1670,7 +1740,7 @@ std::uint32_t le32(const std::vector<std::uint8_t> & bytes, std::size_t i)
 
 void connect_empty(Fixture & fixture)
 {
-    // The time bit ([CTL-2]) tells the host the MCU answers PINGs.
+  // The time bit ([CTL-2]) tells the host the MCU answers PINGs.
   fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 4u, 0x01u));
   ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
 }
@@ -1714,7 +1784,7 @@ TEST(SessionTimeSync, SendsEightPings50msApartAfterReady)
     Fixture fixture;
     fixture.advance_to(100);
     connect_empty(fixture);
-    // READY and the first PING leave in the same poll.
+  // READY and the first PING leave in the same poll.
     const auto first = fixture.drain_units();
     ASSERT_EQ(first.size(), 2u);
     EXPECT_EQ(hex_of(first[1]), hex_of(time_wire(0u, {0x01u, 0u})));
@@ -1733,8 +1803,8 @@ TEST(SessionTimeSync, PacesSteadyPingsThenTheConfiguredPeriod)
 {
     SessionConfig config;
     config.time_sync_period_ms = 2000;
-    // The cadence is what this pins down; a generous timeout keeps the
-    // session connected while no MCU frame arrives.
+  // The cadence is what this pins down; a generous timeout keeps the
+  // session connected while no MCU frame arrives.
     config.link_timeout_ms = 3600000;
     Fixture fixture([](const TopicInfo &) {return std::uint8_t{0};}, config);
     fixture.advance_to(100);
@@ -1788,15 +1858,15 @@ TEST(SessionTimeSync, IgnoresStrayAndHandshakePongs)
 {
     Fixture fixture;
     fixture.advance_to(100);
-    // A PONG before READY answers nothing the host sent.
+  // A PONG before READY answers nothing the host sent.
     fixture.deliver_frame(0x01u, 0u, pong_payload(0u, 100000u));
     connect_empty(fixture);
     fixture.drain_units();
-    // An id the host never sent carries no sample.
+  // An id the host never sent carries no sample.
     fixture.deliver_frame(0x01u, 0u, pong_payload(9u, 200000u));
     fixture.advance_to(450);
     EXPECT_TRUE(drain_time(fixture, 0x03u).empty()) << "no CORRECTION without a matched PONG";
-    // An unknown time opcode is ignored like the other system channels.
+  // An unknown time opcode is ignored like the other system channels.
     fixture.deliver_frame(0x01u, 1u, std::vector<std::uint8_t>{0x07u});
     fixture.advance_to(1450);
     EXPECT_EQ(drain_time(fixture, 0x01u).size(), 1u) << "steady PINGs continue";
@@ -1811,12 +1881,12 @@ TEST(SessionTimeSync, ResendsTheCorrectionOnAMoveAndEvery5s)
     fixture.drain_units();
     answer_pings(fixture, 100);
     ASSERT_EQ(drain_time(fixture, 0x03u).size(), 1u);
-    // The MCU clock jumps 300 us: the next sample misses the prediction from
-    // the first correction by the jump, past the 100 us bar.
+  // The MCU clock jumps 300 us: the next sample misses the prediction from
+  // the first correction by the jump, past the 100 us bar.
     fixture.advance_to(1452);
     fixture.deliver_frame(0x01u, 0u, pong_payload(8u, 1451300u));
-    // Sixteen jumped samples settle the window: the slope returns to zero
-    // and the last correction anchors the latest arrival midpoint exactly.
+  // Sixteen jumped samples settle the window: the slope returns to zero
+  // and the last correction anchors the latest arrival midpoint exactly.
     for (std::uint8_t k = 1; k < 16; ++k) {
     const std::uint32_t at = 1450u + 1000u * k + 2u;
     fixture.advance_to(at);
@@ -1827,9 +1897,9 @@ TEST(SessionTimeSync, ResendsTheCorrectionOnAMoveAndEvery5s)
     ASSERT_FALSE(moved.empty());
     EXPECT_EQ(le32(moved.front().payload, 1u), 1451300u) << "the first jump corrects at once";
     EXPECT_EQ(le32(moved.front().payload, 5u), 1u);
-    // The 5 s floor: with no new PONGs the estimator stands still, and MCU
-    // heartbeats keep the link from timing out, so the next correction
-    // repeats the last one within 5 s of it.
+  // The 5 s floor: with no new PONGs the estimator stands still, and MCU
+  // heartbeats keep the link from timing out, so the next correction
+  // repeats the last one within 5 s of it.
     TimeFrame floor_correction;
     bool resent = false;
     std::uint8_t hb_seq = 0;
@@ -1918,7 +1988,7 @@ TEST(SessionTimeSync, SendsNothingWhenDisabled)
     Fixture fixture([](const TopicInfo &) {return std::uint8_t{0};}, config);
     fixture.advance_to(100);
     connect_empty(fixture);
-    // A PONG answers nothing while disabled.
+  // A PONG answers nothing while disabled.
     fixture.deliver_frame(0x01u, 0u, pong_payload(0u, 100000u));
     fixture.advance_to(2100);
     for (auto & unit : fixture.drain_units()) {
@@ -1931,8 +2001,8 @@ TEST(SessionTimeSync, SendsNothingWhenTheMcuLacksTheTimeBit)
 {
     Fixture fixture;
     fixture.advance_to(100);
-    // The HELLO leaves the time bit ([CTL-2]) clear: the firmware answers
-    // no PING, so the host sends none.
+  // The HELLO leaves the time bit ([CTL-2]) clear: the firmware answers
+  // no PING, so the host sends none.
     fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
     ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
     fixture.drain_units();
@@ -2641,8 +2711,8 @@ TEST(SessionLink, TreatsAThrowingOpenAsAClosedPort)
 
 TEST(SessionLink, TreatsAForeignThrowFromOpenAsAClosedPort)
 {
-    // The constructor opens eagerly, so a foreign throw escapes construction
-    // instead of reading as a missing port.
+  // The constructor opens eagerly, so a foreign throw escapes construction
+  // instead of reading as a missing port.
     ManualClock clock;
     bool constructed = false;
     try {
@@ -2658,9 +2728,9 @@ TEST(SessionLink, TreatsAForeignThrowFromOpenAsAClosedPort)
 TEST(SessionLink, KeepsUserFramesAcrossAHandshakeRestart)
 {
     Fixture fixture;
-    // A port that takes five bytes of the HELLO_REQ and then blocks: the
-    // walk and the user frame queue behind the half-written head, and a link
-    // timeout restarts the handshake over them.
+  // A port that takes five bytes of the HELLO_REQ and then blocks: the
+  // walk and the user frame queue behind the half-written head, and a link
+  // timeout restarts the handshake over them.
     fixture.script_write({5u, IoStatus::kOk});
     for (int i = 0; i < 12000; ++i) {
     fixture.script_write({0u, IoStatus::kWouldBlock});
@@ -2697,8 +2767,8 @@ TEST(SessionLink, ScansQueuedControlsForANewSlot)
 TEST(SessionLink, DropsAnActionGoalWhenTheTxWindowIsFull)
 {
   Fixture fixture(
-    [](const TopicInfo &) { return std::uint8_t{0}; }, SessionConfig(), SessionEvents(),
-    ServiceResolver(), [](const ActionInfo &) { return kActionStatusOk; });
+    [](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig(), SessionEvents(),
+    ServiceResolver(), [](const ActionInfo &) {return kActionStatusOk;});
   fixture.block_writes();
   fixture.advance_to(2600);
   fixture.deliver_frame(kControl, 0u, hello_payload(0x44u, 1u, 4u, 0xCCu, 1000u));
@@ -2873,9 +2943,9 @@ void replay_reliable(const std::string & filename, bool upfront, bool chain)
       expected.push_back(i);
     }
   }
-    // Compares one decoded unit with the transcript's host steps, skipping
-    // every other channel: the decoded unit starts with the topic id,
-    // where a wire unit would start with an rCOBS distance code.
+  // Compares one decoded unit with the transcript's host steps, skipping
+  // every other channel: the decoded unit starts with the topic id,
+  // where a wire unit would start with an rCOBS distance code.
   std::size_t next = 0;
   const auto check = [&](const std::vector<std::uint8_t> & unit) {
       if (unit.size() < 3u || (unit[0] != kParams && unit[0] != kAck)) {
@@ -2970,8 +3040,8 @@ TEST(ReliableWalk, AcceptsAFeaturesByteWithServicesAndActions)
 {
     Fixture fixture;
     fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 0u, 4u, 0xFFu, 1000u));
-    // Bits 6 and 7 are services and actions, so no bit is reserved anymore:
-    // every features byte, this one included, is accepted and parsed.
+  // Bits 6 and 7 are services and actions, so no bit is reserved anymore:
+  // every features byte, this one included, is accepted and parsed.
     const auto units = drain_decoded(fixture);
     ASSERT_FALSE(units.empty());
     EXPECT_EQ(units[0][2], kParamReq) << "the parameter walk starts: the HELLO was accepted";
@@ -2981,8 +3051,8 @@ TEST(ReliableWalk, AcceptsAFeaturesByteWithServicesAndActions)
 // covers: CTL-2
 TEST(ReliableWalk, ReportsNarrowFloat64FromTheFeaturesByte)
 {
-    // Time sync stays off: features announce time, and the first PING
-    // would follow READY in the same poll.
+  // Time sync stays off: features announce time, and the first PING
+  // would follow READY in the same poll.
     SessionConfig config;
     config.time_sync_enabled = false;
     Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
@@ -2999,8 +3069,8 @@ TEST(ReliableWalk, ReportsNarrowFloat64FromTheFeaturesByte)
 // covers: CTL-2
 TEST(ReliableWalk, ClearsNarrowFloat64OnRehandshake)
 {
-    // Time sync stays off: features announce time, and the first PING
-    // would follow READY in the same poll.
+  // Time sync stays off: features announce time, and the first PING
+  // would follow READY in the same poll.
     SessionConfig config;
     config.time_sync_enabled = false;
     Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
@@ -3009,7 +3079,7 @@ TEST(ReliableWalk, ClearsNarrowFloat64OnRehandshake)
     drain_decoded(fixture);
     ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
     ASSERT_TRUE(fixture.session().narrow_float64());
-    // A new HELLO without bit 4 re-handshakes and clears the flag.
+  // A new HELLO without bit 4 re-handshakes and clears the flag.
     fixture.deliver_frame(kControl, 0u, hello_payload(1u, 0u, 4u, 0x00u, 1000u));
     drain_decoded(fixture);
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
@@ -3019,8 +3089,8 @@ TEST(ReliableWalk, ClearsNarrowFloat64OnRehandshake)
 // covers: PAR-7
 TEST(ReliableWalk, SkipsWhenTheMcuAnnouncesNoParameters)
 {
-    // Time sync stays off: features announce time, and the first PING
-    // would follow READY in the same poll.
+  // Time sync stays off: features announce time, and the first PING
+  // would follow READY in the same poll.
     SessionConfig config;
     config.time_sync_enabled = false;
     Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
@@ -3060,11 +3130,37 @@ TEST(ReliableWalk, CollectsDeclaresForTheParametersLayer)
               std::vector<std::uint8_t>({0x02u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u}));
 }
 
+// covers: PAR-3, ENC-12
+TEST(ReliableWalk, KeepsABinary64F64DeclareOnA32BitDoubleLink)
+{
+  // A parameter travels as binary64 whatever the double width ([PAR-3]):
+  // the 8-byte default is kept on a 32-bit-double link, and the 4-byte
+  // form no build emits is dropped on any link.
+    Fixture narrow_fixture;
+    narrow_fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 4u, 0x14u, 1000u));
+    narrow_fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+    narrow_fixture.deliver_frame(kParams, 0u,
+    {kParamDeclare, 0x00u, 0x02u, 0x00u, 0x04u, 'g', 'a', 'i', 'n',
+      0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xF8u, 0x3Fu});
+    narrow_fixture.deliver_frame(kParams, 1u, {kParamStatus, 0x00u, 0x01u, 0x01u});
+    EXPECT_EQ(narrow_fixture.session().state(), SessionState::kConnected);
+    ASSERT_EQ(narrow_fixture.session().params().size(), 1u) << "the binary64 f64 is kept on narrow";
+    Fixture short_fixture;
+    short_fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 4u, 0x14u, 1000u));
+    short_fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+    short_fixture.deliver_frame(kParams, 0u,
+    {kParamDeclare, 0x00u, 0x02u, 0x00u, 0x04u, 'g', 'a', 'i', 'n',
+      0x00u, 0x00u, 0xC0u, 0x3Fu});
+    short_fixture.deliver_frame(kParams, 1u, {kParamStatus, 0x00u, 0x01u, 0x01u});
+    EXPECT_EQ(short_fixture.session().state(), SessionState::kConnected);
+    EXPECT_TRUE(short_fixture.session().params().empty()) << "a 4-byte f64 default is dropped";
+}
+
 // covers: PAR-1, PAR-3, PAR-7
 TEST(ReliableWalk, SkipsUnparseableDeclares)
 {
-    // Every broken shape still moves the walk on: only the valid DECLARE
-    // is kept for the parameters layer.
+  // Every broken shape still moves the walk on: only the valid DECLARE
+  // is kept for the parameters layer.
     Fixture fixture;
     fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 4u, 0x04u, 1000u));
     fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
@@ -3086,7 +3182,9 @@ TEST(ReliableWalk, SkipsUnparseableDeclares)
     fixture.deliver_frame(kParams, 10u,
     {kParamDeclare, 0x0Au, 0x03u, 0x00u, 0x01u, 'u', 0x01u, 'z', 0xFFu});
     fixture.deliver_frame(kParams, 11u, {kParamDeclare, 0x0Bu, 0x00u, 0x00u, 0x01u, 'v', 0x02u});
-    fixture.deliver_frame(kParams, 12u, {kParamStatus, 0x00u, 0x0Cu, 0x01u});
+    fixture.deliver_frame(kParams, 12u,
+    {kParamDeclare, 0x0Cu, 0x02u, 0x00u, 0x04u, 'g', 'a', 'i', 'n', 0x00u, 0x00u, 0x00u});
+    fixture.deliver_frame(kParams, 13u, {kParamStatus, 0x00u, 0x0Du, 0x01u});
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
     const std::vector<ParamInfo> & params = fixture.session().params();
     ASSERT_EQ(params.size(), 1u);
@@ -3201,8 +3299,8 @@ TEST(ReliableSend, GivesUpAfterThreeRetries)
     fixture.advance_to(500u * static_cast<std::uint32_t>(retry + 1u));
     EXPECT_EQ(drain_decoded(fixture).size(), 1u) << "retry " << retry;
     }
-    // The link stays alive past the drop deadline: without MCU traffic the
-    // link timeout at 2000 ms would re-handshake first.
+  // The link stays alive past the drop deadline: without MCU traffic the
+  // link timeout at 2000 ms would re-handshake first.
     fixture.deliver_frame(kHeartbeat, 0u, {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u});
     fixture.advance_to(2500);
     for (const auto & unit : drain_decoded(fixture)) {
@@ -3486,8 +3584,8 @@ TEST(ReliableSend, DropsAPartialSetOnLinkTimeout)
 {
     Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, quiet_config()};
     handshake_with_params(fixture);
-    // Two bytes of the SET go out, then the link blocks with the SET
-    // partial at the front: the timeout drops it instead of finishing it.
+  // Two bytes of the SET go out, then the link blocks with the SET
+  // partial at the front: the timeout drops it instead of finishing it.
     fixture.script_write({2u, IoStatus::kOk});
     fixture.block_writes();
     EXPECT_TRUE(fixture.session().send_param_set(0u, {0x00u}));
@@ -3514,8 +3612,8 @@ TEST(ReliableSend, DropsTwoQueuedSetsOnLinkTimeout)
     fixture.block_writes();
     EXPECT_TRUE(fixture.session().send_param_set(0u, {0x00u}));
     EXPECT_TRUE(fixture.session().send_param_set(1u, {0x07u}));
-    // The ack promotes the pending SET behind the outstanding frame: two
-    // SET frames queue, and the timeout drops both.
+  // The ack promotes the pending SET behind the outstanding frame: two
+  // SET frames queue, and the timeout drops both.
     fixture.deliver_frame(kAck, 0u, {kParams, 0x00u});
     fixture.advance_to(2500);
     EXPECT_EQ(fixture.session().state(),
@@ -3540,8 +3638,8 @@ TEST(ReliableWalk, KeepsAPartialReqAcrossTheLinkTimeout)
     Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
     fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 4u, 0x04u, 1000u));
     drain_decoded(fixture);
-    // The topic answer flushes whole, the walk REQ wedges after two bytes,
-    // and every later write blocks: the REQ stays partial at the front.
+  // The topic answer flushes whole, the walk REQ wedges after two bytes,
+  // and every later write blocks: the REQ stays partial at the front.
     fixture.script_write({1000u, IoStatus::kOk});
     fixture.script_write({2u, IoStatus::kOk});
     fixture.script_write({0u, IoStatus::kWouldBlock});
@@ -5762,6 +5860,415 @@ TEST(ServiceExchange, PrioritizesTheAnswerOverQueuedRequests)
   const auto next = drain_decoded(fixture);
   ASSERT_EQ(next.size(), 1u);
   EXPECT_EQ(next[0], with_check({kHelperServices, 2u, kHelperSvcRequest, 0x02u, 0x02u, 0x01u}));
+}
+
+// The receive entry reads what arrived and runs no timer: a wakeup on the
+// port must cost the bytes and nothing else, or an idle line would still do
+// the timer's work once per byte.
+TEST(SessionReceive, DrainsArrivalsWithoutRunningATimer)
+{
+    SessionConfig config = quiet_config();
+    config.time_sync_enabled = false;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.advance_to(2500);
+    fixture.drain_units();
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    fixture.drain_units();
+  // The clock stands still, so a pass that ran the timers would move them:
+  // the heartbeat is due after 500 ms of link time and this one is free.
+    fixture.script_frame(kHeartbeat, 0u, {0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u});
+    EXPECT_TRUE(fixture.session().receive());
+    EXPECT_TRUE(fixture.drain_units().empty()) << "the receive pass sends nothing of its own";
+}
+
+// A link with nothing to read costs one read and returns, so the executor is
+// free to sleep again instead of spinning on the callback.
+TEST(SessionReceive, ReportsNothingWhenTheLinkIsQuiet)
+{
+    Fixture fixture;
+    fixture.advance_to(100);
+    EXPECT_FALSE(fixture.session().receive()) << "no bytes, no work";
+}
+
+// A hangup is the receive pass's business: it must land in the same
+// disconnected state the timer path reaches, without waiting for the timer.
+TEST(SessionReceive, ClosesTheLinkOnAHangup)
+{
+    Fixture fixture;
+    fixture.advance_to(2500);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    fixture.script_read(IoStatus::kClosed);
+    EXPECT_TRUE(fixture.session().receive());
+    EXPECT_EQ(fixture.session().state(), SessionState::kDisconnected)
+        << "a hung-up link is closed where it was noticed";
+}
+
+// The open publishes the descriptor the receive path waits on, and the close
+// publishes -1: a waitable must never watch a number the session is about to
+// hand to somebody else.
+TEST(SessionPort, ReportsTheDescriptorOnOpenAndLosesItOnClose)
+{
+    std::vector<int> reported;
+    SessionConfig config = quiet_config();
+    config.on_port = [&reported](int fd) {reported.push_back(fd);};
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.set_native_handle(42);
+  // The constructor's open ran before the fake learned its descriptor, so
+  // the reopen below is the one that carries it.
+    fixture.script_read(IoStatus::kClosed);
+    fixture.session().poll();
+    fixture.reopen_link();
+    ASSERT_EQ(fixture.session().state(), SessionState::kDisconnected);
+    fixture.advance_to(4000);
+    ASSERT_NE(fixture.session().state(), SessionState::kDisconnected) << "the reconnect reopened";
+    ASSERT_FALSE(reported.empty());
+    EXPECT_EQ(reported.back(), 42) << "the reopened link publishes its descriptor";
+    fixture.script_read(IoStatus::kClosed);
+    fixture.session().poll();
+    EXPECT_EQ(reported.back(), -1) << "a closed link publishes no descriptor";
+}
+
+// Every timed piece of the session reports its next deadline, so the bridge
+// arms one one-shot timer for the earliest instead of sampling on a period.
+// A blocked link sets none: EAGAIN-blocked bytes ride the next receive or
+// transmit, never a timer.
+// covers: SES-13, SES-14
+TEST(SessionDeadline, DisconnectedReportsTheReconnect)
+{
+    ManualClock clock;
+    FakeTransport transport;
+    Session session(
+      SessionConfig{}, clock, clock,
+      []() {return std::unique_ptr<Transport>(nullptr);},
+      [](const TopicInfo &) {return std::uint8_t{0};});
+    ASSERT_EQ(session.state(), SessionState::kDisconnected);
+    const auto deadline = session.next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(1000));
+}
+
+// covers: SES-13, SES-14
+TEST(SessionDeadline, BootWaitReportsItsDeadline)
+{
+    Fixture fixture;
+    ASSERT_EQ(fixture.session().state(), SessionState::kBootWait);
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(2500));
+    EXPECT_FALSE(fixture.session().send_blocked()) << "nothing is unsent before a link exists";
+}
+
+// covers: REL-2
+TEST(SessionDeadline, RetryReportsItsDeadline)
+{
+    SessionConfig config;
+    config.heartbeat_period_ms = 700;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    fixture.drain_units();
+    ASSERT_TRUE(fixture.session().send_param_set(0u, {0x01u}));
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(600))
+        << "the unblocked retry beats the heartbeat";
+    fixture.advance_to(600);
+    bool retried = false;
+    for (const auto & unit : fixture.drain_units()) {
+      const std::vector<std::uint8_t> decoded = decoded_of(unit);
+      if (decoded.size() >= 4u && decoded[0] == 0x03u && decoded[2] == 0x03u) {
+        retried = true;
+      }
+    }
+    EXPECT_TRUE(retried) << "the retry leaves on its deadline";
+}
+
+// covers: SES-13, SES-14
+TEST(SessionDeadline, HandshakingRepeatsHelloReqOnSchedule)
+{
+    Fixture fixture;
+    fixture.advance_to(2500);
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value()) << "the HELLO_REQ repeat arms the timer";
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(3000));
+    fixture.drain_units();
+    fixture.advance_to(2999);
+    EXPECT_TRUE(fixture.drain_units().empty());
+    fixture.advance_to(3000);
+    const auto units = fixture.drain_units();
+    ASSERT_EQ(units.size(), 1u) << "the HELLO_REQ repeats on its deadline";
+    EXPECT_EQ(decoded_of(units[0])[2], 0x01u);
+}
+
+// covers: SES-16
+TEST(SessionDeadline, WalkReportsTheTopicDeadline)
+{
+    Fixture fixture;
+    fixture.advance_to(10);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 1u));
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(210));
+    fixture.drain_units();
+    fixture.advance_to(209);
+    EXPECT_TRUE(fixture.drain_units().empty());
+    fixture.advance_to(210);
+    const auto units = fixture.drain_units();
+    ASSERT_EQ(units.size(), 1u) << "the TOPIC_REQ retries on its deadline";
+    EXPECT_EQ(decoded_of(units[0])[2], 0x03u);
+}
+
+// covers: SES-16
+TEST(SessionDeadline, ParamWalkReportsItsDeadline)
+{
+    Fixture fixture;
+    fixture.advance_to(10);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 4u, 0x04u));
+    ASSERT_EQ(fixture.session().state(), SessionState::kHandshaking);
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(210));
+    fixture.drain_units();
+    fixture.advance_to(210);
+    const auto units = fixture.drain_units();
+    ASSERT_EQ(units.size(), 1u) << "the PARAM_REQ retries on its deadline";
+    const std::vector<std::uint8_t> decoded = decoded_of(units[0]);
+    EXPECT_EQ(decoded[0], 0x03u);
+    EXPECT_EQ(decoded[2], 0x01u);
+}
+
+// covers: SES-16
+TEST(SessionDeadline, ServiceWalkReportsItsDeadline)
+{
+    Fixture fixture;
+    fixture.advance_to(10);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 4u, 0x48u));
+    ASSERT_EQ(fixture.session().state(), SessionState::kHandshaking);
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(210));
+    fixture.drain_units();
+    fixture.advance_to(210);
+    const auto units = fixture.drain_units();
+    ASSERT_EQ(units.size(), 1u) << "the SVC_QUERY retries on its deadline";
+    const std::vector<std::uint8_t> decoded = decoded_of(units[0]);
+    EXPECT_EQ(decoded[0], 0x07u);
+    EXPECT_EQ(decoded[2], 0x01u);
+}
+
+// covers: SES-16
+TEST(SessionDeadline, ActionWalkReportsItsDeadline)
+{
+    Fixture fixture;
+    fixture.advance_to(10);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 4u, 0x88u));
+    ASSERT_EQ(fixture.session().state(), SessionState::kHandshaking);
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(210));
+    fixture.drain_units();
+    fixture.advance_to(210);
+    const auto units = fixture.drain_units();
+    ASSERT_EQ(units.size(), 1u) << "the ACT_QUERY retries on its deadline";
+    const std::vector<std::uint8_t> decoded = decoded_of(units[0]);
+    EXPECT_EQ(decoded[0], 0x08u);
+    EXPECT_EQ(decoded[2], 0x01u);
+}
+
+TEST(SessionDeadline, ConnectedReportsTheHeartbeat)
+{
+    Fixture fixture;
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(600))
+        << "heartbeats beat the link timeout, and nothing else is due";
+}
+
+TEST(SessionDeadline, HeartbeatIsServedOnItsDeadline)
+{
+    Fixture fixture;
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    fixture.drain_units();
+    fixture.advance_to(599);
+    EXPECT_TRUE(fixture.drain_units().empty());
+    fixture.advance_to(600);
+    const auto units = fixture.drain_units();
+    ASSERT_EQ(units.size(), 1u) << "the heartbeat leaves on its deadline";
+    EXPECT_EQ(decoded_of(units[0])[0], 0x04u);
+}
+
+// covers: REL-2
+TEST(SessionDeadline, BlockedBytesSetNoTimer)
+{
+    SessionConfig config;
+    config.heartbeat_period_ms = 700;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    fixture.drain_units();
+    fixture.block_writes();
+    ASSERT_TRUE(fixture.session().send_param_set(0u, {0x01u}));
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(800))
+        << "the blocked retry arms nothing: the heartbeat is the next wakeup";
+    EXPECT_FALSE(fixture.session().send_blocked())
+        << "ten unsent bytes are under the cap";
+    fixture.advance_to(600);
+    EXPECT_TRUE(fixture.drain_units().empty()) << "no retry leaves while blocked";
+}
+
+// covers: REL-2
+TEST(SessionDeadline, RetryIsServedOnItsDeadline)
+{
+    SessionConfig config;
+    config.heartbeat_period_ms = 700;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    fixture.drain_units();
+    fixture.block_writes();
+    ASSERT_TRUE(fixture.session().send_param_set(0u, {0x01u}));
+    fixture.advance_to(600);
+    EXPECT_TRUE(fixture.drain_units().empty());
+    fixture.allow_writes();
+    fixture.advance_to(601);
+    bool retried = false;
+    for (const auto & unit : fixture.drain_units()) {
+      const std::vector<std::uint8_t> decoded = decoded_of(unit);
+      if (decoded.size() >= 4u && decoded[0] == 0x03u && decoded[2] == 0x03u) {
+        retried = true;
+      }
+    }
+    EXPECT_TRUE(retried) << "the retry leaves on the first pass at its deadline";
+}
+
+// covers: SES-22, SES-23
+TEST(SessionDeadline, DisabledTimeSyncSetsNoPing)
+{
+    SessionConfig config;
+    config.time_sync_enabled = false;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.advance_to(100);
+    connect_empty(fixture);
+    fixture.drain_units();
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(600))
+        << "no PING without time sync";
+    fixture.advance_to(150);
+    EXPECT_TRUE(drain_time(fixture).empty()) << "the burst stays silent";
+}
+
+// covers: REL-2
+TEST(SessionDeadline, BlockedServiceRetrySetsNoTimer)
+{
+    SessionConfig config;
+    config.heartbeat_period_ms = 700;
+    Fixture fixture{
+      [](const TopicInfo &) {return std::uint8_t{0};}, config, SessionEvents{},
+      [](const ServiceInfo &) {return kServiceStatusOk;}};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 4u, 0x48u));
+    fixture.deliver_frame(
+      0x07u, 0u, svc_declare_payload(0u, "std_srvs/srv/Trigger", "reset"));
+    fixture.deliver_frame(0x07u, 1u, {0x03u, 0x00u, 0x01u, 0x01u});
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    fixture.drain_units();
+    fixture.block_writes();
+    ASSERT_TRUE(fixture.session().send_service_request(0u, 0x07u, {0x01u}));
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(800))
+        << "the blocked retry arms nothing: the heartbeat is the next wakeup";
+}
+
+// covers: REL-2
+TEST(SessionDeadline, BlockedActionRetrySetsNoTimer)
+{
+    SessionConfig config;
+    config.heartbeat_period_ms = 700;
+    Fixture fixture{
+      [](const TopicInfo &) {return std::uint8_t{0};}, config, SessionEvents{},
+      ServiceResolver(), [](const ActionInfo &) {return kActionStatusOk;}};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 4u, 0x88u));
+    fixture.deliver_frame(
+      0x08u, 0u, act_declare_payload(0u, "tf2_msgs/action/LookupTransform", "spin"));
+    fixture.deliver_frame(0x08u, 1u, {0x03u, 0x00u, 0x01u, 0x01u});
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    fixture.drain_units();
+    fixture.block_writes();
+    ASSERT_TRUE(fixture.session().send_action_goal(0u, 0x00u, {0x01u}));
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(800))
+        << "the blocked retry arms nothing: the heartbeat is the next wakeup";
+}
+
+TEST(SessionDeadline, PingBurstReportsTheNextPing)
+{
+    Fixture fixture;
+    fixture.advance_to(100);
+    connect_empty(fixture);
+    fixture.drain_units();
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(150));
+    fixture.advance_to(150);
+    ASSERT_EQ(drain_time(fixture).size(), 1u) << "the next PING leaves on its deadline";
+}
+
+// covers: SES-25
+// covers: SES-25
+TEST(SessionDeadline, EstimateWithoutCorrectionSetsNoTimer)
+{
+    SessionConfig config;
+    config.link_timeout_ms = 3600000;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.advance_to(100);
+    connect_empty(fixture);
+    fixture.drain_units();
+    // The first seven PONGs converge the estimator while the burst gate
+    // still withholds the first correction.
+    for (std::uint8_t k = 0; k < 7; ++k) {
+      const std::uint32_t at = 100u + 50u * k + 2u;
+      fixture.advance_to(at);
+      fixture.deliver_frame(0x01u, k, pong_payload(k, (100u + 50u * k + 1u) * 1000u));
+    }
+    fixture.advance_to(450);
+    EXPECT_TRUE(drain_time(fixture, 0x03u).empty());
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_GT(*deadline, std::chrono::milliseconds(450))
+        << "an estimate awaiting its first correction arms no immediate timer";
+}
+
+TEST(SessionDeadline, CorrectionFloorReportsFiveSeconds)
+{
+    SessionConfig config;
+    config.link_timeout_ms = 3600000;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.advance_to(100);
+    connect_empty(fixture);
+    fixture.drain_units();
+    answer_pings(fixture, 100);
+    ASSERT_EQ(drain_time(fixture, 0x03u).size(), 1u) << "the burst earns one correction";
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(600))
+        << "heartbeats beat the five-second floor, which rides along";
+    fixture.advance_to(5451);
+    EXPECT_TRUE(drain_time(fixture, 0x03u).empty());
+    fixture.advance_to(5452);
+    EXPECT_EQ(drain_time(fixture, 0x03u).size(), 1u)
+        << "the correction resends on its floor, not on the ceiling";
 }
 
 }  // namespace

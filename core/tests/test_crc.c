@@ -89,7 +89,7 @@ void test_crc_split_anywhere_equals_one_pass(void)
 /* covers: CHK-4 */
 void test_crc_residue_holds_at_the_largest_frame(void)
 {
-    /* FRM-9: 65277 bytes from topic_id to crc16. */
+  /* FRM-9: 65277 bytes from topic_id to crc16. */
   static uint8_t frame[65277];
   uint16_t len = (uint16_t)(sizeof frame - 2u);
 

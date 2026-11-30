@@ -290,7 +290,7 @@ static void configure_from_transcript(const r2s_vec_session_t *v)
  * the transcript advances. */
 static void advance_to(uint32_t *now, uint32_t at_ms)
 {
-    /* The transcript times milliseconds, the port times ticks. */
+  /* The transcript times milliseconds, the port times ticks. */
   while (*now < at_ms) {
     fake_port_advance((uint32_t)(R2S_TICK_HZ / 1000u));
     (*now)++;
@@ -481,8 +481,8 @@ void r2s_vec_check_session(const r2s_vec_session_t *v)
 
   check_single_event(replay_expire, sizeof replay_expire / sizeof replay_expire[0], v->where);
   check_single_event(replay_reboot, sizeof replay_reboot / sizeof replay_reboot[0], v->where);
-    /* The MCU boots when its first frame goes out: host traffic before that
-     * went nowhere, since the port was not open yet (SES-12, SES-13). */
+  /* The MCU boots when its first frame goes out: host traffic before that
+   * went nowhere, since the port was not open yet (SES-12, SES-13). */
   for (uint16_t i = 0u; i < v->nsteps; i++) {
     if (!v->steps[i].from_host) {
       now = v->steps[i].at_ms;
@@ -512,7 +512,7 @@ void r2s_vec_check_session(const r2s_vec_session_t *v)
       if (strcmp(replay_reboot[e].name, v->name) == 0 && replay_reboot[e].at_ms > prev &&
         replay_reboot[e].at_ms <= now)
       {
-                /* configure_range boots with the announced table. */
+        /* configure_range boots with the announced table. */
         r2s_test_reset();
         configure_range(v, reboot_step(v, replay_reboot[e].at_ms), v->nsteps);
         printf("%s [SES-1, SES-10] step %u at %ums: the harness reboots with the announced table\n",
@@ -530,7 +530,7 @@ void r2s_vec_check_session(const r2s_vec_session_t *v)
         feed_wire(v->steps[i].frame, v->steps[i].frame_len, v->where);
       }
     }
-        /* Every frame the step produced carries this step's time. */
+    /* Every frame the step produced carries this step's time. */
     TEST_ASSERT_TRUE_MESSAGE(fake_port_tx_frame_count() < 1024u, v->where);
     while (produced < fake_port_tx_frame_count()) {
       prod_ms[produced] = now;
@@ -540,9 +540,9 @@ void r2s_vec_check_session(const r2s_vec_session_t *v)
   if (skipped != 0u) {
     printf("%s [%s]: %u pre-boot host steps went nowhere\n", v->where, v->covers, skipped);
   }
-    /* Every MCU step must come out in order, no later than its time, and
-     * nothing else may: a missing frame and an extra one both fail with
-     * the step and the frame. */
+  /* Every MCU step must come out in order, no later than its time, and
+   * nothing else may: a missing frame and an extra one both fail with
+   * the step and the frame. */
   for (uint16_t i = 0u; i < v->nsteps; i++) {
     const uint8_t *frame = NULL;
     uint16_t frame_len = 0u;

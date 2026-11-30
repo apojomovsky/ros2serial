@@ -72,11 +72,11 @@ int main(void)
 {
   touch_tables();
 #ifdef R2S_AVR_CHECK_LOGS
-    /* One variable per value macro: the no-op macros of a tier without
-     * logging must keep each one used, or the build fails on the unused
-     * variable. A bit-field joins one call, which the no-op macro must
-     * accept without evaluating. Every literal form appears, so the no-log
-     * build expands each no-op macro. */
+  /* One variable per value macro: the no-op macros of a tier without
+   * logging must keep each one used, or the build fails on the unused
+   * variable. A bit-field joins one call, which the no-op macro must
+   * accept without evaluating. Every literal form appears, so the no-log
+   * build expands each no-op macro. */
   uint16_t v_debug = (uint16_t)(sink + 1u);
   uint16_t v_info = (uint16_t)(sink + 2u);
   uint16_t v_warn = (uint16_t)(sink + 3u);

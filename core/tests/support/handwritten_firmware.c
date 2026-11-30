@@ -72,8 +72,8 @@ void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, u
   uint8_t narrow;
   uint8_t field = 0xFFu;
 
-    /* A frame for no configured topic names an unknown id; one for a
-     * published topic is refused without a report. */
+  /* A frame for no configured topic names an unknown id; one for a
+   * published topic is refused without a report. */
   if (topic_id != R2S_HANDWRITTEN_CMD_VEL_ID && topic_id != R2S_HANDWRITTEN_CMD_STR_ID) {
     if (r2s_session_find_topic(topic_id) == 0xFFu) {
       r2s_error_note(R2S_ERROR_UNKNOWN_TOPIC, topic_id, 0xFFu, 1u);
@@ -88,8 +88,8 @@ void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, u
   }
   narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);
   (void)r2s_session_note_rx_seq(index, seq);
-    /* A bound the message exceeds reports code 1 with the offending field
-     * ([ERR-4]); anything else the encoding breaks refuses silently. */
+  /* A bound the message exceeds reports code 1 with the offending field
+   * ([ERR-4]); anything else the encoding breaks refuses silently. */
   if (topic_id == R2S_HANDWRITTEN_CMD_VEL_ID) {
     switch (r2s_codec_decode(&R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_TWIST, payload, len, narrow,
                                  &r2s_handwritten_cmd_vel, &field))

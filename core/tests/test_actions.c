@@ -114,7 +114,7 @@ static void assert_tx(
   snprintf(label, sizeof label, "tx frame %u", index);
   encoded = fake_port_tx_frame(index, &encoded_len);
   TEST_ASSERT_NOT_NULL_MESSAGE(encoded, label);
-    /* The captured frame stops at its delimiter, which the built wire keeps. */
+  /* The captured frame stops at its delimiter, which the built wire keeps. */
   R2S_ASSERT_BYTES(expected, (uint16_t)(expected_len - 1u), encoded, encoded_len, label);
 }
 
@@ -170,7 +170,7 @@ void test_actions_get_copy_and_declare_len(void)
   TEST_ASSERT_EQUAL_STRING("spin", out.action_name);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_actions_copy(1u, &out));
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_actions_copy(0u, NULL));
-    /* Opcode, index, hash, the 26-byte type name and the 4-byte action name. */
+  /* Opcode, index, hash, the 26-byte type name and the 4-byte action name. */
   TEST_ASSERT_EQUAL_UINT16(1u + 1u + 8u + 1u + 26u + 1u + 4u, r2s_actions_declare_len(0u));
   TEST_ASSERT_EQUAL_UINT16(0u, r2s_actions_declare_len(1u));
 }
@@ -204,7 +204,7 @@ void test_actions_configure_refuses_a_table_it_cannot_announce(void)
 void test_actions_query_known_index_answers_declare(void)
 {
   const uint8_t query[] = {0x01u, 0x00u};
-    /* DECLARE index 0, the Fibonacci hash, type and action names. */
+  /* DECLARE index 0, the Fibonacci hash, type and action names. */
   const uint8_t declare[] = {0x02u, 0x00u, 0x11u, 0x12u, 0x13u, 0x14u, 0x15u, 0x16u, 0x17u, 0x18u,
     0x1au,
     't', 'e', 's', 't', '_', 'm', 's', 'g', 's', '/', 'a',
@@ -221,7 +221,7 @@ void test_actions_query_known_index_answers_declare(void)
 void test_actions_query_for_unknown_index_answers_status_1_plain(void)
 {
   const uint8_t query[] = {0x01u, 0x09u};
-    /* A plain reply under the request retry carries rel_seq 0. */
+  /* A plain reply under the request retry carries rel_seq 0. */
   const uint8_t status[] = {0x03u, 0x00u, 0x09u, 0x01u};
 
   configure();
@@ -253,7 +253,7 @@ void test_actions_bad_walk_frames_are_refused(void)
   feed_host(8, 0, short_query, sizeof short_query);
   feed_host(8, 1, bad_status, sizeof bad_status);
   feed_host(8, 2, status_past, sizeof status_past);
-    /* HELLO plus three refused frames: nothing else goes out. */
+  /* HELLO plus three refused frames: nothing else goes out. */
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_WALK_UNKNOWN, r2s_actions_status(0));
 }
@@ -261,7 +261,7 @@ void test_actions_bad_walk_frames_are_refused(void)
 /* covers: ACT-9, SES-3 */
 void test_actions_goal_in_announcing_is_answered_with_hello(void)
 {
-    /* GOAL rel 0, goal 0, action 0, order 5. */
+  /* GOAL rel 0, goal 0, action 0, order 5. */
   const uint8_t goal[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x05u, 0x00u, 0x00u, 0x00u};
 
   configure();
@@ -274,7 +274,7 @@ void test_actions_goal_in_announcing_is_answered_with_hello(void)
 /* covers: ACT-3, ACT-8 */
 void test_actions_goal_accepted_answers_and_runs(void)
 {
-    /* GOAL rel 0, goal 0, action 0, order 5. */
+  /* GOAL rel 0, goal 0, action 0, order 5. */
   const uint8_t goal[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x05u, 0x00u, 0x00u, 0x00u};
   const uint8_t ack[] = {0x08u, 0x00u};
   const uint8_t accepted[] = {0x05u, 0x00u, 0x00u, 0x00u};
@@ -315,7 +315,7 @@ void test_actions_goal_rejected_leaves_idle(void)
 /* covers: ACT-4 */
 void test_actions_goal_for_unknown_index_answers_unknown_action(void)
 {
-    /* GOAL rel 0, goal 0, action 5 past the table. */
+  /* GOAL rel 0, goal 0, action 5 past the table. */
   const uint8_t goal[] = {0x04u, 0x00u, 0x00u, 0x05u, 0x05u, 0x00u, 0x00u, 0x00u};
   const uint8_t ack[] = {0x08u, 0x00u};
   const uint8_t unknown[] = {0x05u, 0x00u, 0x00u, 0x03u};
@@ -350,7 +350,7 @@ void test_actions_goal_with_unresolved_walk_answers_unknown_action(void)
 /* covers: ACT-4, ACT-8 */
 void test_actions_second_goal_is_busy_and_leaves_the_active_goal(void)
 {
-    /* First goal 0, order 5; second goal 1, order 6, new rel seq. */
+  /* First goal 0, order 5; second goal 1, order 6, new rel seq. */
   const uint8_t first[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x05u, 0x00u, 0x00u, 0x00u};
   const uint8_t second[] = {0x04u, 0x01u, 0x01u, 0x00u, 0x06u, 0x00u, 0x00u, 0x00u};
   const uint8_t second_ack[] = {0x08u, 0x01u};
@@ -437,7 +437,7 @@ static void start_goal(void)
 /* covers: ACT-5, ACT-8 */
 void test_actions_cancel_accepted_moves_to_canceling(void)
 {
-    /* CANCEL rel 1, goal 0. */
+  /* CANCEL rel 1, goal 0. */
   const uint8_t cancel[] = {0x06u, 0x01u, 0x00u};
   const uint8_t ack[] = {0x08u, 0x01u};
   const uint8_t accepted[] = {0x07u, 0x01u, 0x00u, 0x00u};
@@ -459,7 +459,7 @@ void test_actions_cancel_accepted_moves_to_canceling(void)
 /* covers: ACT-5 */
 void test_actions_cancel_for_unknown_goal_answers_unknown(void)
 {
-    /* CANCEL rel 0, goal 7 with no active goal. */
+  /* CANCEL rel 0, goal 7 with no active goal. */
   const uint8_t cancel[] = {0x06u, 0x00u, 0x07u};
   const uint8_t unknown[] = {0x07u, 0x00u, 0x07u, 0x02u};
 
@@ -511,7 +511,7 @@ void test_actions_duplicate_cancel_is_acked_not_applied(void)
 /* covers: ACT-3, ACT-8 */
 void test_actions_feedback_sends_best_effort_while_executing(void)
 {
-    /* Partial sequence [0, 1, 2] as packed Feedback bytes. */
+  /* Partial sequence [0, 1, 2] as packed Feedback bytes. */
   const uint8_t feedback[] = {0x00u, 0x00u, 0x00u, 0x00u, 0x01u, 0x00u,
     0x00u, 0x00u, 0x02u, 0x00u, 0x00u, 0x00u};
   const uint8_t want[] = {0x08u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x01u,
@@ -522,7 +522,7 @@ void test_actions_feedback_sends_best_effort_while_executing(void)
   feed_host(6, 0, host_ack, sizeof host_ack);
   fake_port_tx_clear();
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_actions_feedback(0u, 0u, feedback, sizeof feedback));
-    /* Best effort: one frame, no rel_seq, no ack chatter. */
+  /* Best effort: one frame, no rel_seq, no ack chatter. */
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   assert_tx(0, 8, 2, want, sizeof want);
 }
@@ -546,7 +546,7 @@ void test_actions_feedback_while_idle_sends_nothing(void)
 void test_actions_feedback_while_announcing_fails_not_connected(void)
 {
   const uint8_t feedback[] = {0x00u};
-    /* code 5, actions channel, one occurrence, no field. */
+  /* code 5, actions channel, one occurrence, no field. */
   const uint8_t report[] = {0x05u, 0x08u, 0x01u, 0x00u, 0xFFu};
 
   configure();
@@ -560,7 +560,7 @@ void test_actions_feedback_while_announcing_fails_not_connected(void)
 /* covers: ACT-3, ACT-6, ACT-8 */
 void test_actions_result_succeeds_and_returns_to_idle(void)
 {
-    /* Sequence [0, 1, 2, 3] as packed Result bytes, succeeded. */
+  /* Sequence [0, 1, 2, 3] as packed Result bytes, succeeded. */
   const uint8_t result[] = {0x00u, 0x00u, 0x00u, 0x00u, 0x01u, 0x00u, 0x00u, 0x00u,
     0x02u, 0x00u, 0x00u, 0x00u, 0x03u, 0x00u, 0x00u, 0x00u};
   const uint8_t want[] = {0x09u, 0x01u, 0x00u, 0x04u, 0x00u, 0x00u, 0x00u, 0x00u, 0x01u, 0x00u,
@@ -652,9 +652,9 @@ void test_actions_goal_resp_retransmits_then_gives_up_counted(void)
   fake_port_tx_clear();
   feed_host(8, 0, goal, sizeof goal);
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
-    /* Three retries, each with the next frame seq and the same rel seq. The
-     * walk fed two frames past the params test's one, so the heartbeat
-     * counts start at four received. */
+  /* Three retries, each with the next frame seq and the same rel seq. The
+   * walk fed two frames past the params test's one, so the heartbeat
+   * counts start at four received. */
   for (uint16_t retry = 1u; retry <= 3u; retry++) {
     uint8_t want[8] = {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u};
 
@@ -665,7 +665,7 @@ void test_actions_goal_resp_retransmits_then_gives_up_counted(void)
     want[0] = (uint8_t)(retry + 3u);
     assert_tx((uint16_t)(2u * retry + 1u), 4, (uint8_t)(retry - 1u), want, sizeof want);
   }
-    /* Spent: no fourth response, and the drop counted with the heartbeat. */
+  /* Spent: no fourth response, and the drop counted with the heartbeat. */
   {
     uint8_t want[8] = {7u, 0u, 0u, 0u, 0u, 0u, 1u, 0u};
 
@@ -700,12 +700,12 @@ void test_actions_host_ack_stops_the_retry(void)
 /* covers: REL-2 */
 void test_actions_full_slots_hold_the_goal_for_retry(void)
 {
-    /* GOAL rel 0, goal 0, order 5; RESULT rel 1, succeeded. */
+  /* GOAL rel 0, goal 0, order 5; RESULT rel 1, succeeded. */
   const uint8_t first[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x05u, 0x00u, 0x00u, 0x00u};
   const uint8_t result[] = {0x00u};
-    /* GOAL rel 1, goal 1, order 6. */
+  /* GOAL rel 1, goal 1, order 6. */
   const uint8_t second[] = {0x04u, 0x01u, 0x01u, 0x00u, 0x06u, 0x00u, 0x00u, 0x00u};
-    /* A TX_BUSY report names the actions channel and the held action. */
+  /* A TX_BUSY report names the actions channel and the held action. */
   const uint8_t busy[] = {0x06u, 0x08u, 0x01u, 0x00u, 0x00u};
   const uint8_t ack_resp[] = {0x08u, 0x00u};
   const uint8_t ack_result[] = {0x08u, 0x01u};
@@ -719,8 +719,8 @@ void test_actions_full_slots_hold_the_goal_for_retry(void)
   TEST_ASSERT_EQUAL_INT8(R2S_OK,
     r2s_actions_result(0u, 0u, R2S_ACT_SUCCEEDED, result, sizeof result));
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(0));
-    /* A second past the busy window: the retry timer resends the
-     * outstanding response and the heartbeat goes out with it. */
+  /* A second past the busy window: the retry timer resends the
+   * outstanding response and the heartbeat goes out with it. */
   fake_port_advance(1000);
   fake_port_tx_clear();
   {
@@ -733,11 +733,11 @@ void test_actions_full_slots_hold_the_goal_for_retry(void)
     assert_tx(0, 8, 2, retried, sizeof retried);
     assert_tx(1, 4, 0, heartbeat, sizeof heartbeat);
     assert_tx(2, 5, 0, busy, sizeof busy);
-      /* A held frame is not a refused one: the hold reports TX_BUSY but
-       * drops nothing. */
+    /* A held frame is not a refused one: the hold reports TX_BUSY but
+     * drops nothing. */
     TEST_ASSERT_EQUAL_UINT16(0, r2s_framer_counters()->dropped_frames);
   }
-    /* The acks free both slots; the retried goal then runs at once. */
+  /* The acks free both slots; the retried goal then runs at once. */
   feed_host(6, 0, ack_resp, sizeof ack_resp);
   feed_host(6, 1, ack_result, sizeof ack_result);
   fake_port_tx_clear();
@@ -941,7 +941,7 @@ void test_actions_feedback_rejects_a_null_body(void)
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_actions_feedback(9u, 0u, NULL, 0u));
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0u));
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
-    /* A null body with no bytes is an empty feedback. */
+  /* A null body with no bytes is an empty feedback. */
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_actions_feedback(0u, 0u, NULL, 0u));
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   assert_tx(0, 8, 2, empty_feedback, sizeof empty_feedback);
@@ -989,7 +989,7 @@ void test_actions_feedback_refuses_without_a_goal(void)
 /* covers: ACT-8 */
 void test_actions_second_cancel_while_canceling_stays_canceling(void)
 {
-    /* CANCEL rel 1, goal 0, then CANCEL rel 2, goal 0. */
+  /* CANCEL rel 1, goal 0, then CANCEL rel 2, goal 0. */
   const uint8_t cancel[] = {0x06u, 0x01u, 0x00u};
   const uint8_t again[] = {0x06u, 0x02u, 0x00u};
   const uint8_t goal_ack[] = {0x08u, 0x00u};
@@ -1095,12 +1095,12 @@ void test_actions_cancel_with_a_long_frame_is_refused(void)
 /* covers: REL-2 */
 void test_actions_full_slots_hold_the_cancel_for_retry(void)
 {
-    /* GOAL rel 0, goal 0, order 5. CANCEL rel 1, goal 0. */
+  /* GOAL rel 0, goal 0, order 5. CANCEL rel 1, goal 0. */
   const uint8_t goal[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x05u, 0x00u, 0x00u, 0x00u};
   const uint8_t cancel[] = {0x06u, 0x01u, 0x00u};
   const uint8_t retried[] = {0x05u, 0x00u, 0x00u, 0x00u};
   const uint8_t heartbeat[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
-    /* A TX_BUSY report names the actions channel without an action. */
+  /* A TX_BUSY report names the actions channel without an action. */
   const uint8_t busy[] = {0x06u, 0x08u, 0x01u, 0x00u, 0xFFu};
   const uint8_t ack_resp[] = {0x08u, 0x00u};
   const uint8_t ack_filler[] = {0x08u, 0x01u};
@@ -1113,8 +1113,8 @@ void test_actions_full_slots_hold_the_cancel_for_retry(void)
   fake_port_tx_clear();
   feed_host(8, 0, goal, sizeof goal);
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_actions_answer_goal(1u, 5u, R2S_ACT_ACCEPTED));
-    /* A second past the busy window: the retry timer resends the
-     * outstanding response and the heartbeat goes out with it. */
+  /* A second past the busy window: the retry timer resends the
+   * outstanding response and the heartbeat goes out with it. */
   fake_port_advance(1000);
   fake_port_tx_clear();
   feed_host(8, 1, cancel, sizeof cancel);
@@ -1123,10 +1123,10 @@ void test_actions_full_slots_hold_the_cancel_for_retry(void)
   assert_tx(0, 8, 2, retried, sizeof retried);
   assert_tx(1, 4, 0, heartbeat, sizeof heartbeat);
   assert_tx(2, 5, 0, busy, sizeof busy);
-    /* A held frame is not a refused one: the hold reports TX_BUSY but
-     * drops nothing. */
+  /* A held frame is not a refused one: the hold reports TX_BUSY but
+   * drops nothing. */
   TEST_ASSERT_EQUAL_UINT16(0, r2s_framer_counters()->dropped_frames);
-    /* The acks free both slots; the retried cancel then runs at once. */
+  /* The acks free both slots; the retried cancel then runs at once. */
   feed_host(6, 0, ack_resp, sizeof ack_resp);
   feed_host(6, 1, ack_filler, sizeof ack_filler);
   fake_port_tx_clear();
@@ -1135,7 +1135,7 @@ void test_actions_full_slots_hold_the_cancel_for_retry(void)
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   assert_tx(1, 8, 4, accepted_cancel, sizeof accepted_cancel);
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_CANCELING, r2s_actions_state(0));
-    /* Feedback still flows while canceling. */
+  /* Feedback still flows while canceling. */
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_actions_feedback(0u, 0u, one, sizeof one));
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
 }
@@ -1178,8 +1178,8 @@ void test_actions_ack_without_a_match_is_ignored(void)
   feed_host(6, 0, stray, sizeof stray);
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
-    /* The stray ack cleared nothing: the retry still goes out on time, next
-     * to the periodic heartbeat. */
+  /* The stray ack cleared nothing: the retry still goes out on time, next
+   * to the periodic heartbeat. */
   fake_port_advance(500);
   feed_host(4, 0, empty, 0);
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
@@ -1208,7 +1208,7 @@ void test_actions_direct_frames_refuse_defensive_arms(void)
 /* covers: REL-1, REL-2 */
 void test_actions_blocked_link_holds_the_response_for_retry(void)
 {
-    /* GOAL rel 0, goal 0, action 0, order 5. */
+  /* GOAL rel 0, goal 0, action 0, order 5. */
   const uint8_t goal[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x05u, 0x00u, 0x00u, 0x00u};
   const uint8_t accepted[] = {0x05u, 0x00u, 0x00u, 0x00u};
 
@@ -1220,7 +1220,7 @@ void test_actions_blocked_link_holds_the_response_for_retry(void)
   feed_host(8, 0, goal, sizeof goal);
   TEST_ASSERT_EQUAL_UINT8(1, g_goal_calls);
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
-    /* With space back the timer resends the response it never carried. */
+  /* With space back the timer resends the response it never carried. */
   fake_port_set_tx_free(0xFFFFu);
   r2s_actions_poll(500u);
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
@@ -1234,16 +1234,16 @@ void test_actions_reset_returns_to_idle_with_fresh_seqs(void)
   const uint8_t result[] = {0x00u};
 
   start_goal();
-    /* The link timeout re-announces: states, statuses and streams restart. */
+  /* The link timeout re-announces: states, statuses and streams restart. */
   fake_port_advance(2500);
   r2s_spin_some();
   TEST_ASSERT_EQUAL_UINT8(0, r2s_connected());
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(0));
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_WALK_UNKNOWN, r2s_actions_status(0));
-    /* No RESULT ever answers the pre-reset goal. */
+  /* No RESULT ever answers the pre-reset goal. */
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED,
                            r2s_actions_result(0u, 0u, R2S_ACT_SUCCEEDED, result, sizeof result));
-    /* The new handshake restarts the rel seq at 0. */
+  /* The new handshake restarts the rel seq at 0. */
   {
     const uint8_t accepted[] = {0x05u, 0x00u, 0x00u, 0x00u};
 

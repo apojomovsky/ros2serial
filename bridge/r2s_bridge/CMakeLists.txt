@@ -17,6 +17,16 @@ if(R2S_SANITIZE)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
+option(R2S_BRIDGE_FUZZ "Build the bridge libFuzzer targets (needs Clang)" OFF)
+if(R2S_BRIDGE_FUZZ)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "R2S_BRIDGE_FUZZ needs Clang for C and C++")
+  endif()
+  add_compile_options(-fsanitize=fuzzer-no-link,address,undefined
+    -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
 find_package(ament_cmake REQUIRED)
 find_package(action_msgs REQUIRED)
 find_package(r2s_core REQUIRED)
@@ -30,11 +40,13 @@ find_package(diagnostic_msgs REQUIRED)
 
 add_library(r2s_bridge_component SHARED
   src/action_types.cpp
+  src/server_waker.cpp
   src/bridge.cpp
   src/converter.cpp
   src/core_port.cpp
   src/diagnostics.cpp
   src/framing.cpp
+  src/link_waitable.cpp
   src/ros_clock.cpp
   src/router.cpp
   src/scheduler.cpp
@@ -79,6 +91,50 @@ install(TARGETS r2s_bridge_component
 install(TARGETS bridge RUNTIME DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include)
 
+if(R2S_BRIDGE_FUZZ)
+  # Clang warns on the selectively used constexpr constants gcc accepts;
+  # after the component's own -Wall, so the suppression wins. The framing
+  # library arrives prebuilt from r2s_core, so only the component needs it.
+  target_compile_options(r2s_bridge_component PRIVATE -Wno-unused-const-variable)
+  find_package(sensor_msgs REQUIRED)
+  find_package(std_msgs REQUIRED)
+  find_package(tf2_msgs REQUIRED)
+
+  add_executable(fuzz_bridge_session
+    fuzz/fuzz_bridge_session.cpp
+    test/support/fake_transport.cpp
+    test/support/manual_clock.cpp)
+  target_include_directories(fuzz_bridge_session PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
+  target_link_libraries(fuzz_bridge_session
+    r2s_bridge_component r2s_core::r2s_core_framing)
+  target_compile_options(fuzz_bridge_session PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_link_options(fuzz_bridge_session PRIVATE -fsanitize=fuzzer,address,undefined)
+
+  add_executable(bridge_seed_probe
+    fuzz/bridge_seed_probe.cpp
+    test/support/fake_transport.cpp
+    test/support/manual_clock.cpp)
+  target_include_directories(bridge_seed_probe PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
+  target_link_libraries(bridge_seed_probe
+    r2s_bridge_component
+    r2s_core::r2s_core_framing
+    sensor_msgs::sensor_msgs__rosidl_typesupport_cpp
+    std_msgs::std_msgs__rosidl_typesupport_cpp
+    tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
+  target_compile_options(bridge_seed_probe PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+  add_executable(fuzz_bridge_converter fuzz/fuzz_bridge_converter.cpp)
+  target_link_libraries(fuzz_bridge_converter
+    r2s_bridge_component
+    sensor_msgs::sensor_msgs__rosidl_typesupport_cpp
+    std_msgs::std_msgs__rosidl_typesupport_cpp
+    tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
+  target_compile_options(fuzz_bridge_converter PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_link_options(fuzz_bridge_converter PRIVATE -fsanitize=fuzzer,address,undefined)
+endif()
+
 # The launch file and the example parameters install into the package share,
 # so the launch test and the e2e framework find them without the sources.
 install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
@@ -88,6 +144,10 @@ if(BUILD_TESTING)
   # findings and never fails this build, until the cleanup tickets land.
   option(R2S_AMENT_LINT "Run the ament linters (advisory, see #508)" OFF)
   if(R2S_AMENT_LINT)
+    # The bridge lints with the tree's uncrustify config, not the stock one,
+    # so both formatters enforce the same style (#720). The hook takes the
+    # file through its extra arguments, which it forwards to ament_uncrustify.
+    set(ament_cmake_uncrustify_ADDITIONAL_ARGS "CONFIG_FILE;${CMAKE_CURRENT_SOURCE_DIR}/ament_code_style.cfg")
     find_package(ament_lint_auto REQUIRED)
     ament_lint_auto_find_test_dependencies()
   endif()
@@ -209,6 +269,21 @@ if(BUILD_TESTING)
   # openpty comes from libutil; the pty test uses it instead of a device.
   ament_add_gtest(test_termios_transport test/test_termios_transport.cpp)
   target_link_libraries(test_termios_transport r2s_bridge_component util)
+
+  # The waitable drives one wait set by hand against a pty, so a wakeup is
+  # what it asserts, not a poll loop's output; openpty comes from libutil.
+  ament_add_gtest(test_link_waitable test/test_link_waitable.cpp)
+  target_link_libraries(test_link_waitable r2s_bridge_component util)
+
+  # The server waker watches raw rcl servers by hand, so a wakeup is what
+  # it asserts, not a take a poll loop could have produced.
+  ament_add_gtest(test_server_waker test/test_server_waker.cpp)
+  target_link_libraries(test_server_waker
+    r2s_bridge_component
+    action_msgs::action_msgs__rosidl_typesupport_cpp
+    rclcpp_action::rclcpp_action
+    std_srvs::std_srvs__rosidl_typesupport_cpp
+    tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
 
   # The core port seam is header-private to the bridge sources, so its test
   # includes them directly. It attaches scripted transports, so it links the

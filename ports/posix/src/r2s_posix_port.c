@@ -91,16 +91,16 @@ void r2s_port_write(const uint8_t *buf, uint16_t len)
   uint16_t done = 0u;
 
   if (s_tx_cap != TX_FREE_UNCAPPED) {
-        /* The core reserved these bytes from the budget at begin, so the
-         * budget still holds them; the floor below is belt and braces. */
+    /* The core reserved these bytes from the budget at begin, so the
+     * budget still holds them; the floor below is belt and braces. */
     if (s_tx_left >= len) {
       s_tx_left = (uint16_t)(s_tx_left - len);
     } else {
       s_tx_left = 0u;
     }
   }
-    /* The port reports 0xFFFF free, so it may block: a full pty waits for the
-     * reader instead of dropping the frame. */
+  /* The port reports 0xFFFF free, so it may block: a full pty waits for the
+   * reader instead of dropping the frame. */
   while (done < len) {
     ssize_t n = write(s_fd, buf + done, (size_t)(len - done));
 
@@ -126,13 +126,13 @@ uint16_t r2s_port_tx_free(void)
   uint32_t now;
 
   if (s_tx_cap == TX_FREE_UNCAPPED) {
-        /* A blocking write accepts anything the core hands it
-         * (TX_FREE_BLOCKING), so the core never sees TX_BUSY for lack of
-         * space on this port. */
+    /* A blocking write accepts anything the core hands it
+     * (TX_FREE_BLOCKING), so the core never sees TX_BUSY for lack of
+     * space on this port. */
     return TX_FREE_UNCAPPED;
   }
-    /* The budget refills when the tick moves, so one tick's flood cannot
-     * borrow the next tick's bytes. */
+  /* The budget refills when the tick moves, so one tick's flood cannot
+   * borrow the next tick's bytes. */
   now = r2s_port_tick();
   if (now != s_tx_tick) {
     s_tx_tick = now;
@@ -151,10 +151,10 @@ void r2s_posix_set_tick_skew_ppm(int32_t ppm)
 
 uint32_t r2s_port_tick(void)
 {
-    /* Whole milliseconds since the first call, scaled by the skew knob.
-     * CLOCK_MONOTONIC never steps back, and the truncation keeps the order,
-     * so the tick is monotonic. The scale stays in 64 bits: the product of
-     * a millisecond count with a factor near one cannot overflow. */
+  /* Whole milliseconds since the first call, scaled by the skew knob.
+   * CLOCK_MONOTONIC never steps back, and the truncation keeps the order,
+   * so the tick is monotonic. The scale stays in 64 bits: the product of
+   * a millisecond count with a factor near one cannot overflow. */
   static uint64_t base_ms;
   static uint8_t base_set;
   static uint32_t last;

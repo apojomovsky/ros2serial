@@ -296,8 +296,8 @@ static inline int handshake(
   CHECK(battery_id != 0xFFu);
   send_frame(tap, spin, 0u, seq++, ready, sizeof ready);
   {
-        /* The ready spins may publish when the deadline is stale; the tests
-         * assert on what follows, so the handshake consumes everything. */
+    /* The ready spins may publish when the deadline is stale; the tests
+     * assert on what follows, so the handshake consumes everything. */
     std::vector<TestFrame> drained;
 
     CHECK(decode_frames(tap.tx(), offset, drained) == 0);

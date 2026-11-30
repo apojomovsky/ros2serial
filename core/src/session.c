@@ -124,9 +124,9 @@ static struct
   uint8_t tx_seq_ctrl;
   uint8_t tx_seq_hb;
 #if defined(R2S_WITH_PARAMS) || defined(R2S_WITH_SERVICES) || defined(R2S_WITH_ACTIONS)
-    /* The ack channel's frame seq, shared by every reliable channel: one
-     * counter serves the acks the parameters, the services and the actions
-     * send (REL-4). */
+  /* The ack channel's frame seq, shared by every reliable channel: one
+   * counter serves the acks the parameters, the services and the actions
+   * send (REL-4). */
   uint8_t tx_seq_ack;
 #endif
   uint8_t tx_seq_time;
@@ -137,11 +137,11 @@ static struct
   uint32_t last_nack_tick;
   uint8_t heard;
 #ifdef R2S_WITH_PARAMS
-    /* The reliable channel (REL-1 to REL-5): the frame seq of the parameter
-     * channel, the next expected SET rel_seq and the next STATUS one, and
-     * the outstanding STATUS with its timer and retries. A second applied
-     * SET waits in the pending slot while the first is outstanding; a
-     * conforming host never fills it. */
+  /* The reliable channel (REL-1 to REL-5): the frame seq of the parameter
+   * channel, the next expected SET rel_seq and the next STATUS one, and
+   * the outstanding STATUS with its timer and retries. A second applied
+   * SET waits in the pending slot while the first is outstanding; a
+   * conforming host never fills it. */
   uint8_t tx_seq_param;
   uint8_t rx_rel_expected;
   uint8_t tx_rel_next;
@@ -158,8 +158,8 @@ static struct
 
 static uint32_t ms_to_ticks(uint32_t ms)
 {
-    /* On 16-bit ints (AVR) ms * R2S_TICK_HZ would overflow, so the product is
-     * 32-bit: at most 2000 * 10^6, which fits. */
+  /* On 16-bit ints (AVR) ms * R2S_TICK_HZ would overflow, so the product is
+   * 32-bit: at most 2000 * 10^6, which fits. */
   return (ms * (uint32_t)R2S_TICK_HZ) / 1000u;
 }
 
@@ -184,19 +184,19 @@ static r2s_status_t bind(
   if (name_len > R2S_VARINT_MAX) {
     return R2S_ERR_BOUNDS;
   }
-    /* 17 fixed bytes, the length varint and the name: exact, so names of 128
-     * bytes or more, whose varint takes two bytes, fit exactly. The sums run
-     * in 32 bits, because on a 16-bit size_t a name near 64 KB would wrap a
-     * size_t sum back under the limit. */
+  /* 17 fixed bytes, the length varint and the name: exact, so names of 128
+   * bytes or more, whose varint takes two bytes, fit exactly. The sums run
+   * in 32 bits, because on a 16-bit size_t a name near 64 KB would wrap a
+   * size_t sum back under the limit. */
   if ((uint32_t)17u + (uint32_t)varint_len((uint16_t)name_len) + (uint32_t)name_len >
     (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD))
   {
     return R2S_ERR_BOUNDS;
   }
-    /* The bind is the single gate for the table: it validates names and
-     * sizes, and binds only a table it accepts, so a refusal below changes
-     * nothing announced. Flash and RAM tables bind through their own entry
-     * point, because their addresses overlap on AVR. */
+  /* The bind is the single gate for the table: it validates names and
+   * sizes, and binds only a table it accepts, so a refusal below changes
+   * nothing announced. Flash and RAM tables bind through their own entry
+   * point, because their addresses overlap on AVR. */
   if (table_in_flash != 0u) {
     rc = r2s_topics_configure(topics, topic_count);
   } else {
@@ -260,8 +260,8 @@ void r2s_session_advance_tx_seq(uint8_t index)
 
 uint16_t r2s_session_note_rx_seq(uint8_t index, uint8_t seq)
 {
-    /* Both differences wrap mod 256 in uint8_t, which is the count [FRM-15]
-     * names; the widening sum keeps every gap. */
+  /* Both differences wrap mod 256 in uint8_t, which is the count [FRM-15]
+   * names; the widening sum keeps every gap. */
   session.rx_lost[index] += (uint16_t)(uint8_t)(seq - session.rx_expected[index]);
   session.rx_expected[index] = (uint8_t)(seq + 1u);
   return session.rx_lost[index];
@@ -295,8 +295,8 @@ static void enter_announcing(uint32_t now)
   for (i = 0u; i < R2S_SESSION_MAX_TOPICS; i++) {
     session.status[i] = 0xFFu;
   }
-    /* The seq counters restart with the handshake ([SES-11]); the lost count
-     * stays, since it counts frames since boot ([FRM-15]). */
+  /* The seq counters restart with the handshake ([SES-11]); the lost count
+   * stays, since it counts frames since boot ([FRM-15]). */
   for (i = 0u; i < r2s_topic_count(); i++) {
     session.tx_seq[i] = 0u;
     session.rx_expected[i] = 0u;
@@ -334,9 +334,9 @@ static void enter_connected(uint32_t now)
 #ifdef R2S_WITH_LOG
   r2s_log_note_connected();
 #endif
-    /* The report sequence restarts with the handshake, and a new connection
-     * may report a not-connected failure again; failures the old connection
-     * counted flush now. */
+  /* The report sequence restarts with the handshake, and a new connection
+   * may report a not-connected failure again; failures the old connection
+   * counted flush now. */
   r2s_error_note_connected();
   session.last_hb_tick = now;
 }
@@ -373,7 +373,7 @@ static void put_varint(uint16_t value)
 
 static void put_string(const char *text)
 {
-    /* configure() bounds every name, so the cast cannot truncate. */
+  /* configure() bounds every name, so the cast cannot truncate. */
   uint16_t len = (uint16_t)strlen(text);
   const uint8_t *bytes = (const uint8_t *)text;
   uint16_t i;
@@ -422,7 +422,7 @@ static void send_topic(uint8_t index)
   uint16_t len;
   uint8_t i;
 
-    /* on_control refuses an index past the count, so the copy holds. */
+  /* on_control refuses an index past the count, so the copy holds. */
   (void)r2s_topic_copy(index, &topic);
   type_len = (uint16_t)strlen(topic.type_name);
   topic_len = (uint16_t)strlen(topic.topic_name);
@@ -514,8 +514,8 @@ static void send_status_now(const uint8_t *payload, uint32_t now)
   for (i = 0u; i < REL_STATUS_LEN; i++) {
     put_byte(payload[i]);
   }
-    /* The begin reserved the frame and the loop feeds exactly its length,
-     * while port errors never surface, so the end below cannot fail. */
+  /* The begin reserved the frame and the loop feeds exactly its length,
+   * while port errors never surface, so the end below cannot fail. */
   (void)r2s_tx_end();
   session.tx_seq_param++;
   session.rel_out_deadline = now;
@@ -575,6 +575,52 @@ static void queue_status(uint8_t index, uint8_t status, uint32_t now)
   }
 }
 
+#if defined(R2S_WITH_PARAMS) && DBL_MANT_DIG == FLT_MANT_DIG
+/* Widening the binary32 this build holds to the binary64 a parameter
+ * travels as ([PAR-3]), which is exact, into 8 little-endian bytes. A
+ * binary32 denormal normalizes, since the wider type holds it exactly.
+ * The widening is the codec's, assembled bytewise on any target. */
+static void widen_binary32(uint32_t bits, uint8_t out[8])
+{
+  uint32_t sign = bits >> 31u;
+  uint32_t exp = (bits >> 23u) & 0xFFu;
+  uint32_t mant = bits & 0x7FFFFFu;
+  uint32_t hi;
+  uint32_t lo;
+
+  if (exp == 0xFFu) {
+    hi = (sign << 31u) | ((uint32_t)0x7FFu << 20u) | (mant >> 3u);
+    lo = (mant & 7u) << 29u;
+  } else if (exp == 0u) {
+    if (mant == 0u) {
+      hi = sign << 31u;
+      lo = 0u;
+    } else {
+      uint32_t places = 0u;
+
+      while ((mant & 0x800000u) == 0u) {
+        mant <<= 1u;
+        places++;
+      }
+      mant &= 0x7FFFFFu;
+      hi = (sign << 31u) | (((uint32_t)897u - places) << 20u) | (mant >> 3u);
+      lo = (mant & 7u) << 29u;
+    }
+  } else {
+    hi = (sign << 31u) | ((exp + (uint32_t)896u) << 20u) | (mant >> 3u);
+    lo = (mant & 7u) << 29u;
+  }
+  out[0] = (uint8_t)(lo & 0xFFu);
+  out[1] = (uint8_t)((lo >> 8u) & 0xFFu);
+  out[2] = (uint8_t)((lo >> 16u) & 0xFFu);
+  out[3] = (uint8_t)((lo >> 24u) & 0xFFu);
+  out[4] = (uint8_t)(hi & 0xFFu);
+  out[5] = (uint8_t)((hi >> 8u) & 0xFFu);
+  out[6] = (uint8_t)((hi >> 16u) & 0xFFu);
+  out[7] = (uint8_t)((hi >> 24u) & 0xFFu);
+}
+#endif
+
 /* One plain DECLARE answering a PARAM_REQ (PAR-7, PAR-8), streamed byte by
  * byte so no buffer holds the frame. The default travels as the table
  * holds it: the scalar width, or the length varint and the bytes. */
@@ -585,8 +631,8 @@ static void send_declare(uint8_t index)
   size_t name_len;
   uint16_t i;
 
-    /* The caller answers a PARAM_REQ for an announced index, so the entry
-     * exists and its DECLARE does not fit in zero bytes. */
+  /* The caller answers a PARAM_REQ for an announced index, so the entry
+   * exists and its DECLARE does not fit in zero bytes. */
   len = r2s_params_declare_len(index);
   if (r2s_tx_begin(3u, session.tx_seq_param, len) != R2S_OK) {
     return;
@@ -603,7 +649,7 @@ static void send_declare(uint8_t index)
   if (param->type == R2S_PARAM_BOOL) {
     put_byte(param->initial.b);
   } else if (param->type == R2S_PARAM_I64) {
-        /* The bits move as integers, never as float arithmetic. */
+    /* The bits move as integers, never as float arithmetic. */
     uint64_t bits = 0u;
 
     memcpy(&bits, &param->initial.i, 8u);
@@ -611,12 +657,23 @@ static void send_declare(uint8_t index)
       put_byte((uint8_t)(bits >> (i * 8u)));
     }
   } else if (param->type == R2S_PARAM_F64) {
+#if DBL_MANT_DIG == FLT_MANT_DIG
+    uint32_t held = 0u;
+    uint8_t wide[8];
+
+    memcpy(&held, &param->initial.f, sizeof held);
+    widen_binary32(held, wide);
+    for (i = 0u; i < 8u; i++) {
+      put_byte(wide[i]);
+    }
+#else
     uint64_t bits = 0u;
 
-    memcpy(&bits, &param->initial.f, 8u);
+    memcpy(&bits, &param->initial.f, sizeof bits);
     for (i = 0u; i < 8u; i++) {
       put_byte((uint8_t)(bits >> (i * 8u)));
     }
+#endif
   } else {
     size_t text_len = strlen(param->initial.s);
 
@@ -625,8 +682,8 @@ static void send_declare(uint8_t index)
       put_byte((uint8_t)param->initial.s[i]);
     }
   }
-    /* The begin reserved the frame and the loop feeds exactly its length,
-     * while port errors never surface, so the end below cannot fail. */
+  /* The begin reserved the frame and the loop feeds exactly its length,
+   * while port errors never surface, so the end below cannot fail. */
   (void)r2s_tx_end();
   session.tx_seq_param++;
 }
@@ -648,8 +705,8 @@ static void send_plain_status(uint8_t index, uint8_t status)
   for (i = 0u; i < REL_STATUS_LEN; i++) {
     put_byte(payload[i]);
   }
-    /* The begin reserved the frame and the loop feeds exactly its length,
-     * while port errors never surface, so the end below cannot fail. */
+  /* The begin reserved the frame and the loop feeds exactly its length,
+   * while port errors never surface, so the end below cannot fail. */
   (void)r2s_tx_end();
   session.tx_seq_param++;
 }
@@ -660,9 +717,9 @@ static void on_params(const uint8_t *payload, uint16_t len, uint32_t now)
   uint8_t index;
   int code;
 
-    /* In ANNOUNCING a PARAM_REQ is answered the way SES-2 answers a
-     * TOPIC_REQ, and anything else is ignored like any other non-handshake
-     * frame. */
+  /* In ANNOUNCING a PARAM_REQ is answered the way SES-2 answers a
+   * TOPIC_REQ, and anything else is ignored like any other non-handshake
+   * frame. */
   if (session.state == ANNOUNCING) {
     if (len == 2u && payload[0] == R2S_PARAM_OP_REQ) {
       if (payload[1] < r2s_params_count()) {
@@ -675,10 +732,10 @@ static void on_params(const uint8_t *payload, uint16_t len, uint32_t now)
     }
     return;
   }
-    /* The ANNOUNCING branch above returned and those are the only states. A
-     * SET carries its opcode, rel_seq and index; anything else on the
-     * channel is refused. A value the encoding cannot carry is refused too
-     * (PAR-3); a decodable one earns its verdict (PAR-5). */
+  /* The ANNOUNCING branch above returned and those are the only states. A
+   * SET carries its opcode, rel_seq and index; anything else on the
+   * channel is refused. A value the encoding cannot carry is refused too
+   * (PAR-3); a decodable one earns its verdict (PAR-5). */
   if (len < 3u || payload[0] != R2S_PARAM_OP_SET) {
     refuse();
     return;
@@ -694,9 +751,9 @@ static void on_params(const uint8_t *payload, uint16_t len, uint32_t now)
       return;
     }
   }
-    /* Every reliable frame is acked, duplicates included, and the payload
-     * applied at most once: only the expected rel_seq applies and advances
-     * the counter (REL-3). */
+  /* Every reliable frame is acked, duplicates included, and the payload
+   * applied at most once: only the expected rel_seq applies and advances
+   * the counter (REL-3). */
   send_ack(3u, rel_seq);
   if (rel_seq != session.rx_rel_expected) {
     return;
@@ -713,25 +770,25 @@ static void on_params(const uint8_t *payload, uint16_t len, uint32_t now)
 #if defined(R2S_WITH_PARAMS) || defined(R2S_WITH_ACTIONS)
 static void on_ack(const uint8_t *payload, uint16_t len, uint32_t now)
 {
-    /* A stale ack in ANNOUNCING is answered like any other non-handshake
-     * frame. An ID 6 frame is never acked itself (REL-4). */
+  /* A stale ack in ANNOUNCING is answered like any other non-handshake
+   * frame. An ID 6 frame is never acked itself (REL-4). */
   if (session.state == ANNOUNCING) {
     answer_with_hello(now);
     return;
   }
-    /* The ANNOUNCING branch above returned and those are the only states. */
+  /* The ANNOUNCING branch above returned and those are the only states. */
   if (len != 2u) {
     return;
   }
 #ifdef R2S_WITH_PARAMS
-    /* Channel 3 names the reliable exchange the ack answers. */
+  /* Channel 3 names the reliable exchange the ack answers. */
   if (payload[0] == 3u && session.rel_out_active != 0u && payload[1] == session.rel_out_rel) {
     session.rel_out_active = 0u;
     promote_status(now);
   }
 #endif
 #ifdef R2S_WITH_ACTIONS
-    /* Channel 8 names the actions exchange the ack answers. */
+  /* Channel 8 names the actions exchange the ack answers. */
   if (payload[0] == 8u) {
     r2s_actions_on_ack(payload[1], now);
   }
@@ -783,15 +840,15 @@ static void on_service_ack(const uint8_t *payload, uint16_t len, uint32_t now)
  * channel while connected, acked every time and applied at most once. */
 static void on_services(const uint8_t *payload, uint16_t len, uint32_t now)
 {
-    /* In ANNOUNCING a QUERY is answered the way SES-2 answers a TOPIC_REQ,
-     * a STATUS verdict is stored, and anything else is answered like any
-     * other non-handshake frame. */
+  /* In ANNOUNCING a QUERY is answered the way SES-2 answers a TOPIC_REQ,
+   * a STATUS verdict is stored, and anything else is answered like any
+   * other non-handshake frame. */
   if (session.state == ANNOUNCING) {
     if (len == 2u && payload[0] == R2S_SVC_OP_QUERY) {
       r2s_services_answer_query(payload[1]);
     } else if (len == 4u && payload[0] == R2S_SVC_OP_STATUS) {
-            /* A reserved verdict is refused the way a bad TOPIC_STATUS is;
-             * anything else is stored. */
+      /* A reserved verdict is refused the way a bad TOPIC_STATUS is;
+       * anything else is stored. */
       if (payload[3] > R2S_SVC_STATUS_NAME_CONFLICT) {
         refuse();
       } else {
@@ -828,7 +885,7 @@ static void on_services(const uint8_t *payload, uint16_t len, uint32_t now)
         return;
       }
     case R2S_SVC_OP_RESPONSE:
-        /* A RESPONSE with a reserved status is refused before its ack. */
+      /* A RESPONSE with a reserved status is refused before its ack. */
       if (payload[3] > R2S_SVC_BUSY) {
         refuse();
         return;
@@ -999,8 +1056,8 @@ static void on_frame(const r2s_frame_t *frame)
   const uint8_t *payload = frame->data + 2u;
   uint16_t payload_len = (uint16_t)(frame->len - 4u);
 
-    /* Every frame the framer accepted proves the host is alive, whichever
-     * channel it arrived on and whether the session refuses it. */
+  /* Every frame the framer accepted proves the host is alive, whichever
+   * channel it arrived on and whether the session refuses it. */
   session.last_host_tick = frame->tick;
   if (topic == 0u) {
     on_control(frame->tick, payload, payload_len);
@@ -1012,13 +1069,13 @@ static void on_frame(const r2s_frame_t *frame)
     }
 #ifdef R2S_WITH_TIME
   } else if (topic == 1u) {
-        /* While connected a PING is answered and a CORRECTION anchors
-         * r2s_now(); in ANNOUNCING both are answered like any other
-         * non-handshake frame ([SES-3]). */
+    /* While connected a PING is answered and a CORRECTION anchors
+     * r2s_now(); in ANNOUNCING both are answered like any other
+     * non-handshake frame ([SES-3]). */
     if (session.state == CONNECTED) {
       on_time(frame->tick, payload, payload_len);
     } else {
-            /* ANNOUNCING is the only other state. */
+      /* ANNOUNCING is the only other state. */
       answer_with_hello(frame->tick);
     }
 #endif
@@ -1040,19 +1097,19 @@ static void on_frame(const r2s_frame_t *frame)
     on_services(payload, payload_len, frame->tick);
 #endif
   } else if (topic <= 6u) {
-        /* The channels later tickets own (log, error report), and the
-         * parameters, services and ack channels in a build without them:
-         * accepted, and answered in ANNOUNCING like any other
-         * non-handshake frame, otherwise ignored. */
+    /* The channels later tickets own (log, error report), and the
+     * parameters, services and ack channels in a build without them:
+     * accepted, and answered in ANNOUNCING like any other
+     * non-handshake frame, otherwise ignored. */
     if (session.state == ANNOUNCING) {
       answer_with_hello(frame->tick);
     }
 #ifdef R2S_WITH_ACTIONS
   } else if (topic == 8u) {
-        /* The walk answers in ANNOUNCING; any other non-handshake frame is
-         * answered like one ([SES-3]). In CONNECTED the actions layer owns
-         * the channel. Without the layer the channel stays unowned, so the
-         * reserved rule below applies instead. */
+    /* The walk answers in ANNOUNCING; any other non-handshake frame is
+     * answered like one ([SES-3]). In CONNECTED the actions layer owns
+     * the channel. Without the layer the channel stays unowned, so the
+     * reserved rule below applies instead. */
     if (session.state == ANNOUNCING &&
       (payload_len == 0u || (payload[0] != R2S_ACT_OP_QUERY && payload[0] != R2S_ACT_OP_STATUS)))
     {
@@ -1063,23 +1120,23 @@ static void on_frame(const r2s_frame_t *frame)
 #endif
   } else if (topic >= 16u) {
 #ifdef R2S_WITH_CODEC
-        /* A configured topic dispatches while connected; in ANNOUNCING the
-         * frame is answered like any other non-handshake frame ([SES-3]). */
+    /* A configured topic dispatches while connected; in ANNOUNCING the
+     * frame is answered like any other non-handshake frame ([SES-3]). */
     if (session.state == CONNECTED) {
       r2s_codec_dispatch(topic, frame->data[1], payload, payload_len);
     } else {
       answer_with_hello(frame->tick);
     }
 #else
-        /* A user topic has no consumer until the codec lands; it is accepted
-         * and ignored, and in ANNOUNCING answered so the host notices. */
+    /* A user topic has no consumer until the codec lands; it is accepted
+     * and ignored, and in ANNOUNCING answered so the host notices. */
     if (session.state == ANNOUNCING) {
       answer_with_hello(frame->tick);
     }
 #endif
   } else {
-        /* Reserved IDs are ignored without counting and without a reply, ahead
-         * of the ANNOUNCING rule (SYS-4 over SES-3). */
+    /* Reserved IDs are ignored without counting and without a reply, ahead
+     * of the ANNOUNCING rule (SYS-4 over SES-3). */
   }
   if (session.state == ANNOUNCING) {
     session.heard = 1u;
@@ -1097,10 +1154,10 @@ void r2s_init(void)
   session.tx_seq_time = 0u;
 #endif
   enter_announcing(now);
-    /* A chip whose loader logs on the data UART leaves bytes with no
-     * delimiter on the line, which would prefix this HELLO and make the host
-     * drop it for a bad CRC (FRM-14). The flush is the boot's alone: no
-     * later HELLO can find a partial frame it did not send. */
+  /* A chip whose loader logs on the data UART leaves bytes with no
+   * delimiter on the line, which would prefix this HELLO and make the host
+   * drop it for a bad CRC (FRM-14). The flush is the boot's alone: no
+   * later HELLO can find a partial frame it did not send. */
   (void)r2s_tx_flush_line();
   send_hello();
 }
@@ -1119,10 +1176,10 @@ void r2s_spin_some(void)
     r2s_framer_release();
     n++;
   }
-    /* Drops the framer refused outright never reach on_frame, so their
-     * reports are taken here: overflows name no topic, while a frame past
-     * the limit names the topic it decoded. The flush also releases a
-     * report whose rate limit expired with no new failure. */
+  /* Drops the framer refused outright never reach on_frame, so their
+   * reports are taken here: overflows name no topic, while a frame past
+   * the limit names the topic it decoded. The flush also releases a
+   * report whose rate limit expired with no new failure. */
   r2s_framer_take_error_reports(&overflow, &too_large, &too_large_topic);
   if (overflow != 0u) {
     r2s_error_note(R2S_ERROR_RX_OVERFLOW, 0xFFu, 0xFFu, overflow);
@@ -1138,22 +1195,22 @@ void r2s_spin_some(void)
     enter_announcing(now);
   }
 #ifdef R2S_WITH_PARAMS
-    /* The retransmit timer runs before the heartbeat, so a due STATUS goes
-     * out ahead of the periodic frame. */
+  /* The retransmit timer runs before the heartbeat, so a due STATUS goes
+   * out ahead of the periodic frame. */
   if (session.state == CONNECTED) {
     params_poll(now);
   }
 #endif
 #ifdef R2S_WITH_SERVICES
-    /* The services timer runs on the same rule, after the parameters one,
-     * so the two streams keep their own cadence. */
+  /* The services timer runs on the same rule, after the parameters one,
+   * so the two streams keep their own cadence. */
   if (session.state == CONNECTED) {
     r2s_services_poll(now);
   }
 #endif
 #ifdef R2S_WITH_ACTIONS
-    /* The actions retransmit joins the same slot: a due response goes out
-     * ahead of the periodic frame. */
+  /* The actions retransmit joins the same slot: a due response goes out
+   * ahead of the periodic frame. */
   if (session.state == CONNECTED) {
     r2s_actions_poll(now);
   }

@@ -81,7 +81,7 @@ void on_cmd_vel(const geometry_msgs::msg::Twist & msg)
 {
   s_cmd_vel_count++;
   fprintf(stderr, "r2s_posix: cmd_vel n=%lu\n", (unsigned long)s_cmd_vel_count);
-    /* Best effort echo, as in the runtime firmware. */
+  /* Best effort echo, as in the runtime firmware. */
   if (s_echo != NULL) {
     (void)s_echo->publish(msg);
   }
@@ -296,9 +296,9 @@ int main(int argc, char **argv)
     fprintf(stderr, "r2s_posix: cannot open '%s': %s\n", opts.port, strerror(errno));
     return 1;
   }
-    /* Function-local objects, so the command line is parsed before anything
-     * registers: a dropped topic is never constructed. The services carry
-     * their own records, so they live as long as the node spins. */
+  /* Function-local objects, so the command line is parsed before anything
+   * registers: a dropped topic is never constructed. The services carry
+   * their own records, so they live as long as the node spins. */
   static r2s::Node node(opts.node);
   r2s::Publisher<std_msgs::msg::Float32> *battery_pub = NULL;
   r2s::Publisher<std_msgs::msg::String> *log_pub = NULL;
@@ -324,9 +324,9 @@ int main(int argc, char **argv)
   }
   static r2s::Service<std_srvs::srv::Trigger> reset_srv(node, "reset", on_reset);
   static r2s::Client<std_srvs::srv::Trigger> trigger_cli(node, "trigger");
-    /* The first spin binds the table the objects registered: a name the
-     * announce cannot hold refuses here, before the ready line, instead of
-     * failing the handshake with no detail. */
+  /* The first spin binds the table the objects registered: a name the
+   * announce cannot hold refuses here, before the ready line, instead of
+   * failing the handshake with no detail. */
   node.spin_some();
   if (node.registration_error() != 0 || reset_srv.index() == 0xFFu ||
     trigger_cli.index() == 0xFFu)
@@ -334,7 +334,7 @@ int main(int argc, char **argv)
     fprintf(stderr, "r2s_posix: cannot configure node '%s'\n", opts.node);
     return 2;
   }
-    /* The parameter table the bridge walks after the topics. */
+  /* The parameter table the bridge walks after the topics. */
   if (r2s_posix_params_init() != 0) {
     fprintf(stderr, "r2s_posix: cannot configure parameters\n");
     return 2;
@@ -349,9 +349,9 @@ int main(int argc, char **argv)
     node.spin_some();
     now = now_ms();
     if (!node.connected()) {
-            /* Offline there are no samples, so the clock resyncs instead of
-             * queueing a burst for the reconnect. The call restarts, since
-             * the host forgets an outstanding request with the session. */
+      /* Offline there are no samples, so the clock resyncs instead of
+       * queueing a burst for the reconnect. The call restarts, since
+       * the host forgets an outstanding request with the session. */
       last_pub = now;
       last_time = now;
       trigger_called = 0u;
@@ -364,23 +364,23 @@ int main(int argc, char **argv)
       last_log = now;
     }
     if (opts.log_text != NULL && log_booted == 0u) {
-            /* A boot line that fails to publish is retried until it sends.
-             * It carries the assigned session token, so the host sees what
-             * the firmware stored. */
+      /* A boot line that fails to publish is retried until it sends.
+       * It carries the assigned session token, so the host sees what
+       * the firmware stored. */
       if (publish_log_text(log_pub, r2s_session_token())) {
         log_booted = 1u;
       }
     }
-        /* Applied SETs print here, so the suite reads the live values. */
+    /* Applied SETs print here, so the suite reads the live values. */
     r2s_posix_params_report();
     if (opts.trigger != 0u && trigger_called == 0u) {
-            /* The call blocks until its answer, a refusal or the call
-             * timeout, so the loop stalls while it waits: a firmware that
-             * publishes on a schedule leaves this off rather than paying
-             * that stall on every connection. A refused call retries on a
-             * spacing, since the bridge builds its client route at the
-             * handshake. The answer's marker goes out on log_text, which is
-             * how the service scenario observes the round trip. */
+      /* The call blocks until its answer, a refusal or the call
+       * timeout, so the loop stalls while it waits: a firmware that
+       * publishes on a schedule leaves this off rather than paying
+       * that stall on every connection. A refused call retries on a
+       * spacing, since the bridge builds its client route at the
+       * handshake. The answer's marker goes out on log_text, which is
+       * how the service scenario observes the round trip. */
       if (trigger_last_try == 0u || (now - trigger_last_try) >= TRIGGER_RETRY_MS) {
         std_srvs::srv::Trigger::Request req;
         std_srvs::srv::Trigger::Response res;
@@ -396,8 +396,8 @@ int main(int argc, char **argv)
       }
     }
     if (battery_pub != NULL) {
-            /* Every missed tick is still owed: one frame per missed interval
-             * keeps the count whole when the host steals the firmware tick. */
+      /* Every missed tick is still owed: one frame per missed interval
+       * keeps the count whole when the host steals the firmware tick. */
       while ((now - last_pub) >= interval) {
         std_msgs::msg::Float32 msg;
 
@@ -415,8 +415,8 @@ int main(int argc, char **argv)
       sleep_1ms();
     }
     if (time_pub != NULL && r2s_time_synced() != 0u) {
-            /* One stamp per interval, no catch-up: a stalled link skips
-             * samples the host would read as the past. */
+      /* One stamp per interval, no catch-up: a stalled link skips
+       * samples the host would read as the past. */
       if ((now - last_time) >= interval) {
         builtin_interfaces::msg::Time stamp;
         r2s_time_t anchored = r2s_now();

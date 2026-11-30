@@ -44,7 +44,7 @@ Tiers are defined by resources, not ISA bitness: a 32-bit core is not automatica
 | --- | --- | --- | --- |
 | S | PIC16F1938 class (PIC14E, Phase 5); PIC16F877A as a Float32-only stretch goal | 368 B to 1 KB | Publish and subscribe, compact handshake, optional log |
 | M | Arduino Uno (ATmega328P) + Mega (ATmega2560), the validation platforms; CH32V00x (Phase 3); PIC18F2455/4550 (Phase 5) | 2 KB on Uno and PIC18F4550, 8 KB on Mega | Everything in P0 and P1 |
-| L | STM32 (one small + one mid, Phase 3), RP2040, ESP32 (build-only via the Arduino layout) | 32 KB or more | Everything; full-width `float64` by default |
+| L | STM32 (one small + one mid, Phase 3), RP2040, ESP32, S3 and C3 built in CI via the Arduino layout | 32 KB or more | Everything; full-width `float64` by default |
 
 Features are selected at compile time (`R2S_WITH_TIME`, `R2S_WITH_LOG`, `R2S_WITH_PARAMS`, `R2S_WITH_SERVICES`, `R2S_WITH_ACTIONS`, `R2S_WITH_CODEC`, `R2S_WITH_RX_RING`), so a tier S build carries only publish and subscribe.
 
@@ -339,11 +339,11 @@ The boot HELLO goes out behind one `0x00` (`r2s_tx_flush_line()`), because a chi
 
 The drift term matters: the Uno's ATmega328P runs from a ceramic resonator that can be off by thousands of ppm, which is several milliseconds per second.
 
-The tick comes from the port: `millis()` on Arduino (a 32-bit millisecond counter that wraps at 2^32), a 1 ms tick from epic-hal on PIC, a hardware timer elsewhere. The tick rate is announced in the handshake. The bridge also sets the serial port to low latency where the OS supports it. Target accuracy: about 1 ms, bounded by the tick resolution. Phase 2 measured the real figure in #348 (scenario 8); #655 restated it with the statistic named.
+The tick comes from the port: `millis()` on Arduino (a 32-bit millisecond counter that wraps at 2^32), a 1 ms tick from epic-hal on PIC, a hardware timer elsewhere. The tick rate is announced in the handshake. The bridge also sets the serial port to low latency where the OS supports it. Target accuracy: about 1 ms, bounded by the tick resolution. The receive path wakes on the port's readiness instead of sampling it on a timer, so a stamp is read when the byte arrives and no timer period sets the accuracy floor; the bridge's own idle cost is measured by `make bench-bridge`. The transmit path wakes on ROS arrivals the same way, so a publish waits for no timer pass before the wire carries it; host-to-MCU latency is measured by `make bench-latency`. Timed work runs on a one-shot timer armed for the next real deadline, capped at one second, so an idle link sleeps instead of sampling on a period. Phase 2 measured the real figure in #348 (scenario 8); #655 restated it with the statistic named.
 
 **What the measured figure means.** Scenario 8 judges the median error of the ten least delayed of about a hundred stamps in a ten second window, so the number describes the clock and not the probe that reads it. Host reads of a stamp are one-sided: a probe the scheduler starves reads the clock after the stamp arrived and reports it late, never early. An error computed against a minimum round trip is biased the same way, so the median over every stamp moved between 0.5 and 1.8 ms across twelve loaded runs on one host while the same link's clock error stayed in the hundreds of microseconds. Ranking by lag, rather than by error magnitude, is what keeps the judge honest: an error common to every stamp leaves the lag order alone, so a real clock error cannot hide by making some samples look lucky. On a quiet runner the ten least delayed stamps land within 359 µs across five runs. Adding a synthetic 2 ms error to every stamp of those same windows put all five over the 1 ms bound, so the judge still fails when the clock is genuinely wrong.
 
-**Why the poll period bounds the accuracy.** The bridge reads its link on a wall timer, so a PONG that comes back in microseconds still waits for the next pass before the host timestamps it. That wait is one-sided, and the estimator's midpoint halves the round trip, so half of it reached every correction: at a one millisecond period the offset was a constant half millisecond or worse, which is the same width as the target. The period is set far under the target for that reason, and the PING's own send time is taken when the port accepts it rather than when the frame was queued, since the queue carried the same one-sided wait.
+**Why the timer no longer bounds the accuracy.** The bridge used to read its link on a wall timer, so a PONG that came back in microseconds still waited for the next pass before the host timestamped it. That wait was one-sided, and the estimator's midpoint halves the round trip, so half of it reached every correction. The receive path now wakes on the port's readiness instead, so no timer pass stands between the byte and its stamp. The PING's own send time is still taken when the port accepts it rather than when the frame was queued, since the queue carries the same one-sided wait.
 
 ## User API
 
@@ -682,7 +682,7 @@ Each phase ends in a decision gate and a publishable artifact.
 - *Gate:* P0 complete and tier M budgets met. *Artifact:* benchmark write-up, the spec, and a rosserial migration post.
 
 **Phase 3: 32-bit ports and P1**
-- 32-bit ports: CH32V00x (tier M proof on a modern toolchain) + one small STM32 for tier M/L; RP2040 for tier L; ESP32 build-only via the Arduino layout (no WiFi transport in v1).
+- 32-bit ports: CH32V00x (tier M proof on a modern toolchain) + one small STM32 for tier M/L; RP2040 for tier L; ESP32, S3 and C3 built in CI via the Arduino layout (no WiFi transport in v1).
 - Parameters, services, actions, the reliable channel, PlatformIO packaging, rosidl plugin wrapper.
 - *Demo:* the same sketch on Uno, Mega and a 32-bit board, all publishing into the same ROS 2 graph.
 - *Gate:* release candidate.
@@ -1188,13 +1188,14 @@ The generator computes the REP-2011 RIHS01 hash for each type in `gen/r2s_gen/ty
 | `rate_limit.overrides` | string array | empty | Per-topic limits as `"<topic>=<hz>"`, naming the announced topic, for example `"cmd_vel=20"` |
 | `tx_budget_pct` | int | 50 | Cap on host-to-MCU bandwidth, as a percentage of the link |
 | `qos_depth` | int | 10 | Depth for publishers and subscriptions created for the MCU |
+| `qos.overrides` | string array | empty | Per-topic host endpoint QoS as `"<topic>=reliable"` or `"<topic>=best_effort"`, optionally followed by `,transient_local`, naming the announced topic ([SES-31]); a malformed entry throws at construction |
 
 The package ships these defaults as `config/r2s_bridge.params.yaml`, started
 by `launch/r2s_bridge.launch.py` with `port`, `params_file`, `namespace` and `remappings` arguments.
 
 ### Published by the bridge
 
-- `/diagnostics` (a `diagnostic_msgs/DiagnosticArray` the bridge publishes at 1 Hz from its poll timer): link state, session token and resets detected, coalesced control frames, protocol version, MCU counters from heartbeats, running MCU error report sums per code (`mcu error code 1` through `mcu error code 6`) and the per-topic breakdown (`topic <id> <name> mcu errors`), per-topic direction, verdict, sequence gaps, drops and publish failures, each keyed `topic <id> <name> <key>` with `key` one of `direction`, `status`, `route`, `seq gaps`, `dropped`, `publish failures` or `mcu errors`, time sync offset in nanoseconds, drift in ppm and round trip in nanoseconds.
+- `/diagnostics` (a `diagnostic_msgs/DiagnosticArray` the bridge publishes at 1 Hz from its one-shot timer): link state, session token and resets detected, coalesced control frames, protocol version, MCU counters from heartbeats, running MCU error report sums per code (`mcu error code 1` through `mcu error code 6`) and the per-topic breakdown (`topic <id> <name> mcu errors`), per-topic direction, verdict, sequence gaps, drops and publish failures, each keyed `topic <id> <name> <key>` with `key` one of `direction`, `status`, `route`, `reliability`, `durability`, `seq gaps`, `dropped`, `publish failures` or `mcu errors`, time sync offset in nanoseconds, drift in ppm and round trip in nanoseconds.
 - The MCU's topics, under the names it announced, after remapping and namespacing.
 - MCU log messages and error reports through the bridge's logger (`<node_name>.mcu`), so they reach `/rosout`; a report names its code, topic, count since the previous report, and the field path for a bound violation.
 
@@ -1387,7 +1388,7 @@ Tickets T1 to T8 are specified in `docs/01-testing.md`, section 11, with their d
 | --- | --- | --- | --- |
 | X1 | CH32V00x port (tier M proof) | V1, R11 | Builds; budgets recorded; e2e on hardware manually |
 | X2 | One small STM32 port (tier M/L) and RP2040 (tier L) | V1 | Builds; budgets recorded; e2e on hardware manually |
-| X3 | ESP32 build-only via the Arduino layout | G10 | In the build matrix |
+| X3 | ESP32, S3 and C3 built in CI via the Arduino layout | G10 | In the build matrix |
 | X4 | Reliable channel | S5 | Unit and fault-injection tests |
 | X5 | Parameters | X4 | `ros2 param set` reaches the MCU in e2e |
 | X6 | Services | X4, R4 | Server and client e2e |

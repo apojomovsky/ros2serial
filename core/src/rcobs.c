@@ -20,8 +20,8 @@ uint8_t r2s_rcobs_encode_byte(r2s_rcobs_encoder_t *enc, uint8_t byte, uint8_t *o
   out[0] = byte;
   enc->run = (uint8_t)(enc->run + 1u);
   if (enc->run == 0xFFu) {
-        /* A group of 254 bytes ends with its own code byte, and the next
-         * group starts empty. */
+    /* A group of 254 bytes ends with its own code byte, and the next
+     * group starts empty. */
     out[1] = 0xFFu;
     enc->run = 1u;
     return 2u;
@@ -47,13 +47,13 @@ int8_t r2s_rcobs_decode(uint8_t *buf, uint16_t len, uint8_t **decoded, uint16_t 
     *decoded_len = 0u;
     return R2S_RCOBS_OK;
   }
-    /* COB-6 comes before any code is read: an encoding that ends in 0xFF has
-     * a second reading of the same bytes. */
+  /* COB-6 comes before any code is read: an encoding that ends in 0xFF has
+   * a second reading of the same bytes. */
   if (buf[len - 1u] == 0xFFu) {
     return R2S_RCOBS_ERR_TRAILING;
   }
-    /* COB-5 refuses an encoding that holds a 0x00 byte anywhere, since the
-     * encoding never holds one. */
+  /* COB-5 refuses an encoding that holds a 0x00 byte anywhere, since the
+   * encoding never holds one. */
   for (uint16_t i = 0; i < len; i++) {
     if (buf[i] == 0x00u) {
       return R2S_RCOBS_ERR_CODE;
@@ -67,8 +67,8 @@ int8_t r2s_rcobs_decode(uint8_t *buf, uint16_t len, uint8_t **decoded, uint16_t 
       return R2S_RCOBS_ERR_CODE;
     }
     if (seen != 0u && code != 0xFFu) {
-            /* A group that is not the one nearest the end is followed by the
-             * 0x00 it stands for. */
+      /* A group that is not the one nearest the end is followed by the
+       * 0x00 it stands for. */
       buf[--write] = 0x00u;
     }
     for (uint8_t k = 1u; k < code; k++) {

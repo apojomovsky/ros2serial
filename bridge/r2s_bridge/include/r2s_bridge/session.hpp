@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -182,6 +183,13 @@ struct SessionConfig
    */
   bool time_sync_enabled = true;
   int time_sync_period_ms = 5000;  ///< Delay between PINGs, 1 to 5000 ms.
+  /// The port's descriptor, or -1 when the link has none.
+  /**
+   * Called on every open and close so the receiver can wait on readiness
+   * instead of sampling. -1 means the link cannot say when it has bytes,
+   * which leaves the timer as its only reader.
+   */
+  std::function<void(int)> on_port = [](int) {};
 };
 
 /// Opens the port.
@@ -616,6 +624,29 @@ public:
    */
   std::size_t pending_bytes() const;
 
+  /// Whether unsent bytes fill the MCU cap.
+  /**
+   * True when EAGAIN-blocked bytes reach the MCU's receive capacity, so
+   * send_user would refuse: the router holds its pacer until the link
+   * drains instead of arming a timer for bytes no timer can move.
+   *
+   * \return True when blocked.
+   */
+  bool send_blocked() const;
+
+  /// The next time timed work is due.
+  /**
+   * The earliest deadline run_timers() watches: the reconnect, the boot
+   * wait, the HELLO_REQ repeat, the walk timeouts, the heartbeat, the link
+   * timeout, the reliable retries, the next PING and the correction floor.
+   * A blocked link sets no retry, since EAGAIN-blocked bytes ride the next
+   * receive, transmit or ceiling pass instead of a timer. Absolute, in the
+   * steady clock's domain.
+   *
+   * \return The earliest due time.
+   */
+  std::optional<std::chrono::nanoseconds> next_deadline() const;
+
   /// Control frames a newer frame of the same slot replaced.
   /**
    * While the link could not take bytes, for the H8 diagnostics
@@ -737,6 +768,17 @@ public:
    * Nothing else moves time or touches the port.
    */
   void poll();
+
+  /// Drains what arrived and runs no timer.
+  /**
+   * The readiness wakeup's entry: bytes cost their frames and nothing else,
+   * so a byte on a quiet line never pays for a timer pass. A hung-up link is
+   * closed here the same way poll() closes it.
+   *
+   * \return True when the link produced bytes, a frame landed, or the link
+   * closed; false when the port had nothing and the caller may sleep again.
+   */
+  bool receive();
 
 private:
   struct Impl;

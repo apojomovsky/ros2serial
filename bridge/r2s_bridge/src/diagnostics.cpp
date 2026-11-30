@@ -26,8 +26,8 @@ void add_topic(
   diagnostic_msgs::msg::DiagnosticStatus & status,
   const Router::TopicDiagnostics & topic)
 {
-    // The id disambiguates two announced topics sharing one name: the
-    // snapshot lists refused topics too, so names alone collide.
+  // The id disambiguates two announced topics sharing one name: the
+  // snapshot lists refused topics too, so names alone collide.
   const std::string head = "topic " + std::to_string(topic.topic_id) + " " + topic.topic_name;
   add_value(status, head + " direction",
         topic.device_to_host ? "device to host" : "host to device");
@@ -40,22 +40,24 @@ void add_topic(
     verdict = "name conflict";
   }
   add_value(status, head + " status", verdict);
-    // A route missing despite an ok verdict is a degraded bridge, never a
-    // silent one: the key names the reason, and the snapshot below warns
-    // until a repair poll heals it back to ok. The router records every
-    // failed creation, so a missing route always carries its reason.
+  // A route missing despite an ok verdict is a degraded bridge, never a
+  // silent one: the key names the reason, and the snapshot below warns
+  // until a repair poll heals it back to ok. The router records every
+  // failed creation, so a missing route always carries its reason.
   if (topic.route_missing) {
     add_value(status, head + " route", "missing: " + topic.route_error);
   } else {
     add_value(status, head + " route", "ok");
   }
+  add_value(status, head + " reliability", topic.reliability);
+  add_value(status, head + " durability", topic.durability);
   add_value(status, head + " seq gaps", std::to_string(topic.seq_gaps));
   add_value(status, head + " dropped", std::to_string(topic.dropped));
-    // GCOVR_EXCL_BR_START: a unit test cannot throw out of this call
+  // GCOVR_EXCL_BR_START: a unit test cannot throw out of this call
   add_value(status, head + " publish failures", std::to_string(topic.publish_failures));
-    // GCOVR_EXCL_BR_STOP
-    // The id heads this key under #271's approved scheme, so two announced
-    // topics sharing one name still render distinct keys.
+  // GCOVR_EXCL_BR_STOP
+  // The id heads this key under #271's approved scheme, so two announced
+  // topics sharing one name still render distinct keys.
   const std::string id_head = "topic " + std::to_string(topic.topic_id) + " " + topic.topic_name;
   std::string errors;
   for (std::uint8_t code = 1u; code <= 6u; ++code) {
@@ -77,9 +79,9 @@ diagnostic_msgs::msg::DiagnosticArray diagnostics_message(
   diagnostic_msgs::msg::DiagnosticStatus status;
   status.name = node_name + ": " + kDiagnosticsTaskName;
   status.hardware_id = hardware_id;
-    // A silent link is an error; a link mid-handshake is transient. A
-    // connected link missing a route is degraded: it warns instead of
-    // reporting ok while a topic it announced has no endpoint.
+  // A silent link is an error; a link mid-handshake is transient. A
+  // connected link missing a route is degraded: it warns instead of
+  // reporting ok while a topic it announced has no endpoint.
   if (!snapshot.handshake_refused.empty()) {
     status.level = diagnostic_msgs::msg::DiagnosticStatus::ERROR;
   } else if (snapshot.link_state == "connected") {
@@ -117,8 +119,8 @@ diagnostic_msgs::msg::DiagnosticArray diagnostics_message(
   for (const Router::TopicDiagnostics & topic : snapshot.topics) {
     add_topic(status, topic);
   }
-    // Until the first CORRECTION the keys stay put with no value, so a
-    // consumer can rely on their names.
+  // Until the first CORRECTION the keys stay put with no value, so a
+  // consumer can rely on their names.
   add_value(status, "time sync offset",
               snapshot.time_sync_available ? std::to_string(snapshot.time_offset_ns) :
       "not available");

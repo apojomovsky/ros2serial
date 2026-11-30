@@ -95,7 +95,7 @@ extern "C" uint32_t r2s_port_tick_link(uint8_t link)
 
 extern "C" uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
 {
-    // The singleton's link: single-link callers keep working without change.
+  // The singleton's link: single-link callers keep working without change.
   return r2s_port_read_link(0u, buf, max);
 }
 

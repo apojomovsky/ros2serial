@@ -145,11 +145,11 @@ TermiosTransport::TermiosTransport(const TermiosOptions & options, const Termios
   attributes.c_cflag &= ~static_cast<tcflag_t>(CRTSCTS);
 #endif
   attributes.c_cflag &= ~static_cast<tcflag_t>(CSTOPB);
-    // cfmakeraw clears IXON only, so a port arriving with IXOFF set would keep
-    // emitting XOFF toward the MCU.
+  // cfmakeraw clears IXON only, so a port arriving with IXOFF set would keep
+  // emitting XOFF toward the MCU.
   attributes.c_iflag &= ~static_cast<tcflag_t>(IXON | IXOFF | IXANY);
-    // VMIN 1 with O_NONBLOCK reports EAGAIN on an empty queue; VMIN 0 returns
-    // zero bytes instead, which is indistinguishable from a hangup.
+  // VMIN 1 with O_NONBLOCK reports EAGAIN on an empty queue; VMIN 0 returns
+  // zero bytes instead, which is indistinguishable from a hangup.
   attributes.c_cc[VMIN] = 1;
   attributes.c_cc[VTIME] = 0;
   if (options.hupcl) {
@@ -201,7 +201,7 @@ IoResult TermiosTransport::read(std::uint8_t *buffer, std::size_t capacity)
     if (errno == EAGAIN || errno == EWOULDBLOCK) {
       return {0, IoStatus::kWouldBlock};
     }
-        // A hung-up tty reports EIO rather than EOF on Linux.
+    // A hung-up tty reports EIO rather than EOF on Linux.
     if (errno == EIO) {
       closed_ = true;
       return {0, IoStatus::kClosed};
@@ -247,6 +247,11 @@ void TermiosTransport::close()
     ::close(fd_);
     fd_ = -1;
   }
+}
+
+int TermiosTransport::native_handle() const
+{
+  return closed_ ? -1 : fd_;
 }
 
 }  // namespace r2s_bridge

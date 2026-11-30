@@ -52,11 +52,19 @@ struct NodeServiceInterfaces
   rclcpp::node_interfaces::NodeServicesInterface::SharedPtr services;
 };
 
+/// One topic's host endpoint QoS override ([SES-31]).
+struct QosOverride
+{
+  bool reliable = false;  ///< True for reliable, false for best effort.
+  bool transient_local = false;  ///< True for transient local durability.
+};
+
 /// The bridge parameters behind the pacing (docs/00-design.md, E4).
 struct RouterParams
 {
   double rate_default_hz = 0.0;  ///< The default send rate, 0 for none.
   std::map<std::string, double> rate_limits;  ///< Per-topic send rates.
+  std::map<std::string, QosOverride> qos_overrides;  ///< Per-topic QoS.
   int tx_budget_pct = 50;  ///< The link share for host-to-MCU traffic.
   std::size_t qos_depth = 10;  ///< The endpoint queue depth.
   int baud = 115200;  ///< Bits per second.
@@ -74,6 +82,15 @@ struct RouterParams
 std::map<std::string, double> parse_rate_overrides(
   const std::vector<std::string> & entries,
   const LogSink & sink);
+
+/// Parses "<topic>=reliable|best_effort[,transient_local]" entries ([SES-31]).
+/**
+ * \param[in] entries the qos.overrides lines to parse.
+ * \return The parsed per-topic QoS overrides.
+ * \throws std::invalid_argument naming a malformed entry or unknown option.
+ */
+std::map<std::string, QosOverride> parse_qos_overrides(
+  const std::vector<std::string> & entries);
 
 /// Routes one link.
 /**
@@ -120,6 +137,52 @@ public:
   /// Advances the session and flushes due host-to-MCU frames.
   void poll();
 
+  /// Handles what arrived on the link and runs no timer.
+  /**
+   * The readiness wakeup's entry: the receive half alone, so a byte on a
+   * quiet line costs its frames and nothing of the pacer, the repairs or
+   * the diagnostics. It shares the lock discipline of poll(), and both run
+   * on the executor's thread, never together.
+   *
+   * \return Whether the link produced work; false means the executor may
+   * sleep until the next readiness or timer.
+   */
+  bool receive();
+
+  /// Serves what arrived from ROS and runs no link timers.
+  /**
+   * The ROS-side wakeup's entry: the takes, the pumps and the pacer drain,
+   * so a message, call or goal on an idle link leaves on the kick instead
+   * of the next timer pass. The timer still runs it as a backstop. It
+   * shares the lock discipline of poll(), and both run on the executor's
+   * thread, never together.
+   */
+  void transmit();
+
+  /// Kicks the transmit path when ROS-side work arrives.
+  /**
+   * Set once by the node, before any route exists: the subscription and
+   * service callbacks and the action waker call it after queueing work.
+   * Empty by default, which keeps the timer the only driver.
+   *
+   * \param[in] kick what runs the transmit half on the executor's thread.
+   */
+  void set_kick(std::function<void()> kick);
+
+  /// The next time timed work is due.
+  /**
+   * The earliest of the session's deadline, the pacer's next permit, the
+   * service and action call timeouts, and the route, service and action
+   * repairs. A call awaiting its ROS answer re-polls on a short quantum,
+   * since no event announces the answer. EAGAIN-blocked bytes set none:
+   * they ride the next receive, transmit or ceiling pass. Absolute, in the
+   * steady clock's domain.
+   *
+   * \return The earliest due time, or empty when nothing is due.
+   */
+  std::optional<std::chrono::nanoseconds> next_deadline() const;
+
+
   /// One announced topic's H8 values.
   /**
    * The announced name and direction, the host's TOPIC_STATUS verdict for
@@ -158,6 +221,8 @@ public:
     bool route_missing = false;
     /// Why the route is missing, meaningful only when route_missing holds.
     std::string route_error;
+    std::string reliability;  ///< The effective reliability [SES-31].
+    std::string durability;  ///< The effective durability [SES-31].
   };
 
   /// The H8 snapshot.

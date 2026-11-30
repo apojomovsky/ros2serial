@@ -118,3 +118,9 @@ def test_vendored_code_keeps_its_own_style():
     long_block = [f'/* line {i} */' for i in range(12)] + ['/* @brief upstream doc */']
     assert prose_check.verify(diff('core/tests/vendor/unity/unity.h', long_block)) == []
     assert blocks(diff('core/tests/vendor/unity/README.md', [f'x {EM} y'])) == []
+
+
+def test_package_config_copies_keep_the_vendored_style():
+    long_block = [f'# line {i}' for i in range(25)]
+    assert prose_check.verify(diff('tools/vendor/ament_code_style.cfg', long_block)) == []
+    assert prose_check.verify(diff('bridge/r2s_bridge/ament_code_style.cfg', long_block)) == []

@@ -16,8 +16,8 @@
 void r2s_vec_check_messages(const r2s_vec_messages_t *v)
 {
   char label[256];
-    /* Sized by the largest handwritten struct, so every vector image fits;
-     * the assert below turns a future larger type into a clean failure. */
+  /* Sized by the largest handwritten struct, so every vector image fits;
+   * the assert below turns a future larger type into a clean failure. */
   uint8_t storage[sizeof(tf2_msgs__msg__TFMessage)];
   uint8_t out[R2S_MAX_FRAME];
   r2s_codec_out_t sink = {out, (uint16_t)sizeof out, 0u, 0u};

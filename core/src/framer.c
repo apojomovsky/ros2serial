@@ -116,14 +116,14 @@ uint8_t r2s_framer_poll_inst(r2s_framer_t *framer, r2s_frame_t *frame)
       framer->overflow = 0u;
       framer->len = 0u;
       framer->counters.rx_overflows++;
-            /* The bytes never decode, so no topic is named ([ERR-4]). */
+      /* The bytes never decode, so no topic is named ([ERR-4]). */
       framer->rep_overflow++;
       drop(framer);
       continue;
     }
     if (framer->len == 0u) {
-            /* Two consecutive delimiters delimit an empty frame, ignored
-             * without being counted (FRM-14). */
+      /* Two consecutive delimiters delimit an empty frame, ignored
+       * without being counted (FRM-14). */
       continue;
     }
     status = r2s_rcobs_decode(framer->rx, framer->len, &decoded, &decoded_len);
@@ -133,8 +133,8 @@ uint8_t r2s_framer_poll_inst(r2s_framer_t *framer, r2s_frame_t *frame)
       continue;
     }
     if (decoded_len < FRAME_MIN || decoded_len > R2S_MAX_FRAME) {
-            /* Short frames carry no topic byte; a long one decoded its
-             * topic, so it names the frame its report carries. */
+      /* Short frames carry no topic byte; a long one decoded its
+       * topic, so it names the frame its report carries. */
       if (decoded_len > R2S_MAX_FRAME) {
         framer->rep_toolarge++;
         framer->rep_topic = decoded[0];

@@ -60,7 +60,7 @@ static void assert_tx(
   snprintf(label, sizeof label, "tx frame %u", index);
   encoded = fake_port_tx_frame(index, &encoded_len);
   TEST_ASSERT_NOT_NULL_MESSAGE(encoded, label);
-    /* The captured frame stops at its delimiter, which the built wire keeps. */
+  /* The captured frame stops at its delimiter, which the built wire keeps. */
   R2S_ASSERT_BYTES(expected, (uint16_t)(expected_len - 1u), encoded, encoded_len, label);
 }
 
@@ -149,7 +149,7 @@ void test_services_configure_refuses_a_table_it_cannot_announce(void)
   huge_type[sizeof huge_type - 1u] = '\0';
   huge_type_table[0].type_name = huge_type;
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_services_configure(huge_type_table, 1));
-    /* The RAM twin runs the same gate. */
+  /* The RAM twin runs the same gate. */
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_services_configure_ram(NULL, 1));
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_services_configure_ram(bad_role, 1));
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_services_configure(NULL, 0));
@@ -164,15 +164,15 @@ void test_services_configure_refuses_a_table_it_cannot_announce(void)
 void test_services_ram_table_binds_and_answers_the_walk(void)
 {
   const uint8_t req[] = {0x01u, 0x00u};
-    /* The DECLARE of entry 0, as the flash-bound table announces it. */
+  /* The DECLARE of entry 0, as the flash-bound table announces it. */
   const uint8_t declare[] = {0x02u, 0x00u, 0x00u, 0x01u, 0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u,
     0x08u, 0x14u, 's', 't', 'd', '_', 's', 'r', 'v', 's',
     '/', 's', 'r', 'v', '/', 'T', 'r', 'i', 'g', 'g',
     'e', 'r', 0x05u, 'r', 'e', 's', 'e', 't'};
 
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_session_configure("node", one_topic, 1));
-    /* The runtime path fills its table at run time, so it binds through the
-     * RAM twin: plain reads, no flash reader. */
+  /* The runtime path fills its table at run time, so it binds through the
+   * RAM twin: plain reads, no flash reader. */
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_services_configure_ram(table, 2));
   TEST_ASSERT_EQUAL_UINT8(2, r2s_services_count());
   TEST_ASSERT_EQUAL_UINT8(R2S_SVC_SERVER, r2s_services_role(0));
@@ -196,7 +196,7 @@ void test_services_copy_reads_one_entry_and_bounds_the_index(void)
   TEST_ASSERT_EQUAL_STRING("trigger", out.service_name);
   TEST_ASSERT_EQUAL_UINT8(R2S_SVC_CLIENT, out.role);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(table[1].type_hash, out.type_hash, 8u);
-    /* Past the count and a NULL out change nothing and copy nothing. */
+  /* Past the count and a NULL out change nothing and copy nothing. */
   memset(&out, 0, sizeof out);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_services_copy(2u, &out));
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_services_copy(0u, NULL));
@@ -207,8 +207,8 @@ void test_services_copy_reads_one_entry_and_bounds_the_index(void)
 void test_services_query_answers_declare_in_announcing(void)
 {
   const uint8_t req[] = {0x01u, 0x00u};
-    /* DECLARE index 0, server role, the hash, "std_srvs/srv/Trigger" and
-     * "reset". */
+  /* DECLARE index 0, server role, the hash, "std_srvs/srv/Trigger" and
+   * "reset". */
   const uint8_t declare[] = {0x02u, 0x00u, 0x00u, 0x01u, 0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u,
     0x08u, 0x14u, 's', 't', 'd', '_', 's', 'r', 'v', 's',
     '/', 's', 'r', 'v', '/', 'T', 'r', 'i', 'g', 'g',
@@ -225,7 +225,7 @@ void test_services_query_answers_declare_in_announcing(void)
 void test_services_query_past_the_table_answers_status_1_plain(void)
 {
   const uint8_t req[] = {0x01u, 0x02u};
-    /* A plain reply under the request retry carries rel_seq 0. */
+  /* A plain reply under the request retry carries rel_seq 0. */
   const uint8_t status[] = {0x03u, 0x00u, 0x02u, 0x01u};
 
   configure();
@@ -237,7 +237,7 @@ void test_services_query_past_the_table_answers_status_1_plain(void)
 /* covers: SVR-9 */
 void test_services_request_in_announcing_answers_hello_and_ignores(void)
 {
-    /* REQUEST rel 0, req 7, index 0, empty Trigger request. */
+  /* REQUEST rel 0, req 7, index 0, empty Trigger request. */
   const uint8_t request[] = {0x04u, 0x00u, 0x07u, 0x00u};
   uint8_t index = 0xFFu;
   uint8_t req_id = 0xFFu;
@@ -246,8 +246,8 @@ void test_services_request_in_announcing_answers_hello_and_ignores(void)
 
   configure();
   feed_host(7, 0, request, sizeof request);
-    /* The HELLO nack is the only answer, and nothing waits for the
-     * application. */
+  /* The HELLO nack is the only answer, and nothing waits for the
+   * application. */
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   TEST_ASSERT_EQUAL_UINT8(R2S_SVC_EMPTY,
                             r2s_service_take_request(&index, &req_id, payload, sizeof payload,
@@ -258,12 +258,12 @@ void test_services_request_in_announcing_answers_hello_and_ignores(void)
 /* covers: SVR-4, SVR-5, REL-1, REL-3 */
 void test_services_server_request_applies_once_and_answers(void)
 {
-    /* REQUEST rel 0, req 7, index 0, empty Trigger request. */
+  /* REQUEST rel 0, req 7, index 0, empty Trigger request. */
   const uint8_t request[] = {0x04u, 0x00u, 0x07u, 0x00u};
   const uint8_t ack[] = {0x07u, 0x00u};
-    /* The duplicate carries another value but the same rel seq. */
+  /* The duplicate carries another value but the same rel seq. */
   const uint8_t resend[] = {0x04u, 0x00u, 0x07u, 0x00u};
-    /* RESPONSE rel 0, req 7, ok, success true and "ok". */
+  /* RESPONSE rel 0, req 7, ok, success true and "ok". */
   const uint8_t response[] = {0x05u, 0x00u, 0x07u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
   uint8_t index = 0xFFu;
   uint8_t req_id = 0xFFu;
@@ -276,7 +276,7 @@ void test_services_server_request_applies_once_and_answers(void)
   fake_port_tx_clear();
   feed_host(7, 0, request, sizeof request);
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
-    /* The ack names the channel and the rel_seq of the frame received. */
+  /* The ack names the channel and the rel_seq of the frame received. */
   assert_tx(0, 6, 0, ack, sizeof ack);
   TEST_ASSERT_EQUAL_INT8(R2S_OK,
     r2s_service_take_request(&index, &req_id, payload, sizeof payload, &len));
@@ -286,14 +286,14 @@ void test_services_server_request_applies_once_and_answers(void)
   TEST_ASSERT_EQUAL_UINT8(R2S_SVC_EMPTY,
                             r2s_service_take_request(&index, &req_id, payload, sizeof payload,
     &len));
-    /* The duplicate is acked again on the next ack seq; nothing applies. */
+  /* The duplicate is acked again on the next ack seq; nothing applies. */
   feed_host(7, 1, resend, sizeof resend);
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   assert_tx(1, 6, 1, ack, sizeof ack);
   TEST_ASSERT_EQUAL_UINT8(R2S_SVC_EMPTY,
                             r2s_service_take_request(&index, &req_id, payload, sizeof payload,
     &len));
-    /* The RESPONSE rides the reliable channel with its own rel seq. */
+  /* The RESPONSE rides the reliable channel with its own rel seq. */
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_send_response(7, R2S_SVC_OK, answer, sizeof answer));
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
   assert_tx(2, 7, 0, response, sizeof response);
@@ -314,8 +314,8 @@ void test_services_send_response_refuses_a_bad_status(void)
 /* covers: SVR-1, SVR-4 */
 void test_services_request_for_a_client_role_is_refused(void)
 {
-    /* REQUEST rel 0, req 3, index 1: the host calls a service the MCU
-     * announced as one it calls itself. */
+  /* REQUEST rel 0, req 3, index 1: the host calls a service the MCU
+   * announced as one it calls itself. */
   const uint8_t request[] = {0x04u, 0x00u, 0x03u, 0x01u};
   uint8_t index = 0xFFu;
   uint8_t req_id = 0xFFu;
@@ -326,7 +326,7 @@ void test_services_request_for_a_client_role_is_refused(void)
   connect();
   fake_port_tx_clear();
   feed_host(7, 0, request, sizeof request);
-    /* Refused without an ack, like an undecodable SET: nothing answers. */
+  /* Refused without an ack, like an undecodable SET: nothing answers. */
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
   TEST_ASSERT_EQUAL_UINT8(R2S_SVC_EMPTY,
                             r2s_service_take_request(&index, &req_id, payload, sizeof payload,
@@ -336,8 +336,8 @@ void test_services_request_for_a_client_role_is_refused(void)
 /* covers: SVR-1, SVR-4 */
 void test_services_ram_table_refuses_a_request_for_a_client_role(void)
 {
-    /* The same frame over a RAM table: the session reads the role through
-     * the bound table's reader, so the home of the table changes nothing. */
+  /* The same frame over a RAM table: the session reads the role through
+   * the bound table's reader, so the home of the table changes nothing. */
   const uint8_t request[] = {0x04u, 0x00u, 0x03u, 0x01u};
   uint8_t index = 0xFFu;
   uint8_t req_id = 0xFFu;
@@ -359,9 +359,9 @@ void test_services_ram_table_refuses_a_request_for_a_client_role(void)
 /* covers: SVR-4, SVR-5, SVR-6, REL-2 */
 void test_services_client_call_round_trip(void)
 {
-    /* REQUEST rel 0, req 0, index 1, empty Trigger request. */
+  /* REQUEST rel 0, req 0, index 1, empty Trigger request. */
   const uint8_t want[] = {0x04u, 0x00u, 0x00u, 0x01u};
-    /* RESPONSE rel 0, req 0, ok, success true and "ok". */
+  /* RESPONSE rel 0, req 0, ok, success true and "ok". */
   const uint8_t response[] = {0x05u, 0x00u, 0x00u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
   const uint8_t ack[] = {0x07u, 0x00u};
   uint8_t req_id = 0xFFu;
@@ -377,7 +377,7 @@ void test_services_client_call_round_trip(void)
   TEST_ASSERT_EQUAL_UINT8(0, req_id);
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   assert_tx(0, 7, 0, want, sizeof want);
-    /* The host ack frees the stream, and its RESPONSE answers the call. */
+  /* The host ack frees the stream, and its RESPONSE answers the call. */
   feed_host(6, 0, ack, sizeof ack);
   feed_host(7, 0, response, sizeof response);
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
@@ -397,7 +397,7 @@ void test_services_client_call_round_trip(void)
 /* covers: SVR-4, SVR-5, SVR-6, SVR-10 */
 void test_services_ram_table_call_reads_the_client_role(void)
 {
-    /* REQUEST rel 0, req 0, index 1, empty Trigger request. */
+  /* REQUEST rel 0, req 0, index 1, empty Trigger request. */
   const uint8_t want[] = {0x04u, 0x00u, 0x00u, 0x01u};
   uint8_t req_id = 0xFFu;
 
@@ -406,7 +406,7 @@ void test_services_ram_table_call_reads_the_client_role(void)
   r2s_init();
   connect();
   fake_port_tx_clear();
-    /* A served entry refuses the call; the called one goes out. */
+  /* A served entry refuses the call; the called one goes out. */
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_service_call(0, NULL, 0, &req_id));
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_call(1, NULL, 0, &req_id));
@@ -418,7 +418,7 @@ void test_services_ram_table_call_reads_the_client_role(void)
 /* covers: SVR-5 */
 void test_services_stale_response_is_acked_and_dropped(void)
 {
-    /* RESPONSE rel 0, req 9, ok: no call under req 9 is outstanding. */
+  /* RESPONSE rel 0, req 9, ok: no call under req 9 is outstanding. */
   const uint8_t response[] = {0x05u, 0x00u, 0x09u, 0x00u};
   const uint8_t ack[] = {0x07u, 0x00u};
   uint8_t req_id = 0xFFu;
@@ -440,19 +440,19 @@ void test_services_stale_response_is_acked_and_dropped(void)
 /* covers: SVR-9, ERR-3 */
 void test_services_client_call_while_not_connected_reports_once(void)
 {
-    /* code 5, services, one occurrence, no field. */
+  /* code 5, services, one occurrence, no field. */
   const uint8_t report[] = {0x05u, 0x07u, 0x01u, 0x00u, 0xFFu};
   const uint8_t hello_req[] = {0x01u, 0x04u};
   uint8_t req_id = 0xFFu;
 
   configure();
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, r2s_service_call(1, NULL, 0, &req_id));
-    /* The failure reports at once: boot HELLO, then the report. */
+  /* The failure reports at once: boot HELLO, then the report. */
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   assert_tx(1, 5, 0, report, sizeof report);
   feed_host(0, 0, hello_req, sizeof hello_req);
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
-    /* A second failure while still announcing counts without sending again. */
+  /* A second failure while still announcing counts without sending again. */
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, r2s_service_call(1, NULL, 0, &req_id));
   feed_host(0, 1, hello_req, sizeof hello_req);
   TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
@@ -461,14 +461,14 @@ void test_services_client_call_while_not_connected_reports_once(void)
 /* covers: SVR-9 */
 void test_services_client_call_while_not_connected_fails(void)
 {
-    /* code 5, services, one occurrence, no field. */
+  /* code 5, services, one occurrence, no field. */
   const uint8_t report[] = {0x05u, 0x07u, 0x01u, 0x00u, 0xFFu};
   uint8_t req_id = 0xFFu;
 
   configure();
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, r2s_service_call(1, NULL, 0, &req_id));
-    /* Nothing was sent but the boot HELLO and the once-per-connection
-     * report. */
+  /* Nothing was sent but the boot HELLO and the once-per-connection
+   * report. */
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   assert_tx(1, 5, 0, report, sizeof report);
 }
@@ -476,15 +476,15 @@ void test_services_client_call_while_not_connected_fails(void)
 /* covers: SVR-9 */
 void test_services_send_response_while_not_connected_fails(void)
 {
-    /* code 5, services, one occurrence, no field. */
+  /* code 5, services, one occurrence, no field. */
   const uint8_t report[] = {0x05u, 0x07u, 0x01u, 0x00u, 0xFFu};
   const uint8_t answer[] = {0x01u};
 
   configure();
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED,
                            r2s_service_send_response(0, R2S_SVC_OK, answer, sizeof answer));
-    /* Nothing was sent but the boot HELLO and the once-per-connection
-     * report. */
+  /* Nothing was sent but the boot HELLO and the once-per-connection
+   * report. */
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   assert_tx(1, 5, 0, report, sizeof report);
 }
@@ -492,7 +492,7 @@ void test_services_send_response_while_not_connected_fails(void)
 /* covers: SVR-10 */
 void test_services_second_call_while_one_is_outstanding_is_busy(void)
 {
-    /* REQUEST rel 0, req 0, index 1. */
+  /* REQUEST rel 0, req 0, index 1. */
   const uint8_t want[] = {0x04u, 0x00u, 0x00u, 0x01u};
   uint8_t req_id = 0xFFu;
 
@@ -501,7 +501,7 @@ void test_services_second_call_while_one_is_outstanding_is_busy(void)
   fake_port_tx_clear();
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_call(1, NULL, 0, &req_id));
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_TX_BUSY, r2s_service_call(1, NULL, 0, &req_id));
-    /* The second call sent nothing. */
+  /* The second call sent nothing. */
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   assert_tx(0, 7, 0, want, sizeof want);
 }
@@ -509,7 +509,7 @@ void test_services_second_call_while_one_is_outstanding_is_busy(void)
 /* covers: SVR-8 */
 void test_services_call_timeout_retires_the_req_id(void)
 {
-    /* RESPONSE rel 0, req 0, ok: arriving after the call timed out. */
+  /* RESPONSE rel 0, req 0, ok: arriving after the call timed out. */
   const uint8_t late[] = {0x05u, 0x00u, 0x00u, 0x00u};
   const uint8_t ack[] = {0x07u, 0x00u};
   uint8_t req_id = 0xFFu;
@@ -522,8 +522,8 @@ void test_services_call_timeout_retires_the_req_id(void)
   fake_port_tx_clear();
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_call(1, NULL, 0, &req_id));
   TEST_ASSERT_EQUAL_UINT8(0, req_id);
-    /* The fed heartbeats keep the link alive, so the call, not the link,
-     * times out. */
+  /* The fed heartbeats keep the link alive, so the call, not the link,
+   * times out. */
   keep_alive(5000);
   TEST_ASSERT_EQUAL_INT8(R2S_OK,
                            r2s_service_take_response(&req_id, &status, payload, sizeof payload,
@@ -534,7 +534,7 @@ void test_services_call_timeout_retires_the_req_id(void)
   TEST_ASSERT_EQUAL_UINT8(R2S_SVC_EMPTY,
                             r2s_service_take_response(&req_id, &status, payload, sizeof payload,
     &len));
-    /* The late RESPONSE is still acked, then dropped. */
+  /* The late RESPONSE is still acked, then dropped. */
   {
     uint16_t n = fake_port_tx_frame_count();
 
@@ -567,17 +567,17 @@ void test_services_response_retransmits_then_gives_up_counted(void)
     r2s_service_take_request(&index, &req_id, payload, sizeof payload, &len));
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_send_response(7, R2S_SVC_OK, answer, sizeof answer));
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
-    /* Three retries with the same rel seq, then the drop is counted: the fed
-     * heartbeat keeps the link alive while the timer fires. Each pass also
-     * sends the heartbeat, so the resend lands two frames before the next. */
+  /* Three retries with the same rel seq, then the drop is counted: the fed
+   * heartbeat keeps the link alive while the timer fires. Each pass also
+   * sends the heartbeat, so the resend lands two frames before the next. */
   for (uint16_t retry = 1u; retry <= 3u; retry++) {
     fake_port_advance(500);
     feed_host(4, (uint8_t)(retry - 1u), empty, 0);
     assert_tx((uint16_t)(2u * retry), 7, (uint8_t)retry, response, sizeof response);
   }
   {
-        /* The fed heartbeat is still in flight when the timer fires, so
-         * the report counts the five frames accepted before it. */
+    /* The fed heartbeat is still in flight when the timer fires, so
+     * the report counts the five frames accepted before it. */
     uint8_t want[8] = {5u, 0u, 0u, 0u, 0u, 0u, 1u, 0u};
 
     fake_port_advance(500);
@@ -589,12 +589,12 @@ void test_services_response_retransmits_then_gives_up_counted(void)
 /* covers: REL-3 */
 void test_services_channels_keep_their_own_rel_seq(void)
 {
-    /* SET rel 0, index 0, false: the parameter STATUS stays outstanding. */
+  /* SET rel 0, index 0, false: the parameter STATUS stays outstanding. */
   const uint8_t set[] = {0x03u, 0x00u, 0x00u, 0x00u};
   const uint8_t request[] = {0x04u, 0x00u, 0x07u, 0x00u};
   const uint8_t ack_param[] = {0x03u, 0x00u};
   const uint8_t ack_svc[] = {0x07u, 0x00u};
-    /* RESPONSE rel 0, req 7, ok. */
+  /* RESPONSE rel 0, req 7, ok. */
   const uint8_t response[] = {0x05u, 0x00u, 0x07u, 0x00u, 0x01u};
   uint8_t index = 0xFFu;
   uint8_t req_id = 0xFFu;
@@ -609,18 +609,18 @@ void test_services_channels_keep_their_own_rel_seq(void)
   feed_host(7, 0, request, sizeof request);
   TEST_ASSERT_EQUAL_INT8(R2S_OK,
     r2s_service_take_request(&index, &req_id, payload, sizeof payload, &len));
-    /* The RESPONSE goes out at once, on its own stream: the unacked STATUS
-     * does not block it. */
+  /* The RESPONSE goes out at once, on its own stream: the unacked STATUS
+   * does not block it. */
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_send_response(7, R2S_SVC_OK, answer, sizeof answer));
   TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
   assert_tx(2, 6, 1, ack_svc, sizeof ack_svc);
   assert_tx(3, 7, 0, response, sizeof response);
-    /* Each channel clears on its own ack, with no further traffic: the fed
-     * heartbeat is the only frame that follows. */
+  /* Each channel clears on its own ack, with no further traffic: the fed
+   * heartbeat is the only frame that follows. */
   {
     const uint8_t empty[1] = {0u};
-        /* rx_frames counts READY, SET, REQUEST and the two acks; the fed
-         * heartbeat is still in flight, and nothing was dropped. */
+    /* rx_frames counts READY, SET, REQUEST and the two acks; the fed
+     * heartbeat is still in flight, and nothing was dropped. */
     const uint8_t want[8] = {5u, 0u, 0u, 0u, 0u, 0u, 0u, 0u};
 
     feed_host(6, 2, ack_param, sizeof ack_param);
@@ -637,7 +637,7 @@ void test_services_channels_keep_their_own_rel_seq(void)
 void test_services_walk_status_is_stored_per_service(void)
 {
   const uint8_t req[] = {0x01u, 0x00u};
-    /* STATUS rel 0, index 0, ok: the host's verdict on the DECLARE. */
+  /* STATUS rel 0, index 0, ok: the host's verdict on the DECLARE. */
   const uint8_t verdict[] = {0x03u, 0x00u, 0x00u, 0x00u};
 
   configure();
@@ -651,7 +651,7 @@ void test_services_walk_status_is_stored_per_service(void)
 /* covers: SVR-4 */
 void test_services_take_request_with_a_small_buffer_keeps_the_slot(void)
 {
-    /* REQUEST rel 0, req 7, index 0, two payload bytes. */
+  /* REQUEST rel 0, req 7, index 0, two payload bytes. */
   const uint8_t request[] = {0x04u, 0x00u, 0x07u, 0x00u, 0xAAu, 0xBBu};
   uint8_t index = 0xFFu;
   uint8_t req_id = 0xFFu;
@@ -665,7 +665,7 @@ void test_services_take_request_with_a_small_buffer_keeps_the_slot(void)
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
                            r2s_service_take_request(&index, &req_id, payload, sizeof payload,
     &len));
-    /* The slot is kept, so a fitting buffer still takes the REQUEST. */
+  /* The slot is kept, so a fitting buffer still takes the REQUEST. */
   {
     uint8_t room[8];
     uint16_t room_len = 0xFFFFu;
@@ -697,7 +697,7 @@ void test_services_take_response_with_a_small_buffer_keeps_the_slot(void)
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
                            r2s_service_take_response(&req_id, &status, payload, sizeof payload,
     &len));
-    /* The slot is kept, so a fitting buffer still takes the outcome. */
+  /* The slot is kept, so a fitting buffer still takes the outcome. */
   {
     uint8_t room[8];
     uint16_t room_len = 0xFFFFu;
@@ -726,7 +726,7 @@ void test_services_call_with_an_oversize_payload_sends_nothing(void)
 /* covers: SVR-6 */
 void test_services_response_with_a_bad_status_is_refused(void)
 {
-    /* RESPONSE rel 0, req 0, status 9: reserved on the wire. */
+  /* RESPONSE rel 0, req 0, status 9: reserved on the wire. */
   const uint8_t response[] = {0x05u, 0x00u, 0x00u, 0x09u};
   uint8_t req_id = 0xFFu;
 
@@ -735,7 +735,7 @@ void test_services_response_with_a_bad_status_is_refused(void)
   fake_port_tx_clear();
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_call(1, NULL, 0, &req_id));
   feed_host(7, 0, response, sizeof response);
-    /* Refused, not acked: the frame count only holds the call's REQUEST. */
+  /* Refused, not acked: the frame count only holds the call's REQUEST. */
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
 }
 
@@ -756,7 +756,7 @@ void test_services_note_status_ignores_a_bad_index_or_verdict(void)
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_services_configure(table, 2));
   r2s_services_note_status(0, R2S_SVC_STATUS_OK);
   TEST_ASSERT_EQUAL_UINT8(R2S_SVC_STATUS_OK, r2s_services_status(0));
-    /* Past the table and past the verdicts: neither write sticks. */
+  /* Past the table and past the verdicts: neither write sticks. */
   r2s_services_note_status(2, R2S_SVC_STATUS_OK);
   r2s_services_note_status(0, (uint8_t)(R2S_SVC_STATUS_NAME_CONFLICT + 1u));
   TEST_ASSERT_EQUAL_UINT8(R2S_SVC_STATUS_OK, r2s_services_status(0));
@@ -766,12 +766,12 @@ void test_services_note_status_ignores_a_bad_index_or_verdict(void)
 /* covers: SVR-1, SVR-7 */
 void test_services_walk_answers_nothing_while_the_link_is_wedged(void)
 {
-    /* QUERY past the table and QUERY index 0: neither the plain STATUS
-     * nor the DECLARE goes out while the port takes nothing. */
+  /* QUERY past the table and QUERY index 0: neither the plain STATUS
+   * nor the DECLARE goes out while the port takes nothing. */
   const uint8_t past[] = {0x01u, 0x02u};
   const uint8_t req[] = {0x01u, 0x00u};
-    /* DECLARE index 0, server role, the hash, "std_srvs/srv/Trigger" and
-     * "reset". */
+  /* DECLARE index 0, server role, the hash, "std_srvs/srv/Trigger" and
+   * "reset". */
   const uint8_t declare[] = {0x02u, 0x00u, 0x00u, 0x01u, 0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u,
     0x08u, 0x14u, 's', 't', 'd', '_', 's', 'r', 'v', 's',
     '/', 's', 'r', 'v', '/', 'T', 'r', 'i', 'g', 'g',
@@ -783,7 +783,7 @@ void test_services_walk_answers_nothing_while_the_link_is_wedged(void)
   feed_host(7, 0, past, sizeof past);
   feed_host(7, 1, req, sizeof req);
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
-    /* The wedge lifts: the next QUERY answers, with the DECLARE it held. */
+  /* The wedge lifts: the next QUERY answers, with the DECLARE it held. */
   fake_port_set_tx_free(0xFFFFu);
   feed_host(7, 2, req, sizeof req);
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
@@ -801,7 +801,7 @@ void test_services_call_reports_busy_while_the_link_is_wedged(void)
   fake_port_set_tx_free(0u);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_TX_BUSY, r2s_service_call(1, NULL, 0, &req_id));
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
-    /* The wedge lifts: the same call goes out, on rel seq 0. */
+  /* The wedge lifts: the same call goes out, on rel seq 0. */
   fake_port_set_tx_free(0xFFFFu);
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_call(1, NULL, 0, &req_id));
   TEST_ASSERT_EQUAL_UINT8(0, req_id);
@@ -811,7 +811,7 @@ void test_services_call_reports_busy_while_the_link_is_wedged(void)
 /* covers: REL-2 */
 void test_services_retry_holds_while_the_link_is_wedged(void)
 {
-    /* REQUEST rel 0, req 0, index 1, empty Trigger request. */
+  /* REQUEST rel 0, req 0, index 1, empty Trigger request. */
   const uint8_t want[] = {0x04u, 0x00u, 0x00u, 0x01u};
   uint8_t req_id = 0xFFu;
 
@@ -822,9 +822,9 @@ void test_services_retry_holds_while_the_link_is_wedged(void)
   fake_port_set_tx_free(0u);
   fake_port_advance(500);
   r2s_spin_some();
-    /* The deadline passed but the frame never went out again. */
+  /* The deadline passed but the frame never went out again. */
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
-    /* The wedge lifts: the retry carries the same bytes on the next seq. */
+  /* The wedge lifts: the retry carries the same bytes on the next seq. */
   fake_port_set_tx_free(0xFFFFu);
   r2s_spin_some();
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
@@ -843,7 +843,7 @@ void test_services_response_reports_busy_while_a_call_is_outstanding(void)
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_call(1, NULL, 0, &req_id));
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_TX_BUSY,
     r2s_service_send_response(7, R2S_SVC_OK, answer, sizeof answer));
-    /* Nothing but the call's REQUEST went out. */
+  /* Nothing but the call's REQUEST went out. */
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
 }
 
@@ -857,7 +857,7 @@ void test_services_second_call_after_an_ack_reports_busy(void)
   connect();
   fake_port_tx_clear();
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_call(1, NULL, 0, &req_id));
-    /* The ack frees the stream, but the call is still outstanding. */
+  /* The ack frees the stream, but the call is still outstanding. */
   feed_host(6, 0, ack, sizeof ack);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_TX_BUSY, r2s_service_call(1, NULL, 0, &req_id));
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
@@ -890,7 +890,7 @@ void test_services_response_with_an_oversize_payload_sends_nothing(void)
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_call(1, NULL, 0, &req_id));
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
     r2s_service_send_response(7, R2S_SVC_OK, big, sizeof big));
-    /* Nothing but the call's REQUEST went out. */
+  /* Nothing but the call's REQUEST went out. */
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
 }
 
@@ -906,7 +906,7 @@ void test_services_take_response_before_any_answer_is_empty(void)
   connect();
   fake_port_tx_clear();
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_call(1, NULL, 0, &req_id));
-    /* The call is outstanding, but no RESPONSE has arrived. */
+  /* The call is outstanding, but no RESPONSE has arrived. */
   TEST_ASSERT_EQUAL_UINT8(R2S_SVC_EMPTY,
                             r2s_service_take_response(&req_id, &status, payload, sizeof payload,
     &len));
@@ -915,7 +915,7 @@ void test_services_take_response_before_any_answer_is_empty(void)
 /* covers: SVR-4, SVR-5, REL-3 */
 void test_services_second_request_waits_for_the_take(void)
 {
-    /* Two REQUESTs on rel 0 and 1, req 7 then 8, index 0. */
+  /* Two REQUESTs on rel 0 and 1, req 7 then 8, index 0. */
   const uint8_t first[] = {0x04u, 0x00u, 0x07u, 0x00u};
   const uint8_t second[] = {0x04u, 0x01u, 0x08u, 0x00u};
   const uint8_t ack0[] = {0x07u, 0x00u};
@@ -930,8 +930,8 @@ void test_services_second_request_waits_for_the_take(void)
   fake_port_tx_clear();
   feed_host(7, 0, first, sizeof first);
   feed_host(7, 1, second, sizeof second);
-    /* Both are acked, each on its own rel seq; the slot still holds
-     * the first. */
+  /* Both are acked, each on its own rel seq; the slot still holds
+   * the first. */
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   assert_tx(0, 6, 0, ack0, sizeof ack0);
   assert_tx(1, 6, 1, ack1, sizeof ack1);
@@ -946,7 +946,7 @@ void test_services_second_request_waits_for_the_take(void)
 /* covers: SVR-5, REL-3 */
 void test_services_response_with_a_wrong_rel_seq_is_dropped(void)
 {
-    /* RESPONSE rel 5, req 0, ok: ahead of the expected rel 0. */
+  /* RESPONSE rel 5, req 0, ok: ahead of the expected rel 0. */
   const uint8_t response[] = {0x05u, 0x05u, 0x00u, 0x00u};
   const uint8_t ack[] = {0x07u, 0x05u};
   uint8_t req_id = 0xFFu;
@@ -959,7 +959,7 @@ void test_services_response_with_a_wrong_rel_seq_is_dropped(void)
   fake_port_tx_clear();
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_call(1, NULL, 0, &req_id));
   feed_host(7, 1, response, sizeof response);
-    /* Acked on its own rel seq, but never applied. */
+  /* Acked on its own rel seq, but never applied. */
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   assert_tx(1, 6, 0, ack, sizeof ack);
   TEST_ASSERT_EQUAL_UINT8(R2S_SVC_EMPTY,
@@ -970,9 +970,9 @@ void test_services_response_with_a_wrong_rel_seq_is_dropped(void)
 /* covers: SVR-5 */
 void test_services_response_for_another_call_is_dropped(void)
 {
-    /* RESPONSE rel 0, req 1, ok: the call under req 0 is outstanding. */
+  /* RESPONSE rel 0, req 1, ok: the call under req 0 is outstanding. */
   const uint8_t other[] = {0x05u, 0x00u, 0x01u, 0x00u};
-    /* RESPONSE rel 1, req 0, ok: the answer to the outstanding call. */
+  /* RESPONSE rel 1, req 0, ok: the answer to the outstanding call. */
   const uint8_t answer[] = {0x05u, 0x01u, 0x00u, 0x00u, 0x01u};
   const uint8_t ack[] = {0x07u, 0x00u};
   uint8_t req_id = 0xFFu;
@@ -990,7 +990,7 @@ void test_services_response_for_another_call_is_dropped(void)
   TEST_ASSERT_EQUAL_UINT8(R2S_SVC_EMPTY,
                             r2s_service_take_response(&req_id, &status, payload, sizeof payload,
     &len));
-    /* The outstanding call still answers. */
+  /* The outstanding call still answers. */
   feed_host(7, 1, answer, sizeof answer);
   TEST_ASSERT_EQUAL_INT8(R2S_OK,
                            r2s_service_take_response(&req_id, &status, payload, sizeof payload,
@@ -1009,11 +1009,11 @@ void test_services_stray_ack_leaves_the_stream_whole(void)
   configure();
   connect();
   fake_port_tx_clear();
-    /* Nothing outstanding: the stray ack changes nothing. */
+  /* Nothing outstanding: the stray ack changes nothing. */
   feed_host(6, 0, stray, sizeof stray);
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_call(1, NULL, 0, &req_id));
-    /* A wrong rel seq never frees the stream either. */
+  /* A wrong rel seq never frees the stream either. */
   feed_host(6, 1, stray, sizeof stray);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_TX_BUSY,
     r2s_service_send_response(7, R2S_SVC_OK, answer, sizeof answer));
@@ -1023,12 +1023,12 @@ void test_services_stray_ack_leaves_the_stream_whole(void)
 /* covers: SVR-7 */
 void test_services_status_with_a_reserved_verdict_is_refused(void)
 {
-    /* STATUS rel 0, index 0, verdict 9: reserved on the wire. */
+  /* STATUS rel 0, index 0, verdict 9: reserved on the wire. */
   const uint8_t verdict[] = {0x03u, 0x00u, 0x00u, 0x09u};
 
   configure();
   feed_host(7, 0, verdict, sizeof verdict);
-    /* Refused like a bad TOPIC_STATUS: the boot HELLO is the only frame. */
+  /* Refused like a bad TOPIC_STATUS: the boot HELLO is the only frame. */
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   TEST_ASSERT_EQUAL_UINT8(0xFFu, r2s_services_status(0));
 }
@@ -1042,7 +1042,7 @@ void test_services_channel_frames_outside_the_walk_are_ignored(void)
   configure();
   connect();
   fake_port_tx_clear();
-    /* An empty frame and a walk DECLARE, both outside any walk. */
+  /* An empty frame and a walk DECLARE, both outside any walk. */
   feed_host(7, 0, empty, 0);
   feed_host(7, 1, declare, sizeof declare);
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
@@ -1051,30 +1051,30 @@ void test_services_channel_frames_outside_the_walk_are_ignored(void)
 /* covers: SVR-4 */
 void test_services_unknown_opcode_is_refused(void)
 {
-    /* Opcode 9, rel 0: no service frame looks like this. */
+  /* Opcode 9, rel 0: no service frame looks like this. */
   const uint8_t unknown[] = {0x09u, 0x00u, 0x00u, 0x00u};
 
   configure();
   connect();
   fake_port_tx_clear();
   feed_host(7, 0, unknown, sizeof unknown);
-    /* Refused without an ack, like an undecodable SET. */
+  /* Refused without an ack, like an undecodable SET. */
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
 /* covers: SVR-1 */
 void test_services_overlong_query_is_answered_with_hello(void)
 {
-    /* QUERY with a trailing byte: not a walk step. */
+  /* QUERY with a trailing byte: not a walk step. */
   const uint8_t query[] = {0x01u, 0x00u, 0xFFu};
   uint16_t boot_len = 0;
   uint16_t len = 0;
 
   configure();
   feed_host(7, 0, query, sizeof query);
-    /* No walk step is taken: the answer has the boot HELLO's length,
-     * and the session is still announcing. A DECLARE would run past
-     * 40 bytes and a STATUS to 9. */
+  /* No walk step is taken: the answer has the boot HELLO's length,
+   * and the session is still announcing. A DECLARE would run past
+   * 40 bytes and a STATUS to 9. */
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   (void)fake_port_tx_frame(0, &boot_len);
   (void)fake_port_tx_frame(1, &len);
@@ -1085,13 +1085,13 @@ void test_services_overlong_query_is_answered_with_hello(void)
 /* covers: SVR-1 */
 void test_services_request_for_an_unknown_index_is_refused(void)
 {
-    /* REQUEST rel 0, req 7, index 9: past the announced table. */
+  /* REQUEST rel 0, req 7, index 9: past the announced table. */
   const uint8_t request[] = {0x04u, 0x00u, 0x07u, 0x09u};
 
   configure();
   connect();
   fake_port_tx_clear();
   feed_host(7, 0, request, sizeof request);
-    /* Refused before its ack: nothing answers. */
+  /* Refused before its ack: nothing answers. */
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }

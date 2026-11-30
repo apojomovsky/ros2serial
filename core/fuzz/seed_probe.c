@@ -91,7 +91,7 @@ int main(int argc, char **argv)
       failures++;
       continue;
     }
-        /* The same header the fuzz target reads. */
+    /* The same header the fuzz target reads. */
     type = (uint16_t)(file_bytes[0] % FUZZ_CODEC_TYPE_COUNT);
     narrow = (uint8_t)(file_bytes[1] & 1u);
     memset(&msg, 0, sizeof msg);

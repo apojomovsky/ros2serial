@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace r2s_bridge
@@ -130,6 +131,18 @@ public:
       cursor_ = (last_sent + 1u) % count;
     }
   }
+  /// The next time a queued frame earns its permit and bytes.
+  /**
+   * The earliest time any queued frame can leave: its per-topic permit and
+   * enough global bytes together. Empty when nothing is queued, or when no
+   * refill can ever earn a queued frame out, so the timer arms for nothing.
+   * Absolute, in the clock's domain.
+   *
+   * \param[in] now the time to measure from.
+   * \return The earliest due time, or empty.
+   */
+  std::optional<std::chrono::nanoseconds> next_deadline(std::chrono::nanoseconds now) const;
+
   /// Queued frames per topic.
   /**
    * \param[in] topic_id whose queue to count.
