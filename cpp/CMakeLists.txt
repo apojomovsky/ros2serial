@@ -19,7 +19,8 @@ set(R2S_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
 # The ROS package surface: r2s-gen stages the installed C++ layer when it
 # assembles an Arduino library. The host tests below stay checkout-only.
-install(DIRECTORY include/r2s src DESTINATION share/${PROJECT_NAME}/cpp)
+install(DIRECTORY include/r2s/ DESTINATION share/${PROJECT_NAME}/cpp/include/r2s)
+install(DIRECTORY src/ DESTINATION share/${PROJECT_NAME}/cpp/src)
 if(ament_cmake_FOUND)
   ament_package()
 endif()
