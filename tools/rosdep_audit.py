@@ -31,6 +31,9 @@ ROOT = Path(__file__).resolve().parent.parent
 ROSDEP = os.environ.get('R2S_ROSDEP', 'rosdep')
 
 RELEASED = [
+    Path('core/package.xml'),
+    Path('cpp/package.xml'),
+    Path('ports/arduino/package.xml'),
     Path('gen/package.xml'),
     Path('rosidl/r2s_rosidl/package.xml'),
     Path('bridge/r2s_bridge/package.xml'),
