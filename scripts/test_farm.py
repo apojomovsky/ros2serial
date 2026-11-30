@@ -50,8 +50,10 @@ def test_the_farm_job_builds_tests_and_smokes_the_released_packages():
     assert 'colcon' in text and 'build' in text, 'farm must colcon build'
     assert 'colcon' in text and 'test' in text, 'farm must colcon test'
     assert 'r2s-gen' in text or 'r2s_gen' in text, 'farm must smoke the installed generator'
-    for package in ('r2s_core', 'r2s_cpp', 'r2s_arduino', 'r2s_gen', 'r2s_bridge', 'r2s_rosidl'):
+    for package in ('r2s_gen', 'r2s_bridge', 'r2s_rosidl'):
         assert package in text, f'farm covers {package}'
+    for root in ('core', 'cpp', 'ports/arduino'):
+        assert root in text, f'farm covers the {root} firmware package'
 
 
 def test_the_farm_job_installs_dependencies_from_every_source_root():
