@@ -55,9 +55,9 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   declare_parameter<int>("qos_depth", 10);
   declare_parameter<std::vector<std::string>>("qos.overrides", std::vector<std::string>{});
 
-    // The bridge's own lines stay on the node logger; the MCU's lines go to
-    // the mcu child, so they reach /rosout under <node>.mcu (docs/00-design.md,
-    // E4) with the severity the log frame names.
+  // The bridge's own lines stay on the node logger; the MCU's lines go to
+  // the mcu child, so they reach /rosout under <node>.mcu (docs/00-design.md,
+  // E4) with the severity the log frame names.
   const rclcpp::Logger mcu_log = get_logger().get_child("mcu");
   const auto forward_mcu_log = [mcu_log](SessionLog level, const std::string & text) {
       switch (level) {
@@ -116,12 +116,12 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   link.boot_wait_ms = static_cast<int>(get_parameter("boot_wait_ms").as_int());
   link.heartbeat_period_ms = static_cast<int>(get_parameter("heartbeat_period_ms").as_int());
   link.link_timeout_ms = static_cast<int>(get_parameter("link_timeout_ms").as_int());
-    // The session refuses a period outside 1 to 5000 ms, because SES-25
-    // needs a correction at least every 5 s.
+  // The session refuses a period outside 1 to 5000 ms, because SES-25
+  // needs a correction at least every 5 s.
   link.time_sync_enabled = get_parameter("time_sync.enabled").as_bool();
-    // Published from the session's own thread on every open and close; the
-    // waitable is made below, so the first open lands before it exists and
-    // the watch is installed from the descriptor it left behind.
+  // Published from the session's own thread on every open and close; the
+  // waitable is made below, so the first open lands before it exists and
+  // the watch is installed from the descriptor it left behind.
   link.on_port = [this](int fd) {on_port(fd);};
   link.time_sync_period_ms = static_cast<int>(get_parameter("time_sync.period_ms").as_int());
   TermiosOptions serial;
@@ -141,10 +141,10 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
       }, clock_, ros_clock_,
         std::move(pacing), forward_log, std::move(link), forward_mcu_log,
       get_node_parameters_interface(), std::move(node_services));
-    // The transmit path is woken by ROS arrivals, not by the timer: the
-    // kick watches no descriptor and runs the transmit half on this same
-    // thread. The router is told before any route exists, so no callback
-    // can fire unkicked.
+  // The transmit path is woken by ROS arrivals, not by the timer: the
+  // kick watches no descriptor and runs the transmit half on this same
+  // thread. The router is told before any route exists, so no callback
+  // can fire unkicked.
   kick_ = std::make_shared<LinkWaitable>(
     get_node_base_interface()->get_context(), [this]() {on_ros_work();});
   kick_group_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
@@ -153,15 +153,15 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   router_->set_kick([this] {kick_->trigger();});
   diagnostics_hardware_id_ = serial.port;
   diagnostics_pub_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>("/diagnostics", 10);
-    // The receive path is woken by the port, not by the timer: the waitable
-    // watches the descriptor the session publishes on every open, and runs
-    // the receive half on this same thread. A link without a descriptor
-    // leaves it inert and the timer as the only reader, as before.
+  // The receive path is woken by the port, not by the timer: the waitable
+  // watches the descriptor the session publishes on every open, and runs
+  // the receive half on this same thread. A link without a descriptor
+  // leaves it inert and the timer as the only reader, as before.
   link_ = std::make_shared<LinkWaitable>(
     get_node_base_interface()->get_context(), [this]() {on_readable();});
-    // Its own mutually exclusive group, which a single-threaded executor
-    // serialises with everything else anyway: the group exists because the
-    // waitables interface requires one, not to run anything beside the timer.
+  // Its own mutually exclusive group, which a single-threaded executor
+  // serialises with everything else anyway: the group exists because the
+  // waitables interface requires one, not to run anything beside the timer.
   link_group_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
   get_node_waitables_interface()->add_waitable(link_, link_group_);
   link_->watch(link_fd_);
@@ -246,8 +246,8 @@ void Bridge::poll()
     try {
       publish_diagnostics(message);
     } catch (const std::exception & error) {
-            // A failed /diagnostics publish (a context shutting down under
-            // the poll loop) is a dropped message, never an abort.
+      // A failed /diagnostics publish (a context shutting down under
+      // the poll loop) is a dropped message, never an abort.
       RCLCPP_WARN(get_logger(), "topic '/diagnostics': failed to publish (%s)", error.what());
     }
   }

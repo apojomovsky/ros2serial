@@ -70,8 +70,8 @@ void test_varint_a_three_byte_encoding_that_fits_in_two_is_refused(void)
 /* covers: VAR-2 */
 void test_varint_a_third_byte_with_its_high_bit_set_is_overflow_whatever_the_value(void)
 {
-    /* The third byte's high bit is set, so VAR-2 applies even though the
-     * value the bytes carry is 0. */
+  /* The third byte's high bit is set, so VAR-2 applies even though the
+   * value the bytes carry is 0. */
   const uint8_t encoded[] = {0x80, 0x80, 0x80};
   uint16_t decoded = 0;
   uint8_t used = 0;
@@ -130,8 +130,8 @@ void test_varint_a_value_over_65535_is_overflow(void)
 /* covers: VAR-2 */
 void test_varint_a_third_byte_with_its_high_bit_set_is_overflow_at_its_own_length(void)
 {
-    /* The varint ends with the third byte, so the payload does not cut it
-     * short: the rule that refuses it is VAR-2, not VAR-3. */
+  /* The varint ends with the third byte, so the payload does not cut it
+   * short: the rule that refuses it is VAR-2, not VAR-3. */
   const uint8_t encoded[] = {0xFF, 0xFF, 0xFF};
   uint16_t decoded = 0;
   uint8_t used = 0;

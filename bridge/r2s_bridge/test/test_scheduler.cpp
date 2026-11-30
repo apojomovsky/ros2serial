@@ -95,7 +95,7 @@ TEST(SchedulerBudget, CapsBytesPerSecond)
 {
     Scheduler scheduler;
     scheduler.configure({queued_topic(16), queued_topic(17)}, 10.0);
-    // Four packed bytes ride in ten wire bytes, the whole budget for a second.
+  // Four packed bytes ride in ten wire bytes, the whole budget for a second.
     scheduler.submit(16, {0x01, 0x02, 0x03, 0x04});
     scheduler.submit(17, {0x05, 0x06, 0x07, 0x08});
 
@@ -117,8 +117,8 @@ TEST(SchedulerBudget, CapsBytesPerSecond)
 TEST(SchedulerBudget, BurstCarriesOneLargeFrame)
 {
     Scheduler scheduler;
-    // A 10 byte per second budget with room for one 30 byte burst: three ten
-    // byte frames go out at once, the fourth waits for the refill.
+  // A 10 byte per second budget with room for one 30 byte burst: three ten
+  // byte frames go out at once, the fourth waits for the refill.
     scheduler.configure({queued_topic(16), queued_topic(17), queued_topic(18)}, 10.0, 30.0);
     scheduler.submit(16, {0x01, 0x02, 0x03, 0x04});
     scheduler.submit(17, {0x05, 0x06, 0x07, 0x08});
@@ -182,8 +182,8 @@ TEST(SchedulerBackpressure, StopsThePassOnRefusal)
 
 TEST(SchedulerBound, MatchesTheWireRule)
 {
-    // A packed payload rides with its topic id, seq and CRC: four more
-    // bytes before the rCOBS code bytes and the delimiter.
+  // A packed payload rides with its topic id, seq and CRC: four more
+  // bytes before the rCOBS code bytes and the delimiter.
     EXPECT_EQ(Scheduler::encoded_frame_bound(0), 6u);
     EXPECT_EQ(Scheduler::encoded_frame_bound(4), 10u);
     EXPECT_EQ(Scheduler::encoded_frame_bound(254), 261u);

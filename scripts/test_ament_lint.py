@@ -40,6 +40,14 @@ CMAKE_PACKAGES = (
     ROOT / 'rosidl' / 'r2s_rosidl' / 'CMakeLists.txt',
 )
 
+VENDOR_CONFIG = ROOT / 'tools' / 'vendor' / 'ament_code_style.cfg'
+
+UNCRUSTIFY_PACKAGES = (
+    ROOT / 'bridge' / 'r2s_bridge',
+    ROOT / 'bridge' / 'r2s_bridge_tests',
+    ROOT / 'rosidl' / 'r2s_rosidl',
+)
+
 GEN_LINT_TESTS = (
     ('test_flake8.py', 'flake8'),
     ('test_pep257.py', 'pep257'),
@@ -75,6 +83,28 @@ def test_gen_has_env_gated_lint_tests():
         text = path.read_text()
         assert f'@pytest.mark.{linter}' in text, f'{path} misses its linter mark'
         assert 'R2S_AMENT_LINT' in text, f'{path} runs outside the advisory job'
+
+
+def test_ros_packages_carry_the_vendor_uncrustify_config():
+    for package in UNCRUSTIFY_PACKAGES:
+        copy = package / 'ament_code_style.cfg'
+        assert copy.is_file(), f'{copy} is missing'
+        assert copy.read_bytes() == VENDOR_CONFIG.read_bytes(), (
+            f'{copy} differs from {VENDOR_CONFIG}'
+        )
+
+
+def test_cmake_points_uncrustify_at_the_package_config():
+    for cmake in CMAKE_PACKAGES:
+        text = cmake.read_text()
+        marker = (
+            'set(ament_cmake_uncrustify_ADDITIONAL_ARGS '
+            '"CONFIG_FILE;${CMAKE_CURRENT_SOURCE_DIR}/ament_code_style.cfg")'
+        )
+        assert marker in text, f'{cmake} does not select the package config'
+        assert text.index(marker) < text.index('ament_lint_auto_find_test_dependencies()'), (
+            f'{cmake} selects the config after the lint call'
+        )
 
 
 def test_gen_flake8_expectation_filters_the_ruff_divergence():

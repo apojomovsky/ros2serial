@@ -443,8 +443,8 @@ void r2s_on_cmd_vel(const geometry_msgs__msg__Twist *msg)
 {
   s_cmd_vel_count++;
   fprintf(stderr, "r2s_posix: cmd_vel n=%lu\n", (unsigned long)s_cmd_vel_count);
-    /* Best effort echo for scenario 3: five messages on an idle link never
-     * fill the port, so the return carries no signal the test would use. */
+  /* Best effort echo for scenario 3: five messages on an idle link never
+   * fill the port, so the return carries no signal the test would use. */
   (void)r2s_publish_echo_vel(msg);
 }
 
@@ -512,8 +512,8 @@ static void answer_reset(void)
     if (index != R2S_SERVICE_RESET_ID) {
       continue;
     }
-        /* A busy stream retries on a later tick; any other failure drops
-         * the answer, since retrying it could never succeed. */
+    /* A busy stream retries on a later tick; any other failure drops
+     * the answer, since retrying it could never succeed. */
     if (send_reset_answer(req) == R2S_ERR_TX_BUSY) {
       s_answer_req = req;
       return;
@@ -673,7 +673,7 @@ static void action_tick(uint32_t now)
   if (s_goal_active == 0u) {
     return;
   }
-    /* A busy answer retries on a later tick; the goal it answers stays put. */
+  /* A busy answer retries on a later tick; the goal it answers stays put. */
   if (s_answer_pending != 0u) {
     if (r2s_actions_answer_goal(s_goal_index, s_goal_seq, R2S_ACT_ACCEPTED) ==
       R2S_ERR_TX_BUSY)
@@ -751,8 +751,8 @@ static void sleep_1ms(void)
 
 static void publish_time_now(void)
 {
-    /* The MCU's ROS time for the host to check: unsynced time reads zero,
-     * so the caller only publishes once a correction anchors the clock. */
+  /* The MCU's ROS time for the host to check: unsynced time reads zero,
+   * so the caller only publishes once a correction anchors the clock. */
   builtin_interfaces__msg__Time stamp;
   r2s_time_t now = r2s_now();
 
@@ -792,22 +792,22 @@ int main(int argc, char **argv)
     return 1;
   }
   count = fill_topics(&opts, topics);
-    /* A stack table renamed at launch: RAM, so the runtime entry point. */
+  /* A stack table renamed at launch: RAM, so the runtime entry point. */
   if (r2s_session_configure_ram(opts.node, topics, count) != R2S_OK) {
     fprintf(stderr, "r2s_posix: cannot configure node '%s'\n", opts.node);
     return 2;
   }
-    /* The parameter table the bridge walks after the topics. */
+  /* The parameter table the bridge walks after the topics. */
   if (r2s_posix_params_init() != 0) {
     fprintf(stderr, "r2s_posix: cannot configure parameters\n");
     return 2;
   }
-    /* The service table the bridge walks after the parameters. */
+  /* The service table the bridge walks after the parameters. */
   if (r2s_services_configure(r2s_services, R2S_SERVICE_COUNT) != R2S_OK) {
     fprintf(stderr, "r2s_posix: cannot configure services\n");
     return 2;
   }
-    /* The action table the bridge walks after the services. */
+  /* The action table the bridge walks after the services. */
   if (r2s_actions_configure(r2s_actions, R2S_ACTION_COUNT) != R2S_OK) {
     fprintf(stderr, "r2s_posix: cannot configure actions\n");
     return 2;
@@ -823,8 +823,8 @@ int main(int argc, char **argv)
     r2s_spin_some();
     now = r2s_port_tick();
     if (r2s_connected() == 0u) {
-            /* Offline there are no samples, so the clock resyncs instead of
-             * queueing a burst for the reconnect. */
+      /* Offline there are no samples, so the clock resyncs instead of
+       * queueing a burst for the reconnect. */
       last_pub = now;
       last_time = now;
       service_reset_link();
@@ -837,12 +837,12 @@ int main(int argc, char **argv)
       continue;
     }
     if (opts.tx_cap != 0xFFFFu && cap_armed == 0u) {
-            /* The cap shapes steady-state traffic only: the handshake above
-             * ran uncapped, so its longer frames always fit. */
+      /* The cap shapes steady-state traffic only: the handshake above
+       * ran uncapped, so its longer frames always fit. */
       r2s_posix_set_tx_cap(opts.tx_cap);
       cap_armed = 1u;
     }
-        /* Applied SETs print here, so the suite reads the live values. */
+    /* Applied SETs print here, so the suite reads the live values. */
     r2s_posix_params_report();
     service_tick();
     action_tick(now);
@@ -851,19 +851,19 @@ int main(int argc, char **argv)
       last_log = now;
     }
     if (opts.log_text != NULL && log_booted == 0u) {
-            /* A boot line that fails to publish is retried until it sends.
-             * It carries the assigned session token, so the host sees what
-             * the firmware stored. */
+      /* A boot line that fails to publish is retried until it sends.
+       * It carries the assigned session token, so the host sees what
+       * the firmware stored. */
       if (publish_log_text(r2s_session_token()) == R2S_OK) {
         log_booted = 1u;
       }
     }
     if (opts.pub != NULL) {
       if (opts.flood != 0u) {
-                /* Saturate the link: publish until the port refuses, one
-                 * sample per attempt so the shed samples show as gaps in
-                 * the received values. Bounded per pass, so a build that
-                 * never refuses still returns to its tick. */
+        /* Saturate the link: publish until the port refuses, one
+         * sample per attempt so the shed samples show as gaps in
+         * the received values. Bounded per pass, so a build that
+         * never refuses still returns to its tick. */
         uint16_t n;
 
         for (n = 0u; n < FLOOD_MAX_PER_PASS; n++) {
@@ -887,8 +887,8 @@ int main(int argc, char **argv)
           last_flood = now;
         }
       } else {
-                /* Every missed tick is still owed: one frame per missed interval
-                 * keeps the count whole when the host steals the firmware tick. */
+        /* Every missed tick is still owed: one frame per missed interval
+         * keeps the count whole when the host steals the firmware tick. */
         while ((uint32_t)(now - last_pub) >= interval) {
           std_msgs__msg__Float32 msg;
 
@@ -905,8 +905,8 @@ int main(int argc, char **argv)
       }
     }
     if (opts.time_now != NULL && r2s_time_synced() != 0u) {
-            /* One stamp per interval, no catch-up: a stalled link skips
-             * samples the host would read as the past. */
+      /* One stamp per interval, no catch-up: a stalled link skips
+       * samples the host would read as the past. */
       if ((uint32_t)(now - last_time) >= interval) {
         publish_time_now();
         last_time = now;

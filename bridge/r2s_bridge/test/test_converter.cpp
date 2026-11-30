@@ -109,10 +109,10 @@ std::vector<std::uint8_t> le_float(float value)
 
 template<typename T> std::vector<std::uint8_t> serialize_ref(const T & msg)
 {
-    // The middleware leaves CDR alignment padding unwritten; zeroing an
-    // oversized buffer first makes the reference bytes deterministic, the
-    // same way the converter does. A message outgrowing the initial buffer
-    // is zeroed and serialized a second time.
+  // The middleware leaves CDR alignment padding unwritten; zeroing an
+  // oversized buffer first makes the reference bytes deterministic, the
+  // same way the converter does. A message outgrowing the initial buffer
+  // is zeroed and serialized a second time.
   constexpr std::size_t kCapacity = 4096;
   rclcpp::Serialization<T> serializer;
   rclcpp::SerializedMessage serialized(kCapacity);
@@ -346,8 +346,8 @@ TEST(ConverterErrors, ReportsTheDepthFirstFieldIndex)
       return converter.to_cdr(type, narrow, payload.data(), payload.size(), cdr);
     };
 
-    // Twist counts the nested field itself, then its children: linear is 0,
-    // linear.x is 1, angular is 4, angular.z is 7.
+  // Twist counts the nested field itself, then its children: linear is 0,
+  // linear.x is 1, angular is 4, angular.z is 7.
     ConvertResult result = convert("geometry_msgs/msg/Twist", false,
                                    std::vector<std::uint8_t>(twist.begin(), twist.begin() + 47));
     EXPECT_EQ(result.fail, ConvertFail::kTruncated);
@@ -367,8 +367,8 @@ TEST(ConverterErrors, ReportsTheDepthFirstFieldIndex)
     EXPECT_EQ(result.fail, ConvertFail::kTruncated);
     EXPECT_EQ(result.field, 0u);
 
-    // An empty JointState is 13 bytes; without its last byte the effort
-    // count is missing, and the converter names the effort field.
+  // An empty JointState is 13 bytes; without its last byte the effort
+  // count is missing, and the converter names the effort field.
     const std::vector<std::uint8_t> empty_joints(13, 0);
     result = convert("sensor_msgs/msg/JointState", false,
                      std::vector<std::uint8_t>(empty_joints.begin(), empty_joints.begin() + 12));
@@ -422,8 +422,8 @@ TEST(ConverterFieldPath, NamesTheOffendingField)
     EXPECT_EQ(converter.field_path("geometry_msgs/msg/PoseArray", 1), "header.stamp");
     EXPECT_EQ(converter.field_path("geometry_msgs/msg/PoseArray", 4), "header.frame_id");
     EXPECT_EQ(converter.field_path("geometry_msgs/msg/PoseArray", 5), "poses");
-    // Anything inside or after a nested-message sequence depends on its
-    // runtime count, which the type alone cannot name.
+  // Anything inside or after a nested-message sequence depends on its
+  // runtime count, which the type alone cannot name.
     EXPECT_EQ(converter.field_path("geometry_msgs/msg/PoseArray", 6), "");
     EXPECT_EQ(converter.field_path("geometry_msgs/msg/PoseArray", 10), "");
     EXPECT_EQ(converter.field_path("geometry_msgs/msg/PoseArray", 14), "");
@@ -681,8 +681,8 @@ TEST(ConverterSequences, RefusesPoseCountsBeyondRemainingPayload)
           cdr);
     };
 
-    // poses is 5: a count the remaining bytes cannot hold names it before
-    // any resize, so the inner fields are never reached.
+  // poses is 5: a count the remaining bytes cannot hold names it before
+  // any resize, so the inner fields are never reached.
     std::vector<std::uint8_t> mid(9, 0x00);
     mid.push_back(0x01);
     mid.insert(mid.end(), 10, 0x00);
@@ -1543,8 +1543,8 @@ TEST(ConverterSequences, NumbersNestedStringElementsDynamically)
 
 TEST(ConverterSequences, ConvertsMessagesPastTheInitialBuffer)
 {
-    // A CDR larger than the initial serialize buffer reallocates mid-write,
-    // leaving garbage padding unless the grown buffer is zeroed again.
+  // A CDR larger than the initial serialize buffer reallocates mid-write,
+  // leaving garbage padding unless the grown buffer is zeroed again.
     Converter converter;
     sensor_msgs::msg::JointState msg;
     msg.name = {std::string(5000, 'a')};
@@ -1663,10 +1663,10 @@ void fake_noop_resize(void *, std::size_t)
 
 TEST(ConverterFieldPath, AdmitsUnknownPathsPastSequences)
 {
-    // The reviewer's repro shape: a nested-message sequence followed by a
-    // sibling. The sibling's index depends on the runtime count, so the
-    // type alone cannot name it: an empty path is honest, while the
-    // array's child path would be confidently wrong.
+  // The reviewer's repro shape: a nested-message sequence followed by a
+  // sibling. The sibling's index depends on the runtime count, so the
+  // type alone cannot name it: an empty path is honest, while the
+  // array's child path would be confidently wrong.
     Converter converter;
     MessageMember name{};
     name.name_ = "name";
@@ -1709,10 +1709,10 @@ TEST(ConverterFieldPath, AdmitsUnknownPathsPastSequences)
 
 TEST(ConverterFieldPath, AdmitsUnknownPathsPastNestedSequences)
 {
-    // A sequence nested in a submessage: indices inside it and the
-    // siblings after it in every enclosing level depend on its runtime
-    // count. Unknown propagates all the way out instead of misaligning
-    // the outer walk.
+  // A sequence nested in a submessage: indices inside it and the
+  // siblings after it in every enclosing level depend on its runtime
+  // count. Unknown propagates all the way out instead of misaligning
+  // the outer walk.
     Converter converter;
     MessageMember element{};
     element.name_ = "x";
@@ -1907,11 +1907,11 @@ TEST(ConverterPlans, SkipsTheRosidlPaddingMember)
     const std::uint8_t empty[1] = {0u};
     std::uint8_t storage = 0xA5u;
     const ConvertResult unpacked =
-      converter.unpack_to_struct("fake/msg/Padded", false, empty, 0, &storage);
+    converter.unpack_to_struct("fake/msg/Padded", false, empty, 0, &storage);
     EXPECT_EQ(unpacked.fail, ConvertFail::kNone);
     std::vector<std::uint8_t> packed;
     const ConvertResult packed_result =
-      converter.pack_from_struct("fake/msg/Padded", false, &storage, packed);
+    converter.pack_from_struct("fake/msg/Padded", false, &storage, packed);
     EXPECT_EQ(packed_result.fail, ConvertFail::kNone);
     EXPECT_TRUE(packed.empty());
 }
@@ -1963,7 +1963,7 @@ TEST(ConverterFromCdr, RejectsAnEmptyMessage)
 TEST(ConverterFromCdr, RejectsANulInAString)
 {
     Converter converter;
-    // CDR encapsulation, a length of 3, and "a" plus NUL plus "b".
+  // CDR encapsulation, a length of 3, and "a" plus NUL plus "b".
     const std::vector<std::uint8_t> cdr{0x00, 0x01, 0x00, 0x00, 0x03, 0x00,
     0x00, 0x00, 0x61, 0x00, 0x62, 0x00};
     std::vector<std::uint8_t> packed;
@@ -2227,7 +2227,7 @@ TEST(ConverterGuards, RefusesUnpackWithoutStorage)
     Converter converter;
     const std::uint8_t empty[1] = {0u};
     const ConvertResult result =
-      converter.unpack_to_struct("std_msgs/msg/Bool", false, empty, 0, nullptr);
+    converter.unpack_to_struct("std_msgs/msg/Bool", false, empty, 0, nullptr);
     EXPECT_EQ(result.fail, ConvertFail::kUnsupportedField);
 }
 
@@ -2237,7 +2237,7 @@ TEST(ConverterGuards, RefusesUnpackOfUnknownType)
     std_msgs::msg::Bool flag;
     const std::uint8_t empty[1] = {0u};
     const ConvertResult result =
-      converter.unpack_to_struct("nope/msg/Nope", false, empty, 0, &flag);
+    converter.unpack_to_struct("nope/msg/Nope", false, empty, 0, &flag);
     EXPECT_EQ(result.fail, ConvertFail::kUnknownType);
 }
 
@@ -2246,7 +2246,7 @@ TEST(ConverterGuards, ReportsTruncatedUnpack)
     Converter converter;
     std_msgs::msg::Bool flag;
     const ConvertResult result =
-      converter.unpack_to_struct("std_msgs/msg/Bool", false, nullptr, 0, &flag);
+    converter.unpack_to_struct("std_msgs/msg/Bool", false, nullptr, 0, &flag);
     EXPECT_EQ(result.fail, ConvertFail::kTruncated);
 }
 
@@ -2255,7 +2255,7 @@ TEST(ConverterGuards, RefusesPackWithoutStorage)
     Converter converter;
     std::vector<std::uint8_t> packed;
     const ConvertResult result =
-      converter.pack_from_struct("std_msgs/msg/Bool", false, nullptr, packed);
+    converter.pack_from_struct("std_msgs/msg/Bool", false, nullptr, packed);
     EXPECT_EQ(result.fail, ConvertFail::kUnsupportedField);
     EXPECT_TRUE(packed.empty());
 }
@@ -2267,7 +2267,7 @@ TEST(ConverterGuards, RefusesPackOfUnknownType)
     flag.data = true;
     std::vector<std::uint8_t> packed;
     const ConvertResult result =
-      converter.pack_from_struct("nope/msg/Nope", false, &flag, packed);
+    converter.pack_from_struct("nope/msg/Nope", false, &flag, packed);
     EXPECT_EQ(result.fail, ConvertFail::kUnknownType);
     EXPECT_TRUE(packed.empty());
 }

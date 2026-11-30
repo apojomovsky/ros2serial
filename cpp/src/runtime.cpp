@@ -186,11 +186,11 @@ r2s_status_t publish(uint8_t topic_id, const void *msg)
   if (table_index == 0xFFu || r2s_session_topic_status(table_index) != 0u) {
     return R2S_ERR_TOPIC_REJECTED;
   }
-    /* The announced flags are the truth for the wire, so the narrow bit
-     * comes from them and not from the build (CTL-5). */
+  /* The announced flags are the truth for the wire, so the narrow bit
+   * comes from them and not from the build (CTL-5). */
   narrow = (uint8_t)(r2s_session_topic_flags(table_index) & 0x02u);
-    /* The payload is measured first, so a message that does not fit fails
-     * before anything is written (DSC-35). */
+  /* The payload is measured first, so a message that does not fit fails
+   * before anything is written (DSC-35). */
   rc = r2s_codec_encode(r2s_runtime_publishers[index].table,
         r2s_runtime_publishers[index].type_index, msg,
                           narrow, &out, &field);
@@ -229,8 +229,8 @@ bool registration_error(void)
 Node::Node(const char *name)
 : m_name(name), m_owned(false)
 {
-    /* The core has one session, so one node announces it. A second node
-     * sets the error flag instead of taking the session away. */
+  /* The core has one session, so one node announces it. A second node
+   * sets the error flag instead of taking the session away. */
   if (reg.node_claimed != 0u) {
     reg.error = 1u;
     return;
@@ -243,8 +243,8 @@ Node::Node(const char *name)
 void Node::spin_some()
 {
   if (m_owned && reg.bound == 0u) {
-        /* The table closes with the first spin: the session binds it and
-         * starts announcing, and a topic declared after that is refused. */
+    /* The table closes with the first spin: the session binds it and
+     * starts announcing, and a topic declared after that is refused. */
     reg.closed = 1u;
     reg.bound = 1u;
 #ifdef R2S_WITH_SERVICES
@@ -271,10 +271,10 @@ bool Node::connected() const
 
 uint32_t Node::now() const
 {
-    /* The tick is not always a millisecond: the session converts it with
-     * the same factor, so the two agree on the time of day (CTL-8). The
-     * tick is divided first, since a product of the tick and the scale
-     * would overflow 32 bits on a small target. */
+  /* The tick is not always a millisecond: the session converts it with
+   * the same factor, so the two agree on the time of day (CTL-8). The
+   * tick is divided first, since a product of the tick and the scale
+   * would overflow 32 bits on a small target. */
   uint32_t tick = r2s_port_tick();
 
   if (R2S_TICK_HZ == 1000u) {
@@ -326,8 +326,8 @@ extern "C" __attribute__((weak)) void r2s_codec_dispatch(
   uint8_t narrow;
 
   if (index == 0xFFu) {
-        /* A frame for no registered topic names an unknown id; one for a
-         * publisher is refused without a report. */
+    /* A frame for no registered topic names an unknown id; one for a
+     * publisher is refused without a report. */
     if (find_publisher(topic_id) == 0xFFu) {
       r2s_error_note(R2S_ERROR_UNKNOWN_TOPIC, topic_id, 0xFFu, 1u);
     }

@@ -132,8 +132,8 @@ static int offline(void)
   CHECK(handshake(s_tap, loop, "hello_xmacro", s_battery, s_offset) == 0);
   CHECK(r2s_connected() != 0u);
   {
-        /* The reconnect itself publishes nothing: a stale deadline would
-         * replay the offline gap in the ready loop. */
+    /* The reconnect itself publishes nothing: a stale deadline would
+     * replay the offline gap in the ready loop. */
     std::vector<TestFrame> frames;
     size_t scan = reconnect_offset;
 

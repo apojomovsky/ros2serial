@@ -159,9 +159,9 @@ public:
     transport_.script_read(helper_wire_of(helper_with_check(decoded)));
   }
 
-    // Answers what the session asks until CONNECTED: a Float32 publisher
-    // "battery" and a Twist subscription "cmd_vel", with an optional String
-    // topic "log_text" in either direction.
+  // Answers what the session asks until CONNECTED: a Float32 publisher
+  // "battery" and a Twist subscription "cmd_vel", with an optional String
+  // topic "log_text" in either direction.
   static constexpr std::uint8_t kLogText = 18u;
   void handshake(
     std::uint8_t cmd_vel_flags = 0x01u, std::uint32_t token = 7u, bool with_log_text = false,
@@ -199,7 +199,7 @@ public:
     return helper_hello(7u, 2u, max_frame_);
   }
 
-    // One drained unit, decoded, with its CRC checked.
+  // One drained unit, decoded, with its CRC checked.
   std::vector<std::uint8_t> expect_one_frame()
   {
     const std::vector<std::vector<std::uint8_t>> units = drain();
@@ -227,7 +227,7 @@ public:
 
   void expect_topic_req(std::uint8_t index)
   {
-        // An answered TOPIC leaves its STATUS next to the following REQ.
+    // An answered TOPIC leaves its STATUS next to the following REQ.
     const std::vector<std::vector<std::uint8_t>> units = drain();
     ASSERT_FALSE(units.empty());
     const std::vector<std::uint8_t> decoded = checked_decode(units.back());
@@ -248,7 +248,7 @@ public:
     EXPECT_EQ(decoded[3], index);
   }
 
-    // One decoded PARAM_SET per parameter index among the drained units.
+  // One decoded PARAM_SET per parameter index among the drained units.
   struct WireSet
   {
     std::uint8_t rel;
@@ -267,12 +267,12 @@ public:
     return out;
   }
 
-    // One connected router with the handshake's parameters: led, rate,
-    // gain, label and read-only ro with the defaults the tests assert.
-    // Without the full table only "led" is announced; with long_label the
-    // label default is 200 bytes. Returns the writes the handshake's last
-    // step left: READY and whatever the parameters layer pushed, so the
-    // caller can inspect them.
+  // One connected router with the handshake's parameters: led, rate,
+  // gain, label and read-only ro with the defaults the tests assert.
+  // Without the full table only "led" is announced; with long_label the
+  // label default is 200 bytes. Returns the writes the handshake's last
+  // step left: READY and whatever the parameters layer pushed, so the
+  // caller can inspect them.
   std::vector<std::vector<std::uint8_t>> handshake_with_params(
     std::uint32_t token = 7u, bool full = true,
     bool led_i64 = false,
@@ -351,8 +351,8 @@ public:
     return node_;
   }
 
-    // A handshake announcing one served Trigger "reset" and one called
-    // Trigger "trigger", with the installed hashes.
+  // A handshake announcing one served Trigger "reset" and one called
+  // Trigger "trigger", with the installed hashes.
   void handshake_with_services()
   {
     deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0x4Cu));
@@ -472,7 +472,7 @@ TEST_F(RouterNode, QosDepthSetsHistoryDepth)
 TEST(QosOverrides, ParsesReliableBestEffortAndTransientLocal)
 {
     const auto parsed = parse_qos_overrides(
-      {"battery=reliable", "cmd_vel=best_effort,transient_local", "echo=reliable,transient_local"});
+    {"battery=reliable", "cmd_vel=best_effort,transient_local", "echo=reliable,transient_local"});
     ASSERT_EQ(parsed.size(), 3u);
     EXPECT_TRUE(parsed.at("battery").reliable);
     EXPECT_FALSE(parsed.at("battery").transient_local);
@@ -485,25 +485,25 @@ TEST(QosOverrides, ParsesReliableBestEffortAndTransientLocal)
 TEST(QosOverrides, MalformedEntriesThrowNamingTheEntry)
 {
     for (const std::string & entry :
-      {"battery", "=reliable", "battery=", "battery=bogus", "battery=reliable,latched",
-        "battery=reliable,", "battery=transient_local", "battery=reliable,reliable",
+    {"battery", "=reliable", "battery=", "battery=bogus", "battery=reliable,latched",
+      "battery=reliable,", "battery=transient_local", "battery=reliable,reliable",
         "battery=reliable,transient_local,transient_local"}) {
-      try {
-        parse_qos_overrides({entry});
-        FAIL() << "entry should throw: " << entry;
-      } catch (const std::invalid_argument & error) {
-        EXPECT_NE(std::string(error.what()).find(entry), std::string::npos) << entry;
-      }
+    try {
+      parse_qos_overrides({entry});
+      FAIL() << "entry should throw: " << entry;
+    } catch (const std::invalid_argument & error) {
+      EXPECT_NE(std::string(error.what()).find(entry), std::string::npos) << entry;
+    }
     }
 }
 
 TEST(QosOverrides, DuplicateTopicThrowsNamingTheEntry)
 {
     try {
-      parse_qos_overrides({"battery=reliable", "battery=best_effort"});
-      FAIL() << "a duplicate topic should throw";
+    parse_qos_overrides({"battery=reliable", "battery=best_effort"});
+    FAIL() << "a duplicate topic should throw";
     } catch (const std::invalid_argument & error) {
-      EXPECT_NE(std::string(error.what()).find("battery=best_effort"), std::string::npos);
+    EXPECT_NE(std::string(error.what()).find("battery=best_effort"), std::string::npos);
     }
 }
 
@@ -527,10 +527,10 @@ TEST_F(RouterNode, QosOverrideSetsPublisherReliabilitySes31)
     EXPECT_TRUE(logged_has(fixture.logged(), "battery"));
     EXPECT_TRUE(logged_has(fixture.logged(), "reliable"));
     for (const auto & topic : fixture.router().diagnostics().topics) {
-      if (topic.topic_name == "battery") {
-        EXPECT_EQ(topic.reliability, "reliable");
-        EXPECT_EQ(topic.durability, "volatile");
-      }
+    if (topic.topic_name == "battery") {
+      EXPECT_EQ(topic.reliability, "reliable");
+      EXPECT_EQ(topic.durability, "volatile");
+    }
     }
 }
 
@@ -547,15 +547,15 @@ TEST_F(RouterNode, QosOverrideSetsSubscriptionReliabilityAndDurabilitySes31)
     const auto snapshot = fixture.router().diagnostics();
     bool found = false;
     for (const auto & topic : snapshot.topics) {
-      if (topic.topic_name == "cmd_vel") {
-        found = true;
-        EXPECT_EQ(topic.reliability, "best_effort");
-        EXPECT_EQ(topic.durability, "transient_local");
-      }
-      if (topic.topic_name == "battery") {
-        EXPECT_EQ(topic.reliability, "best_effort");
-        EXPECT_EQ(topic.durability, "volatile");
-      }
+    if (topic.topic_name == "cmd_vel") {
+      found = true;
+      EXPECT_EQ(topic.reliability, "best_effort");
+      EXPECT_EQ(topic.durability, "transient_local");
+    }
+    if (topic.topic_name == "battery") {
+      EXPECT_EQ(topic.reliability, "best_effort");
+      EXPECT_EQ(topic.durability, "volatile");
+    }
     }
     EXPECT_TRUE(found);
 }
@@ -564,7 +564,7 @@ TEST_F(RouterNode, IncompatibleQosWarningNamesTopicAndFix)
 {
     const char * rmw_env = std::getenv("RMW_IMPLEMENTATION");
     if (rmw_env != nullptr && std::string(rmw_env) == "rmw_zenoh_cpp") {
-      GTEST_SKIP() << "rmw_zenoh_cpp does not support the incompatible QoS event";
+    GTEST_SKIP() << "rmw_zenoh_cpp does not support the incompatible QoS event";
     }
     RouterFixture fixture("qos_warn", remapped(), RouterParams{});
     fixture.handshake();
@@ -574,7 +574,7 @@ TEST_F(RouterNode, IncompatibleQosWarningNamesTopicAndFix)
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!logged_has(fixture.logged(), "incompatible") &&
       std::chrono::steady_clock::now() < deadline) {
-      rclcpp::spin_some(fixture.node());
+    rclcpp::spin_some(fixture.node());
     }
     ASSERT_TRUE(logged_has(fixture.logged(), "incompatible"));
     EXPECT_TRUE(logged_has(fixture.logged(), "battery"));
@@ -583,13 +583,13 @@ TEST_F(RouterNode, IncompatibleQosWarningNamesTopicAndFix)
     EXPECT_TRUE(logged_has(fixture.logged(), "qos.overrides"));
     EXPECT_TRUE(logged_has(fixture.logged(), "battery=reliable"));
     for (int i = 0; i < 20; ++i) {
-      rclcpp::spin_some(fixture.node());
+    rclcpp::spin_some(fixture.node());
     }
     int warnings = 0;
     for (const std::string & line : fixture.logged()) {
-      if (line.find("incompatible") != std::string::npos) {
-        ++warnings;
-      }
+    if (line.find("incompatible") != std::string::npos) {
+      ++warnings;
+    }
     }
     EXPECT_EQ(warnings, 1) << "the warning fires once per topic and remote pair";
 }
@@ -598,7 +598,7 @@ TEST_F(RouterNode, IncompatibleQosWarningOnSubscriptionRoute)
 {
     const char * rmw_env = std::getenv("RMW_IMPLEMENTATION");
     if (rmw_env != nullptr && std::string(rmw_env) == "rmw_zenoh_cpp") {
-      GTEST_SKIP() << "rmw_zenoh_cpp does not support the incompatible QoS event";
+    GTEST_SKIP() << "rmw_zenoh_cpp does not support the incompatible QoS event";
     }
     RouterFixture fixture("qos_warn_sub", remapped(), RouterParams{});
     fixture.handshake(0x09u);
@@ -607,7 +607,7 @@ TEST_F(RouterNode, IncompatibleQosWarningOnSubscriptionRoute)
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!logged_has(fixture.logged(), "cmd_vel=best_effort") &&
       std::chrono::steady_clock::now() < deadline) {
-      rclcpp::spin_some(fixture.node());
+    rclcpp::spin_some(fixture.node());
     }
     EXPECT_TRUE(logged_has(fixture.logged(), "incompatible"));
     EXPECT_TRUE(logged_has(fixture.logged(), "cmd_vel=best_effort"));
@@ -617,7 +617,7 @@ TEST_F(RouterNode, IncompatibleWarningsFireForBothRouteDirections)
 {
     const char * rmw_env = std::getenv("RMW_IMPLEMENTATION");
     if (rmw_env != nullptr && std::string(rmw_env) == "rmw_zenoh_cpp") {
-      GTEST_SKIP() << "rmw_zenoh_cpp does not support the incompatible QoS event";
+    GTEST_SKIP() << "rmw_zenoh_cpp does not support the incompatible QoS event";
     }
     RouterFixture fixture("qos_warn_both", remapped(), RouterParams{});
     fixture.handshake(0x09u);
@@ -628,10 +628,10 @@ TEST_F(RouterNode, IncompatibleWarningsFireForBothRouteDirections)
         "cmd_vel", rclcpp::QoS(10).best_effort());
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (
-      !(logged_has(fixture.logged(), "battery=reliable") &&
-      logged_has(fixture.logged(), "cmd_vel=best_effort")) &&
+    !(logged_has(fixture.logged(), "battery=reliable") &&
+    logged_has(fixture.logged(), "cmd_vel=best_effort")) &&
       std::chrono::steady_clock::now() < deadline) {
-      rclcpp::spin_some(fixture.node());
+    rclcpp::spin_some(fixture.node());
     }
     EXPECT_TRUE(logged_has(fixture.logged(), "battery=reliable"))
       << "the publisher route warns";
@@ -639,9 +639,9 @@ TEST_F(RouterNode, IncompatibleWarningsFireForBothRouteDirections)
       << "the subscription route warns with the same count and policy";
     int warnings = 0;
     for (const std::string & line : fixture.logged()) {
-      if (line.find("incompatible QoS:") != std::string::npos) {
-        ++warnings;
-      }
+    if (line.find("incompatible QoS:") != std::string::npos) {
+      ++warnings;
+    }
     }
     EXPECT_GE(warnings, 2);
 }
@@ -650,7 +650,7 @@ TEST_F(RouterNode, IncompatibleDurabilityWarningSuggestsTransientLocal)
 {
     const char * rmw_env = std::getenv("RMW_IMPLEMENTATION");
     if (rmw_env != nullptr && std::string(rmw_env) == "rmw_zenoh_cpp") {
-      GTEST_SKIP() << "rmw_zenoh_cpp does not support the incompatible QoS event";
+    GTEST_SKIP() << "rmw_zenoh_cpp does not support the incompatible QoS event";
     }
     RouterFixture fixture("qos_warn_dur", remapped(), RouterParams{});
     fixture.handshake();
@@ -660,7 +660,7 @@ TEST_F(RouterNode, IncompatibleDurabilityWarningSuggestsTransientLocal)
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!logged_has(fixture.logged(), "battery=best_effort,transient_local") &&
       std::chrono::steady_clock::now() < deadline) {
-      rclcpp::spin_some(fixture.node());
+    rclcpp::spin_some(fixture.node());
     }
     EXPECT_TRUE(logged_has(fixture.logged(), "incompatible QoS durability"));
     EXPECT_TRUE(logged_has(fixture.logged(), "battery=best_effort,transient_local"));
@@ -670,7 +670,7 @@ TEST_F(RouterNode, IncompatibleWarningWithOverrideSet)
 {
     const char * rmw_env = std::getenv("RMW_IMPLEMENTATION");
     if (rmw_env != nullptr && std::string(rmw_env) == "rmw_zenoh_cpp") {
-      GTEST_SKIP() << "rmw_zenoh_cpp does not support the incompatible QoS event";
+    GTEST_SKIP() << "rmw_zenoh_cpp does not support the incompatible QoS event";
     }
     RouterParams params;
     params.qos_overrides = parse_qos_overrides({"battery=best_effort"});
@@ -682,7 +682,7 @@ TEST_F(RouterNode, IncompatibleWarningWithOverrideSet)
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!logged_has(fixture.logged(), "battery=reliable") &&
       std::chrono::steady_clock::now() < deadline) {
-      rclcpp::spin_some(fixture.node());
+    rclcpp::spin_some(fixture.node());
     }
     EXPECT_TRUE(logged_has(fixture.logged(), "battery=reliable"));
 }
@@ -691,7 +691,7 @@ TEST_F(RouterNode, IncompatibleSubscriptionDurabilityWarning)
 {
     const char * rmw_env = std::getenv("RMW_IMPLEMENTATION");
     if (rmw_env != nullptr && std::string(rmw_env) == "rmw_zenoh_cpp") {
-      GTEST_SKIP() << "rmw_zenoh_cpp does not support the incompatible QoS event";
+    GTEST_SKIP() << "rmw_zenoh_cpp does not support the incompatible QoS event";
     }
     RouterParams params;
     params.qos_overrides = parse_qos_overrides({"cmd_vel=best_effort,transient_local"});
@@ -702,7 +702,7 @@ TEST_F(RouterNode, IncompatibleSubscriptionDurabilityWarning)
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!logged_has(fixture.logged(), "'cmd_vel=best_effort'") &&
       std::chrono::steady_clock::now() < deadline) {
-      rclcpp::spin_some(fixture.node());
+    rclcpp::spin_some(fixture.node());
     }
     EXPECT_TRUE(logged_has(fixture.logged(), "incompatible QoS durability"));
     EXPECT_TRUE(logged_has(fixture.logged(), "'cmd_vel=best_effort'"));
@@ -713,8 +713,8 @@ TEST_F(RouterNode, McuToHostForwardsTheConvertedMessage)
     RouterFixture fixture("up", remapped(), RouterParams{});
     fixture.handshake();
     std::vector<float> received;
-    // The bridge publishes best effort on this topic ([SES-31]), so the
-    // probe subscribes best effort too; a reliable probe would never match.
+  // The bridge publishes best effort on this topic ([SES-31]), so the
+  // probe subscribes best effort too; a reliable probe would never match.
     auto sub = fixture.node()->create_subscription<std_msgs::msg::Float32>(
         "power/battery", rclcpp::QoS(10).best_effort(),
     [&received](const std_msgs::msg::Float32 & msg) {received.push_back(msg.data);});
@@ -1134,14 +1134,14 @@ TEST_F(RouterNode, RehandshakeRefreshesTheBurst)
 TEST_F(RouterNode, MissingRouteIsRetriedOnLaterPolls)
 {
     RouterFixture fixture("repair", remapped(), RouterParams{});
-    // The verdict checks the type, never the name, so an uncreatable name
-    // still resolves: the handshake reports it ok while no route serves it.
+  // The verdict checks the type, never the name, so an uncreatable name
+  // still resolves: the handshake reports it ok while no route serves it.
     handshake_with_uncreatable_echo(fixture);
     EXPECT_EQ(fixture.router().publisher_count(), 1u);
     EXPECT_EQ(fixture.router().subscription_count(), 1u);
-    // Later polls retry the missing route instead of losing it silently: a
-    // poll inside the spacing skips, and attempts stop after the episode's
-    // cap until the next handshake renews them.
+  // Later polls retry the missing route instead of losing it silently: a
+  // poll inside the spacing skips, and attempts stop after the episode's
+  // cap until the next handshake renews them.
     fixture.advance(150u);
     fixture.advance(50u);
     fixture.advance(150u);
@@ -1235,8 +1235,8 @@ TEST_F(RouterNode, RosParameterSetSendsASetToTheMcu)
     ASSERT_EQ(result.size(), 2u);
     EXPECT_TRUE(result[0].successful) << result[0].reason;
     EXPECT_TRUE(result[1].successful) << result[1].reason;
-    // The first SET goes out at once; the second waits behind it for its
-    // ack, as the reliable channel allows one outstanding frame ([REL-2]).
+  // The first SET goes out at once; the second waits behind it for its
+  // ack, as the reliable channel allows one outstanding frame ([REL-2]).
     std::uint8_t led_rel = 0u;
     bool saw_led = false;
     for (const auto & unit : fixture.drain()) {
@@ -1271,8 +1271,8 @@ TEST_F(RouterNode, RosParameterSetSendsASetToTheMcu)
 // covers: PAR-1, PAR-8
 TEST_F(RouterNode, LongStringSetUsesMultiByteVarint)
 {
-    // A 200 byte string needs a two byte length prefix ([ENC-7]): the SET
-    // carries the continuation bit the short defaults never exercise.
+  // A 200 byte string needs a two byte length prefix ([ENC-7]): the SET
+  // carries the continuation bit the short defaults never exercise.
     RouterFixture fixture("longstring", remapped(), RouterParams{});
     fixture.handshake_with_params();
     const std::string text(200u, 'x');
@@ -1289,8 +1289,8 @@ TEST_F(RouterNode, LongStringSetUsesMultiByteVarint)
 // covers: PAR-1, PAR-3
 TEST_F(RouterNode, LongDefaultDecodesMultibyteVarint)
 {
-    // A 200 byte default exercises the two byte length prefix on the
-    // declare path, where the short defaults never loop ([ENC-7]).
+  // A 200 byte default exercises the two byte length prefix on the
+  // declare path, where the short defaults never loop ([ENC-7]).
     RouterFixture fixture("longdefault", remapped(), RouterParams{});
     const auto writes = fixture.handshake_with_params(7u, true, false, true);
     ASSERT_TRUE(fixture.node()->has_parameter("label"));
@@ -1305,9 +1305,9 @@ TEST_F(RouterNode, LongDefaultDecodesMultibyteVarint)
 // covers: PAR-9
 TEST_F(RouterNode, LaunchOverrideIsPushedAfterTheHandshake)
 {
-    // A launch file sets the MCU value before the handshake: the layer
-    // declares the parameter with that value and pushes it, since it
-    // differs from the announced default.
+  // A launch file sets the MCU value before the handshake: the layer
+  // declares the parameter with that value and pushes it, since it
+  // differs from the announced default.
     rclcpp::NodeOptions over;
     over.arguments({"--ros-args", "-r", "battery:=power/battery", "-p", "led:=false"});
     RouterFixture fixture("override", over, RouterParams{});
@@ -1371,9 +1371,9 @@ TEST_F(RouterNode, McuParameterCodecsCoverAllTypes)
 // covers: PAR-1, PAR-3, ENC-12
 TEST_F(RouterNode, Float64ParameterStaysBinary64On32BitDoubleMcus)
 {
-    // Bit 4 announces a 32-bit-double MCU, whose topics and services travel
-    // narrow; a parameter still travels as binary64 ([PAR-3]), widened by
-    // the MCU from the binary32 it holds.
+  // Bit 4 announces a 32-bit-double MCU, whose topics and services travel
+  // narrow; a parameter still travels as binary64 ([PAR-3]), widened by
+  // the MCU from the binary32 it holds.
     RouterFixture fixture("paramnarrow", remapped(), RouterParams{});
     fixture.handshake_with_params(7u, true, false, false, true);
     ASSERT_TRUE(fixture.node()->has_parameter("gain")) << "the f64 is a ROS parameter";
@@ -1385,7 +1385,7 @@ TEST_F(RouterNode, Float64ParameterStaysBinary64On32BitDoubleMcus)
     ASSERT_EQ(sets.count(2u), 1u);
     EXPECT_EQ(sets.at(2u).value,
               std::vector<std::uint8_t>(
-        {0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x04u, 0x40u}))
+      {0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x04u, 0x40u}))
         << "the f64 set travels as binary64 on a 32-bit-double link";
     fixture.deliver_frame(kAckTopic, 0u, {kParamsTopic, sets.at(2u).rel});
     fixture.advance(1u);
@@ -1404,8 +1404,8 @@ TEST_F(RouterNode, Float64ParameterStaysBinary64On32BitDoubleMcus)
 // covers: PAR-9
 TEST_F(RouterNode, RetiredParametersRejectSets)
 {
-    // A standard node cannot undeclare: the dropped ROS parameter stays,
-    // but its sets fail until the MCU announces it again.
+  // A standard node cannot undeclare: the dropped ROS parameter stays,
+  // but its sets fail until the MCU announces it again.
     const auto warnings = [](const RouterFixture & fixture) {
       int found = 0;
       for (const auto & line : fixture.logged()) {
@@ -1472,8 +1472,8 @@ TEST_F(RouterNode, RefusedSetIsLogged)
 // covers: PAR-5
 TEST_F(RouterNode, RefusedStatusNamesEachReason)
 {
-    // Every refusal code the session passes on names its reason: one
-    // STATUS per parameter, each acked in turn by the reliable layer.
+  // Every refusal code the session passes on names its reason: one
+  // STATUS per parameter, each acked in turn by the reliable layer.
     RouterFixture fixture("reasons", remapped(), RouterParams{});
     fixture.handshake_with_params();
     fixture.deliver_frame(kParamsTopic, 0u, {0x04u, 0x00u, 0x00u, 0x01u});
@@ -1493,8 +1493,8 @@ TEST_F(RouterNode, RefusedStatusNamesEachReason)
 // covers: PAR-9
 TEST_F(RouterNode, NoParametersInterfaceSkipsTheLayer)
 {
-    // The constructor default keeps the layer off: the walk still
-    // completes, but nothing is declared.
+  // The constructor default keeps the layer off: the walk still
+  // completes, but nothing is declared.
     RouterFixture fixture("noparams", remapped(), RouterParams{}, 512u, true, SessionConfig{},
     false);
     fixture.handshake_with_params();
@@ -1504,8 +1504,8 @@ TEST_F(RouterNode, NoParametersInterfaceSkipsTheLayer)
 // covers: PAR-9
 TEST_F(RouterNode, MismatchedOverrideIsNotDeclared)
 {
-    // A launch value of the wrong type cannot become the parameter: the
-    // declare refuses it, while the walk still completes.
+  // A launch value of the wrong type cannot become the parameter: the
+  // declare refuses it, while the walk still completes.
     rclcpp::NodeOptions over;
     over.arguments({"--ros-args", "-p", "led:=oops"});
     RouterFixture fixture("mistype", over, RouterParams{});
@@ -1518,8 +1518,8 @@ TEST_F(RouterNode, MismatchedOverrideIsNotDeclared)
 // covers: PAR-9
 TEST_F(RouterNode, ChangedTypeIsNotPushed)
 {
-    // A reflash changes led to i64 while the ROS parameter stays a bool:
-    // no bool bytes go out as an i64.
+  // A reflash changes led to i64 while the ROS parameter stays a bool:
+  // no bool bytes go out as an i64.
     RouterFixture fixture("retype", remapped(), RouterParams{});
     fixture.handshake_with_params();
     ASSERT_TRUE(fixture.node()->has_parameter("led"));
@@ -1560,9 +1560,9 @@ TEST_F(RouterNode, RehandshakeRepushesTheCurrentValues)
     ASSERT_EQ(result.size(), 1u);
     ASSERT_TRUE(result[0].successful) << result[0].reason;
     fixture.drain();
-    // The MCU reboots and announces the same table: the bridge walks it
-    // again and pushes the current values back, in the writes the second
-    // handshake leaves behind.
+  // The MCU reboots and announces the same table: the bridge walks it
+  // again and pushes the current values back, in the writes the second
+  // handshake leaves behind.
     bool repushed = false;
     for (const auto & unit : fixture.handshake_with_params(8u)) {
     const std::vector<std::uint8_t> decoded = fixture.checked_decode(unit);
@@ -1699,9 +1699,9 @@ TEST(RouterOverrides, DropsAGarbageOverrideWithoutASink)
 
 TEST_F(RouterNode, MalformedLengthPrefixIsABadVarint)
 {
-    // A string length past the 16-bit wire limit is malformed, never a huge
-    // allocation: the drop names the varint instead of going out. The frame
-    // stays small, so the framer passes it to conversion.
+  // A string length past the 16-bit wire limit is malformed, never a huge
+  // allocation: the drop names the varint instead of going out. The frame
+  // stays small, so the framer passes it to conversion.
     RouterFixture fixture("badlength", remapped(), RouterParams{});
     fixture.handshake(0x01u, 7u, true, 0x08u);
     std::vector<std::uint8_t> payload{0xF0u, 0xA2u, 0x04u};
@@ -1715,8 +1715,8 @@ TEST_F(RouterNode, MalformedLengthPrefixIsABadVarint)
 
 TEST_F(RouterNode, OverlongArrayFromRosNamesOverBound)
 {
-    // A ROS sequence past the 64 KiB wire limit cannot pack, so the drop
-    // names the bound instead of queueing.
+  // A ROS sequence past the 64 KiB wire limit cannot pack, so the drop
+  // names the bound instead of queueing.
     constexpr std::uint8_t kBig = 19u;
     RouterFixture fixture("bigarray", remapped(), RouterParams{});
     fixture.deliver_frame(kHelperControl, 0u, helper_hello(9u, 2u, 512u));
@@ -1774,8 +1774,8 @@ TEST_F(RouterNode, DropsMcuFramesOnSubscriptionTopics)
 
 TEST_F(RouterNode, HoldsBackpressureOnAWedgedLink)
 {
-    // A 256-byte frame cap holds one 200-byte string per unit, so units and
-    // frames stay one to one while the session saturates and refuses.
+  // A 256-byte frame cap holds one 200-byte string per unit, so units and
+  // frames stay one to one while the session saturates and refuses.
     RouterFixture fixture("wedged", remapped(), RouterParams{}, 256u);
     fixture.handshake(0x01u, 7u, true, 0x09u);
     EXPECT_EQ(fixture.router().subscription_count(), 2u) << "cmd_vel and log_text subscribed";
@@ -1787,10 +1787,10 @@ TEST_F(RouterNode, HoldsBackpressureOnAWedgedLink)
     pub->publish(text);
     rclcpp::spin_some(fixture.node());
     }
-    // Each poll sends one frame into the blocked session; the first three
-    // fill its 515-byte MCU window and the fourth is refused, so the pass
-    // stops with that frame still queued. The steps are wide enough for the
-    // bandwidth budget to cover one frame each.
+  // Each poll sends one frame into the blocked session; the first three
+  // fill its 515-byte MCU window and the fourth is refused, so the pass
+  // stops with that frame still queued. The steps are wide enough for the
+  // bandwidth budget to cover one frame each.
     for (int i = 0; i < 10 && fixture.router().queued(RouterFixture::kLogText) > 1u; ++i) {
     fixture.advance(100u);
     }
@@ -1946,7 +1946,7 @@ TEST_F(RouterNode, RehandshakeAnswersTheInflightRosCall)
     ASSERT_TRUE(client->wait_for_service(std::chrono::seconds(10)));
     auto future =
     client->async_send_request(std::make_shared<std_srvs::srv::Trigger::Request>());
-    // Spin until the packed empty request reaches the wire.
+  // Spin until the packed empty request reaches the wire.
     const auto start = std::chrono::steady_clock::now();
     bool found = false;
     while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
@@ -1965,8 +1965,8 @@ TEST_F(RouterNode, RehandshakeAnswersTheInflightRosCall)
     }
     }
     ASSERT_TRUE(found) << "the REQUEST never reached the wire";
-    // A second call queues behind the in-flight one: the link carries one
-    // frame at a time ([SVR-4], [SVR-10]).
+  // A second call queues behind the in-flight one: the link carries one
+  // frame at a time ([SVR-4], [SVR-10]).
     auto queued =
     client->async_send_request(std::make_shared<std_srvs::srv::Trigger::Request>());
     for (int i = 0; i < 5; ++i) {
@@ -1979,15 +1979,15 @@ TEST_F(RouterNode, RehandshakeAnswersTheInflightRosCall)
         decoded[2] == kHelperSvcRequest)
         << "the queued call stays queued while one is in flight";
     }
-    // No ROS server on trigger: the MCU call waits like the timeout test.
+  // No ROS server on trigger: the MCU call waits like the timeout test.
     fixture.deliver_frame(kServicesTopic, 0u, {kHelperSvcRequest, 0x00u, 0x07u, 0x01u});
     fixture.advance(100u);
     rclcpp::spin_some(fixture.node());
-    // A HELLO while connected re-handshakes before anyone answers: every
-    // dropped waiter must be retired, never left hanging.
+  // A HELLO while connected re-handshakes before anyone answers: every
+  // dropped waiter must be retired, never left hanging.
     fixture.handshake_with_services();
-    // The answers need spins to reach the client futures: the rebuilt
-    // service churns discovery between the send and the take.
+  // The answers need spins to reach the client futures: the rebuilt
+  // service churns discovery between the send and the take.
     const auto answered_at = std::chrono::steady_clock::now();
     while (std::chrono::steady_clock::now() - answered_at < std::chrono::seconds(10)) {
     rclcpp::spin_some(fixture.node());
@@ -2003,7 +2003,7 @@ TEST_F(RouterNode, RehandshakeAnswersTheInflightRosCall)
       << "the re-handshake orphaned the queued call";
     EXPECT_FALSE(future.get()->success) << "the dropped call reports failure";
     EXPECT_FALSE(queued.get()->success) << "the dropped queued call reports failure";
-    // Past the MCU call timeout the retired req answers nothing late.
+  // Past the MCU call timeout the retired req answers nothing late.
     for (int i = 0; i < 12; ++i) {
     fixture.advance(500u);
     rclcpp::spin_some(fixture.node());
@@ -3149,9 +3149,9 @@ TEST_F(RouterNode, IgnoresACancelResponseWithNoPendingCancel)
   rclcpp::spin_some(fixture.node());
   EXPECT_TRUE(
     std::all_of(fixture.logged().begin(), fixture.logged().end(),
-      [](const std::string & line) {
-        return line.find(": qos ") != std::string::npos ||
-               line.find("connected: MCU node") != std::string::npos;
+    [](const std::string & line) {
+      return line.find(": qos ") != std::string::npos ||
+             line.find("connected: MCU node") != std::string::npos;
       }))
     << "a stray cancel response stays silent";
 }

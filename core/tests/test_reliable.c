@@ -77,7 +77,7 @@ static void assert_tx(
   snprintf(label, sizeof label, "tx frame %u", index);
   encoded = fake_port_tx_frame(index, &encoded_len);
   TEST_ASSERT_NOT_NULL_MESSAGE(encoded, label);
-    /* The captured frame stops at its delimiter, which the built wire keeps. */
+  /* The captured frame stops at its delimiter, which the built wire keeps. */
   R2S_ASSERT_BYTES(expected, (uint16_t)(expected_len - 1u), encoded, encoded_len, label);
 }
 
@@ -151,7 +151,7 @@ void test_params_configure_refuses_a_table_it_cannot_announce(void)
 void test_params_req_answers_declare_in_announcing(void)
 {
   const uint8_t req[] = {0x01u, 0x00u};
-    /* DECLARE index 0, bool, no flags, name "led", default true. */
+  /* DECLARE index 0, bool, no flags, name "led", default true. */
   const uint8_t declare[] = {0x02u, 0x00u, 0x00u, 0x00u, 0x03u, 'l', 'e', 'd', 0x01u};
 
   configure();
@@ -164,7 +164,7 @@ void test_params_req_answers_declare_in_announcing(void)
 void test_params_req_for_unknown_index_answers_status_1_plain(void)
 {
   const uint8_t req[] = {0x01u, 0x09u};
-    /* A plain reply under the request retry carries rel_seq 0. */
+  /* A plain reply under the request retry carries rel_seq 0. */
   const uint8_t status[] = {0x04u, 0x00u, 0x09u, 0x01u};
 
   configure();
@@ -176,10 +176,10 @@ void test_params_req_for_unknown_index_answers_status_1_plain(void)
 /* covers: REL-1, REL-3, REL-4, PAR-8 */
 void test_reliable_set_applies_and_reports_with_ack(void)
 {
-    /* SET rel 0, index 0, false. */
+  /* SET rel 0, index 0, false. */
   const uint8_t set[] = {0x03u, 0x00u, 0x00u, 0x00u};
   const uint8_t ack[] = {0x03u, 0x00u};
-    /* STATUS rel 0, index 0, applied. */
+  /* STATUS rel 0, index 0, applied. */
   const uint8_t status[] = {0x04u, 0x00u, 0x00u, 0x00u};
 
   configure();
@@ -187,9 +187,9 @@ void test_reliable_set_applies_and_reports_with_ack(void)
   fake_port_tx_clear();
   feed_host(3, 0, set, sizeof set);
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
-    /* The ack names the channel and the rel_seq of the frame received. */
+  /* The ack names the channel and the rel_seq of the frame received. */
   assert_tx(0, 6, 0, ack, sizeof ack);
-    /* The STATUS rides the reliable channel with its own rel_seq. */
+  /* The STATUS rides the reliable channel with its own rel_seq. */
   assert_tx(1, 3, 0, status, sizeof status);
   TEST_ASSERT_EQUAL_UINT8(0, r2s_params_get(0)->value.b);
 }
@@ -198,7 +198,7 @@ void test_reliable_set_applies_and_reports_with_ack(void)
 void test_reliable_duplicate_set_is_acked_not_applied(void)
 {
   const uint8_t set[] = {0x03u, 0x00u, 0x00u, 0x00u};
-    /* Same rel seq, other value: a duplicate the link mangled or resent. */
+  /* Same rel seq, other value: a duplicate the link mangled or resent. */
   const uint8_t resend[] = {0x03u, 0x00u, 0x00u, 0x01u};
   const uint8_t ack[] = {0x03u, 0x00u};
   const uint8_t status[] = {0x04u, 0x00u, 0x00u, 0x00u};
@@ -211,7 +211,7 @@ void test_reliable_duplicate_set_is_acked_not_applied(void)
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
   assert_tx(0, 6, 0, ack, sizeof ack);
   assert_tx(1, 3, 0, status, sizeof status);
-    /* The duplicate is acked again on the next ack seq; nothing applies. */
+  /* The duplicate is acked again on the next ack seq; nothing applies. */
   assert_tx(2, 6, 1, ack, sizeof ack);
   TEST_ASSERT_EQUAL_UINT8(0, r2s_params_get(0)->value.b);
 }
@@ -243,9 +243,9 @@ void test_reliable_status_retransmits_then_gives_up_counted(void)
   fake_port_tx_clear();
   feed_host(3, 0, set, sizeof set);
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
-    /* Three retries, each with the next frame seq and the same rel seq. The
-     * fed heartbeat keeps the link alive; the timers fire while its bytes
-     * arrive, so each MCU heartbeat reports the count from before it. */
+  /* Three retries, each with the next frame seq and the same rel seq. The
+   * fed heartbeat keeps the link alive; the timers fire while its bytes
+   * arrive, so each MCU heartbeat reports the count from before it. */
   for (uint16_t retry = 1u; retry <= 3u; retry++) {
     uint8_t want[8] = {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u};
 
@@ -256,8 +256,8 @@ void test_reliable_status_retransmits_then_gives_up_counted(void)
     want[0] = (uint8_t)(retry + 1u);
     assert_tx((uint16_t)(2u * retry + 1u), 4, (uint8_t)(retry - 1u), want, sizeof want);
   }
-    /* Spent: no fourth STATUS, and the drop counted with the next heartbeat,
-     * which still reports the count from before the fed one. */
+  /* Spent: no fourth STATUS, and the drop counted with the next heartbeat,
+   * which still reports the count from before the fed one. */
   {
     uint8_t want[8] = {5u, 0u, 0u, 0u, 0u, 0u, 1u, 0u};
 
@@ -282,8 +282,8 @@ void test_reliable_host_ack_stops_the_retry(void)
   feed_host(3, 0, set, sizeof set);
   feed_host(6, 0, ack, sizeof ack);
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
-    /* Four heartbeats and no STATUS: the ack cleared the outstanding one.
-     * The fed heartbeats keep the link alive across the 2000 ms. */
+  /* Four heartbeats and no STATUS: the ack cleared the outstanding one.
+   * The fed heartbeats keep the link alive across the 2000 ms. */
   {
     const uint8_t empty[1] = {0u};
 
@@ -293,7 +293,7 @@ void test_reliable_host_ack_stops_the_retry(void)
     }
   }
   TEST_ASSERT_EQUAL_UINT16(6, fake_port_tx_frame_count());
-    /* The next SET moves the rel seq on. */
+  /* The next SET moves the rel seq on. */
   feed_host(3, 1, next, sizeof next);
   {
     const uint8_t next_ack[] = {0x03u, 0x01u};
@@ -315,7 +315,7 @@ void test_reliable_rehandshake_drops_reliable_state(void)
   fake_port_tx_clear();
   feed_host(3, 0, set, sizeof set);
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
-    /* A HELLO_REQ re-announces: the outstanding STATUS never goes out. */
+  /* A HELLO_REQ re-announces: the outstanding STATUS never goes out. */
   feed_host(0, 1, hello_req, sizeof hello_req);
   fake_port_tx_clear();
   fake_port_advance(1500);
@@ -327,7 +327,7 @@ void test_reliable_rehandshake_drops_reliable_state(void)
     TEST_ASSERT_NOT_NULL(frame);
     TEST_ASSERT_TRUE(len < 3u || frame[0] != 3u);
   }
-    /* The new handshake restarts the rel seq at 0. */
+  /* The new handshake restarts the rel seq at 0. */
   feed_host(0, 2, ready, sizeof ready);
   fake_port_tx_clear();
   feed_host(3, 0, set, sizeof set);
@@ -340,24 +340,24 @@ void test_reliable_blocked_ack_reports_busy_transmitter(void)
 {
   const uint8_t set[] = {0x03u, 0x00u, 0x00u, 0x00u};
 
-    /* Past the first second, so the rate-limited busy report is due. */
+  /* Past the first second, so the rate-limited busy report is due. */
   fake_port_set_tick(5000);
   configure();
   connect();
   fake_port_tx_clear();
-    /* No space for even one frame: the ack cannot go out. */
+  /* No space for even one frame: the ack cannot go out. */
   fake_port_set_tx_free(0);
   feed_host(3, 0, set, sizeof set);
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_take_overruns());
   fake_port_set_tx_free(0xFFFFu);
-    /* The busy transmitter is reported the way code 6 reports it, and the
-     * queued STATUS goes out once the link takes bytes. */
+  /* The busy transmitter is reported the way code 6 reports it, and the
+   * queued STATUS goes out once the link takes bytes. */
   fake_port_advance(1);
   r2s_spin_some();
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   {
-        /* code 6, topic 3, count 1, field 0xFF. */
+    /* code 6, topic 3, count 1, field 0xFF. */
     const uint8_t busy[] = {0x06u, 0x03u, 0x01u, 0x00u, 0xFFu};
     const uint8_t status[] = {0x04u, 0x00u, 0x00u, 0x00u};
     assert_tx(0, 5, 0, busy, sizeof busy);
@@ -384,7 +384,7 @@ void test_reliable_malformed_frames_are_refused_not_acked(void)
   feed_host(3, 1, bad_bool, sizeof bad_bool);
   feed_host(3, 2, short_req, sizeof short_req);
   feed_host(3, 3, stray_status, sizeof stray_status);
-    /* An ID 6 frame is never acked and never rides the reliable channel. */
+  /* An ID 6 frame is never acked and never rides the reliable channel. */
   feed_host(6, 0, short_ack, sizeof short_ack);
   feed_host(6, 1, wrong_channel_ack, sizeof wrong_channel_ack);
   feed_host(3, 4, bad_varint, sizeof bad_varint);
@@ -395,7 +395,7 @@ void test_reliable_malformed_frames_are_refused_not_acked(void)
 /* covers: PAR-5 */
 void test_params_set_with_short_int_value_answers_bad_length(void)
 {
-    /* SET rel 0, index 1, no value bytes: an i64 needs 8. */
+  /* SET rel 0, index 1, no value bytes: an i64 needs 8. */
   const uint8_t set[] = {0x03u, 0x00u, 0x01u};
   const uint8_t ack[] = {0x03u, 0x00u};
   const uint8_t status[] = {0x04u, 0x00u, 0x01u, 0x02u};
@@ -438,29 +438,29 @@ void test_params_store_applies_int_value(void)
 /* covers: PAR-5 */
 void test_params_set_answers_unknown_readonly_bad_length_or_range(void)
 {
-    /* Unknown index. */
+  /* Unknown index. */
   const uint8_t unknown[] = {0x03u, 0x00u, 0x09u, 0x00u};
   const uint8_t unknown_status[] = {0x04u, 0x00u, 0x09u, 0x01u};
   const uint8_t ack0[] = {0x03u, 0x00u};
-    /* Eight value bytes for a bool: bad length. */
+  /* Eight value bytes for a bool: bad length. */
   const uint8_t bad_length[] = {0x03u, 0x01u, 0x00u, 0x00u, 0x00u, 0x00u,
     0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
   const uint8_t bad_length_status[] = {0x04u, 0x01u, 0x00u, 0x02u};
   const uint8_t ack1[] = {0x03u, 0x01u};
-    /* A SET to the read-only limit. */
+  /* A SET to the read-only limit. */
   const uint8_t readonly[] = {0x03u, 0x02u, 0x01u, 0x07u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
     0x00u};
   const uint8_t readonly_status[] = {0x04u, 0x02u, 0x01u, 0x03u};
   const uint8_t ack2[] = {0x03u, 0x02u};
-    /* Eight bytes into the seven-byte string: out of range. */
+  /* Eight bytes into the seven-byte string: out of range. */
   const uint8_t too_long[] = {0x03u, 0x03u, 0x02u, 0x08u, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'};
   const uint8_t too_long_status[] = {0x04u, 0x03u, 0x02u, 0x04u};
 
   configure();
   connect();
   fake_port_tx_clear();
-    /* Each STATUS is acked before the next SET, the way a conforming host
-     * answers every reliable frame. */
+  /* Each STATUS is acked before the next SET, the way a conforming host
+   * answers every reliable frame. */
   feed_host(3, 0, unknown, sizeof unknown);
   assert_tx(1, 3, 0, unknown_status, sizeof unknown_status);
   feed_host(6, 0, ack0, sizeof ack0);
@@ -472,7 +472,7 @@ void test_params_set_answers_unknown_readonly_bad_length_or_range(void)
   feed_host(6, 2, ack2, sizeof ack2);
   feed_host(3, 3, too_long, sizeof too_long);
   assert_tx(7, 3, 3, too_long_status, sizeof too_long_status);
-    /* No Unity 64-bit assert on 32-bit builds: compare directly. */
+  /* No Unity 64-bit assert on 32-bit builds: compare directly. */
   TEST_ASSERT_TRUE(r2s_params_get(1)->value.i == 7);
   TEST_ASSERT_EQUAL_STRING("ab", r2s_params_get(2)->value.s);
 }
@@ -484,8 +484,8 @@ void test_params_readonly_string_over_bound_earns_readonly(void)
   static r2s_param_t ro_table[] = {
     {"mode", R2S_PARAM_STRING, R2S_PARAM_READONLY, sizeof buf - 1u, {.s = "ab"}, {.s = NULL}},
   };
-    /* Four text bytes into a three-byte read-only string: read-only wins
-     * over range, the documented verdict order. */
+  /* Four text bytes into a three-byte read-only string: read-only wins
+   * over range, the documented verdict order. */
   static const uint8_t over[] = {0x04u, 'a', 'b', 'c', 'd'};
 
   buf[0] = '\0';
@@ -499,11 +499,11 @@ void test_params_readonly_string_over_bound_earns_readonly(void)
 void test_params_declare_answers_int_and_string_types(void)
 {
   const uint8_t req_one[] = {0x01u, 0x01u};
-    /* DECLARE index 1, i64, read-only, name "limit", default 7. */
+  /* DECLARE index 1, i64, read-only, name "limit", default 7. */
   const uint8_t declare_i64[] = {0x02u, 0x01u, 0x01u, 0x01u, 0x05u, 'l', 'i', 'm', 'i',
     't', 0x07u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
   const uint8_t req_two[] = {0x01u, 0x02u};
-    /* DECLARE index 2, string, no flags, name "name", default "ab". */
+  /* DECLARE index 2, string, no flags, name "name", default "ab". */
   const uint8_t declare_string[] = {0x02u, 0x02u, 0x03u, 0x00u, 0x04u, 'n', 'a', 'm', 'e', 0x02u,
     'a', 'b'};
 
@@ -522,14 +522,14 @@ void test_params_f64_declare_streams_eight_bytes(void)
   static r2s_param_t f64_table[] = {
     {"gain", R2S_PARAM_F64, 0u, 0u, {.f = 1.5}, {.f = 0}},
   };
-    /* DECLARE index 0, f64, no flags, name "gain", default 1.5. */
+  /* DECLARE index 0, f64, no flags, name "gain", default 1.5. */
   const uint8_t declare[] = {0x02u, 0x00u, 0x02u, 0x00u, 0x04u, 'g', 'a', 'i', 'n',
     0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xF8u, 0x3Fu};
   const uint8_t req[] = {0x01u, 0x00u};
   static const uint8_t two_point_five[] = {0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x04u, 0x40u};
   static const uint8_t short_value[] = {0x00u, 0x00u};
-    /* The wire bytes name 2.5 little-endian while the struct holds it in
-     * target order, so the test names the value, not the bytes ([PAR-3]). */
+  /* The wire bytes name 2.5 little-endian while the struct holds it in
+   * target order, so the test names the value, not the bytes ([PAR-3]). */
   const double want = 2.5;
 
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_session_configure("node", one_topic, 1));
@@ -556,14 +556,14 @@ void test_reliable_second_set_waits_behind_the_first(void)
   connect();
   fake_port_tx_clear();
   feed_host(3, 0, first, sizeof first);
-    /* The second SET applies while the first STATUS is still outstanding,
-     * but its STATUS waits behind it: one payload per direction. */
+  /* The second SET applies while the first STATUS is still outstanding,
+   * but its STATUS waits behind it: one payload per direction. */
   feed_host(3, 1, second, sizeof second);
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
   assert_tx(2, 6, 1, ack_second, sizeof ack_second);
   TEST_ASSERT_EQUAL_UINT8(0, r2s_params_get(0)->value.b);
   TEST_ASSERT_EQUAL_STRING("hi", r2s_params_get(2)->value.s);
-    /* The first ack releases the pending STATUS with its own rel seq. */
+  /* The first ack releases the pending STATUS with its own rel seq. */
   feed_host(6, 0, ack_first, sizeof ack_first);
   TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
   assert_tx(3, 3, 1, second_status, sizeof second_status);
@@ -574,10 +574,10 @@ void test_reliable_second_set_waits_behind_the_first(void)
 /* covers: PAR-3 */
 void test_params_string_set_applies_and_rejects_nul(void)
 {
-    /* SET rel 0, index 2, "hi". */
+  /* SET rel 0, index 2, "hi". */
   const uint8_t set[] = {0x03u, 0x00u, 0x02u, 0x02u, 'h', 'i'};
   const uint8_t status[] = {0x04u, 0x00u, 0x02u, 0x00u};
-    /* An embedded NUL breaks the type rule: refused, not answered. */
+  /* An embedded NUL breaks the type rule: refused, not answered. */
   const uint8_t nul[] = {0x03u, 0x01u, 0x02u, 0x02u, 'h', 0x00u};
 
   configure();
@@ -656,7 +656,7 @@ void test_params_set_ignored_in_announcing(void)
   configure();
   fake_port_tx_clear();
   feed_host(3, 0, set, sizeof set);
-    /* Answered like any other non-handshake frame, otherwise ignored. */
+  /* Answered like any other non-handshake frame, otherwise ignored. */
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   TEST_ASSERT_EQUAL_UINT8(1, r2s_params_get(0)->value.b);
 }

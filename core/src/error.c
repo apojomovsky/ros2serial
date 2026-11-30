@@ -28,8 +28,8 @@ static struct
 
 static uint32_t ms_to_ticks(uint32_t ms)
 {
-    /* On 16-bit ints (AVR) ms * R2S_TICK_HZ would overflow, so the product is
-     * 32-bit: at most 1000 * 10^6, which fits. */
+  /* On 16-bit ints (AVR) ms * R2S_TICK_HZ would overflow, so the product is
+   * 32-bit: at most 1000 * 10^6, which fits. */
   return (ms * (uint32_t)R2S_TICK_HZ) / 1000u;
 }
 
@@ -49,18 +49,18 @@ static void send_one(uint8_t code, uint32_t now)
   if (r2s_tx_begin(5u, error.seq, ERROR_PAYLOAD_LEN) != R2S_OK) {
     return;
   }
-    /* The reservation above holds the whole frame, so these cannot fail. */
+  /* The reservation above holds the whole frame, so these cannot fail. */
   (void)r2s_tx_byte(code);
   (void)r2s_tx_byte(error.topic[code]);
   (void)r2s_tx_byte((uint8_t)(error.pending[code] & 0xFFu));
   (void)r2s_tx_byte((uint8_t)((error.pending[code] >> 8u) & 0xFFu));
   (void)r2s_tx_byte(error.field[code]);
-    /* GCOVR_EXCL_START: the reservation holds all five bytes, so the end
-     * cannot fail for a short frame; the check stays as defense in depth. */
+  /* GCOVR_EXCL_START: the reservation holds all five bytes, so the end
+   * cannot fail for a short frame; the check stays as defense in depth. */
   if (r2s_tx_end() != R2S_OK) {
     return;
   }
-    /* GCOVR_EXCL_STOP */
+  /* GCOVR_EXCL_STOP */
   error.seq++;
   error.pending[code] = 0u;
   if (code == R2S_ERROR_NOT_CONNECTED) {
@@ -76,8 +76,8 @@ void r2s_error_note(uint8_t code, uint8_t topic_id, uint8_t field, uint16_t coun
   if (code < 1u || code > 6u) {
     return;
   }
-    /* A wrapping add is the [ERR-6] wrap: 65535 occurrences between two
-     * reports read back as 65535, and the 65536th starts the count over. */
+  /* A wrapping add is the [ERR-6] wrap: 65535 occurrences between two
+   * reports read back as 65535, and the 65536th starts the count over. */
   error.pending[code] = (uint16_t)(error.pending[code] + count);
   error.topic[code] = topic_id;
   error.field[code] = field;

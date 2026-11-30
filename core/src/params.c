@@ -83,10 +83,10 @@ static r2s_status_t check_entry(const r2s_param_t *param)
       return R2S_ERR_BOUNDS;
     }
   }
-    /* 17 fixed bytes, the name length varint and the name: exact, so names
-     * of 128 bytes or more, whose varint takes two bytes, fit exactly. The
-     * sums run in 32 bits, because on a 16-bit size_t a name near 64 KB
-     * would wrap a size_t sum back under the limit. */
+  /* 17 fixed bytes, the name length varint and the name: exact, so names
+   * of 128 bytes or more, whose varint takes two bytes, fit exactly. The
+   * sums run in 32 bits, because on a 16-bit size_t a name near 64 KB
+   * would wrap a size_t sum back under the limit. */
   if (declare_len(param) > (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD)) {
     return R2S_ERR_BOUNDS;
   }
@@ -105,8 +105,8 @@ r2s_status_t r2s_params_configure(const r2s_param_t *params_table, uint8_t count
       return R2S_ERR_BOUNDS;
     }
   }
-    /* The live values start as the defaults, so a reconfiguration and a
-     * reboot answer the same DECLARE. */
+  /* The live values start as the defaults, so a reconfiguration and a
+   * reboot answer the same DECLARE. */
   for (i = 0u; i < count; i++) {
     const r2s_param_t *from = &params_table[i];
     r2s_param_t *to = (r2s_param_t *)&params_table[i];
@@ -186,14 +186,14 @@ int r2s_params_check_set(uint8_t index, const uint8_t *value, uint16_t len)
       return R2S_PARAM_BAD_TYPE_OR_LENGTH;
     }
   } else {
-        /* A string value the encoding cannot carry is refused (PAR-3). */
+    /* A string value the encoding cannot carry is refused (PAR-3). */
     if (!string_len(value, len, &text_len)) {
       return -1;
     }
     if ((param->flags & R2S_PARAM_READONLY) != 0u) {
       return R2S_PARAM_READONLY_STATUS;
     }
-        /* One past the bound is out of range (PAR-5). */
+    /* One past the bound is out of range (PAR-5). */
     if (text_len > param->bound) {
       return R2S_PARAM_OUT_OF_RANGE;
     }
@@ -303,9 +303,9 @@ static uint64_t wire_u64(const uint8_t *value)
 
 void r2s_params_store(uint8_t index, const uint8_t *value, uint16_t len)
 {
-    /* The caller checked the value above, so the casts cannot truncate and
-     * the copy cannot overflow. Doubles move with memcpy, never with float
-     * arithmetic, which the zone check forbids. */
+  /* The caller checked the value above, so the casts cannot truncate and
+   * the copy cannot overflow. Doubles move with memcpy, never with float
+   * arithmetic, which the zone check forbids. */
   r2s_param_t *param = (r2s_param_t *)&params.table[index];
 
   if (param->type == R2S_PARAM_BOOL) {

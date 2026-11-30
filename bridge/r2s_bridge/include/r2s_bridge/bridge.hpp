@@ -116,8 +116,8 @@ private:
 
   SteadyClock clock_;
   RosClock ros_clock_;
-    // Before the router, so the router's destructor joins the action waker
-    // before this guard condition can be destroyed from under it.
+  // Before the router, so the router's destructor joins the action waker
+  // before this guard condition can be destroyed from under it.
   std::shared_ptr<LinkWaitable> kick_;
   rclcpp::CallbackGroup::SharedPtr kick_group_;
   std::unique_ptr<Router> router_;

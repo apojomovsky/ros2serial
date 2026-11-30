@@ -32,8 +32,8 @@ uint8_t r2s_time_compute(
   uint32_t tick_hz, uint32_t tick0, int32_t sec0, uint32_t nanosec0, int16_t drift_ppm,
   uint32_t tick, r2s_time_t *out)
 {
-    /* Ticks per millisecond and nanoseconds per tick: both divide evenly, so
-     * the elapsed time splits into whole milliseconds and a remainder. */
+  /* Ticks per millisecond and nanoseconds per tick: both divide evenly, so
+   * the elapsed time splits into whole milliseconds and a remainder. */
   uint32_t k = tick_hz / 1000u;
   uint32_t p;
   uint32_t e;
@@ -43,8 +43,8 @@ uint8_t r2s_time_compute(
   int32_t drifted;
   int32_t sec;
 
-    /* Inputs the wire refuses read unsynced instead. A rate below 1000 makes
-     * k zero, so one check covers the shape the wire needs (CTL-8). */
+  /* Inputs the wire refuses read unsynced instead. A rate below 1000 makes
+   * k zero, so one check covers the shape the wire needs (CTL-8). */
   if (k == 0u || tick_hz % 1000u != 0u || 1000000u % k != 0u) {
     return 0u;
   }
@@ -60,15 +60,15 @@ uint8_t r2s_time_compute(
   if (ms > R2S_TIME_MAX_ANCHOR_MS) {
     return 0u;
   }
-    /* nanosec0 is below 10^9, (ms % 1000) * 10^6 below 10^9 and r * p below
-     * 10^6, so the sum stays below 2^32 (TIM-8). */
+  /* nanosec0 is below 10^9, (ms % 1000) * 10^6 below 10^9 and r * p below
+   * 10^6, so the sum stays below 2^32 (TIM-8). */
   ns = nanosec0 + (ms % 1000u) * 1000000u + r * p;
-    /* The second counts up in unsigned arithmetic, so a correction near the
-     * int32 ends wraps the way two's complement does instead of trapping. */
+  /* The second counts up in unsigned arithmetic, so a correction near the
+   * int32 ends wraps the way two's complement does instead of trapping. */
   sec = (int32_t)((uint32_t)sec0 + ms / 1000u + ns / 1000000000u);
   ns = ns % 1000000000u;
-    /* ns is below 10^9 and the drift term within +-2 * 10^8 in magnitude, so
-     * their sum fits int32 (TIM-8). */
+  /* ns is below 10^9 and the drift term within +-2 * 10^8 in magnitude, so
+   * their sum fits int32 (TIM-8). */
   drifted = (int32_t)ns + (int32_t)ms * (int32_t)drift_ppm;
   if (drifted < 0) {
     sec = (int32_t)((uint32_t)sec - 1u);

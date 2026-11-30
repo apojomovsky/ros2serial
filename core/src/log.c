@@ -105,9 +105,9 @@ static void send_line(
   for (i = 0u; i < value_len; i++) {
     (void)r2s_tx_byte((uint8_t)(value >> (8u * i)));
   }
-    /* Every fed byte succeeds while the frame begun above stays active, and
-     * the loops feed exactly the declared length, so the end below cannot
-     * fail and the seq advances with the sent frame. */
+  /* Every fed byte succeeds while the frame begun above stays active, and
+   * the loops feed exactly the declared length, so the end below cannot
+   * fail and the seq advances with the sent frame. */
   (void)r2s_tx_end();
   log_state.seq++;
 }

@@ -25,15 +25,15 @@ void Scheduler::configure(
     }
     Entry entry;
     entry.topic = topic;
-        // Buckets start full, so a first frame never waits for tokens.
+    // Buckets start full, so a first frame never waits for tokens.
     entry.rate_tokens = 1.0;
     entries_.push_back(entry);
   }
   cursor_ = 0;
   budget_bytes_per_sec_ = budget_bytes_per_sec;
-    // The burst carries at least one frame of the caller's maximum, so a
-    // large frame goes out instead of stalling; the refill rate still caps
-    // the average ([SES-28]).
+  // The burst carries at least one frame of the caller's maximum, so a
+  // large frame goes out instead of stalling; the refill rate still caps
+  // the average ([SES-28]).
   set_max_burst(max_burst_bytes);
   budget_tokens_ = budget_capacity_;
   budget_started_ = false;

@@ -33,8 +33,8 @@ struct SimMcu
 {
   double drift = 0.0;
   std::int64_t skew_ns = 0;
-    // The ROS clock's own rate error: its nanoseconds per steady nanosecond
-    // minus one, for the sim-time case where ROS and steady disagree.
+  // The ROS clock's own rate error: its nanoseconds per steady nanosecond
+  // minus one, for the sim-time case where ROS and steady disagree.
   double ros_drift = 0.0;
   std::int64_t rtt_ns = 2000000;
 
@@ -48,8 +48,8 @@ struct SimMcu
     return static_cast<std::int64_t>(std::llround(steady_ns * (1.0 + ros_drift))) + skew_ns;
   }
 
-    // One PONG answered at steady_ns, fed straight into the estimator. The
-    // tick is stamped at the arrival, halfway through the round trip.
+  // One PONG answered at steady_ns, fed straight into the estimator. The
+  // tick is stamped at the arrival, halfway through the round trip.
   void sample(TimeSync & sync, std::int64_t steady_ns) const
   {
     sync.add_sample(steady_ns, steady_ns + rtt_ns, ros_at(steady_ns + rtt_ns),
@@ -153,8 +153,8 @@ TEST(TimeSyncEstimate, CorrectsExactlyOnASymmetricLinkWithoutDrift)
     for (int i = 0; i < 8; ++i) {
     mcu.sample(sync, static_cast<std::int64_t>(i) * 50000000);
     }
-    // Symmetric delay puts the arrival midpoint exactly on the PONG tick,
-    // which the MCU stamps halfway through the round trip.
+  // Symmetric delay puts the arrival midpoint exactly on the PONG tick,
+  // which the MCU stamps halfway through the round trip.
     TimeCorrection out;
     ASSERT_TRUE(sync.correction(out));
     const std::uint32_t tick0 = mcu.tick_at(7 * 50000000 + mcu.rtt_ns / 2);
@@ -175,13 +175,13 @@ TEST(TimeSyncEstimate, AOneSidedArrivalDelayDoesNotBiasTheOffset)
 {
     TimeSync sync(kTickHz);
     SimMcu mcu;
-        // Seven trips are noticed 3 ms late; the second is noticed at once.
+  // Seven trips are noticed 3 ms late; the second is noticed at once.
     const std::int64_t late_ns = 3000000;
     for (int i = 0; i < 8; ++i) {
-        const std::int64_t send = static_cast<std::int64_t>(i) * 50000000;
-        const std::int64_t dispatch = i == 1 ? 0 : late_ns;
-        const std::int64_t recv = send + mcu.rtt_ns + dispatch;
-        sync.add_sample(send, recv, mcu.ros_at(recv), mcu.tick_at(send + mcu.rtt_ns / 2));
+    const std::int64_t send = static_cast<std::int64_t>(i) * 50000000;
+    const std::int64_t dispatch = i == 1 ? 0 : late_ns;
+    const std::int64_t recv = send + mcu.rtt_ns + dispatch;
+    sync.add_sample(send, recv, mcu.ros_at(recv), mcu.tick_at(send + mcu.rtt_ns / 2));
     }
     TimeCorrection out;
     ASSERT_TRUE(sync.correction(out));
@@ -212,22 +212,22 @@ TEST(TimeSyncEstimate, Tracks5000ppmOfDriftInsideTheScenarioBound)
     SimMcu mcu;
     mcu.drift = 5000.0 / 1000000.0;
     mcu.skew_ns = 500000000;
-    // Sixteen PINGs five seconds apart: the full SES-24 window of drift.
+  // Sixteen PINGs five seconds apart: the full SES-24 window of drift.
     for (int i = 0; i < 16; ++i) {
     mcu.sample(sync, static_cast<std::int64_t>(i) * 5000000000);
     }
     TimeCorrection out;
     ASSERT_TRUE(sync.correction(out));
-    // The fit measures ROS nanoseconds per nominal MCU millisecond, so a
-    // clock 1.005 times too fast reads (1 / 1.005 - 1) of that, not -5000.
-    // Tick quantization is half a microsecond per sample, far below one ppm
-    // over the 75 s the fit spans.
+  // The fit measures ROS nanoseconds per nominal MCU millisecond, so a
+  // clock 1.005 times too fast reads (1 / 1.005 - 1) of that, not -5000.
+  // Tick quantization is half a microsecond per sample, far below one ppm
+  // over the 75 s the fit spans.
     const int want = static_cast<int>(std::llround((1.0 / (1.0 + mcu.drift) - 1.0) * 1000000.0));
     EXPECT_NEAR(sync.drift_ppm(), want, 2);
-    // The phase offset stays at the skew instead of absorbing the drift: the
-    // drift term carries the anchor on its own.
+  // The phase offset stays at the skew instead of absorbing the drift: the
+  // drift term carries the anchor on its own.
     EXPECT_NEAR(sync.offset_ns(), mcu.skew_ns, 100000);
-    // The MCU reads within the scenario bound five seconds past the anchor.
+  // The MCU reads within the scenario bound five seconds past the anchor.
     const std::uint32_t later = out.tick0 + 5000000u;
     std::int64_t sec = 0;
     std::int64_t nsec = 0;
@@ -239,8 +239,8 @@ TEST(TimeSyncEstimate, TracksTheRosRateNotTheSteadyRate)
 {
     TimeSync sync(kTickHz);
     SimMcu mcu;
-    // ROS runs 1% fast while the MCU is exact: the drift the correction
-    // carries is the ROS rate, +10000 ppm ([TIM-4]).
+  // ROS runs 1% fast while the MCU is exact: the drift the correction
+  // carries is the ROS rate, +10000 ppm ([TIM-4]).
     mcu.ros_drift = 0.01;
     for (int i = 0; i < 8; ++i) {
     mcu.sample(sync, static_cast<std::int64_t>(i) * 50000000);
@@ -249,10 +249,10 @@ TEST(TimeSyncEstimate, TracksTheRosRateNotTheSteadyRate)
     ASSERT_TRUE(sync.correction(out));
     EXPECT_NEAR(sync.drift_ppm(), 10000, 2);
     EXPECT_EQ(out.tick0, mcu.tick_at(7 * 50000000 + mcu.rtt_ns / 2));
-    // The midpoint halves the steady round trip, so a ROS rate off the
-    // steady rate biases the anchor by half the round trip's own rate
-    // difference: 2 ms at 1% is 10 us. The slope, from differences, stays
-    // exact.
+  // The midpoint halves the steady round trip, so a ROS rate off the
+  // steady rate biases the anchor by half the round trip's own rate
+  // difference: 2 ms at 1% is 10 us. The slope, from differences, stays
+  // exact.
     const std::int64_t err = ros_ns_of(out) - mcu.true_ros(out.tick0);
     EXPECT_NEAR(err > 0 ? err : -err, mcu.rtt_ns * mcu.ros_drift / 2, 1000);
 }
@@ -282,8 +282,8 @@ TEST(TimeSyncEstimate, TheLowestRoundTripSamplesSetTheOffset)
 {
     TimeSync sync(kTickHz);
     SimMcu mcu;
-    // Even samples fly symmetric in 1 ms; odd samples queue 5 ms extra on the
-    // way back, biasing their midpoint by half of that.
+  // Even samples fly symmetric in 1 ms; odd samples queue 5 ms extra on the
+  // way back, biasing their midpoint by half of that.
     for (int i = 0; i < 16; ++i) {
     const std::int64_t at = static_cast<std::int64_t>(i) * 5000000000;
     if (i % 2 == 0) {
@@ -295,7 +295,7 @@ TEST(TimeSyncEstimate, TheLowestRoundTripSamplesSetTheOffset)
     }
     TimeCorrection out;
     ASSERT_TRUE(sync.correction(out));
-    // Averaging all sixteen would sit 1.25 ms high; the quartile stays near.
+  // Averaging all sixteen would sit 1.25 ms high; the quartile stays near.
     EXPECT_NEAR(ros_ns_of(out), mcu.true_ros(out.tick0), 500000);
 }
 
@@ -303,8 +303,8 @@ TEST(TimeSyncEstimate, SurvivesATickWraparound)
 {
     TimeSync sync(kTickHz);
     SimMcu mcu;
-    // One millisecond per sample at 1 MHz, starting a thousand ticks below
-    // the wrap.
+  // One millisecond per sample at 1 MHz, starting a thousand ticks below
+  // the wrap.
     const std::uint32_t start = 0xFFFFFFFFu - 999u;
     for (int i = 0; i < 8; ++i) {
     const std::uint32_t tick = start + static_cast<std::uint32_t>(i) * 1000u;
@@ -319,8 +319,8 @@ TEST(TimeSyncEstimate, SurvivesATickWraparound)
 
 TEST(TimeSyncEstimate, ClampsTheDriftTo20000ppm)
 {
-    // A fast clock packs more ticks into each real millisecond, so the ROS
-    // nanoseconds to add per nominal millisecond come out negative.
+  // A fast clock packs more ticks into each real millisecond, so the ROS
+  // nanoseconds to add per nominal millisecond come out negative.
     TimeSync fast(kTickHz);
     SimMcu mcu;
     mcu.drift = 50000.0 / 1000000.0;
@@ -349,15 +349,15 @@ TEST(TimeSyncEstimate, ReportsMovedPast100us)
     TimeCorrection sent;
     ASSERT_TRUE(sync.correction(sent));
     EXPECT_FALSE(sync.moved_since(sent));
-    // The MCU clock jumps 300 us: four fresh samples carry the new offset
-    // into the lowest round trip quartile, past the bar.
+  // The MCU clock jumps 300 us: four fresh samples carry the new offset
+  // into the lowest round trip quartile, past the bar.
     SimMcu jumped = mcu;
     jumped.skew_ns += 3 * kMoveNs;
     for (int i = 8; i < 12; ++i) {
     jumped.sample(sync, static_cast<std::int64_t>(i) * 50000000);
     }
     EXPECT_TRUE(sync.moved_since(sent));
-    // An 80 us jump stays under the bar.
+  // An 80 us jump stays under the bar.
     TimeSync small(kTickHz);
     for (int i = 0; i < 8; ++i) {
     mcu.sample(small, static_cast<std::int64_t>(i) * 50000000);

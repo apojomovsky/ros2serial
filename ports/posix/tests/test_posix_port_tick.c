@@ -26,8 +26,8 @@ int __wrap_clock_gettime(clockid_t clk_id, struct timespec *tp);
 
 int __wrap_clock_gettime(clockid_t clk_id, struct timespec *tp)
 {
-    /* A test-controlled offset in milliseconds: the skew check below moves
-     * the clock by exact amounts instead of sleeping through real time. */
+  /* A test-controlled offset in milliseconds: the skew check below moves
+   * the clock by exact amounts instead of sleeping through real time. */
   extern long r2s_test_clock_offset_ms;
   long carry;
 

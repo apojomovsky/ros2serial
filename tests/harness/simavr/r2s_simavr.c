@@ -117,15 +117,15 @@ static void uart_output(struct avr_irq_t *irq, uint32_t value, void *param)
       harness.output_errors++;
       return;
     }
-        /* SIGTERM ends the run at once; the run limit lives in the main loop,
-           so a dead reader is bounded here too instead of outliving it. */
+    /* SIGTERM ends the run at once; the run limit lives in the main loop,
+       so a dead reader is bounded here too instead of outliving it. */
     if (stop_requested || monotonic_ms() - harness.start_ms >= harness.options.run_ms) {
       return;
     }
-        /* A starved reader fills the pty while simavr keeps emitting; dropping
-           the byte would corrupt the frame on the wire, so the firmware waits
-           here and the link paces itself to the reader. The wait is bounded so
-           the run limit and SIGTERM still take effect promptly. */
+    /* A starved reader fills the pty while simavr keeps emitting; dropping
+       the byte would corrupt the frame on the wire, so the firmware waits
+       here and the link paces itself to the reader. The wait is bounded so
+       the run limit and SIGTERM still take effect promptly. */
     struct pollfd ready = {.fd = harness.master_fd, .events = POLLOUT};
     poll(&ready, 1, 100);
   }
@@ -160,8 +160,8 @@ static void read_client(void)
 {
   unsigned char chunk[INPUT_CHUNK];
   for (;; ) {
-        /* Read only what the ring holds, so the pty keeps the rest and the
-           writer gets backpressure instead of a silent drop. */
+    /* Read only what the ring holds, so the pty keeps the rest and the
+       writer gets backpressure instead of a silent drop. */
     size_t free_slots = (harness.ring_head + INPUT_RING - harness.ring_tail - 1) % INPUT_RING;
     if (free_slots == 0) {
       break;
@@ -225,8 +225,8 @@ static int open_pty(void)
   if (flags < 0 || fcntl(master, F_SETFL, flags | O_NONBLOCK) != 0) {
     fail_errno("cannot unblock the pty");
   }
-    /* Keeping the slave open means the master accepts writes before a client
-       connects, so a byte the firmware sends during boot is not lost. */
+  /* Keeping the slave open means the master accepts writes before a client
+     connects, so a byte the firmware sends during boot is not lost. */
   printf("r2s_simavr: pty=%s\n", slave_path);
   fflush(stdout);
   return master;
@@ -236,7 +236,7 @@ static uint16_t end_of_bss(const elf_firmware_t *firmware, const char *path)
 {
   for (uint32_t i = 0; i < firmware->symbolcount; i++) {
     if (strcmp(firmware->symbol[i]->symbol, "_end") == 0) {
-            /* AVR symbol addresses carry the 0x800000 SRAM window. */
+      /* AVR symbol addresses carry the 0x800000 SRAM window. */
       return (uint16_t)(firmware->symbol[i]->addr & 0xffff);
     }
   }
@@ -317,8 +317,8 @@ int main(int argc, char **argv)
     return EXIT_USAGE;
   }
   avr_init(harness.avr);
-    /* avr_init resets the clock from the core table, so the flag goes after it
-       or the firmware would run 16 times slower than it was built for. */
+  /* avr_init resets the clock from the core table, so the flag goes after it
+     or the firmware would run 16 times slower than it was built for. */
   harness.avr->frequency = (uint32_t)harness.options.frequency;
   avr_load_firmware(harness.avr, &firmware);
 
@@ -334,8 +334,8 @@ int main(int argc, char **argv)
 
   harness.master_fd = open_pty();
 
-    /* The library sleeps 1 ms on every UART poll, which holds an idle firmware
-       to real time; CI needs simulated time to run free, so the flag goes. */
+  /* The library sleeps 1 ms on every UART poll, which holds an idle firmware
+     to real time; CI needs simulated time to run free, so the flag goes. */
   uint32_t uart_flags = 0;
   if (avr_ioctl(harness.avr, AVR_IOCTL_UART_SET_FLAGS('0'), &uart_flags) != 0) {
     fail("the mcu has no UART0");

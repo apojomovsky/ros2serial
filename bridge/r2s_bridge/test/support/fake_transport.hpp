@@ -23,46 +23,46 @@ namespace test
 class FakeTransport final : public Transport
 {
 public:
-    // Queues bytes the following reads return in order. An empty chunk is a
-    // test bug and throws std::invalid_argument.
+  // Queues bytes the following reads return in order. An empty chunk is a
+  // test bug and throws std::invalid_argument.
   void script_read(std::vector<std::uint8_t> bytes);
 
-    // Queues a read outcome that carries no bytes. A read cannot report kOk
-    // without data, so that status throws std::invalid_argument. kClosed is
-    // terminal, as a hung-up link is.
+  // Queues a read outcome that carries no bytes. A read cannot report kOk
+  // without data, so that status throws std::invalid_argument. kClosed is
+  // terminal, as a hung-up link is.
   void script_read(IoStatus status);
 
-    // Caps how many bytes each write accepts, modelling a port whose kernel
-    // buffer is full. The default accepts every byte.
+  // Caps how many bytes each write accepts, modelling a port whose kernel
+  // buffer is full. The default accepts every byte.
   void limit_write(std::size_t bytes);
 
-    // Queues one write outcome the following writes return in order: a short
-    // count models a port that takes some bytes and then reports WouldBlock,
-    // an error models a port failing mid-frame. When the script runs out,
-    // writes fall back to the limit above.
+  // Queues one write outcome the following writes return in order: a short
+  // count models a port that takes some bytes and then reports WouldBlock,
+  // an error models a port failing mid-frame. When the script runs out,
+  // writes fall back to the limit above.
   void script_write(IoResult outcome);
 
-    // Discards the queued reads. Reads and writes afterwards report kClosed.
+  // Discards the queued reads. Reads and writes afterwards report kClosed.
   void close() override;
 
-    // The descriptor this fake reports, -1 by default: a scripted link has no
-    // readiness of its own, so the receive path falls back to the timer.
+  // The descriptor this fake reports, -1 by default: a scripted link has no
+  // readiness of its own, so the receive path falls back to the timer.
   void set_native_handle(int fd);
 
   int native_handle() const override;
 
-    // Opens the link again, as a reconnect's own port would be fresh: the
-    // queued reads are gone and reads and writes report kOk paths.
+  // Opens the link again, as a reconnect's own port would be fresh: the
+  // queued reads are gone and reads and writes report kOk paths.
   void reopen();
 
   IoResult read(std::uint8_t *buffer, std::size_t capacity) override;
   IoResult write(const std::uint8_t *data, std::size_t size) override;
 
-    // The bytes of each accepted write call, in call order.
+  // The bytes of each accepted write call, in call order.
   const std::vector<std::vector<std::uint8_t>> & writes() const;
   bool closed() const;
 
-    // Forgets every captured write, so a test can look at one step's output.
+  // Forgets every captured write, so a test can look at one step's output.
   void discard_writes();
 
 private:

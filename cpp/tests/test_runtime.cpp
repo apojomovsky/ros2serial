@@ -276,7 +276,7 @@ void test_runtime_publish_before_the_handshake_reports_not_connected_once(void)
   r2s::Node node("base_controller");
   r2s::Publisher<Float32> battery_pub(node, "battery");
   Float32 battery = {1.5f};
-    /* code 5, battery, one occurrence, no field. */
+  /* code 5, battery, one occurrence, no field. */
   const uint8_t report[] = {0x05u, FIRST_TOPIC_ID, 0x01u, 0x00u, 0xFFu};
 
   node.spin_some();
@@ -406,9 +406,9 @@ void test_runtime_dispatch_reports_a_bound_violation_with_its_field(void)
 {
   r2s::Node node("base_controller");
   r2s::Subscription<String> log_text_sub(node, "log_text", on_string);
-    /* Nine characters against the handwritten bound of eight. */
+  /* Nine characters against the handwritten bound of eight. */
   const uint8_t overlong[] = {0x09u, '1', '2', '3', '4', '5', '6', '7', '8', '9'};
-    /* code 1, the subscribed topic, one occurrence, field 0. */
+  /* code 1, the subscribed topic, one occurrence, field 0. */
   const uint8_t report[] = {0x01u, FIRST_TOPIC_ID, 0x01u, 0x00u, 0x00u};
   const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
 
