@@ -151,7 +151,11 @@ std::optional<std::chrono::nanoseconds> Scheduler::next_deadline(
     const auto need = std::chrono::duration_cast<std::chrono::nanoseconds>(
       std::chrono::duration<double>(std::max(rate_need_s, budget_need_s)));
     const std::chrono::nanoseconds at = now + need;
-    if (!out.has_value() || at < *out) {
+    if (!out.has_value()) {
+      out = at;
+      continue;
+    }
+    if (at < *out) {
       out = at;
     }
   }

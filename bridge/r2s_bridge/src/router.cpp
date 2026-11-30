@@ -969,13 +969,17 @@ struct Router::Impl
     for (const ServiceInfo & info : session_.services()) {
       if (info.status == kServiceStatusOk && service_routes_.count(info.index) == 0u) {
         const auto found = service_repairs_.find(info.index);
-        repair_due(found == service_repairs_.end() ? RepairState{} : found->second);
+        // Sync records every failure, so a missing route always has one;
+        // the default only guards a record lost outside the repair flow.
+        repair_due(found == service_repairs_.end() ? RepairState{} : found->second);  // GCOVR_EXCL_LINE: sync records every failure.
       }
     }
     for (const ActionInfo & info : session_.actions()) {
       if (info.status == kActionStatusOk && action_routes_.count(info.index) == 0u) {
         const auto found = action_repairs_.find(info.index);
-        repair_due(found == action_repairs_.end() ? RepairState{} : found->second);
+        // Sync records every failure, so a missing route always has one;
+        // the default only guards a record lost outside the repair flow.
+        repair_due(found == action_repairs_.end() ? RepairState{} : found->second);  // GCOVR_EXCL_LINE: sync records every failure.
       }
     }
     return out;

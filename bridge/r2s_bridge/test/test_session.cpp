@@ -6118,6 +6118,8 @@ TEST(SessionDeadline, BlockedBytesSetNoTimer)
     ASSERT_TRUE(deadline.has_value());
     EXPECT_EQ(*deadline, std::chrono::milliseconds(800))
         << "the blocked retry arms nothing: the heartbeat is the next wakeup";
+    EXPECT_FALSE(fixture.session().send_blocked())
+        << "ten unsent bytes are under the cap";
     fixture.advance_to(600);
     EXPECT_TRUE(fixture.drain_units().empty()) << "no retry leaves while blocked";
 }

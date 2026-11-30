@@ -392,6 +392,26 @@ TEST(SchedulerDeadline, EarliestOfTwoPermitsWins)
 }
 
 // covers: SES-27
+TEST(SchedulerDeadline, LaterPermitDoesNotMoveTheDeadline)
+{
+    Scheduler scheduler;
+    SchedulerTopic fast = queued_topic(16);
+    fast.rate_hz = 4.0;
+    SchedulerTopic slow = queued_topic(17);
+    slow.rate_hz = 1.0;
+    scheduler.configure({fast, slow}, 1e9);
+    scheduler.submit(16, {0x0A});
+    scheduler.submit(16, {0x0B});
+    scheduler.submit(17, {0x0C});
+    scheduler.submit(17, {0x0D});
+    Capture first;
+    scheduler.poll(ns(0), std::ref(first));
+    ASSERT_EQ(first.sent.size(), 2u);
+    EXPECT_EQ(scheduler.next_deadline(ns(0)), ns(250'000'000))
+        << "the earlier permit wins";
+}
+
+// covers: SES-27
 TEST(SchedulerDeadline, RateLimitReportsTheNextPermit)
 {
     Scheduler scheduler;
