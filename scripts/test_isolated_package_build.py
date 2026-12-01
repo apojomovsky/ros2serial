@@ -1,0 +1,197 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+"""The isolated package build: every released package builds from its own directory.
+
+Bloom builds a package from its own directory, so a package that builds only
+inside the full checkout still passes CI. `scripts/isolated-package-build.sh`
+is the shape check: it copies each released package's directory alone, plus
+its declared dependencies installed from their own isolated builds, into a
+fresh workspace, builds there, runs the package's tests and installed entry
+points, and fails on any path outside the copy. The tag-only workflow runs it
+once per distro. These tests pin that contract from the script and the file.
+"""
+
+import os
+import re
+import stat
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / 'scripts' / 'isolated-package-build.sh'
+WORKFLOW = ROOT / '.github' / 'workflows' / 'isolated-package-build.yml'
+
+# Every released package and the checkout directory bloom hands the release
+# build, in the dependency order the script builds them: a package only needs
+# the installs before it.
+PACKAGES = (
+    ('r2s_core', 'core'),
+    ('r2s_cpp', 'cpp'),
+    ('r2s_arduino', 'ports/arduino'),
+    ('r2s_gen', 'gen'),
+    ('r2s_rosidl', 'rosidl/r2s_rosidl'),
+    ('r2s_bridge', 'bridge/r2s_bridge'),
+)
+
+CHECKOUT_ROOTS = ('core', 'cpp', 'ports/arduino', 'gen', 'rosidl', 'bridge')
+
+
+def script_text():
+    assert SCRIPT.is_file(), 'scripts/isolated-package-build.sh is missing'
+    return SCRIPT.read_text(encoding='utf-8')
+
+
+def workflow_doc():
+    assert WORKFLOW.is_file(), '.github/workflows/isolated-package-build.yml is missing'
+    return yaml.safe_load(WORKFLOW.read_text(encoding='utf-8'))
+
+
+def package_table(text):
+    """The name and source directory of every PACKAGES entry, in file order."""
+    rows = []
+    for line in text.splitlines():
+        match = re.fullmatch(r'([a-z0-9_]+) ([a-z0-9_/]+)', line.strip())
+        if match and '/' in match.group(2) or match and match.group(1).startswith('r2s_'):
+            rows.append((match.group(1), match.group(2)))
+    return rows
+
+
+def test_the_script_exists_and_is_executable():
+    assert SCRIPT.is_file(), 'scripts/isolated-package-build.sh is missing'
+    mode = os.stat(SCRIPT).st_mode
+    assert mode & stat.S_IXUSR, 'the script must be executable'
+    text = SCRIPT.read_text(encoding='utf-8')
+    assert text.startswith('#!/usr/bin/env bash'), 'the script runs under bash'
+    assert 'SPDX-License-Identifier: MIT' in '\n'.join(text.splitlines()[:4]), (
+        'the script carries the SPDX header'
+    )
+
+
+def test_the_script_builds_every_released_package_in_dependency_order():
+    rows = package_table(script_text())
+    assert rows == list(PACKAGES), f'the script must stage {list(PACKAGES)} in order: {rows}'
+
+
+def test_each_build_sees_only_its_own_package_directory():
+    text = script_text()
+    assert 'cp -a' in text, 'each package is copied alone into its fresh workspace'
+    assert '--base-paths' in text, 'colcon builds from the staged copy'
+    for line in text.splitlines():
+        if '--base-paths' in line and 'rosdep' not in line:
+            named = [root for root in CHECKOUT_ROOTS if root in line]
+            assert len(named) <= 1, f'one build must never see two checkout roots: {line.strip()}'
+    assert 'ports/arduino gen rosidl bridge' not in text, (
+        'the farm multi-root build must not leak into the isolated script'
+    )
+
+
+def test_each_build_runs_the_package_tests():
+    text = script_text()
+    assert 'colcon' in text and ' build' in text, 'the script builds each staged package'
+    assert 'colcon' in text and ' test' in text, 'the script runs each package tests'
+    assert 'test-result' in text, 'the script reports the test results'
+
+
+def test_each_build_installs_declared_dependencies_from_isolated_builds():
+    text = script_text()
+    assert 'install/setup.bash' in text, (
+        'each package builds against the installs of the isolated builds before it'
+    )
+    assert 'rosdep install' in text and '--from-paths' in text, (
+        'remaining dependencies resolve through rosdep from the staged copy'
+    )
+    for line in text.splitlines():
+        if 'rosdep install' in line:
+            assert not any(root in line for root in CHECKOUT_ROOTS), (
+                f'rosdep must see the staged copy, never the checkout roots: {line.strip()}'
+            )
+
+
+def test_the_script_smokes_the_installed_generator_entry_points():
+    text = script_text()
+    assert 'r2s-gen' in text and 'version' in text, (
+        'the script smokes the installed r2s-gen entry point'
+    )
+    assert 'r2s-arduino' in text and 'library' in text, (
+        'the script stages a library from the installed shares, proving '
+        'r2s-arduino works without the checkout trees'
+    )
+    assert 'session.c' in text, 'the staged library carries the core sources'
+
+
+def test_the_script_smokes_the_installed_bridge():
+    text = script_text()
+    assert 'lib/r2s_bridge/bridge' in text, (
+        'the script checks the installed bridge executable without running it: '
+        'the node spins instead of answering --help'
+    )
+    assert 'r2s_core_framing' in text or 'libr2s_core' in text, (
+        'the script checks the installed framing library the bridge links'
+    )
+
+
+def test_the_script_fails_on_any_path_outside_the_copy():
+    text = script_text()
+    assert '-type l' in text, 'a symlink in the staged copy fails the build'
+    assert 'grep' in text, 'the script searches the build outputs for checkout paths'
+
+
+def test_the_script_runs_no_docker_or_network_fetch():
+    text = script_text()
+    for banned in ('docker run', 'docker build', 'curl ', 'wget ', 'pip install'):
+        assert banned not in text, f'isolated build must not run `{banned.strip()}`'
+
+
+def test_the_script_leases_a_dedicated_domain_for_the_bridge_tests():
+    text = script_text()
+    assert 'e2e-lease.sh' in text, (
+        'the bridge tests join real nodes, so the run leases a domain like the farm check'
+    )
+    assert 'ROS_DISTRO' in text, 'the script runs in a ROS container with the distro set'
+
+
+def test_the_workflow_runs_on_version_tags_only():
+    doc = workflow_doc()
+    triggers = doc.get(True, doc.get('on'))
+    assert set(triggers) == {'push'}, f'tags only, no pull requests or nightly: {triggers}'
+    assert triggers['push'].get('tags') == ['v*'], triggers['push']
+    assert 'branches' not in triggers['push'], 'branch pushes must not run the tag gate'
+
+
+def test_the_workflow_covers_every_distro_in_a_clean_ros_image():
+    doc = workflow_doc()
+    jobs = doc['jobs']
+    assert 'isolated' in jobs, 'isolated-package-build.yml names no isolated job'
+    text = WORKFLOW.read_text(encoding='utf-8')
+    assert 'bridge-images.sh' in text, 'the matrix resolves from ci/versions.env like the farm'
+    assert 'matrix' in text and 'distro' in text, 'the job runs once per distro'
+    job = jobs['isolated']
+    assert 'container' in job or 'image' in str(job), 'each distro builds in its ROS image'
+    assert 'actions/dev-image' not in text, (
+        'the bloom shape needs a clean image, not the dev image'
+    )
+    assert 'docker run' not in text.lower(), 'the workflow runs no Docker inside'
+
+
+def test_the_workflow_installs_dependencies_and_runs_the_script():
+    text = WORKFLOW.read_text(encoding='utf-8')
+    assert 'rosdep install' in text, 'dependencies resolve through rosdep'
+    assert 'isolated-package-build.sh' in text, 'the workflow runs the isolated build script'
+    for root in ('core', 'cpp', 'ports/arduino', 'gen', 'rosidl', 'bridge'):
+        assert root in text, f'the workflow rosdep sees the {root} packages'
+
+
+def test_every_workflow_job_sets_a_timeout():
+    for name, job in workflow_doc()['jobs'].items():
+        if 'uses' in job:
+            continue
+        assert 'timeout-minutes' in job, f'job {name} names no timeout-minutes'
+
+
+def test_the_workflow_publishes_nothing():
+    text = WORKFLOW.read_text(encoding='utf-8')
+    assert 'contents: write' not in text, 'the gate builds and tests; it publishes nowhere'
+    lowered = text.lower()
+    assert 'pypi' not in lowered and 'twine' not in lowered, 'no Python publishing step'
