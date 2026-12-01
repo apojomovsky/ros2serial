@@ -33,6 +33,7 @@
 
 extern "C" {
 #include "r2s/r2s_crc.h"
+#include "r2s/r2s_port.h"
 #include "r2s/r2s_rcobs.h"
 }
 
@@ -2794,6 +2795,66 @@ TEST(SessionLink, TreatsAForeignThrowFromOpenAsAClosedPort)
     } catch (int) {
     }
     EXPECT_FALSE(constructed) << "a foreign throw propagates instead of reading as a missing port";
+}
+
+TEST(SessionLink, RetriesTheOpenWhenEverySlotIsTaken)
+{
+  // A full table fails the open inside the poll: the first attempt logs at
+  // error, the next at debug, and the port reopens once a slot frees, when
+  // a later failure logs at error again.
+    ManualClock clock;
+    std::vector<SessionLog> levels;
+    SessionEvents events;
+    events.log = [&levels](SessionLog level, const std::string &) {
+      levels.push_back(level);
+    };
+    TopicResolver resolve = [](const TopicInfo &) {return std::uint8_t{0};};
+    std::vector<FakeTransport> fakes(static_cast<std::size_t>(R2S_MAX_LINKS));
+    std::vector<std::unique_ptr<Session>> holders;
+    for (std::size_t i = 0; i < fakes.size(); ++i) {
+      holders.push_back(std::make_unique<Session>(
+        SessionConfig{}, clock, clock,
+        [&fakes, i]() -> std::unique_ptr<Transport> {
+          return std::unique_ptr<Transport>(new Link(fakes[i]));
+        },
+        resolve, SessionEvents{}));
+      ASSERT_EQ(holders.back()->state(), SessionState::kBootWait);
+    }
+    FakeTransport spare;
+    Session session(
+      SessionConfig{}, clock, clock,
+      [&spare]() -> std::unique_ptr<Transport> {
+        return std::unique_ptr<Transport>(new Link(spare));
+      },
+      resolve, events);
+    EXPECT_EQ(session.state(), SessionState::kDisconnected);
+    ASSERT_EQ(levels.size(), 1u);
+    EXPECT_EQ(levels[0], SessionLog::kError);
+    clock.advance(std::chrono::milliseconds(1000));
+    session.poll();
+    ASSERT_EQ(levels.size(), 2u);
+    EXPECT_EQ(levels[1], SessionLog::kDebug);
+    EXPECT_EQ(session.state(), SessionState::kDisconnected);
+    holders.pop_back();
+    clock.advance(std::chrono::milliseconds(1000));
+    session.poll();
+    EXPECT_EQ(session.state(), SessionState::kBootWait);
+    EXPECT_EQ(levels.size(), 2u);
+    spare.script_read(IoStatus::kClosed);
+    session.poll();
+    EXPECT_EQ(session.state(), SessionState::kDisconnected);
+    FakeTransport extra;
+    holders.push_back(std::make_unique<Session>(
+      SessionConfig{}, clock, clock,
+      [&extra]() -> std::unique_ptr<Transport> {
+        return std::unique_ptr<Transport>(new Link(extra));
+      },
+      resolve, SessionEvents{}));
+    clock.advance(std::chrono::milliseconds(1000));
+    session.poll();
+    EXPECT_EQ(session.state(), SessionState::kDisconnected);
+    ASSERT_EQ(levels.size(), 3u);
+    EXPECT_EQ(levels[2], SessionLog::kError);
 }
 
 TEST(SessionLink, KeepsUserFramesAcrossAHandshakeRestart)
