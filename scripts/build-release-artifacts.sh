@@ -92,8 +92,8 @@ with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
 print(zip_path.name)
 EOF
 # setup.py writes egg-info and build directories next to its sources, so
-# build from a throwaway copy instead, keeping the cpp tree beside it
-# where setup.py stages it from.
+# build from a throwaway copy instead. The generator package builds from its
+# own directory: no sibling tree rides along.
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 python3 - "$root" "$stage" <<'EOF'
@@ -103,12 +103,8 @@ from pathlib import Path
 
 root, stage = (Path(sys.argv[1]), Path(sys.argv[2]))
 shutil.copytree(
-    root / "gen", stage / "gen", ignore=shutil.ignore_patterns("__pycache__", "*.egg-info", "build", "dist", "firmware_stage")
+    root / "gen", stage / "gen", ignore=shutil.ignore_patterns("__pycache__", "*.egg-info", "build", "dist")
 )
-if (root / "cpp").is_dir():
-    shutil.copytree(root / "cpp", stage / "cpp", ignore=shutil.ignore_patterns("__pycache__"))
-for directory in ("core/include", "core/src", "ports/arduino", "examples"):
-    shutil.copytree(root / directory, stage / directory, ignore=shutil.ignore_patterns("__pycache__"))
 EOF
 (cd "$stage/gen" && python3 setup.py -q sdist --dist-dir "$out" bdist_wheel --dist-dir "$out")
 rm -rf "$out/ros2serial"

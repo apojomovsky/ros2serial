@@ -14,6 +14,27 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+find_package(ament_cmake QUIET)
+set(R2S_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
+
+# The ROS package surface: r2s-gen stages the installed C++ layer when it
+# assembles an Arduino library. The host tests below stay checkout-only.
+install(DIRECTORY include/r2s/ DESTINATION share/${PROJECT_NAME}/cpp/include/r2s)
+install(DIRECTORY src/ DESTINATION share/${PROJECT_NAME}/cpp/src)
+if(ament_cmake_FOUND)
+  ament_package()
+endif()
+
+# An isolated package build (bloom) has no checkout siblings: the host tests
+# build the core, the test support and the generator goldens in, so they stay
+# out and the package still configures. CI always builds from a checkout.
+if(NOT EXISTS "${R2S_REPO_ROOT}/core/src/crc.c" OR
+   NOT EXISTS "${R2S_REPO_ROOT}/tools/unity_runner.py" OR
+   NOT EXISTS "${R2S_REPO_ROOT}/gen/tests/golden/bundle/r2s_bundled.c")
+  message(STATUS "cpp: no checkout siblings; skipping the host tests")
+  return()
+endif()
+
 add_compile_definitions(R2S_TESTING)
 # A frame limit above 254, as in the core's host tests, so the params and
 # services channels name the frame limit their DECLARE checks use.
@@ -24,7 +45,6 @@ add_compile_definitions(R2S_MAX_FRAME=512)
 # parameters channels the layer implements. The stack holds the deepest
 # bundled closure: a stamp in a header in a stamped transform in a TFMessage.
 add_compile_definitions(R2S_WITH_CODEC R2S_MAX_NEST=4 R2S_WITH_LOG R2S_WITH_TIME R2S_WITH_ACTIONS R2S_WITH_SERVICES R2S_WITH_PARAMS)
-set(R2S_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
 set(R2S_WARNINGS -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow -Wundef)
 

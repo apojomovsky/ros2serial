@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Features
+
+- **core:** New `r2s_core`, `r2s_cpp` and `r2s_arduino` packages, so the
+  bridge and the generator build from their own directories
+
 ### Breaking
 
 - **cpp:** Remove the rosserial compatibility layer; the native API is the only

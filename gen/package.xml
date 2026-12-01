@@ -11,6 +11,9 @@
   <url type="repository">https://github.com/apojomovsky/ros2serial</url>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>python3-jsonschema</exec_depend>
+  <exec_depend>r2s_arduino</exec_depend>
+  <exec_depend>r2s_core</exec_depend>
+  <exec_depend>r2s_cpp</exec_depend>
   <test_depend>python3-pytest</test_depend>
   <test_depend>python3-venv</test_depend>
   <test_depend>python3-hypothesis</test_depend>

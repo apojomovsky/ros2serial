@@ -6,6 +6,9 @@ VERSION
 CHANGELOG.md
 tools/capacity_measurements.json
 gen/r2s_gen/version.py
+core/package.xml
+cpp/package.xml
+ports/arduino/package.xml
 gen/package.xml
 rosidl/r2s_rosidl/package.xml
 bridge/r2s_bridge/package.xml

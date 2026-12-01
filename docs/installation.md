@@ -12,8 +12,9 @@ uses Jazzy on Ubuntu 24.04. Install ROS using its
 including the development tools (colcon and rosdep). Initialize rosdep once
 with `sudo rosdep init`, then run `rosdep update` as your user.
 
-Clone the whole repository under your workspace's `src/`. The bridge builds
-shared framing sources from `core/`, and the generator packages firmware assets
+Clone the whole repository under your workspace's `src/`. The bridge links
+the installed `r2s_core` framing library, and the generator stages firmware
+from the installed `r2s_core`, `r2s_cpp` and `r2s_arduino` shares, all built
 from the same checkout. Copying only `bridge/r2s_bridge` is insufficient.
 
 ```sh
@@ -68,7 +69,10 @@ ros2 run r2s_gen r2s-arduino library --out ~/ros2_ws/firmware/ros2serial
 The distro defaults to `ROS_DISTRO`; use `--distro jazzy` to choose explicitly.
 Generation refuses an existing output directory, protecting edited sketches.
 Keep your own sketch outside the generated library. To update, generate into a
-new directory, compile against it, and flash again.
+new directory, compile against it, and flash again. A pip-only install cannot
+stage a library: the firmware trees travel through the installed ROS shares,
+so `r2s-arduino library` needs the sourced workspace above. Without ROS,
+download the Arduino library ZIP attached to the release instead.
 
 ## Updating
 

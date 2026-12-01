@@ -16,6 +16,8 @@ option(R2S_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer"
 option(R2S_COVERAGE "Build with line and branch coverage instrumentation" OFF)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+find_package(ament_cmake QUIET)
+
 # This project is the host test build: the core itself compiles with the test
 # hooks (docs/01-testing.md, section 2.1). Firmware builds never use it.
 add_compile_definitions(R2S_TESTING)
@@ -50,5 +52,27 @@ add_library(r2s_core STATIC ${R2S_CORE_SOURCES})
 target_include_directories(r2s_core PUBLIC include)
 target_compile_options(r2s_core PRIVATE ${R2S_WARNINGS})
 
+# The host framing library the bridge links. It builds in its own directory
+# with the test definitions cleared, so it matches the bridge's old build of
+# the same sources exactly.
+add_subdirectory(framing)
+
+# The ROS package surface: the bridge compiles against the installed headers
+# and links the installed framing library, and r2s-gen stages the installed
+# firmware trees. A plain cmake build only compiles and tests.
+install(TARGETS r2s_core_framing EXPORT r2s_core_targets
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin)
+install(DIRECTORY include/ DESTINATION include)
+install(DIRECTORY include src DESTINATION share/${PROJECT_NAME}/core)
+if(ament_cmake_FOUND)
+  ament_export_targets(r2s_core_targets HAS_LIBRARY_TARGET)
+endif()
+
 enable_testing()
 add_subdirectory(tests)
+
+if(ament_cmake_FOUND)
+  ament_package()
+endif()

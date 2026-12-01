@@ -19,6 +19,9 @@ from pathlib import Path
 
 VERSION_FILE = 'VERSION'
 PACKAGE_VERSION = Path('gen') / 'r2s_gen' / 'version.py'
+CORE_MANIFEST = Path('core') / 'package.xml'
+CPP_MANIFEST = Path('cpp') / 'package.xml'
+ARDUINO_MANIFEST = Path('ports') / 'arduino' / 'package.xml'
 GEN_MANIFEST = Path('gen') / 'package.xml'
 ROSIDL_MANIFEST = Path('rosidl') / 'r2s_rosidl' / 'package.xml'
 BRIDGE_MANIFEST = Path('bridge') / 'r2s_bridge' / 'package.xml'
@@ -68,6 +71,11 @@ def set_version(root: Path, version: str) -> None:
     package = _updated_text(
         root / PACKAGE_VERSION, PACKAGE_VERSION_LINE, f"__version__ = '{version}'"
     )
+    core = _updated_text(root / CORE_MANIFEST, ROS_MANIFEST_TAG, f'<version>{version}</version>')
+    cpp = _updated_text(root / CPP_MANIFEST, ROS_MANIFEST_TAG, f'<version>{version}</version>')
+    arduino = _updated_text(
+        root / ARDUINO_MANIFEST, ROS_MANIFEST_TAG, f'<version>{version}</version>'
+    )
     gen = _updated_text(root / GEN_MANIFEST, ROS_MANIFEST_TAG, f'<version>{version}</version>')
     rosidl = _updated_text(
         root / ROSIDL_MANIFEST, ROS_MANIFEST_TAG, f'<version>{version}</version>'
@@ -88,6 +96,9 @@ def set_version(root: Path, version: str) -> None:
         {
             root / VERSION_FILE: version + '\n',
             root / PACKAGE_VERSION: package,
+            root / CORE_MANIFEST: core,
+            root / CPP_MANIFEST: cpp,
+            root / ARDUINO_MANIFEST: arduino,
             root / GEN_MANIFEST: gen,
             root / ROSIDL_MANIFEST: rosidl,
             root / BRIDGE_MANIFEST: bridge,

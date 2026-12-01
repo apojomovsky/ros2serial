@@ -57,8 +57,10 @@ if [ "$sanitize" = 1 ]; then
   cmake_args=(--cmake-args -DR2S_SANITIZE=ON)
 fi
 
+# The bridge links the installed r2s_core framing library, so its workspace
+# builds the core first; colcon orders the rest by dependency.
 colcon --log-base "$workspace/log" build \
-  --base-paths bridge \
+  --base-paths core bridge \
   --build-base "$workspace/build" \
   --install-base "$workspace/install" \
   --event-handlers console_direct+ "${cmake_args[@]}" || exit 1
@@ -70,7 +72,7 @@ source "$workspace/install/setup.bash"
 set -u
 status=0
 colcon --log-base "$workspace/log" test \
-  --base-paths bridge \
+  --base-paths core bridge \
   --build-base "$workspace/build" \
   --install-base "$workspace/install" \
   --event-handlers console_direct+ \

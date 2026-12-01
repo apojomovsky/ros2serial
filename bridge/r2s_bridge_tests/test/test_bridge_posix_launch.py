@@ -38,6 +38,15 @@ from std_msgs.msg import Float32
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
+# An isolated package build (bloom) has no checkout siblings: the e2e
+# framework and the posix port stay in the checkout, so the launch test
+# skips there. CI always builds from a checkout and runs it.
+if (
+    not (REPO_ROOT / 'tests' / 'e2e' / 'e2e_support' / 'relay.py').is_file()
+    or not (REPO_ROOT / 'ports' / 'posix' / 'run.sh').is_file()
+):
+    raise unittest.SkipTest('no checkout siblings; skipping the posix launch test')
+
 
 def _load_relay():
     """The pty relay from the shared e2e framework, loaded from its file.

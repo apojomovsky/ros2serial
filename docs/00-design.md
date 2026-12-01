@@ -771,24 +771,26 @@ ros2serial/
 │   ├── schema/               vector file schemas, checked by tools/vectors_check.py
 │   └── vectors/              conformance vectors (YAML), the single source of truth for every codec test
 │       ├── crc/  rcobs/  varint/  frames/  messages/  session/  time/
-├── core/                     C99 MCU core (no ROS, no hardware)
+├── core/                     r2s_core package: C99 MCU core (no ROS, no hardware)
+│   ├── package.xml           the r2s_core ROS package, installed for the bridge and the generator
 │   ├── include/r2s/          public headers: r2s.h, r2s_session.h, r2s_topics.h, r2s_port.h, r2s_arch.h, r2s_codec.h, r2s_error.h, r2s_varint.h, r2s_tx.h and the channel headers r2s_time.h, r2s_params.h, r2s_services.h, r2s_actions.h, r2s_rx.h; r2s_crc.h, r2s_rcobs.h and r2s_framer.h, shared with the bridge
 │   ├── host/                 host-only test shims beside the MCU-pure core
 │   ├── src/                  crc.c, rcobs.c, varint.c, framer.c, tx.c, session.c, time.c, log.c, rx.c, codec.c, topics.c, actions.c, services.c, params.c, error.c
+│   ├── framing/              host framing library (crc, framer, rCOBS) the bridge links
 │   ├── tests/                Unity unit tests, vector runner, CMakeLists.txt
 │   └── fuzz/                 libFuzzer targets and seed corpora
-├── cpp/                      C++ layer: runtime API (r2s/runtime.hpp) with the per-message headers and the static API (ros2serial.hpp)
-├── gen/                      r2s-gen: Python package (pip) and ament_python package (ROS)
+├── cpp/                      r2s_cpp package: C++ layer with runtime API (r2s/runtime.hpp), per-message headers and the static API (ros2serial.hpp)
+├── gen/                      r2s-gen: Python package (pip) and ament_python package (ROS); the wheel carries no firmware trees
 │   ├── r2s_gen/              cli.py, config.py, msgs.py, bounds.py, emit.py, descriptors.py, topics.py, services.py, actions.py, cpp.py, static_api.py, layouts.py, bundle.py, types.py, limits.py, arduino.py, vectors.py, typehash.py, version.py, reference/ (Python reference codec), schema/, snapshots/
 │   └── tests/                pytest: unit, golden-file, property-based
 ├── rosidl/
 │   └── r2s_rosidl/           the colcon plugin wrapping the generator for firmware packages
 ├── bridge/
-│   ├── r2s_bridge/           C++ rclcpp component + executable, launch/, config/
+│   ├── r2s_bridge/           C++ rclcpp component + executable, launch/, config/; links the installed r2s_core framing library
 │   └── r2s_bridge_tests/     launch_testing integration tests (ROS package, test-only)
 ├── ports/
 │   ├── posix/                host "virtual MCU" over a pty: used by integration tests and fuzzing
-│   ├── arduino/              Arduino library glue (Serial, millis)
+│   ├── arduino/              r2s_arduino package: Arduino library glue (Serial, millis)
 │   ├── avr/                  planned bare-metal AVR glue (placeholder)
 │   ├── ch32v/                CH32V003 glue, host-tested, budgeted
 │   ├── stm32/                STM32F103 glue
@@ -806,7 +808,7 @@ ros2serial/
 └── .github/                  workflows/ (ci, nightly, release) and actions/dev-image/
 ```
 
-**Code reuse between MCU and host.** The bridge links `core/src/crc.c`, `framer.c` and `rcobs.c` compiled for the host, the three sources named in `bridge/r2s_bridge/CMakeLists.txt`. Framing, rCOBS and CRC therefore have a single implementation. Lengths stay on each side: the MCU codec and the bridge converter each decode varints. The host session logic is separate C++.
+**Code reuse between MCU and host.** The bridge links the `r2s_core::r2s_core_framing` library: `core/src/crc.c`, `framer.c` and `rcobs.c` compiled for the host and installed by the `r2s_core` package, which the bridge finds with `find_package(r2s_core)`. Framing, rCOBS and CRC therefore have a single implementation. Lengths stay on each side: the MCU codec and the bridge converter each decode varints. The host session logic is separate C++. The generator stages the same sources from the installed `r2s_core`, `r2s_cpp` and `r2s_arduino` shares when it assembles an Arduino library, so every package builds from its own directory.
 
 **The rCOBS encoder is a stream.** `r2s_rcobs_encode_byte()` takes one byte and writes the bytes it produces, at most two, so the MCU serializes, computes the CRC and encodes in one pass with no TX buffer. `r2s_rcobs_encode_end()` writes the last code byte; the delimiter is the framer's. The decoder takes the encoded frame in a buffer and writes the decoded frame over it, right aligned, so it needs no second copy.
 

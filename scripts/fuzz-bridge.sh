@@ -43,9 +43,29 @@ export LSAN_OPTIONS="suppressions=$root/bridge/lsan_suppressions.txt"
 export UBSAN_OPTIONS="print_stacktrace=1"
 
 mkdir -p "$build" || exit 1
+# The bridge links the installed r2s_core package, so the fuzz build
+# installs it to a prefix first and configures the bridge against it.
+prefix="$build/prefix"
+cmake -S "$root/core" -B "$build/r2s_core" \
+  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+  -DCMAKE_C_FLAGS="-O1 -g" -DCMAKE_CXX_FLAGS="-O1 -g" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$prefix" >/dev/null || {
+  echo "-- fuzz-bridge: r2s_core configure FAILED"
+  exit 1
+}
+cmake --build "$build/r2s_core" --target r2s_core_framing -j"$(nproc)" >/dev/null || {
+  echo "-- fuzz-bridge: r2s_core build FAILED"
+  exit 1
+}
+cmake --install "$build/r2s_core" >/dev/null || {
+  echo "-- fuzz-bridge: r2s_core install FAILED"
+  exit 1
+}
 cmake -S bridge/r2s_bridge -B "$build" \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
   -DCMAKE_C_FLAGS="-O1 -g" -DCMAKE_CXX_FLAGS="-O1 -g" \
+  -DCMAKE_PREFIX_PATH="$prefix" \
   -DR2S_BRIDGE_FUZZ=ON -DBUILD_TESTING=OFF >/dev/null || {
   echo "-- fuzz-bridge: configure FAILED"
   exit 1

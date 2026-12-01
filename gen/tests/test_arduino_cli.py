@@ -6,7 +6,9 @@
 import json
 import os
 import runpy
+import shutil
 import sys
+from pathlib import Path
 
 import pytest
 from r2s_gen import arduino
@@ -162,24 +164,120 @@ def test_running_the_module_as_a_script_exits_with_main(tmp_path, monkeypatch):
     assert (tmp_path / 'script-library' / 'src/r2s/r2s.h').is_file()
 
 
-def test_assets_prefer_the_installed_package(tmp_path, monkeypatch):
-    # Installed beside the wheel the assets sit in the package directory; from
-    # a checkout they sit two levels up. Both layouts must resolve.
-    package = tmp_path / 'r2s_gen'
-    (package / 'firmware').mkdir(parents=True)
-    (package / 'cpp').mkdir()
-    monkeypatch.setattr(arduino, '__file__', str(package / 'arduino.py'))
-    assets, cpp = arduino._assets()
-    assert assets == package / 'firmware'
-    assert cpp == package / 'cpp'
+def make_share(root: Path, package: str, tree: str, *names: str) -> Path:
+    """An installed share carrying one firmware tree with the named files."""
+    share = root / 'share' / package
+    for name in names:
+        target = share / tree / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text('fake\n')
+    return share
+
+
+def make_shares(root: Path) -> dict[str, Path]:
+    """Installed shares for every firmware tree plus the bundled examples."""
+    shares = {
+        'r2s_core': make_share(root, 'r2s_core', 'core', 'include/r2s/r2s.h', 'src/session.c'),
+        'r2s_cpp': make_share(
+            root, 'r2s_cpp', 'cpp', 'include/r2s/runtime.hpp', 'src/runtime.cpp'
+        ),
+        'r2s_arduino': make_share(
+            root,
+            'r2s_arduino',
+            'ports/arduino',
+            'r2s_arduino_port.h',
+            'r2s_arduino_port.cpp',
+        ),
+    }
+    sketch = shares['r2s_arduino'] / 'examples' / 'arduino_button_led'
+    sketch.mkdir(parents=True)
+    (sketch / 'arduino_button_led.ino').write_text('fake\n')
+    (sketch / 'notes.txt').write_text('not staged\n')
+    return shares
+
+
+def installed_mode(monkeypatch, shares: dict[str, Path]) -> None:
+    """Resolve every tree from the shares, as an installed r2s_gen does."""
+    monkeypatch.setattr(arduino, '_checkout_root', lambda: None)
+    monkeypatch.setattr(arduino, '_share', lambda package: shares.get(package))
+
+
+def test_checkout_trees_win_over_the_shares(tmp_path, monkeypatch):
+    # From a checkout the trees come from the working tree, so an edit is
+    # staged without reinstalling; the shares are never consulted.
+    def no_share(package: str):
+        raise AssertionError(f'shares must not resolve in a checkout: {package}')
+
+    monkeypatch.setattr(arduino, '_share', no_share)
+    root = arduino._tree_root('r2s_core', 'core/include/r2s', 'core/src')
+    assert (root / 'core' / 'include' / 'r2s' / 'r2s.h').is_file()
+
+
+def test_installed_roots_come_from_the_shares(tmp_path, monkeypatch):
+    monkeypatch.setattr(arduino, '_checkout_root', lambda: None)
+    shares = make_shares(tmp_path)
+    monkeypatch.setattr(arduino, '_share', lambda package: shares.get(package))
+    assert arduino._tree_root('r2s_core', 'core/include/r2s', 'core/src') == shares['r2s_core']
+
+
+def test_installed_mode_stages_a_complete_library(tmp_path, monkeypatch):
+    installed_mode(monkeypatch, make_shares(tmp_path))
+    out = tmp_path / 'library'
+    assert arduino.main(['library', '--out', str(out), '--distro', 'jazzy']) == 0
+    for name in (
+        'src/r2s/r2s.h',
+        'src/session.c',
+        'src/runtime.cpp',
+        'src/r2s_arduino_port.cpp',
+        'src/r2s_config.h',
+        'src/std_msgs/msg/bool.hpp',
+        'examples/button_led/button_led.ino',
+    ):
+        assert (out / name).is_file(), name
+    assert not (out / 'examples/button_led/notes.txt').exists()
+
+
+def test_checkout_root_returns_none_outside_a_checkout(tmp_path, monkeypatch):
+    monkeypatch.setattr(arduino, '_r2s_gen_dir', lambda: tmp_path / 'elsewhere')
+    assert arduino._checkout_root() is None
+
+
+def test_share_returns_none_for_an_unknown_package():
+    assert arduino._share('no_such_package_xyz') is None
+
+
+def test_share_returns_none_without_ament(monkeypatch):
+    monkeypatch.setitem(sys.modules, 'ament_index_python', None)
+    monkeypatch.setitem(sys.modules, 'ament_index_python.packages', None)
+    assert arduino._share('r2s_core') is None
+
+
+def test_installed_mode_names_each_missing_tree(tmp_path, monkeypatch, capsys):
+    for missing in ('r2s_core', 'r2s_cpp', 'r2s_arduino'):
+        shares = make_shares(tmp_path / missing)
+        del shares[missing]
+        installed_mode(monkeypatch, shares)
+        out = tmp_path / f'library-{missing}'
+        assert arduino.main(['library', '--out', str(out)]) == 1
+        assert missing in capsys.readouterr().err
+        assert not out.exists()
+
+
+def test_installed_mode_without_examples_omits_the_menu(tmp_path, monkeypatch, capsys):
+    shares = make_shares(tmp_path)
+    shutil.rmtree(shares['r2s_arduino'] / 'examples')
+    installed_mode(monkeypatch, shares)
+    out = tmp_path / 'library'
+    assert arduino.main(['library', '--out', str(out)]) == 0
+    assert (out / 'src/session.c').is_file()
+    assert not (out / 'examples').exists()
+    assert 'example' in capsys.readouterr().err.lower()
 
 
 def test_library_rejects_an_incomplete_installation(tmp_path, monkeypatch, capsys):
     # A package built without its firmware assets must fail before it creates
     # a library that looks ready and is not.
-    empty = tmp_path / 'broken'
-    empty.mkdir()
-    monkeypatch.setattr(arduino, '_assets', lambda: (empty, empty))
+    installed_mode(monkeypatch, {})
     assert arduino.main(['library', '--out', str(tmp_path / 'library')]) == 1
-    assert 'missing firmware assets' in capsys.readouterr().err
+    assert 'r2s_core' in capsys.readouterr().err
     assert not (tmp_path / 'library').exists()
