@@ -59,7 +59,6 @@ def cpu_rows(helpers, bridge_bin, firmware_bin, window_s):
     import rclpy
 
     idle = helpers['idle']
-    rclpy.init()
     try:
         node, link_states = idle.open_probe()
         try:
