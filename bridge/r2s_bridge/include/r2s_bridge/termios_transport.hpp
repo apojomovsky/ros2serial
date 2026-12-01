@@ -83,8 +83,9 @@ public:
 
   /// Releases the lock lock_exclusive() took.
   /**
-   * Closing the descriptor releases it anyway; this runs first so the
-   * release order never depends on who closes last.
+   * Only the descriptor that took the lock clears it, and only while it
+   * still holds it: release_port() runs this before clearing the flag,
+   * so a contender that never locked cannot drop a holder's guard.
    *
    * \param[in] fd the open port.
    * \return 0 on success, -1 on failure.
@@ -232,12 +233,17 @@ public:
   int native_handle() const override;
 
 private:
-  // Releases the lock and the exclusive flag, then the descriptor.
+  // Releases what the constructor acquired, then the descriptor. The
+  // flags say which half went on: a failed contender must never clear a
+  // holder's lock or exclusive flag. Preserves errno for the caller that
+  // saved the failure first.
   void release_port() noexcept;
 
   const TermiosSyscalls & syscalls_;
   int fd_ = -1;
   bool closed_ = false;
+  bool locked_ = false;
+  bool exclusive_ = false;
 };
 
 }  // namespace r2s_bridge

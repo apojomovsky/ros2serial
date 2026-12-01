@@ -166,12 +166,13 @@ TermiosTransport::TermiosTransport(const TermiosOptions & options, const Termios
   if (syscalls_.lock_exclusive(fd_) != 0) {
     const int error = errno;
     release_port();
-    errno = error;
     if (error == EWOULDBLOCK) {
       throw_busy(options.port);
     }
+    errno = error;
     throw_system_error("cannot lock", options.port);
   }
+  locked_ = true;
 
   if (syscalls_.set_exclusive(fd_, true) != 0) {
     const int error = errno;
@@ -179,6 +180,7 @@ TermiosTransport::TermiosTransport(const TermiosOptions & options, const Termios
     errno = error;
     throw_system_error("cannot set exclusive mode on", options.port);
   }
+  exclusive_ = true;
 
   termios attributes{};
   if (syscalls_.get_attributes(fd_, &attributes) != 0) {
@@ -295,16 +297,24 @@ void TermiosTransport::close()
 }
 
 // The lock and the flag clear before the descriptor closes, while the
-// descriptor still names the port. Every release path shares it, so the
-// destructor and close() never leave either behind.
+// descriptor still names the port, and only the halves this object set:
+// a contender that never locked leaves every holder's guard alone. Every
+// release path shares it, so the destructor and close() never leave
+// either behind.
 void TermiosTransport::release_port() noexcept
 {
   if (fd_ < 0) {
     return;
   }
   const int saved = errno;
-  syscalls_.unlock_exclusive(fd_);
-  syscalls_.set_exclusive(fd_, false);
+  if (locked_) {
+    syscalls_.unlock_exclusive(fd_);
+    locked_ = false;
+  }
+  if (exclusive_) {
+    syscalls_.set_exclusive(fd_, false);
+    exclusive_ = false;
+  }
   ::close(fd_);
   fd_ = -1;
   errno = saved;

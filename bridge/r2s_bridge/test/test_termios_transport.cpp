@@ -91,6 +91,15 @@ TermiosOptions OptionsFor(const Pty & pty)
   return options;
 }
 
+// The busy message the constructor throws, quoted verbatim in
+// docs/troubleshooting.md: the tests pin it exactly, not by substring.
+std::string BusyMessage(const std::string & port)
+{
+  return port +
+         " is busy: another program holds it (another r2s_bridge, a serial monitor, "
+         "ModemManager); close it and the bridge reconnects";
+}
+
 termios AttributesOf(int fd)
 {
   termios attributes{};
@@ -114,6 +123,9 @@ public:
   bool serial_get_ok = false;
   mutable unsigned int serial_set_flags = 0;
   mutable int serial_set_count = 0;
+  mutable int unlock_count = 0;
+  mutable int claim_count = 0;
+  mutable int clear_count = 0;
   mutable std::size_t read_at = 0;
   std::vector<std::pair<ssize_t, int>> reads;
   mutable std::size_t write_at = 0;
@@ -143,7 +155,18 @@ public:
       errno = set_exclusive_errno;
       return -1;
     }
+    if (exclusive) {
+      ++claim_count;
+    } else {
+      ++clear_count;
+    }
     return TermiosSyscalls::set_exclusive(fd, exclusive);
+  }
+
+  int unlock_exclusive(int fd) const noexcept override
+  {
+    ++unlock_count;
+    return TermiosSyscalls::unlock_exclusive(fd);
   }
 
   int get_attributes(int fd, termios *attributes) const noexcept override
@@ -475,8 +498,8 @@ TEST(TermiosTransport, ReportsUnreadablePortSettings)
     }
 }
 
-// A non-terminal opens and locks, but exclusive mode is a terminal's own:
-// the refusal names the port instead of configuring past it.
+// A non-terminal opens and locks, but exclusive mode is a terminal's own,
+// so the port is refused here by intent instead of failing at configuration.
 TEST(TermiosTransport, RefusesANonTerminalPort)
 {
     TermiosOptions options;
@@ -660,9 +683,7 @@ TEST(TermiosTransport, RefusesASecondOpenWhileTheFirstHoldsThePort)
       TermiosTransport second(OptionsFor(pty));
       FAIL() << "a port another transport holds must be refused";
     } catch (const std::runtime_error & error) {
-      EXPECT_NE(std::string(error.what()).find("is busy"), std::string::npos)
-        << "the refusal names the busy port: " << error.what();
-      EXPECT_NE(std::string(error.what()).find(pty.name()), std::string::npos);
+      EXPECT_EQ(std::string(error.what()), BusyMessage(pty.name()));
     }
 
     first.close();
@@ -683,8 +704,7 @@ TEST(TermiosTransport, ReportsAPortHeldByAnotherProgram)
       TermiosTransport transport(options, syscalls);
       FAIL() << "a port another program holds must be reported as busy";
     } catch (const std::runtime_error & error) {
-      EXPECT_NE(std::string(error.what()).find(options.port), std::string::npos);
-      EXPECT_NE(std::string(error.what()).find("is busy"), std::string::npos);
+      EXPECT_EQ(std::string(error.what()), BusyMessage(options.port));
     }
 }
 
@@ -701,9 +721,48 @@ TEST(TermiosTransport, ReportsALockedPortAsBusy)
       TermiosTransport transport(options, syscalls);
       FAIL() << "a port another program locked must be reported as busy";
     } catch (const std::runtime_error & error) {
-      EXPECT_NE(std::string(error.what()).find(options.port), std::string::npos);
-      EXPECT_NE(std::string(error.what()).find("is busy"), std::string::npos);
+      EXPECT_EQ(std::string(error.what()), BusyMessage(options.port));
     }
+}
+
+// A contender refused at the lock releases nothing: it never locked, so
+// no unlock runs, and it never claimed, so no clear runs that could lift
+// a holder's exclusive flag.
+TEST(TermiosTransport, LeavesTheHoldersGuardAloneWhenTheLockFails)
+{
+    Pty pty;
+    FaultySyscalls syscalls;
+    syscalls.lock_exclusive_errno = EWOULDBLOCK;
+    TermiosOptions options = OptionsFor(pty);
+
+    try {
+      TermiosTransport contender(options, syscalls);
+      FAIL() << "a port another program locked must be refused";
+    } catch (const std::runtime_error & error) {
+      EXPECT_EQ(std::string(error.what()), BusyMessage(options.port));
+    }
+    EXPECT_EQ(syscalls.claim_count, 0);
+    EXPECT_EQ(syscalls.unlock_count, 0);
+    EXPECT_EQ(syscalls.clear_count, 0)
+      << "a contender that never claimed must never clear";
+}
+
+// Dying by scope exit releases the guard the same way close() does: the
+// destructor runs the shared release, so a dropped transport never wedges
+// the port. The claim count also pins the ioctl wiring where the raw-open
+// half of the double-open test self-skips for root.
+TEST(TermiosTransport, ReleasesTheGuardWhenTheTransportDiesUnclosed)
+{
+    Pty pty;
+    FaultySyscalls syscalls;
+    {
+      TermiosTransport transport(OptionsFor(pty), syscalls);
+      EXPECT_EQ(syscalls.claim_count, 1) << "construction claims exclusive mode";
+    }
+    EXPECT_EQ(syscalls.unlock_count, 1);
+    EXPECT_EQ(syscalls.clear_count, 1);
+    TermiosTransport reopened(OptionsFor(pty));
+    EXPECT_GE(reopened.native_handle(), 0) << "the port opens again after the destructor ran";
 }
 
 }  // namespace
