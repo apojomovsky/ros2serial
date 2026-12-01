@@ -42,12 +42,16 @@ source "$base/bridge/install/setup.bash"
 set -u
 
 # The image ships no profiler, so the script extracts a user-space strace
-# from the distro package into the build directory: nothing is installed.
+# from the distro package into the build directory: nothing is installed,
+# since apt cannot write its system lists as this user.
 strace_dir=$build/strace
 if [ ! -x "$strace_dir/usr/bin/strace" ]; then
   rm -rf "$strace_dir"
   mkdir -p "$strace_dir" "$build/debs"
-  (cd "$build/debs" && apt-get download strace) || exit 1
+  apt_lists=$build/apt-lists
+  mkdir -p "$apt_lists/partial"
+  apt-get -o Dir::State::Lists="$apt_lists" update || exit 1
+  (cd "$build/debs" && apt-get -o Dir::State::Lists="$apt_lists" download strace) || exit 1
   dpkg-deb -x "$build"/debs/strace_*.deb "$strace_dir" || exit 1
 fi
 
