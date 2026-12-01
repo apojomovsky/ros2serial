@@ -408,7 +408,7 @@ struct Session::Impl
     std::unique_ptr<FrameReader> reader_opened;
     try {
       reader_opened = std::make_unique<FrameReader>(*opened, clock);
-    } catch (const std::exception & error) {
+    } catch (const std::exception & error) {  // GCOVR_EXCL_BR_LINE: no foreign throw escapes
       // The reader claims its process slot while building, and a full
       // table throws: the open fails here instead of up the timer. The
       // first miss after an open logs at error, repeats at debug, and the
