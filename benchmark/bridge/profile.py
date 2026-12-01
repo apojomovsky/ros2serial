@@ -179,6 +179,8 @@ def main():
             check=False,
         )
         report['strace'] = version.stdout.strip().splitlines()[0] if version.stdout else 'unknown'
+        if not report['top_by_time']:
+            raise SystemExit('no timed syscalls in the sliced window')
         print(
             f'profile: {report["window_syscall_s"]} s in syscalls over '
             f'{report["window_s"]} s, {report["wakeups_s"]}/s wakeups',

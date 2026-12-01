@@ -34,10 +34,13 @@ HERE = Path(__file__).resolve().parent
 # Linux serial_struct ioctls and the low-latency flag bit.
 TIOCGSERIAL = 0x541E
 ASYNC_LOW_LATENCY = 0x2000
-# struct serial_struct on x86_64: type, line, port, irq, flags, ... The flag
-# word is the fifth 32-bit field; longer fields never precede it.
-SERIAL_STRUCT = 'iiiiiiiii'
-FLAGS_INDEX = 4
+# The flag word is the fifth 32-bit field of struct serial_struct on every
+# architecture (type, line, port, irq, flags, all 4 bytes), so offset 16 is
+# stable even though the struct's tail differs by word size. The buffer is
+# deliberately larger than the struct (72 bytes on x86_64): the kernel
+# writes the whole struct, and a short buffer would overflow.
+SERIAL_BUFFER_BYTES = 128
+FLAGS_OFFSET = 16
 
 
 def load_latency():
@@ -52,10 +55,10 @@ def read_low_latency_flag(port):
     """ASYNC_LOW_LATENCY as the driver reports it, or None when unknown."""
     try:
         with open(port, 'rb') as handle:
-            raw = fcntl.ioctl(handle, TIOCGSERIAL, struct.pack(SERIAL_STRUCT, *([0] * 9)))
+            raw = fcntl.ioctl(handle, TIOCGSERIAL, bytes(SERIAL_BUFFER_BYTES))
     except OSError:
         return None
-    (flags,) = struct.unpack_from('i', raw, FLAGS_INDEX * 4)
+    (flags,) = struct.unpack_from('i', raw, FLAGS_OFFSET)
     return bool(flags & ASYNC_LOW_LATENCY)
 
 
@@ -83,16 +86,22 @@ def main():
 
     flag_before = read_low_latency_flag(args.port)
     timer = latency_timer(args.port)
-    row = latency.measure(
-        Path(args.bridge),
-        None,
-        args.samples,
-        args.period,
-        latency.load_idle_cpu(),
-        port=args.port,
-        low_latency=args.low_latency,
-        boot_wait_ms=args.boot_wait_ms,
-    )
+    import rclpy
+
+    try:
+        row = latency.measure(
+            Path(args.bridge),
+            None,
+            args.samples,
+            args.period,
+            latency.load_idle_cpu(),
+            port=args.port,
+            low_latency=args.low_latency,
+            boot_wait_ms=args.boot_wait_ms,
+        )
+    finally:
+        if rclpy.ok():
+            rclpy.shutdown()
     # The bridge has exited by now, so the port is free to read back: the
     # flag is driver state and survives the close when the ioctl took effect.
     time.sleep(1)
