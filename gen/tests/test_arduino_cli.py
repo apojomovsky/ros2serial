@@ -192,6 +192,7 @@ def make_shares(root: Path) -> dict[str, Path]:
     sketch = shares['r2s_arduino'] / 'examples' / 'arduino_button_led'
     sketch.mkdir(parents=True)
     (sketch / 'arduino_button_led.ino').write_text('fake\n')
+    (sketch / 'notes.txt').write_text('not staged\n')
     return shares
 
 
@@ -233,6 +234,22 @@ def test_installed_mode_stages_a_complete_library(tmp_path, monkeypatch):
         'examples/button_led/button_led.ino',
     ):
         assert (out / name).is_file(), name
+    assert not (out / 'examples/button_led/notes.txt').exists()
+
+
+def test_checkout_root_returns_none_outside_a_checkout(tmp_path, monkeypatch):
+    monkeypatch.setattr(arduino, '_r2s_gen_dir', lambda: tmp_path / 'elsewhere')
+    assert arduino._checkout_root() is None
+
+
+def test_share_returns_none_for_an_unknown_package():
+    assert arduino._share('no_such_package_xyz') is None
+
+
+def test_share_returns_none_without_ament(monkeypatch):
+    monkeypatch.setitem(sys.modules, 'ament_index_python', None)
+    monkeypatch.setitem(sys.modules, 'ament_index_python.packages', None)
+    assert arduino._share('r2s_core') is None
 
 
 def test_installed_mode_names_each_missing_tree(tmp_path, monkeypatch, capsys):
