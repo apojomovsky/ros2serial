@@ -96,7 +96,7 @@ def test_each_build_runs_the_package_tests():
 
 def test_each_build_installs_declared_dependencies_from_isolated_builds():
     text = script_text()
-    assert 'install/setup.bash' in text, (
+    assert 'prefix/setup.bash' in text, (
         'each package builds against the installs of the isolated builds before it'
     )
     assert 'rosdep install' in text and '--from-paths' in text, (
