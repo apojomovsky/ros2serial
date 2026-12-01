@@ -399,8 +399,13 @@ struct Session::Impl
     std::unique_ptr<Transport> opened;
     try {
       opened = open();
-    } catch (const std::exception &) {
-      opened = nullptr;
+    } catch (const std::exception & error) {
+      // A busy port is a steady state, not a new event: it warns once per
+      // distinct message after each successful open, then stays at debug
+      // while the reconnect period keeps retrying.
+      const bool first = open_failures_seen_.insert(error.what()).second;
+      log(first ? SessionLog::kWarning : SessionLog::kDebug, error.what());
+      return;
     }
     if (!opened) {
       return;
@@ -423,6 +428,7 @@ struct Session::Impl
     slot_full_logged_ = false;
     handshake_refused_.clear();
     hello_refusals_seen_.clear();
+    open_failures_seen_.clear();
     clear_queue();
     state = SessionState::kBootWait;
     boot_wait_deadline_ms = now_ms() + config.boot_wait_ms;
@@ -2381,6 +2387,9 @@ struct Session::Impl
   bool seen_hello = false;
   std::string handshake_refused_;
   std::set<std::string> hello_refusals_seen_;
+    // The open failure messages warned about since the last open: the
+    // first sighting warns, repeats stay at debug.
+  std::set<std::string> open_failures_seen_;
     // Whether a full table already logged at error: repeats stay at debug
     // until an open clears them.
   bool slot_full_logged_ = false;

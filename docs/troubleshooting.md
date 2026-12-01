@@ -27,6 +27,18 @@ serial device if your distribution differs. Do not run the bridge as root or
 make the port world-writable. Close serial monitors and stop the bridge before
 uploading. Only one process should own the serial stream.
 
+When another program already holds the port, the bridge logs this line once
+at warning level, then at debug level while it keeps retrying:
+
+```text
+/dev/ttyACM0 is busy: another program holds it (another r2s_bridge, a serial monitor, ModemManager); close it and the bridge reconnects
+```
+
+Close the other program and the bridge reconnects on its own. Two limits
+stay: a program that opened the port without either guard cannot be
+detected, so close every candidate, and root bypasses `TIOCEXCL`, so the
+lock is the guard that stops root.
+
 ## The board opens but no topics appear
 
 An Uno resets when opened; the default boot wait is 2500 ms. Check that the

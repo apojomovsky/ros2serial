@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <fcntl.h>
 #include <poll.h>
 #include <pty.h>
 #include <termios.h>
@@ -90,6 +91,15 @@ TermiosOptions OptionsFor(const Pty & pty)
   return options;
 }
 
+// The busy message the constructor throws, quoted verbatim in
+// docs/troubleshooting.md: the tests pin it exactly, not by substring.
+std::string BusyMessage(const std::string & port)
+{
+  return port +
+         " is busy: another program holds it (another r2s_bridge, a serial monitor, "
+         "ModemManager); close it and the bridge reconnects";
+}
+
 termios AttributesOf(int fd)
 {
   termios attributes{};
@@ -105,15 +115,59 @@ termios AttributesOf(int fd)
 class FaultySyscalls : public TermiosSyscalls
 {
 public:
+  int open_errno = 0;
+  int lock_exclusive_errno = 0;
+  int set_exclusive_errno = 0;
   int get_attributes_errno = 0;
   int set_attributes_errno = 0;
   bool serial_get_ok = false;
   mutable unsigned int serial_set_flags = 0;
   mutable int serial_set_count = 0;
+  mutable int unlock_count = 0;
+  mutable int claim_count = 0;
+  mutable int clear_count = 0;
   mutable std::size_t read_at = 0;
   std::vector<std::pair<ssize_t, int>> reads;
   mutable std::size_t write_at = 0;
   std::vector<std::pair<ssize_t, int>> writes;
+
+  int open_port(const char *path, int flags) const noexcept override
+  {
+    if (open_errno != 0) {
+      errno = open_errno;
+      return -1;
+    }
+    return TermiosSyscalls::open_port(path, flags);
+  }
+
+  int lock_exclusive(int fd) const noexcept override
+  {
+    if (lock_exclusive_errno != 0) {
+      errno = lock_exclusive_errno;
+      return -1;
+    }
+    return TermiosSyscalls::lock_exclusive(fd);
+  }
+
+  int set_exclusive(int fd, bool exclusive) const noexcept override
+  {
+    if (set_exclusive_errno != 0) {
+      errno = set_exclusive_errno;
+      return -1;
+    }
+    if (exclusive) {
+      ++claim_count;
+    } else {
+      ++clear_count;
+    }
+    return TermiosSyscalls::set_exclusive(fd, exclusive);
+  }
+
+  int unlock_exclusive(int fd) const noexcept override
+  {
+    ++unlock_count;
+    return TermiosSyscalls::unlock_exclusive(fd);
+  }
 
   int get_attributes(int fd, termios *attributes) const noexcept override
   {
@@ -444,16 +498,19 @@ TEST(TermiosTransport, ReportsUnreadablePortSettings)
     }
 }
 
-TEST(TermiosTransport, ReadsSettingsFromACharacterDevice)
+// A non-terminal opens and locks, but exclusive mode is a terminal's own,
+// so the port is refused here by intent instead of failing at configuration.
+TEST(TermiosTransport, RefusesANonTerminalPort)
 {
     TermiosOptions options;
     options.port = "/dev/null";
 
     try {
     TermiosTransport transport(options);
-    FAIL() << "a device without settings must be reported";
+    FAIL() << "a device without terminal settings must be reported";
     } catch (const std::runtime_error & error) {
-    EXPECT_NE(std::string(error.what()).find("cannot read the settings of"), std::string::npos);
+    EXPECT_NE(std::string(error.what()).find("cannot set exclusive mode on"), std::string::npos);
+    EXPECT_NE(std::string(error.what()).find(options.port), std::string::npos);
     }
 }
 
@@ -601,6 +658,131 @@ TEST(TermiosTransport, ReportsABrokenPipeWriteAsClosed)
 
     EXPECT_EQ(transport.write(outgoing, sizeof outgoing), (IoResult{0, IoStatus::kClosed}));
     EXPECT_EQ(transport.write(outgoing, sizeof outgoing), (IoResult{0, IoStatus::kClosed}));
+}
+
+// A second transport on the same slave is refused while the first holds it,
+// and succeeds once the first closes. The TIOCEXCL half shows as a raw open
+// failing with EBUSY, except for root, which bypasses it; the flock half
+// holds for everyone, including root.
+TEST(TermiosTransport, RefusesASecondOpenWhileTheFirstHoldsThePort)
+{
+    Pty pty;
+    TermiosTransport first(OptionsFor(pty));
+
+    if (::geteuid() != 0) {
+      errno = 0;
+      const int raw = ::open(pty.name().c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
+      EXPECT_EQ(raw, -1) << "TIOCEXCL must refuse a raw second open";
+      EXPECT_EQ(errno, EBUSY);
+      if (raw >= 0) {
+        ::close(raw);
+      }
+    }
+
+    try {
+      TermiosTransport second(OptionsFor(pty));
+      FAIL() << "a port another transport holds must be refused";
+    } catch (const std::runtime_error & error) {
+      EXPECT_EQ(std::string(error.what()), BusyMessage(pty.name()));
+    }
+
+    first.close();
+    TermiosTransport third(OptionsFor(pty));
+    EXPECT_GE(third.native_handle(), 0) << "the port opens again after the first closes";
+}
+
+// An open failing with EBUSY means another program holds the port, not a
+// missing device: the error says what holds it and that the bridge retries.
+TEST(TermiosTransport, ReportsAPortHeldByAnotherProgram)
+{
+    Pty pty;
+    FaultySyscalls syscalls;
+    syscalls.open_errno = EBUSY;
+    TermiosOptions options = OptionsFor(pty);
+
+    try {
+      TermiosTransport transport(options, syscalls);
+      FAIL() << "a port another program holds must be reported as busy";
+    } catch (const std::runtime_error & error) {
+      EXPECT_EQ(std::string(error.what()), BusyMessage(options.port));
+    }
+}
+
+// A lock failing any other way is a broken port, not a busy one: the
+// error names the port and the system error instead of the busy message.
+TEST(TermiosTransport, ReportsAnUnusableLock)
+{
+    Pty pty;
+    FaultySyscalls syscalls;
+    syscalls.lock_exclusive_errno = EIO;
+    TermiosOptions options = OptionsFor(pty);
+
+    try {
+      TermiosTransport transport(options, syscalls);
+      FAIL() << "a port that cannot be locked must be reported";
+    } catch (const std::runtime_error & error) {
+      EXPECT_NE(std::string(error.what()).find("cannot lock"), std::string::npos);
+      EXPECT_NE(std::string(error.what()).find(options.port), std::string::npos);
+    }
+    EXPECT_EQ(syscalls.unlock_count, 0);
+    EXPECT_EQ(syscalls.clear_count, 0);
+}
+
+// A lock failing with EWOULDBLOCK is the same busy port through the other
+// half: the error matches the one an EBUSY open reports.
+TEST(TermiosTransport, ReportsALockedPortAsBusy)
+{
+    Pty pty;
+    FaultySyscalls syscalls;
+    syscalls.lock_exclusive_errno = EWOULDBLOCK;
+    TermiosOptions options = OptionsFor(pty);
+
+    try {
+      TermiosTransport transport(options, syscalls);
+      FAIL() << "a port another program locked must be reported as busy";
+    } catch (const std::runtime_error & error) {
+      EXPECT_EQ(std::string(error.what()), BusyMessage(options.port));
+    }
+}
+
+// A contender refused at the lock releases nothing: it never locked, so
+// no unlock runs, and it never claimed, so no clear runs that could lift
+// a holder's exclusive flag.
+TEST(TermiosTransport, LeavesTheHoldersGuardAloneWhenTheLockFails)
+{
+    Pty pty;
+    FaultySyscalls syscalls;
+    syscalls.lock_exclusive_errno = EWOULDBLOCK;
+    TermiosOptions options = OptionsFor(pty);
+
+    try {
+      TermiosTransport contender(options, syscalls);
+      FAIL() << "a port another program locked must be refused";
+    } catch (const std::runtime_error & error) {
+      EXPECT_EQ(std::string(error.what()), BusyMessage(options.port));
+    }
+    EXPECT_EQ(syscalls.claim_count, 0);
+    EXPECT_EQ(syscalls.unlock_count, 0);
+    EXPECT_EQ(syscalls.clear_count, 0)
+      << "a contender that never claimed must never clear";
+}
+
+// Dying by scope exit releases the guard the same way close() does: the
+// destructor runs the shared release, so a dropped transport never wedges
+// the port. The claim count also pins the ioctl wiring where the raw-open
+// half of the double-open test self-skips for root.
+TEST(TermiosTransport, ReleasesTheGuardWhenTheTransportDiesUnclosed)
+{
+    Pty pty;
+    FaultySyscalls syscalls;
+    {
+      TermiosTransport transport(OptionsFor(pty), syscalls);
+      EXPECT_EQ(syscalls.claim_count, 1) << "construction claims exclusive mode";
+    }
+    EXPECT_EQ(syscalls.unlock_count, 1);
+    EXPECT_EQ(syscalls.clear_count, 1);
+    TermiosTransport reopened(OptionsFor(pty));
+    EXPECT_GE(reopened.native_handle(), 0) << "the port opens again after the destructor ran";
 }
 
 }  // namespace
