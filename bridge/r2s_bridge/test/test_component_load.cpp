@@ -39,7 +39,10 @@ TEST_F(ComponentLoad, LoadsTheBridgeFromTheBuiltLibrary)
 
     auto factory = loader.createInstance<rclcpp_components::NodeFactory>(names.front());
     ASSERT_NE(factory, nullptr);
-    auto node = factory->create_node_instance(rclcpp::NodeOptions()).get_node_base_interface();
+    // The wrapper owns the node, the way a container keeps its nodes: it
+    // stays alive past every use of the interfaces below.
+    auto wrapper = factory->create_node_instance(rclcpp::NodeOptions());
+    auto node = wrapper.get_node_base_interface();
     ASSERT_NE(node, nullptr);
     EXPECT_EQ(std::string(node->get_name()), "r2s_bridge");
 
