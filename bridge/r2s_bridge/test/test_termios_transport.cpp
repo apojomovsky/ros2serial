@@ -708,6 +708,26 @@ TEST(TermiosTransport, ReportsAPortHeldByAnotherProgram)
     }
 }
 
+// A lock failing any other way is a broken port, not a busy one: the
+// error names the port and the system error instead of the busy message.
+TEST(TermiosTransport, ReportsAnUnusableLock)
+{
+    Pty pty;
+    FaultySyscalls syscalls;
+    syscalls.lock_exclusive_errno = EIO;
+    TermiosOptions options = OptionsFor(pty);
+
+    try {
+      TermiosTransport transport(options, syscalls);
+      FAIL() << "a port that cannot be locked must be reported";
+    } catch (const std::runtime_error & error) {
+      EXPECT_NE(std::string(error.what()).find("cannot lock"), std::string::npos);
+      EXPECT_NE(std::string(error.what()).find(options.port), std::string::npos);
+    }
+    EXPECT_EQ(syscalls.unlock_count, 0);
+    EXPECT_EQ(syscalls.clear_count, 0);
+}
+
 // A lock failing with EWOULDBLOCK is the same busy port through the other
 // half: the error matches the one an EBUSY open reports.
 TEST(TermiosTransport, ReportsALockedPortAsBusy)

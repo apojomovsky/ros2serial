@@ -403,8 +403,8 @@ struct Session::Impl
       // A busy port is a steady state, not a new event: it warns once per
       // distinct message after each successful open, then stays at debug
       // while the reconnect period keeps retrying.
-      log(open_failures_seen_.insert(error.what()).second ? SessionLog::kWarning : SessionLog::kDebug,
-          error.what());
+      const bool first = open_failures_seen_.insert(error.what()).second;
+      log(first ? SessionLog::kWarning : SessionLog::kDebug, error.what());
       return;
     }
     if (!opened) {
