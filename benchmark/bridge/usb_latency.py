@@ -23,7 +23,6 @@ import argparse
 import fcntl
 import importlib.util
 import json
-import os
 import struct
 import sys
 import time

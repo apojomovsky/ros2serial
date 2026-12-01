@@ -102,7 +102,7 @@ def main():
 
     relay = helpers.PtyRelay()
     relay.start()
-    bridge = firmware = trace_file = None
+    bridge = firmware = None
     node, link_states = helpers.open_probe()
     try:
         if args.trace:
@@ -111,7 +111,6 @@ def main():
             # The system temp dir, never the checkout: a minute of tracing
             # is megabytes the tree must not keep.
             trace_path = Path(tempfile.gettempdir()) / f'bridge-trace-{os.getpid()}.log'
-        trace_file = trace_path.open('w', encoding='utf-8')
         strace_env = dict(os.environ)
         libdir = os.environ.get('R2S_BENCH_STRACE_LIBDIR', '')
         if libdir:
