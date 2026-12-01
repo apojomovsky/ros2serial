@@ -183,6 +183,7 @@ if(BUILD_TESTING)
     R2S_BRIDGE_COMPONENT_LIBRARY="$<TARGET_FILE:r2s_bridge_component>")
   target_link_libraries(test_component_load
     class_loader::class_loader
+    diagnostic_msgs::diagnostic_msgs__rosidl_typesupport_cpp
     rclcpp_components::component
     rclcpp::rclcpp)
 
