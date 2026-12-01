@@ -85,6 +85,11 @@ while read -r name dir; do
   rm -rf "$stage"
   mkdir -p "$stage/src" "$stage/build" "$stage/log" || exit 1
   cp -a "$root/$dir" "$stage/src/$(leaf_of "$dir")" || exit 1
+  # Bytecode and test caches stay behind: bloom builds from the tracked
+  # sources, and a copied __pycache__ would both smuggle checkout paths into
+  # the build outputs and confuse tracebacks with stale filenames.
+  find "$stage/src" \( -name '__pycache__' -o -name '*.egg-info' -o -name '.pytest_cache' \) \
+    -exec rm -rf {} + || exit 1
   # A symlink could smuggle the checkout back in, so the staged copy carries
   # none: today no released package ships one, and a new one fails loudly.
   if [ -n "$(find "$stage/src" -type l)" ]; then

@@ -135,6 +135,7 @@ def test_the_script_smokes_the_installed_bridge():
 def test_the_script_fails_on_any_path_outside_the_copy():
     text = script_text()
     assert '-type l' in text, 'a symlink in the staged copy fails the build'
+    assert '__pycache__' in text, 'copied bytecode would smuggle checkout paths in'
     assert 'grep' in text, 'the script searches the build outputs for checkout paths'
 
 
