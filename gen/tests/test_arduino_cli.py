@@ -17,15 +17,19 @@ from r2s_gen import arduino
 def test_library_contains_runtime_core_port_and_example(tmp_path):
     out = tmp_path / 'library'
     assert arduino.main(['library', '--out', str(out), '--distro', 'jazzy']) == 0
-    for name in (
+    expected = [
         'src/r2s/r2s.h',
         'src/session.c',
         'src/runtime.cpp',
         'src/r2s_arduino_port.cpp',
         'src/r2s_config.h',
         'src/std_msgs/msg/bool.hpp',
-        'examples/button_led/button_led.ino',
-    ):
+    ]
+    # An isolated build installs no examples: the sketches ship in the release
+    # ZIP instead, so only a checkout stages them.
+    if arduino._examples_root() is not None:
+        expected.append('examples/button_led/button_led.ino')
+    for name in expected:
         assert (out / name).is_file(), name
     assert not (out / 'src/test_reset.c').exists()
 

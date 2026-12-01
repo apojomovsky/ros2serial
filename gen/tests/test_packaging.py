@@ -34,8 +34,11 @@ def copied_package(tmp_path: Path) -> Path:
     # carries it beside the package, where setup.py looks for it.
     if CPP_TREE.is_dir():
         shutil.copytree(CPP_TREE, tmp_path / 'cpp', ignore=shutil.ignore_patterns('__pycache__'))
+    # An isolated build stages only the generator: sibling trees stay behind,
+    # which is exactly the shape this test then pip-installs.
     for directory in ('core', 'ports/arduino', 'examples'):
-        shutil.copytree(ROOT / directory, tmp_path / directory)
+        if (ROOT / directory).is_dir():
+            shutil.copytree(ROOT / directory, tmp_path / directory)
     return package
 
 

@@ -16,10 +16,17 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
 from r2s_gen import msgs
 from r2s_gen import typehash
 from r2s_gen import types
 from r2s_gen.reference import messages
+from support import checkout_tree
+
+pytestmark = pytest.mark.skipif(
+    checkout_tree('examples') is None,
+    reason='no checkout examples here; an isolated build skips example-driven tests',
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / 'examples'

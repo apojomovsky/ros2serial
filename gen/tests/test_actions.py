@@ -14,9 +14,18 @@ from r2s_gen import descriptors
 from r2s_gen import emit
 from r2s_gen import msgs
 from r2s_gen import typehash
+from support import require_core_tree
+from support import require_cpp_tree
 
-ROOT = Path(__file__).resolve().parents[2]
-CORE_INCLUDE = ROOT / 'core' / 'include'
+
+def core_include() -> Path:
+    """The core headers here, from the checkout or the installed share."""
+    return require_core_tree('include')
+
+
+def cpp_include() -> Path:
+    """The C++ headers here, from the checkout or the installed share."""
+    return require_cpp_tree('include')
 
 
 def write_action(root: Path, type_name: str, text: str) -> Path:
@@ -455,7 +464,7 @@ def test_a_user_action_header_compiles_as_cxx(tmp_path):
             '-Wconversion',
             '-fsyntax-only',
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             '-I',
             str(tmp_path),
             str(source),
@@ -581,13 +590,13 @@ def test_a_user_sketch_serves_the_action_with_no_hand_written_traits(tmp_path):
             '-DR2S_WITH_CODEC',
             '-DR2S_MAX_FRAME=256',
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             # The library first: its r2s_bundled.h carries the demo_msgs
             # structs, while the bundled copy beside the runtime layer does not.
             '-I',
             str(library),
             '-I',
-            str(ROOT / 'cpp' / 'include'),
+            str(cpp_include()),
             str(sketch),
         ],
         capture_output=True,

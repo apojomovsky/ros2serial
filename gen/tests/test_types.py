@@ -20,12 +20,27 @@ import pytest
 from r2s_gen import cli
 from r2s_gen import types
 from r2s_gen.version import __version__
+from support import require_checkout
+from support import require_core_tree
+from support import require_cpp_tree
 from support import write_message
 from support import write_service
 
-ROOT = Path(__file__).resolve().parents[2]
-EXAMPLES = ROOT / 'examples'
-CORE_INCLUDE = ROOT / 'core' / 'include'
+
+def examples() -> Path:
+    """The checkout examples here; an isolated build has none and skips."""
+    return require_checkout('examples')
+
+
+def core_include() -> Path:
+    """The core headers here, from the checkout or the installed share."""
+    return require_core_tree('include')
+
+
+def cpp_include() -> Path:
+    """The C++ headers here, from the checkout or the installed share."""
+    return require_cpp_tree('include')
+
 
 C_FLAGS = (
     '-std=c99',
@@ -68,7 +83,9 @@ def note_package(tmp_path):
     return root
 
 
-def plan(entries, msg_paths=(EXAMPLES,), source='the command line', distro='jazzy', flagged=None):
+def plan(entries, msg_paths=None, source='the command line', distro='jazzy', flagged=None):
+    if msg_paths is None:
+        msg_paths = (examples(),)
     return types.plan(
         list(entries),
         distro=distro,
@@ -97,7 +114,7 @@ def compile_c(root: Path, source: Path, defines=()):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             *defines,
             str(source),
         ],
@@ -117,7 +134,7 @@ def compile_cxx(root: Path, source: Path, defines=()):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             *defines,
             str(source),
         ],
@@ -146,7 +163,7 @@ def compile_avr_cxx(root: Path, source: Path, defines=()):
                     '-I',
                     str(root / 'src'),
                     '-I',
-                    str(CORE_INCLUDE),
+                    str(core_include()),
                     *defines,
                     str(source),
                 ],
@@ -166,7 +183,7 @@ def staged(tmp_path, files):
         path.write_text(text, encoding='utf-8')
     # The C++ runtime layer is the repository's, which the Arduino library
     # stages beside its own files; the emitted library never carries it.
-    shutil.copytree(ROOT / 'cpp' / 'include' / 'r2s', root / 'src' / 'r2s', dirs_exist_ok=True)
+    shutil.copytree(cpp_include() / 'r2s', root / 'src' / 'r2s', dirs_exist_ok=True)
     return root
 
 
@@ -293,7 +310,7 @@ def test_the_written_config_re_reads_to_the_same_resolved_storage(tmp_path):
             [
                 'types',
                 '--msg-path',
-                str(EXAMPLES),
+                str(examples()),
                 '--out',
                 str(out),
                 '--bound',
@@ -515,7 +532,7 @@ def test_a_part_named_alone_is_refused_naming_its_sibling(tmp_path, capsys):
             'types',
             'custom_interfaces/srv/Calibrate_Request',
             '--msg-path',
-            str(EXAMPLES),
+            str(examples()),
             '--out',
             str(tmp_path / 'out'),
         ]
@@ -607,7 +624,7 @@ def test_an_empty_list_and_an_unknown_distro_are_refused(tmp_path, capsys):
                 'types',
                 'custom_interfaces/msg/SensorReading',
                 '--msg-path',
-                str(EXAMPLES),
+                str(examples()),
                 '--distro',
                 'humble',
                 '--out',
@@ -679,7 +696,7 @@ def test_the_written_config_pins_the_distro_it_resolved(tmp_path, monkeypatch):
                 'types',
                 'custom_interfaces/msg/SensorReading',
                 '--msg-path',
-                str(EXAMPLES),
+                str(examples()),
                 '--out',
                 str(out),
                 '--write-config',
@@ -794,7 +811,7 @@ def test_a_platformio_library_writes_its_flags_from_the_header(tmp_path):
                 'types',
                 'custom_interfaces/msg/SensorReading',
                 '--msg-path',
-                str(EXAMPLES),
+                str(examples()),
                 '--layout',
                 'platformio',
                 '--out',
@@ -818,7 +835,7 @@ def test_a_cmake_library_reads_its_limits_from_the_header(tmp_path):
                 'types',
                 'custom_interfaces/msg/SensorReading',
                 '--msg-path',
-                str(EXAMPLES),
+                str(examples()),
                 '--layout',
                 'cmake',
                 '--out',
@@ -842,7 +859,7 @@ def test_the_written_config_omits_a_bounds_block_when_there_is_none(tmp_path):
                 'types',
                 'custom_interfaces/msg/SensorReading',
                 '--msg-path',
-                str(EXAMPLES),
+                str(examples()),
                 '--out',
                 str(tmp_path / 'out'),
                 '--write-config',
@@ -913,7 +930,7 @@ def test_the_written_config_lists_a_service_and_a_plain_type(tmp_path):
             [
                 'types',
                 '--msg-path',
-                str(EXAMPLES),
+                str(examples()),
                 '--out',
                 str(tmp_path / 'out'),
                 '--bound',
@@ -953,7 +970,7 @@ def test_the_sourced_distro_is_reported_when_it_disagrees(tmp_path, monkeypatch,
                 'types',
                 'custom_interfaces/msg/SensorReading',
                 '--msg-path',
-                str(EXAMPLES),
+                str(examples()),
                 '--distro',
                 'jazzy',
                 '--out',
@@ -1091,7 +1108,15 @@ def test_the_types_command_writes_the_library(tmp_path, capsys):
 
     assert (
         cli.main(
-            ['types', '--types-file', str(listing), '--msg-path', str(EXAMPLES), '--out', str(out)]
+            [
+                'types',
+                '--types-file',
+                str(listing),
+                '--msg-path',
+                str(examples()),
+                '--out',
+                str(out),
+            ]
         )
         == 0
     )
@@ -1110,7 +1135,7 @@ def test_the_types_command_rejects_an_unknown_layout(tmp_path, capsys):
                 'types',
                 'custom_interfaces/msg/SensorReading',
                 '--msg-path',
-                str(EXAMPLES),
+                str(examples()),
                 '--layout',
                 'meson',
                 '--out',
@@ -1132,7 +1157,7 @@ def test_the_types_command_is_deterministic(tmp_path):
                     'types',
                     'custom_interfaces/msg/SensorReading',
                     '--msg-path',
-                    str(EXAMPLES),
+                    str(examples()),
                     '--out',
                     str(out),
                 ]

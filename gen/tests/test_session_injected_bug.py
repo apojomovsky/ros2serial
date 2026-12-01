@@ -33,7 +33,19 @@ def handshake_to_ready(pair: Pair, token: bytes) -> None:
 
 def injected_pair() -> Pair:
     """Build the pair on the injected-bug library, built by build-host-lib.sh."""
-    return Pair(host_mod.find_library('libr2s_host_injected.so'))
+    try:
+        return Pair(host_mod.find_library('libr2s_host_injected.so'))
+    except FileNotFoundError as err:
+        pytest.skip(f'no injected library here; an isolated build skips model tests: {err}')
+
+
+@pytest.fixture(autouse=True)
+def _needs_host_lib():
+    """Skip when libr2s_host is absent: an isolated build stages no C core."""
+    try:
+        host_mod.find_library()
+    except FileNotFoundError as err:
+        pytest.skip(f'no libr2s_host here; an isolated build skips model tests: {err}')
 
 
 # covers: SES-10
