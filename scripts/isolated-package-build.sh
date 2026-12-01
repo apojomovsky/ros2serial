@@ -134,13 +134,13 @@ generator=$prefix/r2s_gen/lib/r2s_gen/r2s-gen
 printed=$("$generator" version) || exit 1
 echo "$printed"
 echo "$printed" | grep -q "r2s-gen $version" || { echo "isolated: installed r2s-gen is not $version"; exit 1; }
-[ -f "$prefix/share/r2s_core/core/src/session.c" ] \
+[ -f "$prefix/r2s_core/share/r2s_core/core/src/session.c" ] \
   || { echo "isolated: no installed core sources"; exit 1; }
-[ -f "$prefix/share/r2s_cpp/cpp/src/runtime.cpp" ] \
+[ -f "$prefix/r2s_cpp/share/r2s_cpp/cpp/src/runtime.cpp" ] \
   || { echo "isolated: no installed C++ layer"; exit 1; }
-[ -f "$prefix/share/r2s_arduino/ports/arduino/r2s_arduino_port.cpp" ] \
+[ -f "$prefix/r2s_arduino/share/r2s_arduino/ports/arduino/r2s_arduino_port.cpp" ] \
   || { echo "isolated: no installed Arduino port"; exit 1; }
-framing=$(ls "$prefix"/lib/libr2s_core_framing.* 2>/dev/null | head -n 1)
+framing=$(ls "$prefix"/r2s_core/lib/libr2s_core_framing.* 2>/dev/null | head -n 1)
 [ -n "${framing:-}" ] || { echo "isolated: no installed framing library"; exit 1; }
 echo "isolated: framing library $framing"
 # The installed generator stages a library from the installed firmware
@@ -150,12 +150,12 @@ echo "isolated: framing library $framing"
 library=$workspace/library
 "$prefix/r2s_gen/lib/r2s_gen/r2s-arduino" library --out "$library" || exit 1
 [ -f "$library/src/session.c" ] || { echo "isolated: staged library has no session.c"; exit 1; }
-[ -f "$prefix/share/r2s_rosidl/cmake/r2s_generate_firmware.cmake" ] \
+[ -f "$prefix/r2s_rosidl/share/r2s_rosidl/cmake/r2s_generate_firmware.cmake" ] \
   || { echo "isolated: no installed r2s_rosidl helper"; exit 1; }
-[ -d "$prefix/share/r2s_bridge" ] || { echo "isolated: no installed r2s_bridge share"; exit 1; }
+[ -d "$prefix/r2s_bridge/share/r2s_bridge" ] || { echo "isolated: no installed r2s_bridge share"; exit 1; }
 # The bridge node spins instead of answering --help, so the executable bit
 # and the component library are the equivalent smoke.
-[ -x "$prefix/lib/r2s_bridge/bridge" ] || { echo "isolated: no installed bridge executable"; exit 1; }
-[ -f "$prefix/lib/libr2s_bridge_component.so" ] \
+[ -x "$prefix/r2s_bridge/lib/r2s_bridge/bridge" ] || { echo "isolated: no installed bridge executable"; exit 1; }
+[ -f "$prefix/r2s_bridge/lib/libr2s_bridge_component.so" ] \
   || { echo "isolated: no installed bridge component"; exit 1; }
 echo "== isolated: ok"

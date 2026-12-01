@@ -119,15 +119,20 @@ def test_the_script_smokes_the_installed_generator_entry_points():
         'r2s-arduino works without the checkout trees'
     )
     assert 'session.c' in text, 'the staged library carries the core sources'
+    assert 'r2s_core/share/r2s_core' in text, (
+        'the share smoke names the per-package prefix, never the bare install root'
+    )
 
 
 def test_the_script_smokes_the_installed_bridge():
     text = script_text()
-    assert 'lib/r2s_bridge/bridge' in text, (
+    # Colcon installs each package under its own directory, so the smokes
+    # name the per-package prefix, never the bare install root.
+    assert 'r2s_bridge/lib/r2s_bridge/bridge' in text, (
         'the script checks the installed bridge executable without running it: '
         'the node spins instead of answering --help'
     )
-    assert 'r2s_core_framing' in text or 'libr2s_core' in text, (
+    assert 'r2s_core/lib/libr2s_core_framing' in text, (
         'the script checks the installed framing library the bridge links'
     )
 
