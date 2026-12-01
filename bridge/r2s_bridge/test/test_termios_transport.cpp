@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <fcntl.h>
 #include <poll.h>
 #include <pty.h>
 #include <termios.h>
@@ -105,6 +106,7 @@ termios AttributesOf(int fd)
 class FaultySyscalls : public TermiosSyscalls
 {
 public:
+  int open_errno = 0;
   int get_attributes_errno = 0;
   int set_attributes_errno = 0;
   bool serial_get_ok = false;
@@ -114,6 +116,15 @@ public:
   std::vector<std::pair<ssize_t, int>> reads;
   mutable std::size_t write_at = 0;
   std::vector<std::pair<ssize_t, int>> writes;
+
+  int open_port(const char *path, int flags) const noexcept override
+  {
+    if (open_errno != 0) {
+      errno = open_errno;
+      return -1;
+    }
+    return TermiosSyscalls::open_port(path, flags);
+  }
 
   int get_attributes(int fd, termios *attributes) const noexcept override
   {
@@ -601,6 +612,57 @@ TEST(TermiosTransport, ReportsABrokenPipeWriteAsClosed)
 
     EXPECT_EQ(transport.write(outgoing, sizeof outgoing), (IoResult{0, IoStatus::kClosed}));
     EXPECT_EQ(transport.write(outgoing, sizeof outgoing), (IoResult{0, IoStatus::kClosed}));
+}
+
+// A second transport on the same slave is refused while the first holds it,
+// and succeeds once the first closes. The TIOCEXCL half shows as a raw open
+// failing with EBUSY, except for root, which bypasses it; the flock half
+// holds for everyone, including root.
+TEST(TermiosTransport, RefusesASecondOpenWhileTheFirstHoldsThePort)
+{
+    Pty pty;
+    TermiosTransport first(OptionsFor(pty));
+
+    if (::geteuid() != 0) {
+      errno = 0;
+      const int raw = ::open(pty.name().c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
+      EXPECT_EQ(raw, -1) << "TIOCEXCL must refuse a raw second open";
+      EXPECT_EQ(errno, EBUSY);
+      if (raw >= 0) {
+        ::close(raw);
+      }
+    }
+
+    try {
+      TermiosTransport second(OptionsFor(pty));
+      FAIL() << "a port another transport holds must be refused";
+    } catch (const std::runtime_error & error) {
+      EXPECT_NE(std::string(error.what()).find("is busy"), std::string::npos)
+        << "the refusal names the busy port: " << error.what();
+      EXPECT_NE(std::string(error.what()).find(pty.name()), std::string::npos);
+    }
+
+    first.close();
+    TermiosTransport third(OptionsFor(pty));
+    EXPECT_GE(third.native_handle(), 0) << "the port opens again after the first closes";
+}
+
+// An open failing with EBUSY means another program holds the port, not a
+// missing device: the error says what holds it and that the bridge retries.
+TEST(TermiosTransport, ReportsAPortHeldByAnotherProgram)
+{
+    Pty pty;
+    FaultySyscalls syscalls;
+    syscalls.open_errno = EBUSY;
+    TermiosOptions options = OptionsFor(pty);
+
+    try {
+      TermiosTransport transport(options, syscalls);
+      FAIL() << "a port another program holds must be reported as busy";
+    } catch (const std::runtime_error & error) {
+      EXPECT_NE(std::string(error.what()).find(options.port), std::string::npos);
+      EXPECT_NE(std::string(error.what()).find("is busy"), std::string::npos);
+    }
 }
 
 }  // namespace

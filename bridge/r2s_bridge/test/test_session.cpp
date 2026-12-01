@@ -1333,6 +1333,77 @@ TEST(SessionLink, ReopensThePortWhenItIsNotThereYet)
     EXPECT_EQ(session.state(), SessionState::kBootWait);
 }
 
+// A throwing open logs once at warning per distinct message, then at debug
+// while it repeats; a successful open resets the rule, and retries continue
+// on the reconnect period.
+TEST(SessionLink, LogsARepeatedOpenFailureOnceAtWarning)
+{
+    ManualClock clock;
+    std::uint32_t now = 0;
+    int opens = 0;
+    bool fail = true;
+    std::string reason = "busy one";
+    FakeTransport transport;
+    std::vector<SessionLog> levels;
+    std::vector<std::string> texts;
+    SessionEvents events;
+    events.log = [&levels, &texts](SessionLog level, const std::string & text) {
+      levels.push_back(level);
+      texts.push_back(text);
+    };
+    Session session(
+    SessionConfig{}, clock, clock,
+    [&opens, &fail, &reason, &transport]() -> std::unique_ptr<Transport> {
+      ++opens;
+      if (fail) {
+        throw std::runtime_error(reason);
+      }
+      return std::unique_ptr<Transport>(new Link(transport));
+    },
+    [](const TopicInfo &) {return std::uint8_t{0};}, events);
+    const auto advance = [&clock, &session, &now](std::uint32_t ms) {
+      while (now < ms) {
+        clock.advance(kTick);
+        ++now;
+        session.poll();
+      }
+    };
+    ASSERT_EQ(opens, 1);
+    ASSERT_EQ(levels.size(), 1u);
+    EXPECT_EQ(levels[0], SessionLog::kWarning);
+    EXPECT_EQ(texts[0], reason);
+    advance(1100);
+    ASSERT_EQ(opens, 2) << "retries continue on the reconnect period";
+    ASSERT_EQ(levels.size(), 2u);
+    EXPECT_EQ(levels[1], SessionLog::kDebug);
+    EXPECT_EQ(texts[1], reason);
+    reason = "busy two";
+    advance(2200);
+    ASSERT_EQ(opens, 3);
+    ASSERT_EQ(levels.size(), 3u) << "a distinct message warns once";
+    EXPECT_EQ(levels[2], SessionLog::kWarning);
+    EXPECT_EQ(texts[2], reason);
+    advance(3300);
+    ASSERT_EQ(opens, 4);
+    ASSERT_EQ(levels.size(), 4u);
+    EXPECT_EQ(levels[3], SessionLog::kDebug);
+    reason = "busy one";
+    fail = false;
+    advance(4400);
+    ASSERT_EQ(opens, 5);
+    EXPECT_EQ(session.state(), SessionState::kBootWait);
+    ASSERT_EQ(levels.size(), 4u) << "a successful open logs no failure";
+    fail = true;
+    transport.script_read(IoStatus::kClosed);
+    session.poll();
+    ASSERT_EQ(session.state(), SessionState::kDisconnected);
+    advance(5500);
+    ASSERT_EQ(opens, 6);
+    ASSERT_EQ(levels.size(), 5u) << "the open after a success warns again";
+    EXPECT_EQ(levels[4], SessionLog::kWarning);
+    EXPECT_EQ(texts[4], reason);
+}
+
 // A write that fails mid-frame is the same hangup as a failed read, and the
 // receive loop must not keep reading through the reader it just closed.
 TEST(SessionLink, ReturnsToDisconnectedOnAWriteError)
