@@ -43,7 +43,10 @@ READY_TIMEOUT_S = 30.0
 
 # One strace line with timings, for example:
 # 123  12:00:01.123456 epoll_wait(4, [], 32, 982) = 0 <0.982341>
-LINE = re.compile(r'^\s*\d+\s+(\d+:\d+:[\d.]+)\s+(\w+)\(.*\)\s+=\s+.*?<([\d.]+)>\s*$')
+# MULTILINE so ^ and $ anchor every trace line, not the whole file.
+LINE = re.compile(
+    r'^\s*\d+\s+(\d+:\d+:[\d.]+)\s+(\w+)\(.*\)\s+=\s+.*?<([\d.]+)>\s*$', re.MULTILINE
+)
 
 
 def load_idle_cpu():
