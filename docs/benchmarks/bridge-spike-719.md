@@ -43,8 +43,8 @@ wakeups left are the protocol's own heartbeat and diagnostics.
 `make bench-profile` traces one idle minute with an strace extracted from
 the distro packages into the build directory (the image ships no profiler
 and `perf_event` is closed to us), then keeps the steady window past the
-settle. Times are wall time per syscall, so they bound the cost rather
-than split it; the relative order is what the write-up reads:
+settle. Times are wall time per syscall, so they overstate the cost
+rather than split it; the relative order is what the write-up reads:
 
 | syscall | total | calls |
 | --- | --- | --- |
@@ -109,17 +109,17 @@ message reaches the scheduler), but the arrival-driven wakeup, the kick
 waitable, the subscription event, or all three, does not wake the events
 loop; only the next timer tick moves the transmit.
 
-The `cm_executors` unbounded-log claim is confirmed as a documented
-upstream known bug ("the events bag log will grow unbounded" under
-constant overload, in the project's README) and corroborated by the
-iRobot events-queue note that the queue performs no size checks. This
-spike never approaches constant overload, so it does not reproduce it;
-it matters only if the bridge ever adopts the executor.
+The `cm_executors` claim is confirmed as a documented upstream known
+bug: under constant overload the events bag log keeps growing (noted in
+the project's README). The iRobot events-queue note corroborates the
+mechanism, saying the queue performs no size checks. This spike never
+approaches constant overload, so it does not reproduce it; it matters
+only if the bridge ever adopts the executor.
 
 Recommendation: filed as #765. Do not adopt EventsCBGExecutor until the
 500 ms transmit stall is root-caused (likely the waitable or event wakeup
 path, not the timer) and the round trip matches `single` on the same
-tree; the follow-up also settles whether the upstream log bound has
+tree; the follow-up also settles whether an upstream cap on the log has
 landed in rclcpp's merged version. CPU is not a reason to switch: idle
 and 10 Hz are unchanged.
 

@@ -105,3 +105,8 @@ because both directions cross DDS and the firmware answers between them, so
 the p50 is the wakeup plus two stack crossings, not the wire. The tickless
 rows keep the kick's median and tail: the timer never paces the transmit, so
 there is nothing to regress against #703.
+
+Ticket #719 starts from these rows and asks how much lower idle can go:
+the floor under an empty node, a profile of one idle minute, the
+callback-group events executor against the shipped spin, and USB-serial
+latency. See [the idle spike](bridge-spike-719.md).
