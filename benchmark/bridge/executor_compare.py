@@ -26,6 +26,7 @@ import argparse
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -88,48 +89,93 @@ def latency_row(helpers, bridge_bin, firmware_bin, samples, period_s):
             rclpy.shutdown()
 
 
-def measure_executor(helpers, executor_bridge, firmware, window_s, samples, period_s, executor):
+def run_child(args, phase, binary, executor):
+    """One phase in a fresh process: an rclpy context inits only once."""
+    child_env = dict(os.environ)
+    if executor:
+        child_env['R2S_BENCH_EXECUTOR'] = executor
+    child = subprocess.run(
+        [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            '--phase',
+            phase,
+            '--binary',
+            binary,
+            '--firmware',
+            args.firmware,
+            '--window',
+            str(args.window),
+            '--samples',
+            str(args.samples),
+            '--period',
+            str(args.period),
+            '--json',
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=child_env,
+    )
+    if child.returncode != 0:
+        raise SystemExit(f'executor leg {phase} {binary} failed:\n{child.stdout}\n{child.stderr}')
+    return json.loads(child.stdout)
+
+
+def measure_executor(args, helpers, executor):
     """One row: idle CPU, 10 Hz CPU and latency under one executor."""
-    os.environ['R2S_BENCH_EXECUTOR'] = executor
-    bridge_bin = Path(executor_bridge)
-    firmware_bin = Path(firmware)
-    idle_row, busy_row = cpu_rows(helpers, bridge_bin, firmware_bin, window_s)
-    latency = latency_row(helpers, bridge_bin, firmware_bin, samples, period_s)
-    return {
+    started = time.monotonic()
+    cpu = run_child(args, 'cpu', args.executor_bridge, executor)
+    latency = run_child(args, 'latency', args.executor_bridge, executor)
+    row = {
         'executor': executor,
-        'idle': idle_row,
-        'busy_10hz': busy_row,
+        'idle': cpu['idle'],
+        'busy_10hz': cpu['busy_10hz'],
         'latency': latency,
+        'elapsed_s': round(time.monotonic() - started, 1),
     }
+    return row
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--executor-bridge', required=True, help='the executor_bridge binary')
-    parser.add_argument('--bridge', required=True, help='the shipped r2s_bridge executable')
+    parser.add_argument('--executor-bridge', help='the executor_bridge binary')
+    parser.add_argument('--bridge', help='the shipped r2s_bridge executable')
+    parser.add_argument('--binary', help='one binary to run (child --phase mode)')
     parser.add_argument('--firmware', required=True, help='the posix firmware executable')
     parser.add_argument('--window', type=float, default=20.0, help='measured CPU seconds')
     parser.add_argument('--samples', type=int, default=50, help='echoes to time')
     parser.add_argument('--period', type=float, default=0.5, help='seconds between samples')
     parser.add_argument('--executors', default=','.join(EXECUTORS), help='which executors to run')
+    parser.add_argument(
+        '--phase',
+        choices=('cpu', 'latency'),
+        help='run one phase in this process and print it as JSON',
+    )
     parser.add_argument('--json', action='store_true', help='print the rows as JSON')
     args = parser.parse_args()
     helpers = load_helpers()
 
+    if args.phase is not None:
+        # Child mode: exactly one rclpy lifetime in this process.
+        if args.binary is None:
+            parser.error('--phase needs --binary')
+        bridge_bin = Path(args.binary)
+        firmware_bin = Path(args.firmware)
+        if args.phase == 'cpu':
+            idle_row, busy_row = cpu_rows(helpers, bridge_bin, firmware_bin, args.window)
+            print(json.dumps({'idle': idle_row, 'busy_10hz': busy_row}))
+        else:
+            row = latency_row(helpers, bridge_bin, firmware_bin, args.samples, args.period)
+            print(json.dumps(row))
+        return 0
+
+    if args.executor_bridge is None or args.bridge is None:
+        parser.error('driver mode needs --executor-bridge and --bridge')
     rows = []
     for executor in args.executors.split(','):
         executor = executor.strip()
-        started = time.monotonic()
-        row = measure_executor(
-            helpers,
-            args.executor_bridge,
-            args.firmware,
-            args.window,
-            args.samples,
-            args.period,
-            executor,
-        )
-        row['elapsed_s'] = round(time.monotonic() - started, 1)
+        row = measure_executor(args, helpers, executor)
         rows.append(row)
         print(
             f'executor: {executor}: idle {row["idle"]["core_pct"]:.2f}%, '
@@ -140,10 +186,10 @@ def main():
     # The shipped binary is the reference the standalone main must match: the
     # same rulers, once, so a skew in the harness cannot read as an executor
     # difference.
-    reference, _ = cpu_rows(helpers, Path(args.bridge), Path(args.firmware), args.window)
-    print(f'reference: shipped bridge: idle {reference["core_pct"]:.2f}%', flush=True)
+    reference = run_child(args, 'cpu', args.bridge, '')
+    print(f'reference: shipped bridge: idle {reference["idle"]["core_pct"]:.2f}%', flush=True)
     if args.json:
-        print(json.dumps({'rows': rows, 'reference': reference}, indent=2))
+        print(json.dumps({'rows': rows, 'reference': reference['idle']}, indent=2))
     return 0
 
 
