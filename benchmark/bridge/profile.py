@@ -83,6 +83,14 @@ def main():
     try:
         trace_path = Path(args.trace) if args.trace else Path(f'bridge-trace-{os.getpid()}.log')
         trace_file = trace_path.open('w', encoding='utf-8')
+        strace_env = dict(os.environ)
+        libdir = os.environ.get('R2S_BENCH_STRACE_LIBDIR', '')
+        if libdir:
+            strace_env['LD_LIBRARY_PATH'] = (
+                libdir + ':' + strace_env['LD_LIBRARY_PATH']
+                if strace_env.get('LD_LIBRARY_PATH')
+                else libdir
+            )
         bridge = subprocess.Popen(
             [
                 str(args.strace),
@@ -100,7 +108,7 @@ def main():
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            env=dict(os.environ),
+            env=strace_env,
         )
         firmware = subprocess.Popen(
             [

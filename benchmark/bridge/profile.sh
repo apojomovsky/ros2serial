@@ -45,15 +45,24 @@ set -u
 # from the distro package into the build directory: nothing is installed,
 # since apt cannot write its system lists as this user.
 strace_dir=$build/strace
-if [ ! -x "$strace_dir/usr/bin/strace" ]; then
+if [ ! -f "$strace_dir/.ready" ]; then
   rm -rf "$strace_dir"
-  mkdir -p "$strace_dir" "$build/debs"
+  mkdir -p "$strace_dir" "$build/debs" "$build/debs/partial"
   apt_lists=$build/apt-lists
   mkdir -p "$apt_lists/partial"
-  apt-get -o Dir::State::Lists="$apt_lists" update || exit 1
-  (cd "$build/debs" && apt-get -o Dir::State::Lists="$apt_lists" download strace) || exit 1
-  dpkg-deb -x "$build"/debs/strace_*.deb "$strace_dir" || exit 1
+  apt_opts="-o Dir::State::Lists=$apt_lists -o Dir::Cache::Archives=$build/debs"
+  # shellcheck disable=SC2086
+  apt-get $apt_opts update || exit 1
+  # strace's only non-libc dependency on noble is libunwind8: both debs
+  # land side by side so the binary runs from the build directory.
+  (cd "$build/debs" && apt-get $apt_opts download strace libunwind8) || exit 1
+  for deb in "$build"/debs/strace_*.deb "$build"/debs/libunwind8_*.deb; do
+    dpkg-deb -x "$deb" "$strace_dir" || exit 1
+  done
+  [ -x "$strace_dir/usr/bin/strace" ] || exit 1
+  touch "$strace_dir/.ready"
 fi
+export R2S_BENCH_STRACE_LIBDIR="$strace_dir/usr/lib/x86_64-linux-gnu"
 
 exec python3 "$root/benchmark/bridge/profile.py" \
   --bridge "$base/bridge/install/r2s_bridge/lib/r2s_bridge/bridge" \
