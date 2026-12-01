@@ -136,6 +136,17 @@ public:
     transport_.limit_write(1000000u);
   }
 
+  void script_closed()
+  {
+    transport_.script_read(IoStatus::kClosed);
+  }
+
+  // Opens the fake link again, the way a reconnect's own port arrives.
+  void reopen_link()
+  {
+    transport_.reopen();
+  }
+
   void advance(std::uint32_t ms)
   {
     clock_.advance(std::chrono::milliseconds(ms));
@@ -741,6 +752,88 @@ TEST_F(RouterNode, HostToMcuSendsThePackedMessage)
     std::vector<std::uint8_t> want{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF0, 0x3F};
     want.resize(48u, 0x00u);
     EXPECT_EQ(std::vector<std::uint8_t>(decoded.begin() + 2u, decoded.end() - 2u), want);
+}
+
+// While the session is not CONNECTED, host-to-MCU frames never reach the
+// wire: every queued payload is dropped and counted per topic ([SES-18]).
+// covers: SES-18
+TEST_F(RouterNode, HostToMcuFramesAreDroppedWhileNotConnected)
+{
+    RouterFixture fixture("drop_nc", remapped(), RouterParams{});
+    fixture.handshake();
+    auto pub = fixture.node()->create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 10);
+    const auto publish_one = [&]() {
+      geometry_msgs::msg::Twist twist;
+      twist.linear.x = 1.0;
+      pub->publish(twist);
+      rclcpp::spin_some(fixture.node());
+    };
+    const auto user_frames = [&](const std::vector<std::vector<std::uint8_t>> & units) {
+      std::size_t count = 0;
+      for (const auto & unit : units) {
+        const std::vector<std::uint8_t> decoded = fixture.checked_decode(unit);
+        if (!decoded.empty() && decoded[0] == kCmdVel) {
+          ++count;
+        }
+      }
+      return count;
+    };
+    const auto finish_walk = [&]() {
+      const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
+      fixture.deliver_frame(
+              kHelperControl, 1u,
+              helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32",
+              "battery"));
+      fixture.expect_topic_req(1u);
+      const std::array<std::uint8_t, 8> twist_hash = installed_hash("geometry_msgs/msg/Twist");
+      fixture.deliver_frame(
+              kHelperControl, 2u,
+              helper_topic(1u, kCmdVel, 0x01u, twist_hash.data(), "geometry_msgs/msg/Twist",
+              "cmd_vel"));
+      fixture.drain();
+    };
+    const auto finish_handshake = [&](std::uint32_t token) {
+      fixture.deliver_frame(kHelperControl, 0u, helper_hello(token, 2u));
+      fixture.expect_topic_req(0u);
+      finish_walk();
+    };
+    // HANDSHAKING: a frame queued before the reset and one published during
+    // the walk both drain without a send.
+    publish_one();
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(8u, 2u));
+    ASSERT_EQ(fixture.router().diagnostics().link_state, "handshaking");
+    EXPECT_EQ(user_frames(fixture.drain()), 0u) << "no user frame goes out while handshaking";
+    EXPECT_EQ(fixture.router().not_connected_dropped(kCmdVel), 1u);
+    EXPECT_EQ(fixture.router().dropped(kCmdVel), 0u) << "the pacer count stays separate";
+    publish_one();
+    fixture.advance(1u);
+    EXPECT_EQ(user_frames(fixture.drain()), 0u) << "a publish during the walk drains too";
+    EXPECT_EQ(fixture.router().not_connected_dropped(kCmdVel), 2u);
+    // The walk still completes: no HELLO the dropped frames would have
+    // provoked restarts it.
+    finish_walk();
+    EXPECT_EQ(fixture.router().diagnostics().link_state, "connected");
+    EXPECT_EQ(user_frames(fixture.drain()), 0u) << "nothing queued before READY leaks out after it";
+    EXPECT_EQ(fixture.router().not_connected_dropped(kCmdVel), 2u);
+    EXPECT_EQ(fixture.router().diagnostics().topics.size(), 2u);
+    // BOOT_WAIT: the port drops, the reconnect reopens it, and a publish in
+    // the wait drains the same way.
+    publish_one();
+    fixture.script_closed();
+    fixture.router().poll();
+    ASSERT_EQ(fixture.router().diagnostics().link_state, "disconnected");
+    EXPECT_EQ(user_frames(fixture.drain()), 0u) << "no user frame goes out on the way down";
+    fixture.reopen_link();
+    fixture.advance(1500u);
+    ASSERT_EQ(fixture.router().diagnostics().link_state, "boot_wait");
+    publish_one();
+    fixture.advance(1u);
+    EXPECT_EQ(user_frames(fixture.drain()), 0u) << "no user frame goes out while boot waiting";
+    EXPECT_EQ(fixture.router().not_connected_dropped(kCmdVel), 4u);
+    finish_handshake(9u);
+    EXPECT_EQ(fixture.router().diagnostics().link_state, "connected");
+    EXPECT_EQ(user_frames(fixture.drain()), 0u) << "nothing queued before READY leaks out after it";
+    EXPECT_EQ(fixture.router().not_connected_dropped(kCmdVel), 4u);
 }
 
 // Wires a kick waitable that runs the transmit half: the subscription and

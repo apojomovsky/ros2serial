@@ -1572,6 +1572,22 @@ TEST(SessionTopics, AnUnknownTypeKeepsItsVerdictOverARepeatedName)
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
 }
 
+TEST(SessionSend, RefusesUserFramesWhileNotConnected)
+{
+    Fixture fixture;
+    EXPECT_FALSE(fixture.session().send_user(16u, {0x01}))
+        << "no user frame leaves before the handshake";
+    fixture.advance_to(10);
+    EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
+    EXPECT_FALSE(fixture.session().send_user(16u, {0x01}))
+        << "no user frame leaves while boot waiting";
+    fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 2u));
+    fixture.drain_units();
+    EXPECT_EQ(fixture.session().state(), SessionState::kHandshaking);
+    EXPECT_FALSE(fixture.session().send_user(16u, {0x01}))
+        << "no user frame leaves during the walk";
+}
+
 TEST(SessionSend, RefusesFramesPastTheMcuCapacity)
 {
     ManualClock clock;

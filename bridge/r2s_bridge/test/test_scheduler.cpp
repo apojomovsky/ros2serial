@@ -3,7 +3,7 @@
 
 // The host-to-MCU pacer: keep-latest, per-topic rates, the global bandwidth
 // budget, round-robin service and bounded queues (spec/protocol.md, 8.4).
-// covers: SES-26, SES-27, SES-28, SES-29, SES-30, SES-32
+// covers: SES-18, SES-26, SES-27, SES-28, SES-29, SES-30, SES-32
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -461,6 +461,29 @@ TEST(SchedulerDeadline, ZeroBudgetNeverComesDue)
     EXPECT_TRUE(capture.sent.empty());
     EXPECT_FALSE(scheduler.next_deadline(ns(0)).has_value())
         << "a frame no refill can ever earn sets no timer";
+}
+
+// covers: SES-18
+TEST(SchedulerNotConnected, DropsQueuedFramesAndCountsThem)
+{
+    Scheduler scheduler;
+    scheduler.configure({queued_topic(16), queued_topic(17)}, 1e9);
+    scheduler.submit(16, {0x01});
+    scheduler.submit(16, {0x02});
+    scheduler.submit(17, {0x03});
+    scheduler.drop_disconnected();
+    EXPECT_EQ(scheduler.queued(16), 0u);
+    EXPECT_EQ(scheduler.queued(17), 0u);
+    EXPECT_EQ(scheduler.not_connected_dropped(16), 2u);
+    EXPECT_EQ(scheduler.not_connected_dropped(17), 1u);
+    EXPECT_EQ(scheduler.dropped(16), 0u) << "the pacer count stays separate";
+    EXPECT_EQ(scheduler.not_connected_dropped(99u), 0u);
+    Capture capture;
+    scheduler.poll(ns(0), std::ref(capture));
+    EXPECT_TRUE(capture.sent.empty()) << "nothing drained stays queued";
+    scheduler.submit(16, {0x04});
+    scheduler.configure({queued_topic(16)}, 1e9);
+    EXPECT_EQ(scheduler.not_connected_dropped(16), 0u) << "a fresh walk restarts the count";
 }
 
 }  // namespace
