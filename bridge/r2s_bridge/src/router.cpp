@@ -2729,10 +2729,17 @@ void Router::transmit()
   std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   const bool took_services = impl_->poll_services();
   const bool took_actions = impl_->poll_actions();
-  const std::chrono::nanoseconds now = impl_->clock.now();
-  impl_->scheduler_.poll(now, [this](std::uint8_t id, const std::vector<std::uint8_t> & payload) {
-      return impl_->session_.send_user(id, payload);
-    });
+  if (impl_->session_.state() != SessionState::kConnected) {
+    // User frames queued while the session is down never go out: the
+    // drain counts them instead of sending them stale after READY
+    // ([SES-18]).
+    impl_->scheduler_.drop_disconnected();
+  } else {
+    const std::chrono::nanoseconds now = impl_->clock.now();
+    impl_->scheduler_.poll(now, [this](std::uint8_t id, const std::vector<std::uint8_t> & payload) {
+        return impl_->session_.send_user(id, payload);
+      });
+  }
   if (impl_->waker_) {
     impl_->waker_->notify_served(took_services || took_actions);
   }
@@ -2803,6 +2810,12 @@ std::size_t Router::dropped(std::uint8_t topic_id) const
   return impl_->scheduler_.dropped(topic_id);
 }
 
+std::size_t Router::not_connected_dropped(std::uint8_t topic_id) const
+{
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
+  return impl_->scheduler_.not_connected_dropped(topic_id);
+}
+
 std::size_t Router::queued(std::uint8_t topic_id) const
 {
   std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
@@ -2836,6 +2849,7 @@ Router::Diagnostics Router::diagnostics() const
       effective.durability() == rclcpp::DurabilityPolicy::TransientLocal ? "transient_local" :
       "volatile";
     topic.dropped = impl_->scheduler_.dropped(info.topic_id);
+    topic.not_connected_dropped = impl_->scheduler_.not_connected_dropped(info.topic_id);
     const auto route = impl_->routes.find(info.topic_id);
     topic.publish_failures = route == impl_->routes.end() ? 0u : route->second.publish_failures;
     topic.route_missing = info.status == kTopicStatusOk && route == impl_->routes.end();

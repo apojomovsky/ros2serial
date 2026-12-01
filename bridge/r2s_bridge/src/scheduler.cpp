@@ -174,6 +174,20 @@ std::size_t Scheduler::dropped(std::uint8_t topic_id) const
   return entry == nullptr ? 0u : entry->dropped;
 }
 
+void Scheduler::drop_disconnected()
+{
+  for (Entry & entry : entries_) {
+    entry.not_connected_dropped += entry.queue.size();
+    entry.queue.clear();
+  }
+}
+
+std::size_t Scheduler::not_connected_dropped(std::uint8_t topic_id) const
+{
+  const Entry *entry = find(topic_id);
+  return entry == nullptr ? 0u : entry->not_connected_dropped;
+}
+
 std::size_t Scheduler::encoded_frame_bound(std::size_t packed_size)
 {
   const std::size_t decoded = packed_size + 4u;

@@ -53,6 +53,7 @@ void add_topic(
   add_value(status, head + " durability", topic.durability);
   add_value(status, head + " seq gaps", std::to_string(topic.seq_gaps));
   add_value(status, head + " dropped", std::to_string(topic.dropped));
+  add_value(status, head + " not connected drops", std::to_string(topic.not_connected_dropped));
   // GCOVR_EXCL_BR_START: a unit test cannot throw out of this call
   add_value(status, head + " publish failures", std::to_string(topic.publish_failures));
   // GCOVR_EXCL_BR_STOP

@@ -131,6 +131,21 @@ public:
       cursor_ = (last_sent + 1u) % count;
     }
   }
+  /// Drops every queued payload, counting it per topic.
+  /**
+   * While the session is not CONNECTED the host drops host-to-MCU user
+   * frames instead of sending them ([SES-18]). The pacer drop count is
+   * untouched: these drops read through not_connected_dropped.
+   */
+  void drop_disconnected();
+
+  /// Dropped payloads per topic while not connected, for H8.
+  /**
+   * \param[in] topic_id whose drops to count.
+   * \return How many queued frames the disconnected drain dropped.
+   */
+  std::size_t not_connected_dropped(std::uint8_t topic_id) const;
+
   /// The next time a queued frame earns its permit and bytes.
   /**
    * The earliest time any queued frame can leave: its per-topic permit and
@@ -176,6 +191,7 @@ private:
     std::chrono::nanoseconds last_seen{0};
     bool seen = false;
     std::size_t dropped = 0;
+    std::size_t not_connected_dropped = 0;
   };
 
   const Entry * find(std::uint8_t topic_id) const;
