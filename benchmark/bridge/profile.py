@@ -29,6 +29,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -60,12 +61,32 @@ def load_idle_cpu():
 def thread_names(pid):
     """Map thread ids to their comm names, so the report names the owners."""
     names = {}
-    for task in Path(f'/proc/{pid}/task').iterdir():
+    try:
+        tasks = list(Path(f'/proc/{pid}/task').iterdir())
+    except OSError:
+        return names
+    for task in tasks:
         try:
             names[int(task.name)] = (task / 'comm').read_text(encoding='utf-8').strip()
         except OSError:
             continue
     return names
+
+
+def child_pid(pid):
+    """The first child of pid: strace runs the bridge as its own child, so
+    the Popen pid names strace and the bridge is one level down."""
+    try:
+        for task in Path(f'/proc/{pid}/task').iterdir():
+            try:
+                children = (task / 'children').read_text(encoding='utf-8').split()
+            except OSError:
+                continue
+            if children:
+                return int(children[0])
+    except OSError:
+        pass
+    raise SystemExit(f'no child of {pid}: the traced bridge is missing')
 
 
 def main():
@@ -84,7 +105,12 @@ def main():
     bridge = firmware = trace_file = None
     node, link_states = helpers.open_probe()
     try:
-        trace_path = Path(args.trace) if args.trace else Path(f'bridge-trace-{os.getpid()}.log')
+        if args.trace:
+            trace_path = Path(args.trace)
+        else:
+            # The system temp dir, never the checkout: a minute of tracing
+            # is megabytes the tree must not keep.
+            trace_path = Path(tempfile.gettempdir()) / f'bridge-trace-{os.getpid()}.log'
         trace_file = trace_path.open('w', encoding='utf-8')
         strace_env = dict(os.environ)
         libdir = os.environ.get('R2S_BENCH_STRACE_LIBDIR', '')
@@ -129,8 +155,10 @@ def main():
         took = helpers.wait_for_link(node, link_states, READY_TIMEOUT_S)
         time.sleep(SETTLE_S)
         begin = time.monotonic()
-        names = thread_names(bridge.pid)
-        before_wakeups = helpers.wakeups(bridge.pid)
+        # The Popen pid is strace itself: the bridge is its child.
+        traced = child_pid(bridge.pid)
+        names = thread_names(traced)
+        before_wakeups = helpers.wakeups(traced)
         # The -tt stamps are local wall time, so the slice edge is the same
         # clock read where the settle ends.
         wall = time.time()
@@ -138,7 +166,7 @@ def main():
         settle_end = local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec + (wall - int(wall))
         time.sleep(args.window)
         elapsed = time.monotonic() - begin
-        after_wakeups = helpers.wakeups(bridge.pid)
+        after_wakeups = helpers.wakeups(traced)
         report = parse_trace_window(trace_path, settle_end, args.window)
         report['handshake_s'] = round(took, 2)
         report['window_s'] = round(elapsed, 2)
@@ -151,6 +179,11 @@ def main():
             check=False,
         )
         report['strace'] = version.stdout.strip().splitlines()[0] if version.stdout else 'unknown'
+        print(
+            f'profile: {report["window_syscall_s"]} s in syscalls over '
+            f'{report["window_s"]} s, {report["wakeups_s"]}/s wakeups',
+            flush=True,
+        )
         print(f'profile: top by time: {report["top_by_time"][0]["syscall"]}', flush=True)
         for entry in report['top_by_time']:
             print(
