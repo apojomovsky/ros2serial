@@ -20,17 +20,16 @@ find_package(r2s_bridge REQUIRED)
 find_package(rosidl_runtime_cpp REQUIRED)
 find_package(rosidl_typesupport_introspection_cpp REQUIRED)
 
-# executor_bridge also constructs the node directly behind R2S_BENCH_DIRECT,
-# so it links the component library either way.
-target_link_libraries(executor_bridge PUBLIC r2s_bridge::r2s_bridge_component)
-
 add_executable(empty_node src/empty_node.cpp)
 target_link_libraries(empty_node PUBLIC rclcpp::rclcpp)
 target_compile_options(empty_node PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
 add_executable(executor_bridge src/executor_bridge.cpp)
+# The direct branch constructs the node itself, so the main links the
+# component library either way.
 target_link_libraries(executor_bridge PUBLIC
   class_loader::class_loader
   rclcpp::rclcpp
-  rclcpp_components::component)
+  rclcpp_components::component
+  r2s_bridge::r2s_bridge_component)
 target_compile_options(executor_bridge PRIVATE -Wall -Wextra -Wpedantic -Werror)
