@@ -1227,11 +1227,12 @@ Scenario numbers in the tickets below refer to the key end-to-end scenarios in `
 | `nightly.yml` | Schedule | Calls `nightly-jobs.yml`; files or comments on one `needs-triage` issue when the scheduled run fails |
 | `nightly-jobs.yml` | Reusable | `fuzz-long` (30 min per target); `soak` (two hours per backend); `mutation` (mutation testing with a triage report); `big-endian` (core suite under qemu); `pic-sim` (the PIC18F4550 firmware in MPLAB SIM, pulling its private image from ghcr.io with the job token) |
 | `release.yml` | Tag | Runs `nightly-jobs.yml` and the e2e isolation pairs on a tag first, then the release with the Arduino library zip and the Python sdist and wheel attached: a full release marked Latest, or a pre-release when the tag carries a SemVer pre-release suffix; publishes nowhere else |
+| `isolated-package-build.yml` | Tag | Builds every released package from its own directory, once per distro: each package builds alone against the isolated installs before it, runs its tests and installed entry points, and fails on any path outside its copy; runs on version tags only |
 | `ci-infra-retry.yml` | Completed `ci` run | Reruns the failed jobs once when a failed `master` push run's every failed job died of an infrastructure error (an HTTP 5xx in its log, before the tests ran); keeps the conclusion on any test failure |
 
 Rules:
 - Every job runs in a pinned container image or pinned action versions. Toolchain versions (avr-gcc, arduino-cli core, ROS images, epic-cc bundle) are pinned in one file, `ci/versions.env`. A required check's image is pinned by digest as well as tag: the bridge job's per-distro images (`ROS_<distro>_IMAGE`) carry both, so an upstream rebuild cannot change that job's toolchain without a commit here.
-- The ROS jobs run in the official `ros:<distro>` images resolved from `ci/versions.env`, and the farm check resolves dependencies through rosdep.
+- The ROS jobs run in the official `ros:<distro>` images resolved from `ci/versions.env`, and the farm and isolated-build checks resolve dependencies through rosdep.
 - The `workflow_run` workflow (`ci-infra-retry.yml`) reruns a failed `master` run once when every failed job died of an infrastructure error.
 - A reusable workflow's permissions are capped by its caller, and GitHub rejects the caller at startup, before any `if` runs, when a called job asks for more than the call grants. A job added to `nightly-jobs.yml` therefore comes with the same scope on all three calls (`ci.yml`, `nightly.yml`, `release.yml`), even the ones whose inputs turn it off; `scripts/test_nightly_workflow.py` fails on any shortfall.
 - Every job runs on GitHub-hosted `ubuntu-24.04` runners; hardware validation stays a manual checklist tracked in #95.
