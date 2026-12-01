@@ -176,18 +176,22 @@ def main():
         executor = executor.strip()
         row = measure_executor(args, helpers, executor)
         rows.append(row)
-        print(
-            f'executor: {executor}: idle {row["idle"]["core_pct"]:.2f}%, '
-            f'10 Hz {row["busy_10hz"]["core_pct"]:.2f}%, '
-            f'p50 {row["latency"]["p50_ms"]} ms p99 {row["latency"]["p99_ms"]} ms',
-            flush=True,
-        )
+        # With --json the output is machine-readable only, so a saved run
+        # parses back without scraping the human rows.
+        if not args.json:
+            print(
+                f'executor: {executor}: idle {row["idle"]["core_pct"]:.2f}%, '
+                f'10 Hz {row["busy_10hz"]["core_pct"]:.2f}%, '
+                f'p50 {row["latency"]["p50_ms"]} ms p99 {row["latency"]["p99_ms"]} ms',
+                flush=True,
+            )
     # The shipped binary is the reference the standalone main must match: the
     # same rulers, once, so a skew in the harness cannot read as an executor
     # difference.
     reference = run_child(args, 'cpu', args.bridge, '')
-    print(f'reference: shipped bridge: idle {reference["idle"]["core_pct"]:.2f}%', flush=True)
-    if args.json:
+    if not args.json:
+        print(f'reference: shipped bridge: idle {reference["idle"]["core_pct"]:.2f}%', flush=True)
+    else:
         print(json.dumps({'rows': rows, 'reference': reference['idle']}, indent=2))
     return 0
 
