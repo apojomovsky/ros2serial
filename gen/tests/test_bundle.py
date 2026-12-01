@@ -27,8 +27,8 @@ from r2s_gen import typehash
 from r2s_gen.docs import BOUNDS_URL
 from r2s_gen.reference import messages
 from r2s_gen.version import __version__
+from support import require_checkout
 from support import require_core_tree
-from support import require_cpp_tree
 from support import write_message
 
 GOLDEN = Path(__file__).parent / 'golden' / 'bundle'
@@ -42,11 +42,6 @@ def core_include() -> Path:
 def core_src() -> Path:
     """The core sources here, from the checkout or the installed share."""
     return require_core_tree('src')
-
-
-def cpp_root() -> Path:
-    """The C++ tree here, from the checkout or the installed share."""
-    return require_cpp_tree()
 
 
 SKETCH_TOPICS = """\
@@ -1462,7 +1457,7 @@ def test_every_action_include_resolves_to_a_shipped_file():
 
 
 def test_the_bundle_ships_every_frozen_action_nested_header():
-    root = cpp_root()
+    root = require_checkout('cpp')
     for type_name in bundle.ACTION_NESTED_HEADERS:
         path = f'src/{cpp.message_path(type_name)}'
         assert path in files(), path

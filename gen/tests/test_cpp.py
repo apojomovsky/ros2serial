@@ -20,8 +20,8 @@ from r2s_gen import cpp
 from r2s_gen import descriptors
 from r2s_gen import msgs
 from r2s_gen import typehash
+from support import require_checkout
 from support import require_core_tree
-from support import require_cpp_tree
 from support import write_message
 from support import write_service
 
@@ -31,9 +31,9 @@ def core_include() -> Path:
     return require_core_tree('include')
 
 
-def cpp_include() -> Path:
-    """The C++ headers here, from the checkout or the installed share."""
-    return require_cpp_tree('include')
+def frozen_include() -> Path:
+    """The checkout C++ headers: the frozen goldens no install carries."""
+    return require_checkout('cpp', 'include')
 
 
 # The field kinds the fourteen bundled types use, each with the C++ member it maps
@@ -99,7 +99,7 @@ MESSAGE_TYPES = tuple(name for name in bundle.BUNDLED_TYPES if '/action/' not in
 
 def frozen(type_name):
     """Read the frozen header of a type, as the tree holds it."""
-    return (cpp_include() / cpp.message_path(type_name)).read_text(encoding='utf-8')
+    return (frozen_include() / cpp.message_path(type_name)).read_text(encoding='utf-8')
 
 
 @pytest.mark.parametrize(('definition', 'expected'), FIELD_KINDS)
@@ -212,7 +212,7 @@ def test_the_frozen_header_compiles_on_the_host(tmp_path, type_name):
             '-I',
             str(core_include()),
             '-I',
-            str(cpp_include()),
+            str(frozen_include()),
             str(source),
         ],
         capture_output=True,
@@ -307,7 +307,7 @@ def test_the_bundle_ships_every_frozen_message_header():
 def test_the_bundle_ships_the_frozen_c_header_the_message_headers_need():
     files = bundle.bundle('jazzy')
 
-    assert files['src/r2s_bundled.h'] == (cpp_include() / cpp.BUNDLED_HEADER).read_text(
+    assert files['src/r2s_bundled.h'] == (frozen_include() / cpp.BUNDLED_HEADER).read_text(
         encoding='utf-8'
     )
 
@@ -315,14 +315,14 @@ def test_the_bundle_ships_the_frozen_c_header_the_message_headers_need():
 def test_the_tree_carries_the_umbrella_header_the_bundle_ships():
     files = bundle.bundle('jazzy')
 
-    header = (cpp_include() / 'ros2serial.h').read_text(encoding='utf-8')
+    header = (frozen_include() / 'ros2serial.h').read_text(encoding='utf-8')
     assert header == files['src/ros2serial.h']
 
 
 def test_the_tree_carries_the_static_header_the_bundle_ships():
     files = bundle.bundle('jazzy')
 
-    assert (cpp_include() / 'ros2serial.hpp').read_text(encoding='utf-8') == files[
+    assert (frozen_include() / 'ros2serial.hpp').read_text(encoding='utf-8') == files[
         'src/ros2serial.hpp'
     ]
 
@@ -335,7 +335,7 @@ def test_the_tree_carries_no_limits_header_the_bundle_ships():
     __has_include, so a copy here would configure them behind their back: the
     PIC tier S build loses its codec-free configuration that way.
     """
-    assert not (cpp_include() / 'r2s_config.h').exists()
+    assert not (frozen_include() / 'r2s_config.h').exists()
 
 
 def test_the_umbrella_header_compiles_on_the_host(tmp_path):
@@ -355,7 +355,7 @@ def test_the_umbrella_header_compiles_on_the_host(tmp_path):
             '-I',
             str(core_include()),
             '-I',
-            str(cpp_include()),
+            str(frozen_include()),
             str(source),
         ],
         capture_output=True,
@@ -366,7 +366,7 @@ def test_the_umbrella_header_compiles_on_the_host(tmp_path):
 
 
 def test_the_umbrella_header_serves_the_runtime_api():
-    header = (cpp_include() / 'ros2serial.h').read_text(encoding='utf-8')
+    header = (frozen_include() / 'ros2serial.h').read_text(encoding='utf-8')
 
     assert '#if defined(__cplusplus) && !defined(R2S_TOPICS)' in header
     assert '#include "r2s/runtime.hpp"' in header
@@ -389,7 +389,7 @@ def test_mixing_the_two_cxx_layers_fails_naming_either_choice(tmp_path):
             '-I',
             str(core_include()),
             '-I',
-            str(cpp_include()),
+            str(frozen_include()),
             str(source),
         ],
         capture_output=True,
@@ -412,7 +412,7 @@ def test_a_bare_static_header_names_the_sketch_header(tmp_path):
             '-I',
             str(core_include()),
             '-I',
-            str(cpp_include()),
+            str(frozen_include()),
             str(source),
         ],
         capture_output=True,
