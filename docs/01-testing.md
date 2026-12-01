@@ -413,6 +413,7 @@ In `tests/e2e/`, each a launch_testing test parameterized by MCU backend (posix,
 18. Custom interfaces through the runtime route on avr: the same interface package's message, service and action reach a firmware that registers them with `r2s::Publisher`, `r2s::Service` and `r2s::action::Server`, over a type library `r2s-gen types` emits. The four exchanges of scenario 17 run again, so both routes reach the bridge with the same custom interface, and the sketch hand-writes no action struct and no `r2s::action::traits`.
 19. Custom interfaces through the X-macro route on avr: the same package's message reaches a firmware that names it in an `R2S_TOPICS` row, with the library `r2s-gen types` emits from that package. The message arrives with its fields decoded and the counter in order, so the route announces and encodes it as the static route does.
 20. QoS override on posix: with `qos.overrides` naming `battery` reliable, a default reliable subscriber receives the best-effort MCU topic's flow in every posix leg, Zenoh included.
+21. Two links in one process on posix: two Bridge components share one container in separate namespaces, each framing only its own firmware's flow; each bridge reports its own firmware's node name and counts no cross-link CRC errors.
 
 These scenarios prove the system's user-visible goals. Edge cases of the parts they exercise are tested at the lower levels, not here.
 
