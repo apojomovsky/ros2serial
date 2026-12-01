@@ -148,6 +148,8 @@ echo "isolated: framing library $framing"
 # library carries no examples in isolation: the Arduino package installs them
 # only from a checkout, and the release ZIP ships the sketches instead.
 library=$workspace/library
+# A re-run stages into a fresh directory: r2s-arduino refuses an existing one.
+rm -rf "$library"
 "$prefix/r2s_gen/lib/r2s_gen/r2s-arduino" library --out "$library" || exit 1
 [ -f "$library/src/session.c" ] || { echo "isolated: staged library has no session.c"; exit 1; }
 [ -f "$prefix/r2s_rosidl/share/r2s_rosidl/cmake/r2s_generate_firmware.cmake" ] \

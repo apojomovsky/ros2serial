@@ -118,6 +118,7 @@ def test_the_script_smokes_the_installed_generator_entry_points():
         'the script stages a library from the installed shares, proving '
         'r2s-arduino works without the checkout trees'
     )
+    assert 'rm -rf "$library"' in text, 'a re-run stages into a fresh directory'
     assert 'session.c' in text, 'the staged library carries the core sources'
     assert 'r2s_core/share/r2s_core' in text, (
         'the share smoke names the per-package prefix, never the bare install root'
