@@ -107,6 +107,8 @@ class FaultySyscalls : public TermiosSyscalls
 {
 public:
   int open_errno = 0;
+  int lock_exclusive_errno = 0;
+  int set_exclusive_errno = 0;
   int get_attributes_errno = 0;
   int set_attributes_errno = 0;
   bool serial_get_ok = false;
@@ -124,6 +126,24 @@ public:
       return -1;
     }
     return TermiosSyscalls::open_port(path, flags);
+  }
+
+  int lock_exclusive(int fd) const noexcept override
+  {
+    if (lock_exclusive_errno != 0) {
+      errno = lock_exclusive_errno;
+      return -1;
+    }
+    return TermiosSyscalls::lock_exclusive(fd);
+  }
+
+  int set_exclusive(int fd, bool exclusive) const noexcept override
+  {
+    if (set_exclusive_errno != 0) {
+      errno = set_exclusive_errno;
+      return -1;
+    }
+    return TermiosSyscalls::set_exclusive(fd, exclusive);
   }
 
   int get_attributes(int fd, termios *attributes) const noexcept override
@@ -455,16 +475,19 @@ TEST(TermiosTransport, ReportsUnreadablePortSettings)
     }
 }
 
-TEST(TermiosTransport, ReadsSettingsFromACharacterDevice)
+// A non-terminal opens and locks, but exclusive mode is a terminal's own:
+// the refusal names the port instead of configuring past it.
+TEST(TermiosTransport, RefusesANonTerminalPort)
 {
     TermiosOptions options;
     options.port = "/dev/null";
 
     try {
     TermiosTransport transport(options);
-    FAIL() << "a device without settings must be reported";
+    FAIL() << "a device without terminal settings must be reported";
     } catch (const std::runtime_error & error) {
-    EXPECT_NE(std::string(error.what()).find("cannot read the settings of"), std::string::npos);
+    EXPECT_NE(std::string(error.what()).find("cannot set exclusive mode on"), std::string::npos);
+    EXPECT_NE(std::string(error.what()).find(options.port), std::string::npos);
     }
 }
 
@@ -659,6 +682,24 @@ TEST(TermiosTransport, ReportsAPortHeldByAnotherProgram)
     try {
       TermiosTransport transport(options, syscalls);
       FAIL() << "a port another program holds must be reported as busy";
+    } catch (const std::runtime_error & error) {
+      EXPECT_NE(std::string(error.what()).find(options.port), std::string::npos);
+      EXPECT_NE(std::string(error.what()).find("is busy"), std::string::npos);
+    }
+}
+
+// A lock failing with EWOULDBLOCK is the same busy port through the other
+// half: the error matches the one an EBUSY open reports.
+TEST(TermiosTransport, ReportsALockedPortAsBusy)
+{
+    Pty pty;
+    FaultySyscalls syscalls;
+    syscalls.lock_exclusive_errno = EWOULDBLOCK;
+    TermiosOptions options = OptionsFor(pty);
+
+    try {
+      TermiosTransport transport(options, syscalls);
+      FAIL() << "a port another program locked must be reported as busy";
     } catch (const std::runtime_error & error) {
       EXPECT_NE(std::string(error.what()).find(options.port), std::string::npos);
       EXPECT_NE(std::string(error.what()).find("is busy"), std::string::npos);
