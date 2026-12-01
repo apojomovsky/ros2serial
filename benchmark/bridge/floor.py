@@ -113,6 +113,46 @@ def measure_empty(helpers, empty_bin, window_s):
             raise SystemExit(f'empty node exited with code {proc.returncode}')
 
 
+def run_one(helpers, args, rmw):
+    """One row per RMW, in this process: rclpy binds the RMW at init, so a
+    second RMW needs a fresh process (see main)."""
+    import rclpy
+
+    os.environ['RMW_IMPLEMENTATION'] = rmw
+    router = None
+    if rmw == 'rmw_zenoh_cpp':
+        port = int(os.environ.get('R2S_ZENOH_ROUTER_PORT', '7447'))
+        router = start_router(port)
+    try:
+        try:
+            node, link_states = helpers.open_probe()
+        except Exception:
+            with contextlib.suppress(Exception):
+                rclpy.shutdown()
+            raise
+        try:
+            empty = measure_empty(helpers, Path(args.empty_node), args.window)
+            idle = helpers.measure(
+                Path(args.bridge), Path(args.firmware), 0, args.window, (node, link_states)
+            )
+            link_states.clear()
+            busy = helpers.measure(
+                Path(args.bridge), Path(args.firmware), 10, args.window, (node, link_states)
+            )
+        finally:
+            node.destroy_node()
+            rclpy.shutdown()
+        return {'rmw': rmw, 'empty': empty, 'bridge_idle': idle, 'bridge_10hz': busy}
+    finally:
+        if router is not None:
+            router.send_signal(signal.SIGTERM)
+            try:
+                router.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                router.kill()
+            os.environ.pop('ZENOH_SESSION_CONFIG_URI', None)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--empty-node', required=True, help='the empty node executable')
@@ -124,36 +164,47 @@ def main():
     args = parser.parse_args()
     helpers = load_idle_cpu()
 
-    import rclpy
-
+    rmws = [rmw.strip() for rmw in args.rmws.split(',')]
     rows = []
-    for rmw in args.rmws.split(','):
-        rmw = rmw.strip()
-        os.environ['RMW_IMPLEMENTATION'] = rmw
-        router = None
-        if rmw == 'rmw_zenoh_cpp':
-            port = int(os.environ.get('R2S_ZENOH_ROUTER_PORT', '7447'))
-            router = start_router(port)
-        try:
-            try:
-                node, link_states = helpers.open_probe()
-            except Exception:
-                with contextlib.suppress(Exception):
-                    rclpy.shutdown()
-                raise
-            try:
-                empty = measure_empty(helpers, Path(args.empty_node), args.window)
-                idle = helpers.measure(
-                    Path(args.bridge), Path(args.firmware), 0, args.window, (node, link_states)
-                )
-                link_states.clear()
-                busy = helpers.measure(
-                    Path(args.bridge), Path(args.firmware), 10, args.window, (node, link_states)
-                )
-            finally:
-                node.destroy_node()
-                rclpy.shutdown()
-            rows.append({'rmw': rmw, 'empty': empty, 'bridge_idle': idle, 'bridge_10hz': busy})
+    if len(rmws) == 1:
+        rows.append(run_one(helpers, args, rmws[0]))
+    else:
+        # rclpy binds the RMW of its first init per process, so each extra
+        # RMW runs in a fresh child that prints its row as JSON.
+        for rmw in rmws:
+            child = subprocess.run(
+                [
+                    sys.executable,
+                    str(Path(__file__).resolve()),
+                    '--empty-node',
+                    args.empty_node,
+                    '--bridge',
+                    args.bridge,
+                    '--firmware',
+                    args.firmware,
+                    '--window',
+                    str(args.window),
+                    '--rmws',
+                    rmw,
+                    '--json',
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if child.returncode != 0:
+                raise SystemExit(f'floor leg {rmw} failed:\n{child.stdout}\n{child.stderr}')
+            rows.extend(json.loads(child.stdout))
+    # With --json the output is machine-readable only, so a parent driving one
+    # child per RMW can parse each row back.
+    if not args.json:
+        for row in rows:
+            rmw, empty, idle, busy = (
+                row['rmw'],
+                row['empty'],
+                row['bridge_idle'],
+                row['bridge_10hz'],
+            )
             print(
                 f'floor: {rmw}: empty {empty["core_pct"]:.2f}%, '
                 f'bridge idle {idle["core_pct"]:.2f}% '
@@ -161,15 +212,7 @@ def main():
                 f'10 Hz {busy["core_pct"]:.2f}%',
                 flush=True,
             )
-        finally:
-            if router is not None:
-                router.send_signal(signal.SIGTERM)
-                try:
-                    router.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    router.kill()
-                os.environ.pop('ZENOH_SESSION_CONFIG_URI', None)
-    if args.json:
+    else:
         print(json.dumps(rows, indent=2))
     return 0
 
