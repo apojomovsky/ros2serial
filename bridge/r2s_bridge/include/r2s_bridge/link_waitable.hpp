@@ -116,8 +116,10 @@ public:
   /// Remembers the callback the events executor runs on readiness.
   /**
    * The waitable has one entity, so every readiness invokes it with a
-   * count of one and an entity id of zero. The single-threaded executor
-   * the bridge spins never sets one.
+   * count of one and an entity id of zero. Registering replays an edge
+   * the helper already raised, so a readiness from before the sync is
+   * not lost behind the pending latch. Executors that poll a wait set
+   * never set one.
    *
    * \param[in] callback what runs when the guard condition fires.
    */

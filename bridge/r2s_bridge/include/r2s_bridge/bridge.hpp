@@ -30,7 +30,7 @@ namespace r2s_bridge
  * Parameters are declared on construction so `ros2 param` can list and set
  * them before a link exists; a Router owned here moves the traffic, timed
  * work running on a one-shot timer armed for the next real deadline.
- * Single-threaded: spun by one single-threaded executor, so every poll,
+ * Single-threaded: spun by one events-executor thread, so every poll,
  * kick and re-arm runs on the same thread and the timer needs no lock.
  */
 class Bridge : public rclcpp::Node
