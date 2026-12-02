@@ -180,19 +180,25 @@ def main():
         report['strace'] = version.stdout.strip().splitlines()[0] if version.stdout else 'unknown'
         if not report['top_by_time']:
             raise SystemExit('no timed syscalls in the sliced window')
-        print(
-            f'profile: {report["window_syscall_s"]} s in syscalls over '
-            f'{report["window_s"]} s, {report["wakeups_s"]}/s wakeups',
-            flush=True,
-        )
-        print(f'profile: top by time: {report["top_by_time"][0]["syscall"]}', flush=True)
-        for entry in report['top_by_time']:
+        # With --json the output is machine-readable only, so a saved run
+        # parses back without scraping the human rows.
+        if not args.json:
             print(
-                f'  {entry["syscall"]}: {entry["total_s"]} s over {entry["calls"]} calls',
+                f'profile: {report["window_syscall_s"]} s in syscalls over '
+                f'{report["window_s"]} s, {report["wakeups_s"]}/s wakeups',
                 flush=True,
             )
-        print(f'threads: {len(names)}: {sorted(set(names.values()))}', flush=True)
-        if args.json:
+            print(
+                f'profile: top by time: {report["top_by_time"][0]["syscall"]}',
+                flush=True,
+            )
+            for entry in report['top_by_time']:
+                print(
+                    f'  {entry["syscall"]}: {entry["total_s"]} s over {entry["calls"]} calls',
+                    flush=True,
+                )
+            print(f'threads: {len(names)}: {sorted(set(names.values()))}', flush=True)
+        else:
             print(json.dumps(report, indent=2))
         return 0
     finally:
@@ -222,7 +228,12 @@ def parse_trace_window(trace_path, start_abs, window_s):
 
 
 def _slice(text, start_abs, end_abs):
-    """Sum per-syscall count and time between two absolute trace stamps."""
+    """Sum per-syscall count and time between two absolute trace stamps.
+
+    The -tt stamps carry seconds of day with no date, so a window past
+    midnight wraps its end past a day: stamps after midnight read a day
+    ahead before the edge check.
+    """
     by_time = {}
     by_count = {}
     lines = 0
@@ -233,6 +244,8 @@ def _slice(text, start_abs, end_abs):
         stamp, name, duration = match.groups()
         hours, minutes, rest = stamp.split(':')
         seconds = int(hours) * 3600 + int(minutes) * 60 + float(rest)
+        if end_abs > 86400.0 and seconds < start_abs:
+            seconds += 86400.0
         if seconds < start_abs or seconds > end_abs:
             continue
         lines += 1

@@ -114,14 +114,17 @@ def main():
             'ftdi_latency_timer_ms': timer,
         }
     )
-    print(
-        f'usb latency: {args.port} low_latency={args.low_latency}: '
-        f'flag {flag_before} -> {flag_after}, '
-        f'ftdi timer {timer}, '
-        f'p50 {row["p50_ms"]} ms p99 {row["p99_ms"]} ms',
-        flush=True,
-    )
-    if args.json:
+    # With --json the output is machine-readable only, so a saved run
+    # parses back without scraping the human row.
+    if not args.json:
+        print(
+            f'usb latency: {args.port} low_latency={args.low_latency}: '
+            f'flag {flag_before} -> {flag_after}, '
+            f'ftdi timer {timer}, '
+            f'p50 {row["p50_ms"]} ms p99 {row["p99_ms"]} ms',
+            flush=True,
+        )
+    else:
         print(json.dumps(row, indent=2))
     return 0
 

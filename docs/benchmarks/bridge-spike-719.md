@@ -73,10 +73,11 @@ from #718.
 EventsCBGExecutor ships in rclcpp's own namespace on this tree's Jazzy
 sync (`rclcpp::executors::EventsCBGExecutor`, rclcpp 28.1.22, verified by
 grep in the image), in rclcpp from Lyrical on (per the Lyrical release
-notes), and as `cm_executors` 0.9.1 for older Jazzy syncs. Upstream's
-rolling branch notes the work is merged into rclcpp and keeps the
-repository as a historical reference. No benchmark pin was needed: the
-benchmark uses what the image ships, and records it here.
+notes, not verified here: this spike ran in the Jazzy image only), and as
+`cm_executors` 0.9.1 for older Jazzy syncs. Upstream's rolling branch
+notes the work is merged into rclcpp and keeps the repository as a
+historical reference (likewise read, not built). No benchmark pin was
+needed: the benchmark uses what the image ships, and records it here.
 
 `make bench-executor` loads the shipped `r2s_bridge::Bridge` component
 from the bridge build in a standalone main
@@ -158,17 +159,19 @@ benchmark workspace and is never installed, released, or depended on.
 
 - #765: root-cause the EventsCBGExecutor transmit stall before adopting
   it (section 3).
-- #766: the component-load test passes on a destroyed node (below).
+- #766: the component-load test passed on a destroyed node (below; closed by #767).
 
-## Aside: a test that cannot fail
+## Aside: a test that could not fail
 
 While building the standalone main, the first version kept only the
 node's base interface from the loader's temporary wrapper. The temporary
-owns the full node, so the Bridge was destroyed at the semicolon and the
+owned the full node, so the Bridge was destroyed at the semicolon and the
 executor spun a zombie base: the node on the graph, no entities, no
-traffic, no diagnostics. `test_component_load.cpp` uses the same
-temporary-based pattern and asserts only the node name, which a zombie
-still carries, so it would pass on a destroyed node. The benchmark keeps
-its wrapper alive (see the comment in `executor_bridge.cpp`); the test
-gap is filed above rather than fixed here, since this spike changes
-nothing under `bridge/`.
+traffic, no diagnostics. `test_component_load.cpp` used the same
+temporary-based pattern and asserted only the node name, which a zombie
+still carries, so it would have passed on a destroyed node. The benchmark
+kept its wrapper alive (see the comment in `executor_bridge.cpp`); the
+test gap was filed as #766 rather than fixed here, since this spike
+changes nothing under `bridge/`. #767 has since fixed the test: it keeps
+a named wrapper and asserts the loaded bridge publishes `/diagnostics`,
+which closed #766.
