@@ -110,3 +110,40 @@ Ticket #719 starts from these rows and asks how much lower idle can go:
 the floor under an empty node, a profile of one idle minute, the
 callback-group events executor against the shipped spin, and USB-serial
 latency. See [the idle spike](bridge-spike-719.md).
+
+## Events executor
+
+Ticket #765 adopts `rclcpp::executors::EventsCBGExecutor` with one thread
+after fixing the stall the spike measured. `make bench-executor` loads the
+shipped component in a standalone main and spins it with `rclcpp::spin`
+(`single`, the pre-#765 baseline) and with the events executor
+(`events`). Twenty-second CPU windows, fifty publish-to-echo samples at
+2 Hz, Jazzy dev image, Fast DDS:
+
+| executor | idle | 10 Hz | p50 | p99 |
+| --- | --- | --- | --- | --- |
+| single | 0.25% | 1.00% | 2.59 ms | 5.79 ms |
+| events, 1 thread | 0.30% | 0.95% | 2.58 ms | 4.82 ms |
+
+The stall was the receive wakeup, not the transmit kick: the link
+waitable's helper raises its first edge before a spinning executor syncs
+its groups, and the events executor only runs what the readiness callback
+reports, which is null for that edge. The unexecuted edge latches the
+waitable's pending flag and parks the helper, so echoes wait for the next
+timer tick. The kick has no latch and always ran; traces show the
+subscription, the kick and the transmit inside one millisecond while the
+echo waits. The p50 sat at exactly one heartbeat because the probe
+publishes at 2 Hz, the heartbeat's own rate, so every sample waits out
+one tick. Registering replays a latched edge
+(`LinkWaitable::set_on_ready_callback`), which heals it; wait-set
+executors never needed it.
+
+The merged executor does not cap its event queue in this tree's rclcpp
+(28.1.22): the shipped event queue documents unbounded growth, and the
+callback-group scheduler exposes no bound. The bridge stays out of that
+state by construction: every subscription is keep-last at a finite depth,
+so the middleware sheds overload arrivals before they become executor
+events (a two-thousand-message burst drains in under a tenth of a second
+under both executors); the timer is one-shot, the waitables latch a
+single edge, and the servers wait behind the waker. Past serial capacity
+the scheduler sheds and counts, as under `rclcpp::spin`.
