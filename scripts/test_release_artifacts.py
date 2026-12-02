@@ -279,23 +279,34 @@ def test_the_python_build_leaves_the_tree_alone(tmp_path):
     assert not (ROOT / 'gen' / 'cpp').exists()
 
 
-def test_the_sdist_carries_the_cpp_tree_inside_its_staging_dir(tmp_path):
-    """The sdist holds the C++ layer inside its own root and leaves the tree alone."""
-    work, tarball = sdist_from_clean_copy(tmp_path)
-    assert not (work / 'gen' / 'cpp').exists()
+def test_the_sdist_builds_from_gen_alone(tmp_path):
+    """The sdist needs no sibling tree: the generator package builds from its own directory."""
+    work = tmp_path / 'work'
+    shutil.copytree(
+        ROOT / 'gen',
+        work / 'gen',
+        ignore=shutil.ignore_patterns('__pycache__', '*.egg-info', 'build', 'dist'),
+    )
+    dist = tmp_path / 'dist'
+    dist.mkdir()
+    result = subprocess.run(
+        ['python3', 'setup.py', '-q', 'sdist', '--dist-dir', str(dist)],
+        cwd=work / 'gen',
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    (tarball,) = sorted(dist.glob('r2s_gen-*.tar.gz'))
     with tarfile.open(tarball) as archive:
         names = archive.getnames()
     assert not any('..' in entry for entry in names)
-    for name in (
-        'include/r2s/runtime.hpp',
-        'include/r2s_bundled.h',
-        'src/runtime.cpp',
-    ):
-        assert any(entry.endswith(name) for entry in names), name
+    assert not any('/cpp/' in entry or '/firmware/' in entry for entry in names)
 
 
-def test_installing_the_sdist_ships_the_cpp_tree(tmp_path):
-    """An install from the sdist hands the C++ layer to a build without a checkout."""
+def test_installing_the_sdist_ships_no_firmware_trees(tmp_path):
+    """An install from the sdist carries the generator but no firmware: the
+    trees arrive through the installed ROS shares, and the library command
+    fails naming the package instead of shipping an incomplete library."""
     _, tarball = sdist_from_clean_copy(tmp_path)
     venv = tmp_path / 'venv'
     created = subprocess.run(
@@ -318,26 +329,23 @@ def test_installing_the_sdist_ships_the_cpp_tree(tmp_path):
     )
     assert installed.returncode == 0, installed.stdout + installed.stderr
     site_packages = next((venv / 'lib').glob('python*/site-packages'))
-    cpp_tree = site_packages / 'r2s_gen' / 'cpp'
-    assert (cpp_tree / 'include' / 'r2s' / 'runtime.hpp').is_file()
-    assert (cpp_tree / 'include' / 'r2s_bundled.h').is_file()
-    assert (cpp_tree / 'src' / 'runtime.cpp').is_file()
+    assert not (site_packages / 'r2s_gen' / 'cpp').exists()
+    assert not (site_packages / 'r2s_gen' / 'firmware').exists()
     staged = subprocess.run(
         [str(venv / 'bin' / 'r2s-arduino'), 'library', '--out', str(tmp_path / 'library')],
         cwd=tmp_path,
         capture_output=True,
         text=True,
     )
-    assert staged.returncode == 0, staged.stdout + staged.stderr
-    assert (tmp_path / 'library/src/session.c').is_file()
+    assert staged.returncode != 0
+    assert 'r2s_core' in staged.stderr
+    assert not (tmp_path / 'library').exists()
 
 
-def test_release_wheel_contains_firmware_assets(tmp_path):
+def test_release_wheel_contains_no_firmware_assets(tmp_path):
     out, result = build(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     (wheel,) = sorted(out.glob('r2s_gen-*.whl'))
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
-    assert 'r2s_gen/firmware/core/src/session.c' in names
-    assert 'r2s_gen/firmware/ports/arduino/r2s_arduino_port.cpp' in names
-    assert 'r2s_gen/firmware/examples/button_led/button_led.ino' in names
+    assert not [name for name in names if '/firmware/' in name or '/cpp/' in name]

@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 
@@ -30,6 +31,9 @@ struct Slot
 
 static_assert(R2S_MAX_LINKS > 1, "the bridge frames several links in one process");
 std::array<Slot, R2S_MAX_LINKS> slots;
+// Two components in one process open at once, so the claim and the release
+// serialize here. Reads stay out: each link touches its own slot alone.
+std::mutex slots_mutex;
 }  // namespace
 
 namespace r2s_bridge
@@ -37,6 +41,7 @@ namespace r2s_bridge
 
 std::uint8_t attach_core_port(Transport & transport, const Clock & clock)
 {
+  std::lock_guard<std::mutex> guard(slots_mutex);
   for (std::size_t link = 0; link < slots.size(); link++) {
     if (slots[link].transport == nullptr) {
       slots[link].transport = &transport;
@@ -51,6 +56,7 @@ std::uint8_t attach_core_port(Transport & transport, const Clock & clock)
 
 void detach_core_port(std::uint8_t link)
 {
+  std::lock_guard<std::mutex> guard(slots_mutex);
   slots[link].transport = nullptr;
   slots[link].clock = nullptr;
   slots[link].fault = false;
@@ -95,7 +101,7 @@ extern "C" uint32_t r2s_port_tick_link(uint8_t link)
 
 extern "C" uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
 {
-    // The singleton's link: single-link callers keep working without change.
+  // The singleton's link: single-link callers keep working without change.
   return r2s_port_read_link(0u, buf, max);
 }
 

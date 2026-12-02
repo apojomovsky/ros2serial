@@ -158,6 +158,57 @@ def port_problems(root: Path) -> list[str]:
     return problems
 
 
+# A released ROS package builds from its own directory: bloom hands the
+# release build only that package's directory, so a build input naming a
+# sibling tree fails there or ships an incomplete artifact (#736). The bridge
+# links the installed r2s_core framing library instead of compiling the
+# core's sources, and gen/setup.py stages nothing from outside gen/.
+# Test-only fallbacks with an existence guard (spec vectors, the e2e
+# framework) stay out of this rule: they never reach a release artifact.
+SELF_CONTAINED = (
+    # The bridge must not name the core checkout; find_package(r2s_core)
+    # provides the framing library. Spec vector paths stay allowed: they are
+    # test data behind an existence guard, not build inputs.
+    (
+        'bridge/r2s_bridge/CMakeLists.txt',
+        ('..',),
+        'spec/vectors',
+        'names the checkout; link the installed r2s_core package instead',
+    ),
+    # The generator package must stage nothing from outside its directory;
+    # the firmware trees arrive through the installed shares at run time.
+    ('gen/setup.py', ('..', 'HERE.parent'), None, 'stages files from outside its directory'),
+)
+
+
+def _code_lines(path: Path) -> list[str]:
+    """The file's lines without comments, so an explanation cannot trip the rule."""
+    lines = []
+    for line in path.read_text().splitlines():
+        stripped = line.strip()
+        if stripped.startswith('#'):
+            continue
+        lines.append(line.split('#', 1)[0])
+    return lines
+
+
+def self_contained_problems(root: Path) -> list[str]:
+    """A release build input that names a sibling tree instead of an install."""
+    problems = []
+    for rel, forbidden, permitted, message in SELF_CONTAINED:
+        path = root / rel
+        if not path.is_file():
+            continue
+        for line in _code_lines(path):
+            if not any(marker in line for marker in forbidden):
+                continue
+            if permitted is not None and permitted in line:
+                continue
+            problems.append(f'{rel} {message}')
+            break
+    return problems
+
+
 def check(root: Path) -> list[str]:
     problems = []
     for d in REQUIRED_DIRS:
@@ -191,6 +242,7 @@ def check(root: Path) -> list[str]:
                 problems.append(f'.gitignore does not ignore {pattern}')
     problems.extend(gitkeep_problems(root))
     problems.extend(port_problems(root))
+    problems.extend(self_contained_problems(root))
     for p in sorted(root.glob('*.md')):
         if re.fullmatch(r'proposal-v\d+\.md|engineering-practices\.md', p.name):
             problems.append(f'superseded document still at the root: {p.name}')

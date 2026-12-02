@@ -271,9 +271,9 @@ void test_codec_multibyte_fields_travel_little_endian(void)
 /* covers: DSC-24 */
 void test_codec_sixtyfour_bit_fields_copy_all_eight_bytes(void)
 {
-    /* The struct holds each 64-bit value in target order and the wire
-     * carries it little-endian, so the test stores native values and
-     * expects their little-endian bytes on every target ([DSC-34]). */
+  /* The struct holds each 64-bit value in target order and the wire
+   * carries it little-endian, so the test stores native values and
+   * expects their little-endian bytes on every target ([DSC-34]). */
   static const uint8_t u64_le[8] = {0x00u, 0x11u, 0x22u, 0x33u, 0x44u, 0x55u, 0x66u, 0x77u};
   static const uint8_t i64_le[8] = {0xFFu, 0xEEu, 0xDDu, 0xCCu, 0xBBu, 0xAAu, 0x99u, 0x88u};
   test_scalars_t in;
@@ -324,63 +324,63 @@ void test_codec_bool_rejects_any_byte_but_zero_or_one(void)
 /* covers: DSC-25, DSC-26, ENC-11 */
 void test_codec_narrow_converts_float64_like_the_reference(void)
 {
-    /* Each row is the little-endian binary64 and the binary32 [ENC-11] makes
-     * of it, taken from the reference codec. */
+  /* Each row is the little-endian binary64 and the binary32 [ENC-11] makes
+   * of it, taken from the reference codec. */
   static const struct
   {
     uint8_t in[8];
     uint8_t want[4];
   } rows[] = {
-        /* 1.5 */
+    /* 1.5 */
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xF8u, 0x3Fu}, {0x00u, 0x00u, 0xC0u, 0x3Fu}},
-        /* -2.0 */
+    /* -2.0 */
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xC0u}, {0x00u, 0x00u, 0x00u, 0xC0u}},
-        /* tie down: 1 + 2^-24 keeps the even mantissa */
+    /* tie down: 1 + 2^-24 keeps the even mantissa */
     {{0x00u, 0x00u, 0x00u, 0x10u, 0x00u, 0x00u, 0xF0u, 0x3Fu}, {0x00u, 0x00u, 0x80u, 0x3Fu}},
-        /* tie up: 1 + 3 * 2^-24 is halfway between mantissas 1 and 2, and
-         * keeps the even 2 */
+    /* tie up: 1 + 3 * 2^-24 is halfway between mantissas 1 and 2, and
+     * keeps the even 2 */
     {{0x00u, 0x00u, 0x00u, 0x30u, 0x00u, 0x00u, 0xF0u, 0x3Fu}, {0x02u, 0x00u, 0x80u, 0x3Fu}},
-        /* largest finite binary32 */
+    /* largest finite binary32 */
     {{0x00u, 0x00u, 0x00u, 0xE0u, 0xFFu, 0xFFu, 0xEFu, 0x47u}, {0xFFu, 0xFFu, 0x7Fu, 0x7Fu}},
-        /* too large: an infinity of the same sign */
+    /* too large: an infinity of the same sign */
     {{0xB1u, 0xA1u, 0x16u, 0x2Au, 0xD3u, 0xCEu, 0xF2u, 0x47u}, {0x00u, 0x00u, 0x80u, 0x7Fu}},
     {{0xB1u, 0xA1u, 0x16u, 0x2Au, 0xD3u, 0xCEu, 0xF2u, 0xC7u}, {0x00u, 0x00u, 0x80u, 0xFFu}},
-        /* smallest normal */
+    /* smallest normal */
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x10u, 0x38u}, {0x00u, 0x00u, 0x80u, 0x00u}},
-        /* smallest subnormal */
+    /* smallest subnormal */
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xA0u, 0x36u}, {0x01u, 0x00u, 0x00u, 0x00u}},
-        /* tie subnormal 1.5*2^-149 -> 2^-148 */
+    /* tie subnormal 1.5*2^-149 -> 2^-148 */
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xA8u, 0x36u}, {0x02u, 0x00u, 0x00u, 0x00u}},
-        /* 2^-129 exercises the shift-by-32 case */
+    /* 2^-129 exercises the shift-by-32 case */
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xE0u, 0x37u}, {0x00u, 0x00u, 0x10u, 0x00u}},
-        /* tie at 2^-150 rounds to zero */
+    /* tie at 2^-150 rounds to zero */
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x90u, 0x36u}, {0x00u, 0x00u, 0x00u, 0x00u}},
-        /* below the tie: zero */
+    /* below the tie: zero */
     {{0x61u, 0x55u, 0x2Cu, 0x24u, 0xCEu, 0x44u, 0x62u, 0x36u}, {0x00u, 0x00u, 0x00u, 0x00u}},
-        /* zeros keep their sign */
+    /* zeros keep their sign */
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x80u}, {0x00u, 0x00u, 0x00u, 0x80u}},
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u}, {0x00u, 0x00u, 0x00u, 0x00u}},
-        /* infinities cross unchanged */
+    /* infinities cross unchanged */
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xF0u, 0x7Fu}, {0x00u, 0x00u, 0x80u, 0x7Fu}},
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xF0u, 0xFFu}, {0x00u, 0x00u, 0x80u, 0xFFu}},
-        /* binary64 normals below binary32 reach zero */
+    /* binary64 normals below binary32 reach zero */
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x10u, 0x00u}, {0x00u, 0x00u, 0x00u, 0x00u}},
     {{0x01u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u}, {0x00u, 0x00u, 0x00u, 0x00u}},
     {{0x01u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x80u}, {0x00u, 0x00u, 0x00u, 0x80u}},
-        /* 1.0, 0.1 and a round-to-even above 2^24 */
+    /* 1.0, 0.1 and a round-to-even above 2^24 */
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xF0u, 0x3Fu}, {0x00u, 0x00u, 0x80u, 0x3Fu}},
     {{0x9Au, 0x99u, 0x99u, 0x99u, 0x99u, 0x99u, 0xB9u, 0x3Fu}, {0xCDu, 0xCCu, 0xCCu, 0x3Du}},
     {{0x00u, 0x00u, 0x00u, 0x10u, 0x00u, 0x00u, 0x70u, 0x41u}, {0x00u, 0x00u, 0x80u, 0x4Bu}},
-        /* rounding at the top overflows to infinity */
+    /* rounding at the top overflows to infinity */
     {{0x00u, 0x00u, 0x00u, 0xF0u, 0xFFu, 0xFFu, 0xEFu, 0x47u}, {0x00u, 0x00u, 0x80u, 0x7Fu}},
-        /* subnormal ties: even stays, odd rounds up */
+    /* subnormal ties: even stays, odd rounds up */
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xB4u, 0x36u}, {0x02u, 0x00u, 0x00u, 0x00u}},
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xBCu, 0x36u}, {0x04u, 0x00u, 0x00u, 0x00u}},
-        /* powers of two across the shift-by-32 case */
+    /* powers of two across the shift-by-32 case */
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xF0u, 0x37u}, {0x00u, 0x00u, 0x20u, 0x00u}},
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x08u, 0x38u}, {0x00u, 0x00u, 0x60u, 0x00u}},
     {{0x00u, 0x00u, 0x00u, 0x40u, 0x00u, 0x00u, 0xF0u, 0x37u}, {0x00u, 0x00u, 0x20u, 0x00u}},
-        /* a NaN stays a NaN */
+    /* a NaN stays a NaN */
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xF8u, 0x7Fu}, {0x00u, 0x00u, 0xC0u, 0x7Fu}},
   };
   static uint8_t buf[8];
@@ -388,9 +388,9 @@ void test_codec_narrow_converts_float64_like_the_reference(void)
   uint16_t i;
 
   for (i = 0u; i < (uint16_t)(sizeof rows / sizeof rows[0]); i++) {
-        /* The rows name binary64 values in little-endian bytes while the
-         * struct holds them in target order, so the test assembles the
-         * value from its bytes instead of copying them ([DSC-34]). */
+    /* The rows name binary64 values in little-endian bytes while the
+     * struct holds them in target order, so the test assembles the
+     * value from its bytes instead of copying them ([DSC-34]). */
     uint64_t bits = (uint64_t)rows[i].in[0] | ((uint64_t)rows[i].in[1] << 8u) |
       ((uint64_t)rows[i].in[2] << 16u) | ((uint64_t)rows[i].in[3] << 24u) |
       ((uint64_t)rows[i].in[4] << 32u) | ((uint64_t)rows[i].in[5] << 40u) |
@@ -415,7 +415,7 @@ void test_codec_narrow_converts_float64_like_the_reference(void)
     TEST_ASSERT_EQUAL_UINT16_MESSAGE(4u, len, label);
     R2S_ASSERT_BYTES(rows[i].want, 4u, buf, 4u, label);
   }
-    /* Exact values widen back to themselves. */
+  /* Exact values widen back to themselves. */
   {
     static const uint16_t exacts[] = {0u, 1u, 4u, 7u, 8u, 13u, 14u, 15u, 16u, 20u};
 
@@ -438,7 +438,7 @@ void test_codec_narrow_converts_float64_like_the_reference(void)
       TEST_ASSERT_EQUAL_MEMORY_MESSAGE(&want, &back, sizeof back, label);
     }
   }
-    /* A member assignment round-trips through the conversion. */
+  /* A member assignment round-trips through the conversion. */
   {
     test_f64_t probe;
     test_f64_t probe_back;

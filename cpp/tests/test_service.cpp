@@ -133,10 +133,10 @@ void test_service_server_answers_a_request_with_the_callback_response(void)
   std_msgs::msg::Float32 battery;
   r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
   r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
-    /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
   const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
   const uint8_t ack[] = {0x07u, 0x00u};
-    /* RESPONSE rel 0, req 9, ok, success true and "ok". */
+  /* RESPONSE rel 0, req 9, ok, success true and "ok". */
   const uint8_t response[] = {0x05u, 0x00u, 0x09u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
 
   (void)battery;
@@ -159,7 +159,7 @@ void test_service_server_ignores_a_request_for_an_unknown_index(void)
   std_msgs::msg::Float32 battery;
   r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
   r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
-    /* REQUEST rel 0, req 9, index 5: no entry answers it. */
+  /* REQUEST rel 0, req 9, index 5: no entry answers it. */
   const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x05u};
 
   (void)battery;
@@ -170,7 +170,7 @@ void test_service_server_ignores_a_request_for_an_unknown_index(void)
   feed_host(7u, 0u, request, sizeof request);
   node.spin_some();
   TEST_ASSERT_EQUAL_UINT8(0, s_reset_calls);
-    /* Refused without an ack, like an undecodable SET: nothing answers. */
+  /* Refused without an ack, like an undecodable SET: nothing answers. */
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
@@ -213,10 +213,10 @@ void test_service_client_call_returns_the_host_answer(void)
   std_msgs::msg::Float32 battery;
   r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
   r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
-    /* REQUEST rel 0, req 0, index 0, empty Trigger request. */
+  /* REQUEST rel 0, req 0, index 0, empty Trigger request. */
   const uint8_t want[] = {0x04u, 0x00u, 0x00u, 0x00u};
   const uint8_t ack[] = {0x07u, 0x00u};
-    /* RESPONSE rel 0, req 0, ok, success true and "ok". */
+  /* RESPONSE rel 0, req 0, ok, success true and "ok". */
   const uint8_t response[] = {0x05u, 0x00u, 0x00u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
   std_srvs::srv::Trigger::Request req;
   std_srvs::srv::Trigger::Response res;
@@ -245,7 +245,7 @@ void test_service_client_call_reports_a_refused_status(void)
   r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
   r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
   const uint8_t ack[] = {0x07u, 0x00u};
-    /* RESPONSE rel 0, req 0, busy: the server took nothing. */
+  /* RESPONSE rel 0, req 0, busy: the server took nothing. */
   const uint8_t response[] = {0x05u, 0x00u, 0x00u, 0x03u};
   std_srvs::srv::Trigger::Request req;
   std_srvs::srv::Trigger::Response res;
@@ -269,11 +269,11 @@ void test_service_server_answer_retries_while_the_stream_is_busy(void)
   r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
   r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
   r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
-    /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
   const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
   const uint8_t ack[] = {0x07u, 0x00u};
   const uint8_t want[] = {0x04u, 0x00u, 0x00u, 0x01u};
-    /* RESPONSE rel 1, req 9, ok, success true and "ok". */
+  /* RESPONSE rel 1, req 9, ok, success true and "ok". */
   const uint8_t response[] = {0x05u, 0x01u, 0x09u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
   uint8_t req_id = 0xFFu;
 
@@ -304,7 +304,7 @@ void test_service_client_call_refuses_while_disconnected(void)
   r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
   std_srvs::srv::Trigger::Request req;
   std_srvs::srv::Trigger::Response res;
-    /* code 5, services, one occurrence, no field. */
+  /* code 5, services, one occurrence, no field. */
   const uint8_t report[] = {0x05u, 0x07u, 0x01u, 0x00u, 0xFFu};
 
   (void)battery;

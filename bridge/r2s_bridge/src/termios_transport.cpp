@@ -6,6 +6,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
@@ -23,6 +24,21 @@ namespace r2s_bridge
 int TermiosSyscalls::open_port(const char *path, int flags) const noexcept
 {
   return ::open(path, flags);
+}
+
+int TermiosSyscalls::lock_exclusive(int fd) const noexcept
+{
+  return ::flock(fd, LOCK_EX | LOCK_NB);
+}
+
+int TermiosSyscalls::unlock_exclusive(int fd) const noexcept
+{
+  return ::flock(fd, LOCK_UN);
+}
+
+int TermiosSyscalls::set_exclusive(int fd, bool exclusive) const noexcept
+{
+  return ::ioctl(fd, exclusive ? TIOCEXCL : TIOCNXCL);
 }
 
 int TermiosSyscalls::get_attributes(int fd, termios *attributes) const noexcept
@@ -87,6 +103,17 @@ speed_t speed_for(int baud, const std::string & port)
   throw std::runtime_error("TermiosTransport: " + what + " " + port + ": " + std::strerror(error));
 }
 
+// A port another program holds is a busy port, not a missing device: the
+// bridge logs it and retries on the reconnect period, so the message names
+// the fix instead of the errno.
+[[noreturn]] void throw_busy(const std::string & port)
+{
+  throw std::runtime_error(
+    port +
+    " is busy: another program holds it (another r2s_bridge, a serial monitor, ModemManager); "
+    "close it and the bridge reconnects");
+}
+
 #if defined(__linux__)
 // Many USB adapters and every pty reject the request; the port still works at
 // ordinary latency, so a refused ioctl is not an error.
@@ -127,14 +154,38 @@ TermiosTransport::TermiosTransport(const TermiosOptions & options, const Termios
 
   fd_ = syscalls_.open_port(options.port.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
   if (fd_ < 0) {
+    if (errno == EBUSY) {
+      throw_busy(options.port);
+    }
     throw_system_error("cannot open", options.port);
   }
+
+  // The lock and the exclusive flag go on before any configuration, so a
+  // second opener never sees a half-configured port it could mistake for
+  // its own.
+  if (syscalls_.lock_exclusive(fd_) != 0) {
+    const int error = errno;
+    release_port();
+    if (error == EWOULDBLOCK) {
+      throw_busy(options.port);
+    }
+    errno = error;
+    throw_system_error("cannot lock", options.port);
+  }
+  locked_ = true;
+
+  if (syscalls_.set_exclusive(fd_, true) != 0) {
+    const int error = errno;
+    release_port();
+    errno = error;
+    throw_system_error("cannot set exclusive mode on", options.port);
+  }
+  exclusive_ = true;
 
   termios attributes{};
   if (syscalls_.get_attributes(fd_, &attributes) != 0) {
     const int error = errno;
-    ::close(fd_);
-    fd_ = -1;
+    release_port();
     errno = error;
     throw_system_error("cannot read the settings of", options.port);
   }
@@ -145,11 +196,11 @@ TermiosTransport::TermiosTransport(const TermiosOptions & options, const Termios
   attributes.c_cflag &= ~static_cast<tcflag_t>(CRTSCTS);
 #endif
   attributes.c_cflag &= ~static_cast<tcflag_t>(CSTOPB);
-    // cfmakeraw clears IXON only, so a port arriving with IXOFF set would keep
-    // emitting XOFF toward the MCU.
+  // cfmakeraw clears IXON only, so a port arriving with IXOFF set would keep
+  // emitting XOFF toward the MCU.
   attributes.c_iflag &= ~static_cast<tcflag_t>(IXON | IXOFF | IXANY);
-    // VMIN 1 with O_NONBLOCK reports EAGAIN on an empty queue; VMIN 0 returns
-    // zero bytes instead, which is indistinguishable from a hangup.
+  // VMIN 1 with O_NONBLOCK reports EAGAIN on an empty queue; VMIN 0 returns
+  // zero bytes instead, which is indistinguishable from a hangup.
   attributes.c_cc[VMIN] = 1;
   attributes.c_cc[VTIME] = 0;
   if (options.hupcl) {
@@ -162,8 +213,7 @@ TermiosTransport::TermiosTransport(const TermiosOptions & options, const Termios
 
   if (syscalls_.set_attributes(fd_, TCSANOW, &attributes) != 0) {
     const int error = errno;
-    ::close(fd_);
-    fd_ = -1;
+    release_port();
     errno = error;
     throw_system_error("cannot configure", options.port);
   }
@@ -201,7 +251,7 @@ IoResult TermiosTransport::read(std::uint8_t *buffer, std::size_t capacity)
     if (errno == EAGAIN || errno == EWOULDBLOCK) {
       return {0, IoStatus::kWouldBlock};
     }
-        // A hung-up tty reports EIO rather than EOF on Linux.
+    // A hung-up tty reports EIO rather than EOF on Linux.
     if (errno == EIO) {
       closed_ = true;
       return {0, IoStatus::kClosed};
@@ -243,10 +293,36 @@ IoResult TermiosTransport::write(const std::uint8_t *data, std::size_t size)
 void TermiosTransport::close()
 {
   closed_ = true;
-  if (fd_ >= 0) {
-    ::close(fd_);
-    fd_ = -1;
+  release_port();
+}
+
+// The lock and the flag clear before the descriptor closes, while the
+// descriptor still names the port, and only the halves this object set:
+// a contender that never locked leaves every holder's guard alone. Every
+// release path shares it, so the destructor and close() never leave
+// either behind.
+void TermiosTransport::release_port() noexcept
+{
+  if (fd_ < 0) {
+    return;
   }
+  const int saved = errno;
+  if (locked_) {
+    syscalls_.unlock_exclusive(fd_);
+    locked_ = false;
+  }
+  if (exclusive_) {
+    syscalls_.set_exclusive(fd_, false);
+    exclusive_ = false;
+  }
+  ::close(fd_);
+  fd_ = -1;
+  errno = saved;
+}
+
+int TermiosTransport::native_handle() const
+{
+  return closed_ ? -1 : fd_;
 }
 
 }  // namespace r2s_bridge

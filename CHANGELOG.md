@@ -2,12 +2,22 @@
 
 ## Unreleased
 
+### Features
+
+- **core:** New `r2s_core`, `r2s_cpp` and `r2s_arduino` packages, so the
+  bridge and the generator build from their own directories
+
 ### Breaking
 
 - **cpp:** Remove the rosserial compatibility layer; the native API is the only
   C++ API, and the
   [migration guide](https://apojomovsky.github.io/ros2serial/port-guide.html)
   ports a sketch from it
+
+### Documentation
+
+- **docs:** ESP32, S3 and C3 built versus validated, and how to pick the
+  board and port (#709)
 
 ### Build
 

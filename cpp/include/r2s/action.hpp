@@ -323,8 +323,8 @@ private:
         (void)r2s_actions_answer_goal(index, goal_seq, R2S_ACT_REJECTED);
         return;
     }
-        /* The enumerators ride along by name, not value: the wire decision
-         * for accepted is 0, while the enum reads like rclcpp. */
+    /* The enumerators ride along by name, not value: the wire decision
+     * for accepted is 0, while the enum reads like rclcpp. */
     GoalResponse decision = self->m_goal_cb(self->m_goal);
     uint8_t wire = (decision ==
       GoalResponse::ACCEPT_AND_EXECUTE) ? R2S_ACT_ACCEPTED : R2S_ACT_REJECTED;

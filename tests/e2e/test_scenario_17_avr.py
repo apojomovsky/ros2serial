@@ -125,7 +125,7 @@ class TestScenario17(unittest.TestCase):
             time.monotonic(),
             checks.DISCOVERY_TIMEOUT,
             'announced topics',
-            lambda: rclpy.spin_once(node, bridge_support.DISCOVERY_SPIN),
+            lambda: rclpy.spin_once(node, timeout_sec=bridge_support.DISCOVERY_SPIN),
         )
         # The test that spawned this board stops it, whatever order unittest
         # runs the tests in: launch_testing never calls tearDownModule, and

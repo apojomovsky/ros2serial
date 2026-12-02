@@ -72,9 +72,9 @@ static r2s_status_t bind(const r2s_topic_t *topics, uint8_t count, uint8_t from_
     if (type_len > R2S_VARINT_MAX || topic_len > R2S_VARINT_MAX) {
       return R2S_ERR_BOUNDS;
     }
-        /* 12 fixed bytes, the length varints and the names: exact. The sums
-         * run in 32 bits, because on a 16-bit size_t a name near 64 KB would
-         * wrap a size_t sum back under the limit. */
+    /* 12 fixed bytes, the length varints and the names: exact. The sums
+     * run in 32 bits, because on a 16-bit size_t a name near 64 KB would
+     * wrap a size_t sum back under the limit. */
     need = (uint32_t)12u + (uint32_t)r2s_varint_encode((uint16_t)type_len,
       len_buf) + (uint32_t)type_len +
       (uint32_t)r2s_varint_encode((uint16_t)topic_len, len_buf) + (uint32_t)topic_len;

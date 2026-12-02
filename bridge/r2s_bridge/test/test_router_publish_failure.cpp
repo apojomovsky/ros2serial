@@ -91,7 +91,7 @@ public:
     router_->poll();
   }
 
-    // Answers what the session asks until CONNECTED: two Float32 publishers.
+  // Answers what the session asks until CONNECTED: two Float32 publishers.
   void handshake()
   {
     deliver_frame(kHelperControl, 0u, helper_hello(7u, 2u));
@@ -176,8 +176,8 @@ TEST_F(RouterPublishFailure, FailedPublishIsLoggedCountedAndSurvived)
     fixture.deliver_frame(kBattery, 0u, {0x00, 0x00, 0xC0, 0x3F});
     rclcpp::spin_some(fixture.node());
     ASSERT_EQ(received.size(), 1u) << "the route publishes while the context is alive";
-    // The teardown race of issue #330: the context goes down while the poll
-    // loop still delivers frames, so the serialized publish throws.
+  // The teardown race of issue #330: the context goes down while the poll
+  // loop still delivers frames, so the serialized publish throws.
     rclcpp::shutdown();
     fixture.deliver_frame(kBattery, 1u, {0x00, 0x00, 0xC0, 0x3F});
     fixture.deliver_frame(kPower, 0u, {0x00, 0x00, 0xC0, 0x3F});

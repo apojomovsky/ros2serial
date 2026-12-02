@@ -95,7 +95,7 @@ measure_bridge() {
   fi
   mkdir -p "$workspace" || return 1
   colcon --log-base "$workspace/log" build \
-    --base-paths "$tree/bridge" \
+    --base-paths "$tree/core" "$tree/bridge" \
     --build-base "$workspace/build" \
     --install-base "$workspace/install" \
     --event-handlers console_direct+ \
@@ -106,7 +106,7 @@ measure_bridge() {
   source "$workspace/install/setup.bash"
   set -u
   colcon --log-base "$workspace/log" test \
-    --base-paths "$tree/bridge" \
+    --base-paths "$tree/core" "$tree/bridge" \
     --build-base "$workspace/build" \
     --install-base "$workspace/install" \
     --event-handlers console_direct+ \

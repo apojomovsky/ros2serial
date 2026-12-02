@@ -30,8 +30,8 @@ int8_t r2s_varint_decode(const uint8_t *data, uint16_t len, uint16_t *value, uin
       if (result > R2S_VARINT_MAX) {
         return R2S_VARINT_ERR_OVERFLOW;
       }
-            /* A zero group above the first one means the value would fit in
-             * fewer bytes, so the encoding is not the shortest (VAR-4). */
+      /* A zero group above the first one means the value would fit in
+       * fewer bytes, so the encoding is not the shortest (VAR-4). */
       if (i > 0u && data[i] == 0u) {
         return R2S_VARINT_ERR_NOT_SHORTEST;
       }

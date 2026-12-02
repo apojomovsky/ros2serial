@@ -48,9 +48,10 @@ bash "$root/scripts/build-host-lib.sh" "$workspace/host" || exit 1
 export R2S_HOST_LIB_DIR="$workspace/host"
 
 # Every released package is under one of these roots, so colcon discovers
-# r2s_gen, r2s_rosidl and both bridge packages without naming each package.
+# the firmware packages, r2s_gen, r2s_rosidl and both bridge packages without
+# naming each package.
 colcon --log-base "$workspace/log" build \
-  --base-paths gen rosidl bridge \
+  --base-paths core cpp ports/arduino gen rosidl bridge \
   --build-base "$workspace/build" \
   --install-base "$workspace/install" \
   --event-handlers console_direct+ || exit 1
@@ -63,7 +64,7 @@ status=0
 # The pytest step runs only when asked: newer setuptools ignore setup.py
 # tests_require, so the default unittest fallback finds no tests and fails.
 colcon --log-base "$workspace/log" test \
-  --base-paths gen rosidl bridge \
+  --base-paths core cpp ports/arduino gen rosidl bridge \
   --build-base "$workspace/build" \
   --install-base "$workspace/install" \
   --event-handlers console_direct+ \
@@ -83,4 +84,11 @@ echo "$printed" | grep -q "r2s-gen $version" || { echo "farm: installed r2s-gen 
 [ -d "$workspace/install/r2s_bridge/share/r2s_bridge" ] || { echo "farm: no installed r2s_bridge share"; exit 1; }
 [ -f "$workspace/install/r2s_rosidl/share/r2s_rosidl/cmake/r2s_generate_firmware.cmake" ] \
   || { echo "farm: no installed r2s_rosidl helper"; exit 1; }
+# The installed generator stages a library from the installed firmware
+# shares, proving r2s-arduino works without the checkout trees.
+library="$workspace/library"
+"$workspace/install/r2s_gen/lib/r2s_gen/r2s-arduino" library --out "$library" || exit 1
+[ -f "$library/src/session.c" ] || { echo "farm: staged library has no session.c"; exit 1; }
+[ -f "$library/examples/button_led/button_led.ino" ] \
+  || { echo "farm: staged library has no examples"; exit 1; }
 echo "== farm: ok"

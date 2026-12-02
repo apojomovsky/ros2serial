@@ -25,15 +25,15 @@ void Scheduler::configure(
     }
     Entry entry;
     entry.topic = topic;
-        // Buckets start full, so a first frame never waits for tokens.
+    // Buckets start full, so a first frame never waits for tokens.
     entry.rate_tokens = 1.0;
     entries_.push_back(entry);
   }
   cursor_ = 0;
   budget_bytes_per_sec_ = budget_bytes_per_sec;
-    // The burst carries at least one frame of the caller's maximum, so a
-    // large frame goes out instead of stalling; the refill rate still caps
-    // the average ([SES-28]).
+  // The burst carries at least one frame of the caller's maximum, so a
+  // large frame goes out instead of stalling; the refill rate still caps
+  // the average ([SES-28]).
   set_max_burst(max_burst_bytes);
   budget_tokens_ = budget_capacity_;
   budget_started_ = false;
@@ -111,6 +111,57 @@ void Scheduler::accrue_budget(std::chrono::nanoseconds now)
   budget_seen = now;
   budget_tokens_ = std::min(budget_capacity_, budget_tokens_ + elapsed * budget_bytes_per_sec_);
 }
+std::optional<std::chrono::nanoseconds> Scheduler::next_deadline(
+  std::chrono::nanoseconds now) const
+{
+  std::optional<std::chrono::nanoseconds> out;
+  for (const Entry & entry : entries_) {
+    if (entry.queue.empty()) {
+      continue;
+    }
+    const std::size_t bytes = encoded_frame_bound(entry.queue.front().size());
+    // The rate permit, from the tokens the next poll would accrue.
+    double rate_need_s = 0.0;
+    if (entry.topic.rate_hz > 0.0) {
+      double tokens = entry.rate_tokens;
+      if (entry.seen) {
+        const double elapsed =
+          std::chrono::duration<double>(now - entry.last_seen).count();
+        tokens = std::min(1.0, tokens + elapsed * entry.topic.rate_hz);
+      }
+      if (tokens < 1.0) {
+        rate_need_s = (1.0 - tokens) / entry.topic.rate_hz;
+      }
+    }
+    // The global bytes, the same way. A zero budget holds no tokens
+    // against a nonzero frame, so a queued frame under one never comes due.
+    double budget_need_s = 0.0;
+    if (budget_bytes_per_sec_ <= 0.0) {
+      continue;
+    }
+    double tokens = budget_tokens_;
+    if (budget_started_) {
+      const double elapsed =
+        std::chrono::duration<double>(now - budget_seen).count();
+      tokens = std::min(budget_capacity_, tokens + elapsed * budget_bytes_per_sec_);
+    }
+    if (tokens < static_cast<double>(bytes)) {
+      budget_need_s = (static_cast<double>(bytes) - tokens) / budget_bytes_per_sec_;
+    }
+    const auto need = std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::duration<double>(std::max(rate_need_s, budget_need_s)));
+    const std::chrono::nanoseconds at = now + need;
+    if (!out.has_value()) {
+      out = at;
+      continue;
+    }
+    if (at < *out) {
+      out = at;
+    }
+  }
+  return out;
+}
+
 std::size_t Scheduler::queued(std::uint8_t topic_id) const
 {
   const Entry *entry = find(topic_id);

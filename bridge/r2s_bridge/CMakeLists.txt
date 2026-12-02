@@ -17,8 +17,19 @@ if(R2S_SANITIZE)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
+option(R2S_BRIDGE_FUZZ "Build the bridge libFuzzer targets (needs Clang)" OFF)
+if(R2S_BRIDGE_FUZZ)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "R2S_BRIDGE_FUZZ needs Clang for C and C++")
+  endif()
+  add_compile_options(-fsanitize=fuzzer-no-link,address,undefined
+    -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
 find_package(ament_cmake REQUIRED)
 find_package(action_msgs REQUIRED)
+find_package(r2s_core REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(rcl_action REQUIRED)
@@ -29,11 +40,13 @@ find_package(diagnostic_msgs REQUIRED)
 
 add_library(r2s_bridge_component SHARED
   src/action_types.cpp
+  src/server_waker.cpp
   src/bridge.cpp
   src/converter.cpp
   src/core_port.cpp
   src/diagnostics.cpp
   src/framing.cpp
+  src/link_waitable.cpp
   src/ros_clock.cpp
   src/router.cpp
   src/scheduler.cpp
@@ -56,33 +69,14 @@ target_link_libraries(r2s_bridge_component PUBLIC
   rosidl_typesupport_introspection_cpp::rosidl_typesupport_introspection_cpp)
 target_compile_options(r2s_bridge_component PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
-# The core's framer, rCOBS and CRC compiled for the host, so the bridge and
-# the MCU share one framing implementation (docs/00-design.md, Code reuse
-# between MCU and host). The host's maximum decoded frame is 65277 and is not
-# announced (FRM-10). One bridge process serves up to R2S_HOST_MAX_LINKS
-# serial links, each with its own framer instance (#122); the MCU keeps the
-# default of one link.
-set(R2S_HOST_MAX_FRAME 65277)
-set(R2S_HOST_MAX_LINKS 16)
-add_library(r2s_core_framing STATIC
-  ${CMAKE_CURRENT_SOURCE_DIR}/../../core/src/crc.c
-  ${CMAKE_CURRENT_SOURCE_DIR}/../../core/src/framer.c
-  ${CMAKE_CURRENT_SOURCE_DIR}/../../core/src/rcobs.c)
-target_include_directories(r2s_core_framing PUBLIC
-  ${CMAKE_CURRENT_SOURCE_DIR}/../../core/include)
-set_target_properties(r2s_core_framing PROPERTIES
-  C_STANDARD 99
-  C_STANDARD_REQUIRED ON
-  C_EXTENSIONS OFF
-  POSITION_INDEPENDENT_CODE ON)
-target_compile_definitions(r2s_core_framing PUBLIC
-  R2S_MAX_FRAME=${R2S_HOST_MAX_FRAME} R2S_MAX_LINKS=${R2S_HOST_MAX_LINKS})
-target_compile_options(r2s_core_framing PRIVATE -Wall -Wextra -Wpedantic -Werror)
-target_link_libraries(r2s_bridge_component PRIVATE r2s_core_framing)
-# The component's own sources see the same framer configuration: the framing
-# instance and the port slots agree with the linked core on both values.
-target_compile_definitions(r2s_bridge_component PRIVATE
-  R2S_MAX_FRAME=${R2S_HOST_MAX_FRAME} R2S_MAX_LINKS=${R2S_HOST_MAX_LINKS})
+# The core's framer, rCOBS and CRC come from the installed r2s_core package,
+# so the bridge and the MCU share one framing implementation
+# (docs/00-design.md, Code reuse between MCU and host). The host's maximum
+# decoded frame is 65277 and is not announced (FRM-10). One bridge process
+# serves up to 16 serial links, each with its own framer instance (#122);
+# the MCU keeps the default of one link. Both values ride in as usage
+# requirements of the framing library.
+target_link_libraries(r2s_bridge_component PRIVATE r2s_core::r2s_core_framing)
 rclcpp_components_register_nodes(r2s_bridge_component "r2s_bridge::Bridge")
 
 add_executable(bridge src/main.cpp)
@@ -97,6 +91,50 @@ install(TARGETS r2s_bridge_component
 install(TARGETS bridge RUNTIME DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include)
 
+if(R2S_BRIDGE_FUZZ)
+  # Clang warns on the selectively used constexpr constants gcc accepts;
+  # after the component's own -Wall, so the suppression wins. The framing
+  # library arrives prebuilt from r2s_core, so only the component needs it.
+  target_compile_options(r2s_bridge_component PRIVATE -Wno-unused-const-variable)
+  find_package(sensor_msgs REQUIRED)
+  find_package(std_msgs REQUIRED)
+  find_package(tf2_msgs REQUIRED)
+
+  add_executable(fuzz_bridge_session
+    fuzz/fuzz_bridge_session.cpp
+    test/support/fake_transport.cpp
+    test/support/manual_clock.cpp)
+  target_include_directories(fuzz_bridge_session PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
+  target_link_libraries(fuzz_bridge_session
+    r2s_bridge_component r2s_core::r2s_core_framing)
+  target_compile_options(fuzz_bridge_session PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_link_options(fuzz_bridge_session PRIVATE -fsanitize=fuzzer,address,undefined)
+
+  add_executable(bridge_seed_probe
+    fuzz/bridge_seed_probe.cpp
+    test/support/fake_transport.cpp
+    test/support/manual_clock.cpp)
+  target_include_directories(bridge_seed_probe PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
+  target_link_libraries(bridge_seed_probe
+    r2s_bridge_component
+    r2s_core::r2s_core_framing
+    sensor_msgs::sensor_msgs__rosidl_typesupport_cpp
+    std_msgs::std_msgs__rosidl_typesupport_cpp
+    tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
+  target_compile_options(bridge_seed_probe PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+  add_executable(fuzz_bridge_converter fuzz/fuzz_bridge_converter.cpp)
+  target_link_libraries(fuzz_bridge_converter
+    r2s_bridge_component
+    sensor_msgs::sensor_msgs__rosidl_typesupport_cpp
+    std_msgs::std_msgs__rosidl_typesupport_cpp
+    tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
+  target_compile_options(fuzz_bridge_converter PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_link_options(fuzz_bridge_converter PRIVATE -fsanitize=fuzzer,address,undefined)
+endif()
+
 # The launch file and the example parameters install into the package share,
 # so the launch test and the e2e framework find them without the sources.
 install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
@@ -106,6 +144,10 @@ if(BUILD_TESTING)
   # findings and never fails this build, until the cleanup tickets land.
   option(R2S_AMENT_LINT "Run the ament linters (advisory, see #508)" OFF)
   if(R2S_AMENT_LINT)
+    # The bridge lints with the tree's uncrustify config, not the stock one,
+    # so both formatters enforce the same style (#720). The hook takes the
+    # file through its extra arguments, which it forwards to ament_uncrustify.
+    set(ament_cmake_uncrustify_ADDITIONAL_ARGS "CONFIG_FILE;${CMAKE_CURRENT_SOURCE_DIR}/ament_code_style.cfg")
     find_package(ament_lint_auto REQUIRED)
     ament_lint_auto_find_test_dependencies()
   endif()
@@ -114,7 +156,14 @@ if(BUILD_TESTING)
   find_package(class_loader REQUIRED)
   find_package(yaml-cpp REQUIRED)
 
-  set(R2S_CORE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../core)
+  # The conformance vectors live at the repository root; an isolated package
+  # build (bloom) has no checkout, so the vector-driven tests below build only
+  # where the vectors exist. CI always builds from a checkout and runs them.
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../spec/vectors/frames")
+    set(R2S_VECTORS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../spec/vectors")
+  else()
+    message(STATUS "r2s_bridge: no checkout vectors; skipping the vector-driven tests")
+  endif()
 
   # The fakes are shared by every bridge test, so they build once instead of
   # being copied into each test file.
@@ -134,6 +183,7 @@ if(BUILD_TESTING)
     R2S_BRIDGE_COMPONENT_LIBRARY="$<TARGET_FILE:r2s_bridge_component>")
   target_link_libraries(test_component_load
     class_loader::class_loader
+    diagnostic_msgs::diagnostic_msgs__rosidl_typesupport_cpp
     rclcpp_components::component
     rclcpp::rclcpp)
 
@@ -155,22 +205,24 @@ if(BUILD_TESTING)
   ament_add_gtest(test_session_without_executor test/test_session_without_executor.cpp)
   target_link_libraries(test_session_without_executor r2s_bridge_test_support)
 
-  # The frame vectors live at the repository root; the framing test feeds each
-  # one byte by byte through the linked core framer and compares the frame.
-  ament_add_gtest(test_framing test/test_framing.cpp)
-  target_include_directories(test_framing PRIVATE ${R2S_CORE_DIR}/include)
-  target_compile_definitions(test_framing PRIVATE
-    R2S_FRAMES_VECTOR_DIR="${R2S_CORE_DIR}/../spec/vectors/frames")
-  target_link_libraries(test_framing r2s_bridge_test_support yaml-cpp::yaml-cpp)
+  # The framing test feeds each frame vector byte by byte through the linked
+  # core framer and compares the frame.
+  if(DEFINED R2S_VECTORS_DIR)
+    ament_add_gtest(test_framing test/test_framing.cpp)
+    target_compile_definitions(test_framing PRIVATE
+      R2S_FRAMES_VECTOR_DIR="${R2S_VECTORS_DIR}/frames")
+    target_link_libraries(test_framing
+      r2s_bridge_test_support r2s_core::r2s_core_framing yaml-cpp::yaml-cpp)
 
-  # The session reads the transcript vectors and drives the fake link and
-  # the manual clock.
-  ament_add_gtest(test_session test/test_session.cpp)
-  target_include_directories(test_session PRIVATE ${R2S_CORE_DIR}/include)
-  target_compile_definitions(test_session PRIVATE
-    R2S_SESSION_VECTOR_DIR="${R2S_CORE_DIR}/../spec/vectors/session"
-    R2S_FRAMES_VECTOR_DIR="${R2S_CORE_DIR}/../spec/vectors/frames")
-  target_link_libraries(test_session r2s_bridge_test_support yaml-cpp::yaml-cpp)
+    # The session reads the transcript vectors and drives the fake link and
+    # the manual clock.
+    ament_add_gtest(test_session test/test_session.cpp)
+    target_compile_definitions(test_session PRIVATE
+      R2S_SESSION_VECTOR_DIR="${R2S_VECTORS_DIR}/session"
+      R2S_FRAMES_VECTOR_DIR="${R2S_VECTORS_DIR}/frames")
+    target_link_libraries(test_session
+      r2s_bridge_test_support r2s_core::r2s_core_framing yaml-cpp::yaml-cpp)
+  endif()
 
   # The type support test loads the installed message packages for real, so
   # it needs them at test time (std_msgs) as well as at build time.
@@ -186,17 +238,19 @@ if(BUILD_TESTING)
   find_package(std_msgs REQUIRED)
   find_package(std_srvs REQUIRED)
   find_package(tf2_msgs REQUIRED)
-  ament_add_gtest(test_converter test/test_converter.cpp)
-  target_compile_definitions(test_converter PRIVATE
-    R2S_MESSAGES_VECTOR_DIR="${R2S_CORE_DIR}/../spec/vectors/messages")
-  target_link_libraries(test_converter
-    r2s_bridge_component
-    yaml-cpp::yaml-cpp
-    geometry_msgs::geometry_msgs__rosidl_typesupport_cpp
-    rcl_interfaces::rcl_interfaces__rosidl_typesupport_cpp
-    sensor_msgs::sensor_msgs__rosidl_typesupport_cpp
-    std_msgs::std_msgs__rosidl_typesupport_cpp
-    tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
+  if(DEFINED R2S_VECTORS_DIR)
+    ament_add_gtest(test_converter test/test_converter.cpp)
+    target_compile_definitions(test_converter PRIVATE
+      R2S_MESSAGES_VECTOR_DIR="${R2S_VECTORS_DIR}/messages")
+    target_link_libraries(test_converter
+      r2s_bridge_component
+      yaml-cpp::yaml-cpp
+      geometry_msgs::geometry_msgs__rosidl_typesupport_cpp
+      rcl_interfaces::rcl_interfaces__rosidl_typesupport_cpp
+      sensor_msgs::sensor_msgs__rosidl_typesupport_cpp
+      std_msgs::std_msgs__rosidl_typesupport_cpp
+      tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
+  endif()
 
   # The service introspection test loads the service packages for real, so it
   # needs std_srvs (found above) at build and test time.
@@ -217,15 +271,30 @@ if(BUILD_TESTING)
   ament_add_gtest(test_termios_transport test/test_termios_transport.cpp)
   target_link_libraries(test_termios_transport r2s_bridge_component util)
 
+  # The waitable drives one wait set by hand against a pty, so a wakeup is
+  # what it asserts, not a poll loop's output; openpty comes from libutil.
+  ament_add_gtest(test_link_waitable test/test_link_waitable.cpp)
+  target_link_libraries(test_link_waitable r2s_bridge_component
+    std_msgs::std_msgs__rosidl_typesupport_cpp util)
+
+  # The server waker watches raw rcl servers by hand, so a wakeup is what
+  # it asserts, not a take a poll loop could have produced.
+  ament_add_gtest(test_server_waker test/test_server_waker.cpp)
+  target_link_libraries(test_server_waker
+    r2s_bridge_component
+    action_msgs::action_msgs__rosidl_typesupport_cpp
+    rclcpp_action::rclcpp_action
+    std_srvs::std_srvs__rosidl_typesupport_cpp
+    tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
+
   # The core port seam is header-private to the bridge sources, so its test
   # includes them directly. It attaches scripted transports, so it links the
   # test fakes and sees the same link count as the component.
   ament_add_gtest(test_core_port test/test_core_port.cpp)
   target_include_directories(test_core_port PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${R2S_CORE_DIR}/include)
-  target_compile_definitions(test_core_port PRIVATE R2S_MAX_LINKS=${R2S_HOST_MAX_LINKS})
-  target_link_libraries(test_core_port r2s_bridge_component r2s_bridge_test_support)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_link_libraries(test_core_port
+    r2s_bridge_component r2s_bridge_test_support r2s_core::r2s_core_framing)
 
   # The ROS clock is plain C++ over a callback, so its tests need no node.
   ament_add_gtest(test_ros_clock test/test_ros_clock.cpp)
@@ -235,10 +304,10 @@ if(BUILD_TESTING)
   # covering remapping, QoS and both traffic directions end to end.
   find_package(rclcpp_action REQUIRED)
   ament_add_gtest(test_router test/test_router.cpp)
-  target_include_directories(test_router PRIVATE ${R2S_CORE_DIR}/include)
   target_link_libraries(test_router
     r2s_bridge_component
     r2s_bridge_test_support
+    r2s_core::r2s_core_framing
     action_msgs::action_msgs__rosidl_typesupport_cpp
     geometry_msgs::geometry_msgs__rosidl_typesupport_cpp
     rclcpp_action::rclcpp_action
@@ -250,19 +319,19 @@ if(BUILD_TESTING)
   # A publish that fails on the ROS graph (a context shutting down under
   # the poll loop) is logged, counted and survived, never an abort.
   ament_add_gtest(test_router_publish_failure test/test_router_publish_failure.cpp)
-  target_include_directories(test_router_publish_failure PRIVATE ${R2S_CORE_DIR}/include)
   target_link_libraries(test_router_publish_failure
     r2s_bridge_component
     r2s_bridge_test_support
+    r2s_core::r2s_core_framing
     std_msgs::std_msgs__rosidl_typesupport_cpp)
 
   # The diagnostics snapshot reports the same scripted link through the
   # router's public interface, covering the H8 values after losses and errors.
   ament_add_gtest(test_diagnostics test/test_diagnostics.cpp)
-  target_include_directories(test_diagnostics PRIVATE ${R2S_CORE_DIR}/include)
   target_link_libraries(test_diagnostics
     r2s_bridge_component
     r2s_bridge_test_support
+    r2s_core::r2s_core_framing
     geometry_msgs::geometry_msgs__rosidl_typesupport_cpp
     std_msgs::std_msgs__rosidl_typesupport_cpp)
 
@@ -276,10 +345,10 @@ if(BUILD_TESTING)
   # pty instead of hardware.
   ament_add_gtest(test_bridge_diagnostics test/test_bridge_diagnostics.cpp)
   target_include_directories(test_bridge_diagnostics PRIVATE
-    ${R2S_CORE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
   target_link_libraries(test_bridge_diagnostics
     r2s_bridge_component
+    r2s_core::r2s_core_framing
     diagnostic_msgs::diagnostic_msgs__rosidl_typesupport_cpp)
 endif()
 

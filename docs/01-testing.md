@@ -343,7 +343,7 @@ The SCRIPTS scope runs in CI as one job per shard over the collected node ids, s
 | Mutation testing | Core, C++ layer, generator, bridge logic | Mull, mutmut (R13) | Nightly |
 | Zone check | Core free of function pointers, float operations and C++ includes | `tools/zone_check.py` on object files | Every PR |
 | Big-endian | Core unit tests on a big-endian target | qemu-user (for example s390x) | Nightly |
-| Fuzzing | rCOBS decoder, framer, codec with every descriptor, session input, bridge framer | libFuzzer; corpora in `core/fuzz/corpus/` | 60 s per target on PRs, 30 min nightly or on PRs labelled `fuzz-long` |
+| Fuzzing | rCOBS decoder, framer, codec with every descriptor, session input, bridge framer, bridge session, bridge converter | libFuzzer; corpora in `core/fuzz/corpus/` and `bridge/r2s_bridge/fuzz/corpus/` | 60 s per target on PRs, 30 min nightly or on PRs labelled `fuzz-long` |
 | Generator unit and golden | Config validation, [bounds](message-bounds.md), naming and collisions, error messages; generated files for example configs | pytest; `make regen` for intentional changes | Every PR |
 | Generator property and differential | Random message definitions and values: generate C, compile on host, round-trip, compare with the reference | hypothesis + host gcc | Every PR (bounded), more nightly |
 | Generator hashes | RIHS01 equals the installed type support's hash for bundled types, per distro | pytest in the ROS containers | Every PR |
@@ -413,6 +413,7 @@ In `tests/e2e/`, each a launch_testing test parameterized by MCU backend (posix,
 18. Custom interfaces through the runtime route on avr: the same interface package's message, service and action reach a firmware that registers them with `r2s::Publisher`, `r2s::Service` and `r2s::action::Server`, over a type library `r2s-gen types` emits. The four exchanges of scenario 17 run again, so both routes reach the bridge with the same custom interface, and the sketch hand-writes no action struct and no `r2s::action::traits`.
 19. Custom interfaces through the X-macro route on avr: the same package's message reaches a firmware that names it in an `R2S_TOPICS` row, with the library `r2s-gen types` emits from that package. The message arrives with its fields decoded and the counter in order, so the route announces and encodes it as the static route does.
 20. QoS override on posix: with `qos.overrides` naming `battery` reliable, a default reliable subscriber receives the best-effort MCU topic's flow in every posix leg, Zenoh included.
+21. Two links in one process on posix: two Bridge components share one container in separate namespaces, each framing only its own firmware's flow; each bridge reports its own firmware's node name and counts no cross-link CRC errors.
 
 These scenarios prove the system's user-visible goals. Edge cases of the parts they exercise are tested at the lower levels, not here.
 

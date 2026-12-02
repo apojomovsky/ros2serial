@@ -92,7 +92,7 @@ struct r2s_codec_count_probe
 
 static uint16_t count_offset(uint32_t elem_end, uint8_t wide)
 {
-    /* All sums run in 32 bits, so a large table cannot wrap them ([DSC-21]). */
+  /* All sums run in 32 bits, so a large table cannot wrap them ([DSC-21]). */
   struct r2s_codec_count_probe probe;
   uint32_t align = (uint32_t)(uintptr_t)&probe.second - (uint32_t)(uintptr_t)&probe.first;
 
@@ -120,8 +120,8 @@ static uint32_t narrow_f64(uint32_t hi, uint32_t lo)
     return (sign << 31u) | 0x7FC00000u;
   }
   if (exp == 0u) {
-        /* A binary64 denormal is far below half the smallest binary32
-         * subnormal, so it rounds to a zero of the same sign. */
+    /* A binary64 denormal is far below half the smallest binary32
+     * subnormal, so it rounds to a zero of the same sign. */
     return sign << 31u;
   }
   if (exp >= 0x47Fu) {
@@ -145,9 +145,9 @@ static uint32_t narrow_f64(uint32_t hi, uint32_t lo)
     return (sign << 31u) | (out_exp << 23u) | kept;
   }
   {
-        /* A result below the smallest normal: round the 53-bit significand,
-         * implicit 1 included, to a subnormal count. This block sees biased
-         * exponents 1 to 896 only, so shift runs 30 to 925 and never 0. */
+    /* A result below the smallest normal: round the 53-bit significand,
+     * implicit 1 included, to a subnormal count. This block sees biased
+     * exponents 1 to 896 only, so shift runs 30 to 925 and never 0. */
     uint32_t fhi = mhi | 0x100000u;
     uint32_t shift = 926u - exp;
     uint32_t count;
@@ -162,8 +162,8 @@ static uint32_t narrow_f64(uint32_t hi, uint32_t lo)
       guard = (lo >> (shift - 1u)) & 1u;
       sticky = lo & ((1u << (shift - 1u)) - 1u);
     } else if (shift == 32u) {
-            /* Shifting a 32-bit value by 32 is undefined, so this case
-             * drops the whole low half into the guard and sticky bits. */
+      /* Shifting a 32-bit value by 32 is undefined, so this case
+       * drops the whole low half into the guard and sticky bits. */
       count = fhi;
       guard = (lo >> 31u) & 1u;
       sticky = lo & 0x7FFFFFFFu;

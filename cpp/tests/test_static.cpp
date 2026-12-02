@@ -178,7 +178,7 @@ void test_static_table_announces_the_type_name_and_hash(void)
 void test_static_publish_before_the_handshake_reports_not_connected_once(void)
 {
   std_msgs::msg::Float32 battery = {1.5f};
-    /* code 5, battery, one occurrence, no field. */
+  /* code 5, battery, one occurrence, no field. */
   const uint8_t report[] = {0x05u, 16u, 0x01u, 0x00u, 0xFFu};
 
   begin("base_controller");

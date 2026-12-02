@@ -70,6 +70,40 @@ public:
    */
   virtual int open_port(const char *path, int flags) const noexcept;
 
+  /// Locks the port against a second opener.
+  /**
+   * flock() with LOCK_EX|LOCK_NB refuses a port another program already
+   * locked, while a plain open file descriptor never blocks it. Closing
+   * the descriptor releases the lock.
+   *
+   * \param[in] fd the open port.
+   * \return 0 on success, -1 on failure.
+   */
+  virtual int lock_exclusive(int fd) const noexcept;
+
+  /// Releases the lock lock_exclusive() took.
+  /**
+   * Only the descriptor that took the lock clears it, and only while it
+   * still holds it: release_port() runs this before clearing the flag,
+   * so a contender that never locked cannot drop a holder's guard.
+   *
+   * \param[in] fd the open port.
+   * \return 0 on success, -1 on failure.
+   */
+  virtual int unlock_exclusive(int fd) const noexcept;
+
+  /// Puts the port in or out of exclusive mode.
+  /**
+   * TIOCEXCL refuses any later open of the port until TIOCNXCL or the
+   * last close, for programs that never took the lock. Root bypasses
+   * it, which is why the flock lock above stays the real guard.
+   *
+   * \param[in] fd the open port.
+   * \param[in] exclusive true to refuse later opens, false to allow them.
+   * \return 0 on success, -1 on failure.
+   */
+  virtual int set_exclusive(int fd, bool exclusive) const noexcept;
+
   /// Reads the port's termios attributes.
   /**
    * \param[in] fd the open port.
@@ -122,8 +156,9 @@ public:
 /// Opens the port raw, non-blocking and eight-bit with no flow control.
 /**
  * The constructor throws std::invalid_argument when baud has no termios
- * constant, and std::runtime_error naming the port and the system error
- * when it cannot be opened or configured.
+ * constant, std::runtime_error naming the port and the system error when
+ * it cannot be opened or configured, and the busy message naming the
+ * port when another program already holds it.
  */
 class TermiosTransport final : public Transport
 {
@@ -133,7 +168,8 @@ public:
    * \param[in] options the device path, baud and flags.
    * \throws std::invalid_argument when baud has no termios constant.
    * \throws std::runtime_error naming the port and the system error when
-   * it cannot be opened or configured.
+   * it cannot be opened or configured, and the busy message naming the
+   * port when another program already holds it.
    */
   explicit TermiosTransport(const TermiosOptions & options);
 
@@ -145,7 +181,8 @@ public:
    * \param[in] syscalls the seam to run instead of the real syscalls.
    * \throws std::invalid_argument when baud has no termios constant.
    * \throws std::runtime_error naming the port and the system error when
-   * it cannot be opened or configured.
+   * it cannot be opened or configured, and the busy message naming the
+   * port when another program already holds it.
    */
   TermiosTransport(const TermiosOptions & options, const TermiosSyscalls & syscalls);
 
@@ -186,10 +223,27 @@ public:
    */
   void close() override;
 
+  /// The open port's descriptor, or -1 once it is closed.
+  /**
+   * The kernel turns it readable when a byte arrives or the peer hangs up,
+   * which is what the receive path waits on.
+   *
+   * \return The descriptor, or -1 when the port is not open.
+   */
+  int native_handle() const override;
+
 private:
+  // Releases what the constructor acquired, then the descriptor. The
+  // flags say which half went on: a failed contender must never clear a
+  // holder's lock or exclusive flag. Preserves errno for the caller that
+  // saved the failure first.
+  void release_port() noexcept;
+
   const TermiosSyscalls & syscalls_;
   int fd_ = -1;
   bool closed_ = false;
+  bool locked_ = false;
+  bool exclusive_ = false;
 };
 
 }  // namespace r2s_bridge

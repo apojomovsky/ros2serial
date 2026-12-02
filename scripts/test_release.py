@@ -85,9 +85,21 @@ def repo_with(tmp_path: Path, tag: str, subjects: list[str]) -> Path:
     git(repo, 'config', 'user.name', 't')
     version = tag.removeprefix('v')
     (repo / 'VERSION').write_text(version + '\n')
+    (repo / 'core').mkdir(parents=True)
+    (repo / 'cpp').mkdir(parents=True)
+    (repo / 'ports' / 'arduino').mkdir(parents=True)
     (repo / 'gen').mkdir(parents=True)
     (repo / 'bridge' / 'r2s_bridge').mkdir(parents=True)
     (repo / 'bridge' / 'r2s_bridge_tests').mkdir(parents=True)
+    for name, directory in (
+        ('r2s_core', repo / 'core'),
+        ('r2s_cpp', repo / 'cpp'),
+        ('r2s_arduino', repo / 'ports' / 'arduino'),
+    ):
+        (directory / 'package.xml').write_text(
+            f'<package format="3">\n  <name>{name}</name>\n  '
+            f'<version>{version}</version>\n</package>\n'
+        )
     (repo / 'gen' / 'package.xml').write_text(
         f'<package format="3">\n  <name>r2s_gen</name>\n  '
         f'<version>{version}</version>\n</package>\n'
@@ -280,6 +292,9 @@ def test_a_real_run_writes_the_version_into_the_generator_package(tmp_path):
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "__version__ = '0.4.0'" in (repo / 'gen' / 'r2s_gen' / 'version.py').read_text()
+    assert '<version>0.4.0</version>' in (repo / 'core' / 'package.xml').read_text()
+    assert '<version>0.4.0</version>' in (repo / 'cpp' / 'package.xml').read_text()
+    assert '<version>0.4.0</version>' in (repo / 'ports' / 'arduino' / 'package.xml').read_text()
     assert '<version>0.4.0</version>' in (repo / 'gen' / 'package.xml').read_text()
     assert (
         '<version>0.4.0</version>' in (repo / 'rosidl' / 'r2s_rosidl' / 'package.xml').read_text()
@@ -498,6 +513,9 @@ def test_a_simulated_cut_leaves_the_versioned_tests_green(tmp_path):
         'VERSION',
         'CHANGELOG.md',
         'gen/r2s_gen/version.py',
+        'core/package.xml',
+        'cpp/package.xml',
+        'ports/arduino/package.xml',
         'gen/package.xml',
         'rosidl/r2s_rosidl/package.xml',
         'bridge/r2s_bridge/package.xml',

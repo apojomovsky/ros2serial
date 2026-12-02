@@ -125,8 +125,8 @@ TEST_F(BridgeDiagnostics, PublishesBootWaitThenHandshaking)
     both();
     }
     ASSERT_FALSE(received.empty()) << "the bridge publishes /diagnostics on its poll timer";
-    // boot_wait_ms outlasts any loaded poll loop, so the first message still
-    // reports the wait even when polling slows down.
+  // boot_wait_ms outlasts any loaded poll loop, so the first message still
+  // reports the wait even when polling slows down.
     EXPECT_EQ(received.back().status[0].message, "boot_wait");
     EXPECT_EQ(values_of(received.back()).at("session token"), "0");
     EXPECT_NE(received.back().header.stamp, builtin_interfaces::msg::Time())
@@ -151,6 +151,54 @@ TEST_F(BridgeDiagnostics, PublishesBootWaitThenHandshaking)
     EXPECT_EQ(received.back().status[0].hardware_id, pty.path());
 }
 
+// The receive path is woken by the port, not by the timer: a HELLO written
+// to the pty must reach the session through the waitable alone, with no poll
+// pass of any kind, or every arrival waits for the period.
+TEST_F(BridgeDiagnostics, AReadablePortDrivesTheSessionWithNoPoll)
+{
+    Pty pty;
+    rclcpp::NodeOptions options;
+    options.parameter_overrides(
+    {rclcpp::Parameter("port", pty.path()), rclcpp::Parameter("boot_wait_ms", 60000)});
+    auto bridge = std::make_shared<r2s_bridge::Bridge>(options);
+    auto probe = std::make_shared<rclcpp::Node>("wake_probe");
+    std::vector<diagnostic_msgs::msg::DiagnosticArray> received;
+    auto sub = probe->create_subscription<diagnostic_msgs::msg::DiagnosticArray>(
+        "/diagnostics", 10,
+    [&received](diagnostic_msgs::msg::DiagnosticArray msg) {received.push_back(std::move(msg));});
+    const auto both = [&bridge, &probe]() {
+      rclcpp::spin_some(bridge);
+      rclcpp::spin_some(probe);
+    };
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (received.empty() && std::chrono::steady_clock::now() < deadline) {
+    both();
+    }
+    ASSERT_FALSE(received.empty());
+  // The node's waitable watches the descriptor the session opened, so the
+  // wakeup below travels the receive path and not the timer.
+    EXPECT_GE(bridge->link_waitable()->watched(), 0)
+        << "the bridge must wait on the port it opened";
+
+    std::vector<std::uint8_t> decoded{kHelperControl, 0u};
+    const std::vector<std::uint8_t> hello = helper_hello(9u, 1u);
+    decoded.insert(decoded.end(), hello.begin(), hello.end());
+    pty.write_all(helper_wire_of(helper_with_check(decoded)));
+
+  // The wait set holds the timer as well as the waitable, so this loop
+  // proves delivery through the wired node, not waitable-only delivery:
+  // the isolation lives in test_link_waitable.cpp, which drives the wait
+  // set by hand with no timer.
+    const auto shaking = [&received]() {
+      return !received.empty() && received.back().status[0].message == "handshaking";
+    };
+    const auto moved = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!shaking() && std::chrono::steady_clock::now() < moved) {
+    both();
+    }
+    EXPECT_TRUE(shaking()) << "a byte must reach the session through the waitable";
+}
+
 // A Bridge whose /diagnostics publish throws on demand, standing in for the
 // teardown race that takes the typed publish down on a later rclcpp.
 class ThrowingBridge : public r2s_bridge::Bridge
@@ -172,6 +220,44 @@ protected:
   }
 };
 
+// The one-shot timer never sleeps longer than its one-second ceiling, and
+// never before the earliest real deadline.
+TEST(OneShotTimer, ClampDelayRespectsDeadlineAndCeiling)
+{
+    const auto now = std::chrono::seconds(1000);
+    EXPECT_EQ(
+      Bridge::clamp_delay(now, now + std::chrono::milliseconds(250)),
+      std::chrono::milliseconds(250));
+    EXPECT_EQ(
+      Bridge::clamp_delay(now, now + std::chrono::seconds(10)), std::chrono::seconds(1))
+        << "the safety ceiling caps an idle link at one second";
+    EXPECT_EQ(Bridge::clamp_delay(now, now - std::chrono::seconds(1)), std::chrono::microseconds(1))
+        << "an overdue deadline fires at once, with a positive period";
+}
+
+TEST_F(BridgeDiagnostics, NextDeadlineIsTheEarliestWork)
+{
+    Pty pty;
+    rclcpp::NodeOptions options;
+    options.parameter_overrides(
+    {rclcpp::Parameter("port", pty.path()), rclcpp::Parameter("boot_wait_ms", 60000)});
+    auto bridge = std::make_shared<r2s_bridge::Bridge>(options);
+    // The router runs on the steady clock, so the test reads the same one.
+    const auto clock_now = []() {
+      return std::chrono::steady_clock::now().time_since_epoch();
+    };
+    const auto deadline = bridge->next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    // Diagnostics are due at once, the boot wait in a minute.
+    EXPECT_LE(*deadline, clock_now());
+    bridge->poll();
+    const auto rearmed = bridge->next_deadline();
+    ASSERT_TRUE(rearmed.has_value());
+    EXPECT_GT(*rearmed, clock_now()) << "the poll served the due diagnostics";
+    EXPECT_LE(*rearmed, clock_now() + std::chrono::seconds(1))
+        << "the next wakeup is the diagnostics period, not the boot wait";
+}
+
 TEST_F(BridgeDiagnostics, ThrowingDiagnosticsPublishIsSurvived)
 {
     Pty pty;
@@ -189,12 +275,12 @@ TEST_F(BridgeDiagnostics, ThrowingDiagnosticsPublishIsSurvived)
     rclcpp::spin_some(probe);
     }
     ASSERT_FALSE(received.empty()) << "the bridge publishes /diagnostics while healthy";
-    // The injected failure stands in for the teardown race: the poll entry
-    // must swallow it instead of aborting.
+  // The injected failure stands in for the teardown race: the poll entry
+  // must swallow it instead of aborting.
     bridge->fail_publish = true;
     std::this_thread::sleep_for(std::chrono::milliseconds(1100));
     EXPECT_NO_THROW(bridge->poll()) << "a failed /diagnostics publish never aborts the bridge";
-    // The bridge keeps polling: the next period publishes again.
+  // The bridge keeps polling: the next period publishes again.
     bridge->fail_publish = false;
     std::this_thread::sleep_for(std::chrono::milliseconds(1100));
     const std::size_t before = received.size();

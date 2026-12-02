@@ -46,6 +46,11 @@ def _style(path: str) -> str | None:
     if path.startswith('vendor/') or '/vendor/' in path:
         return None
     name = path.rsplit('/', 1)[-1]
+    # The ROS packages carry byte-identical copies of the vendored ament
+    # style, so the copies keep its style too (#720: a scripts test pins
+    # the bytes).
+    if name == 'ament_code_style.cfg':
+        return None
     if path.startswith('.githooks/') or name in HASH_NAMES or name.endswith(HASH_SUFFIXES):
         return 'hash'
     if name.endswith(C_SUFFIXES):

@@ -113,7 +113,7 @@ static int offline(void)
   CHECK(handshake(s_tap, loop, "r2s_slice", s_battery, s_offset) == 0);
   CHECK(r2s_connected() != 0u);
   {
-        /* The reconnect itself publishes nothing. */
+    /* The reconnect itself publishes nothing. */
     std::vector<TestFrame> frames;
     size_t scan = reconnect_offset;
 

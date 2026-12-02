@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>r2s_cpp</name>
+  <version>0.5.0</version>
+  <description>C++ runtime layer over the ros2serial core, staged into Arduino libraries by r2s-gen.</description>
+  <maintainer email="apojomovsky@gmail.com">Alexis Pojomovsky</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

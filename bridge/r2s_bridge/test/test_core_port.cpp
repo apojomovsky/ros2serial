@@ -6,8 +6,13 @@
 // attaching past the table throws instead of sharing a link.
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 #include "core_port.hpp"
@@ -57,7 +62,7 @@ TEST(CorePort, DetachFreesTheSlotForReuse)
 
     const std::uint8_t link = attach_core_port(transport, clock);
     detach_core_port(link);
-    // Attaching again after the detach must not throw: the slot is free.
+  // Attaching again after the detach must not throw: the slot is free.
     detach_core_port(attach_core_port(transport, clock));
 }
 
@@ -101,8 +106,8 @@ TEST(CorePort, AFaultMarksOnlyItsOwnSlot)
 
 TEST(CorePort, PlainSeamReachesTheDefaultLink)
 {
-    // The plain seam is the singleton's link. An empty table hands the first
-    // attach slot 0, so the plain functions below reach that slot's pair.
+  // The plain seam is the singleton's link. An empty table hands the first
+  // attach slot 0, so the plain functions below reach that slot's pair.
     FakeTransport transport;
     ManualClock clock(std::chrono::milliseconds(40));
     std::vector<std::uint8_t> links;
@@ -141,6 +146,74 @@ TEST(CorePort, EachSlotTicksItsOwnClock)
 
     detach_core_port(first);
     detach_core_port(second);
+}
+
+TEST(CorePort, ConcurrentAttachHandsOutDistinctSlots)
+{
+  // Eight threads storm the table the way two bridges open at once: a
+  // barrier lines every round up, so each round's claims overlap. The
+  // check counts live holders per slot: checking out before the detach
+  // keeps a handed-back slot from reading as double-held, while the table
+  // itself still shows the slot taken, so a real double grant always
+  // overlaps in the count.
+    constexpr int kThreads = 8;
+    constexpr int kRounds = 200;
+    std::atomic<int> arrived{0};
+    std::atomic<int> generation{0};
+    std::mutex record_mutex;
+    std::map<std::uint8_t, int> held;
+    ASSERT_LT(kThreads, R2S_MAX_LINKS) << "the herd must fit the table";
+    auto worker = [&]() {
+      FakeTransport transport;
+      ManualClock clock;
+      for (int round = 0; round < kRounds; ++round) {
+        const int gen = generation.load();
+        if (arrived.fetch_add(1) + 1 == kThreads) {
+          arrived.store(0);
+          generation.fetch_add(1);
+        } else {
+          while (generation.load() == gen) {
+            std::this_thread::yield();
+          }
+        }
+        try {
+          const std::uint8_t link = attach_core_port(transport, clock);
+          {
+            std::lock_guard<std::mutex> guard(record_mutex);
+            EXPECT_EQ(++held[link], 1) << "two threads hold one slot";
+          }
+          {
+            std::lock_guard<std::mutex> guard(record_mutex);
+            --held[link];
+          }
+          detach_core_port(link);
+        } catch (const std::logic_error &) {
+        }
+      }
+    };
+    std::vector<std::thread> threads;
+    for (int i = 0; i < kThreads; ++i) {
+      threads.emplace_back(worker);
+    }
+    for (auto & thread : threads) {
+      thread.join();
+    }
+    for (const auto & entry : held) {
+      EXPECT_EQ(entry.second, 0) << "slot " << static_cast<int>(entry.first) <<
+        " leaked a holder";
+    }
+  // A race that leaked a slot would leave the table short here.
+    std::vector<std::unique_ptr<FakeTransport>> transports;
+    std::vector<std::unique_ptr<ManualClock>> clocks;
+    std::vector<std::uint8_t> links;
+    for (std::uint8_t n = 0; n < R2S_MAX_LINKS; n++) {
+      transports.emplace_back(new FakeTransport);
+      clocks.emplace_back(new ManualClock);
+      links.push_back(attach_core_port(*transports.back(), *clocks.back()));
+    }
+    for (const std::uint8_t link : links) {
+      detach_core_port(link);
+    }
 }
 
 }  // namespace

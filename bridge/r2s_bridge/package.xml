@@ -16,6 +16,7 @@
   <depend>rcl_action</depend>
   <depend>diagnostic_msgs</depend>
   <depend>rmw</depend>
+  <depend>r2s_core</depend>
   <depend>rosidl_runtime_cpp</depend>
   <depend>rosidl_typesupport_introspection_cpp</depend>
   <exec_depend>launch_ros</exec_depend>

@@ -36,6 +36,12 @@ PAGES = (
         'Build and install in a ROS workspace.',
     ),
     Page(
+        'docs/esp32.md',
+        'esp32.html',
+        'ESP32 boards',
+        'Pick the board, the port and the FQBN for an ESP32.',
+    ),
+    Page(
         'docs/firmware.md',
         'firmware.html',
         'Firmware',
@@ -174,6 +180,18 @@ PAGES = (
         'install-cost.html',
         'Per-job install cost',
         'What each CI job installs, and what it costs.',
+    ),
+    Page(
+        'docs/benchmarks/bridge-idle-cpu.md',
+        'bridge-idle-cpu.html',
+        'Bridge idle CPU',
+        'What an idle link costs, before and after the readiness wakeup.',
+    ),
+    Page(
+        'docs/benchmarks/bridge-spike-719.md',
+        'bridge-spike-719.html',
+        'Bridge idle spike',
+        'Floor, profile, events executor and USB latency behind idle.',
     ),
     Page(
         'docs/research/R4-generic-service-and-client-apis.md',

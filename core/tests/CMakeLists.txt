@@ -5,6 +5,16 @@
 # which pass only by failing with the expected message) and vector tests (one
 # executable per vector kind and check). Runners come from tools/unity_runner.py.
 
+# An isolated package build (bloom) has no checkout siblings: without the
+# runner tool and the conformance vectors there is nothing to run, so the
+# tests stay out and the package still configures. CI always builds from a
+# checkout and runs them all.
+if(NOT EXISTS "${R2S_REPO_ROOT}/tools/unity_runner.py" OR
+   NOT EXISTS "${R2S_REPO_ROOT}/spec/vectors/frames")
+  message(STATUS "core: no checkout siblings; skipping the host tests")
+  return()
+endif()
+
 # Unity keeps its own style, so it builds without the core's warning flags.
 add_library(unity STATIC vendor/unity/unity.c)
 target_include_directories(unity SYSTEM PUBLIC vendor/unity)

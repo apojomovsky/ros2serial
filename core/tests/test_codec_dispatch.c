@@ -134,7 +134,7 @@ static void assert_tx(
 void test_codec_publish_while_announcing_reports_not_connected_once(void)
 {
   std_msgs__msg__Float32 battery = {1.5f};
-    /* code 5, battery, one occurrence, no field. */
+  /* code 5, battery, one occurrence, no field. */
   const uint8_t report[] = {0x05u, R2S_HANDWRITTEN_BATTERY_ID, 0x01u, 0x00u, 0xFFu};
   static uint8_t expected[WIRE_MAX];
   uint16_t expected_len = r2s_test_frame(expected, 5u, 0, report, sizeof report);
@@ -389,7 +389,7 @@ void test_codec_frame_on_unknown_or_publish_topic_is_refused(void)
 
   configure();
   handshake();
-    /* 19 is cmd_str since the fourth topic landed, so the probe uses 20. */
+  /* 19 is cmd_str since the fourth topic landed, so the probe uses 20. */
   feed_host(20, 0, payload, len);
   feed_host(R2S_HANDWRITTEN_BATTERY_ID, 0, payload, len);
   TEST_ASSERT_EQUAL_UINT8(0, got_calls);

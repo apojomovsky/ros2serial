@@ -36,12 +36,12 @@ void TimeSync::add_sample(
 {
   const std::int64_t rtt = recv_ns - send_ns;
   Sample sample;
-    // The poll dispatch delay sits in ros_recv and in rtt alike, so
-    // ros_recv - rtt cancels it and leaves the ROS time of the PING send.
-    // Halving the raw receive instead carried half that delay into every
-    // estimate, always in one direction, so a loaded runner read the MCU
-    // clock as milliseconds ahead. The half round trip returns below, from
-    // the window's fastest sample, which is the only part the delay skews.
+  // The poll dispatch delay sits in ros_recv and in rtt alike, so
+  // ros_recv - rtt cancels it and leaves the ROS time of the PING send.
+  // Halving the raw receive instead carried half that delay into every
+  // estimate, always in one direction, so a loaded runner read the MCU
+  // clock as milliseconds ahead. The half round trip returns below, from
+  // the window's fastest sample, which is the only part the delay skews.
   sample.ros_send_ns = ros_recv_ns - rtt;
   sample.rtt_ns = rtt;
   if (!has_base_) {
@@ -49,8 +49,8 @@ void TimeSync::add_sample(
     prev_raw_ = tick;
     has_base_ = true;
   } else {
-        // Unsigned wraparound counts forward through the 32-bit wrap, so a
-        // PONG pair straddling it stays one step apart.
+    // Unsigned wraparound counts forward through the 32-bit wrap, so a
+    // PONG pair straddling it stays one step apart.
     latest_tick_ += static_cast<std::uint32_t>(tick - prev_raw_);
     prev_raw_ = tick;
   }
@@ -75,17 +75,17 @@ TimeSync::Estimate TimeSync::estimate() const
   if (count_ == 0u) {
     return out;
   }
-    // Tick nanoseconds from the window base: small enough for int64, exact in
-    // a double, so the fit never sees the absolute tick origin. The fit runs
-    // on ROS time, which the correction stamps ([TIM-4]); the steady clock
-    // only measures the round trips the fit halves onto the arrivals.
+  // Tick nanoseconds from the window base: small enough for int64, exact in
+  // a double, so the fit never sees the absolute tick origin. The fit runs
+  // on ROS time, which the correction stamps ([TIM-4]); the steady clock
+  // only measures the round trips the fit halves onto the arrivals.
   double x[kWindow]{};
   double y[kWindow]{};
   double rtt[kWindow]{};
   const std::uint64_t base = samples_[head_].tick;
-    // The fastest trip the window saw carries the least poll delay, so its
-    // half is the delay-free distance from the PING send to the MCU's tick
-    // (TIM-1). The other trips only say how late their own arrival was.
+  // The fastest trip the window saw carries the least poll delay, so its
+  // half is the delay-free distance from the PING send to the MCU's tick
+  // (TIM-1). The other trips only say how late their own arrival was.
   std::int64_t fastest_rtt = samples_[head_].rtt_ns;
   for (std::size_t i = 0; i < count_; ++i) {
     const Sample & sample = samples_[(head_ + i) % kWindow];
@@ -118,13 +118,13 @@ TimeSync::Estimate TimeSync::estimate() const
     sxy += (x[i] - mean_x) * (y[i] - mean_y);
   }
   const double slope = sxx > 0.0 ? sxy / sxx : 0.0;
-    // The lowest round trip samples name the offset; a newer sample wins a
-    // tie, so a jumped clock reaches the quartile instead of waiting behind
-    // older samples with the same round trip.
+  // The lowest round trip samples name the offset; a newer sample wins a
+  // tie, so a jumped clock reaches the quartile instead of waiting behind
+  // older samples with the same round trip.
   bool take[kWindow]{};
   std::size_t taken = 0;
   const std::size_t want = count_ < kFitCount ? count_ : kFitCount;
-    // Newest-first pass: the first want entries with the lowest round trips.
+  // Newest-first pass: the first want entries with the lowest round trips.
   for (std::size_t pass = 0; pass < count_; ++pass) {
     const std::size_t i = count_ - 1u - pass;
     if (taken < want) {
@@ -143,8 +143,8 @@ TimeSync::Estimate TimeSync::estimate() const
       take[i] = true;
     }
   }
-    // The phase offset: the ROS time the drift line gives MCU tick zero,
-    // stable while the drift carries the anchor instead of growing with it.
+  // The phase offset: the ROS time the drift line gives MCU tick zero,
+  // stable while the drift carries the anchor instead of growing with it.
   double ros_base = 0.0;
   for (std::size_t i = 0; i < count_; ++i) {
     if (!take[i]) {
@@ -193,8 +193,8 @@ bool TimeSync::moved_since(const TimeCorrection & last) const
   if (!fit.valid) {
     return false;
   }
-    // Forward ticks from the last anchor; a correction older than half the
-    // counter range is ancient history the floor resends anyway.
+  // Forward ticks from the last anchor; a correction older than half the
+  // counter range is ancient history the floor resends anyway.
   const auto delta_ticks = static_cast<double>(
     static_cast<std::uint32_t>(static_cast<std::uint32_t>(latest_tick_ & 0xFFFFFFFFu) -
     last.tick0));
