@@ -9,8 +9,11 @@
 # released package's directory alone, plus its declared dependencies
 # installed from their own isolated builds, into a fresh workspace, builds
 # there, runs the package's tests and installed entry points, and fails on
-# any path outside the copy. CI runs it in a clean ROS base image on version
-# tags; locally the dev image also serves, since it is a superset.
+# any path outside the copy. Vector conformance stays a checkout-CI job:
+# the staged copy carries no spec/vectors, so the vector-driven tests skip
+# here by design and run where the checkout exists. CI runs it in a clean
+# ROS base image on version tags; locally the dev image also serves, since
+# it is a superset.
 # Usage: scripts/isolated-package-build.sh
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -19,6 +22,10 @@ command -v colcon >/dev/null 2>&1 || { echo "colcon not found: run it in a ROS c
 : "${ROS_DISTRO:?ROS_DISTRO is not set: run it in a ROS container}"
 [ "$#" -eq 0 ] || { echo "usage: scripts/isolated-package-build.sh"; exit 2; }
 workspace=${R2S_BUILD_DIR:-$HOME/.cache/ros2serial/build$(echo "$root" | tr / -)}/isolated
+# Downstream test tooling resolves its build dir from R2S_BUILD_DIR: export
+# the default, so an ad-hoc run without it still skips cleanly instead of
+# failing to locate a repository.
+export R2S_BUILD_DIR="$workspace"
 # One isolation slot per run: a leased DDS domain, so concurrent suites never
 # see each other's nodes. Held for the whole run, exactly like the farm
 # check, whose bridge job joins real nodes.

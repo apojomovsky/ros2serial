@@ -399,17 +399,36 @@ struct Session::Impl
     std::unique_ptr<Transport> opened;
     try {
       opened = open();
-    } catch (const std::exception &) {
-      opened = nullptr;
+    } catch (const std::exception & error) {
+      // A busy port is a steady state, not a new event: it warns once per
+      // distinct message after each successful open, then stays at debug
+      // while the reconnect period keeps retrying.
+      const bool first = open_failures_seen_.insert(error.what()).second;
+      log(first ? SessionLog::kWarning : SessionLog::kDebug, error.what());
+      return;
     }
     if (!opened) {
       return;
     }
+    std::unique_ptr<FrameReader> reader_opened;
+    try {
+      reader_opened = std::make_unique<FrameReader>(*opened, clock);
+    } catch (const std::exception & error) {  // GCOVR_EXCL_BR_LINE: no foreign throw escapes
+      // The reader claims its process slot while building, and a full
+      // table throws: the open fails here instead of up the timer. The
+      // first miss after an open logs at error, repeats at debug, and the
+      // reconnect period retries.
+      log(slot_full_logged_ ? SessionLog::kDebug : SessionLog::kError, error.what());
+      slot_full_logged_ = true;
+      return;
+    }
     transport = std::move(opened);
-    reader = std::make_unique<FrameReader>(*transport, clock);
+    reader = std::move(reader_opened);
     reader->clear_link_fault();
+    slot_full_logged_ = false;
     handshake_refused_.clear();
     hello_refusals_seen_.clear();
+    open_failures_seen_.clear();
     clear_queue();
     state = SessionState::kBootWait;
     boot_wait_deadline_ms = now_ms() + config.boot_wait_ms;
@@ -2368,6 +2387,12 @@ struct Session::Impl
   bool seen_hello = false;
   std::string handshake_refused_;
   std::set<std::string> hello_refusals_seen_;
+    // The open failure messages warned about since the last open: the
+    // first sighting warns, repeats stay at debug.
+  std::set<std::string> open_failures_seen_;
+    // Whether a full table already logged at error: repeats stay at debug
+    // until an open clears them.
+  bool slot_full_logged_ = false;
   bool awaiting_topic = false;
   std::uint8_t requested_index = 0;
   int retries = 0;

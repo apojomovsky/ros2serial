@@ -92,6 +92,10 @@ def test_each_build_runs_the_package_tests():
     assert 'colcon' in text and ' build' in text, 'the script builds each staged package'
     assert 'colcon' in text and ' test' in text, 'the script runs each package tests'
     assert 'test-result' in text, 'the script reports the test results'
+    assert 'spec/vectors' in text, (
+        'the script says vector conformance stays a checkout-CI job: the staged '
+        'copy carries no vectors, so those tests skip here by design'
+    )
 
 
 def test_each_build_installs_declared_dependencies_from_isolated_builds():
@@ -157,6 +161,10 @@ def test_the_script_leases_a_dedicated_domain_for_the_bridge_tests():
         'the bridge tests join real nodes, so the run leases a domain like the farm check'
     )
     assert 'ROS_DISTRO' in text, 'the script runs in a ROS container with the distro set'
+    assert 'export R2S_BUILD_DIR' in text, (
+        'downstream test tooling resolves its build dir from R2S_BUILD_DIR: an ad-hoc '
+        'run without it must still skip cleanly instead of failing to locate a repository'
+    )
 
 
 def test_the_workflow_runs_on_version_tags_only():
