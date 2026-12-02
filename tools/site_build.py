@@ -188,6 +188,12 @@ PAGES = (
         'What an idle link costs, before and after the readiness wakeup.',
     ),
     Page(
+        'docs/benchmarks/bridge-spike-719.md',
+        'bridge-spike-719.html',
+        'Bridge idle spike',
+        'Floor, profile, events executor and USB latency behind idle.',
+    ),
+    Page(
         'docs/research/R4-generic-service-and-client-apis.md',
         'research-r4.html',
         'Research: generic services',
