@@ -227,8 +227,26 @@ std::shared_ptr<void> LinkWaitable::take_data_by_entity_id(std::size_t id)
 
 void LinkWaitable::set_on_ready_callback(std::function<void(std::size_t, int)> callback)
 {
-  std::lock_guard<std::mutex> guard(on_ready_mutex_);
-  on_ready_callback_ = std::move(callback);
+  {
+    std::lock_guard<std::mutex> guard(on_ready_mutex_);
+    on_ready_callback_ = std::move(callback);
+  }
+  bool replay = false;
+  {
+    std::lock_guard<std::mutex> guard(mutex_);
+    replay = armed_ && pending_;
+  }
+  // The helper raises readiness on its own thread, so an edge can land
+  // before the executor registers: the port is already open with traffic
+  // by the time a spinning executor syncs its groups. A wait-set executor
+  // picks that edge up on its next wait, but an events executor only runs
+  // what the callback reports, and the callback was null for that edge.
+  // Without this replay pending_ stays latched and the helper parks
+  // forever, so the link falls back to the timer. A duplicate with an
+  // event already queued only reruns an idempotent receive or transmit.
+  if (replay) {
+    notify_ready();
+  }
 }
 
 void LinkWaitable::clear_on_ready_callback()
