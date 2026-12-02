@@ -159,9 +159,9 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   // leaves it inert and the timer as the only reader, as before.
   link_ = std::make_shared<LinkWaitable>(
     get_node_base_interface()->get_context(), [this]() {on_readable();});
-  // Its own mutually exclusive group, which a single-threaded executor
-  // serialises with everything else anyway: the group exists because the
-  // waitables interface requires one, not to run anything beside the timer.
+  // Its own mutually exclusive group, which one executor thread serialises
+  // with everything else anyway: the group exists because the waitables
+  // interface requires one, not to run anything beside the timer.
   link_group_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
   get_node_waitables_interface()->add_waitable(link_, link_group_);
   link_->watch(link_fd_);

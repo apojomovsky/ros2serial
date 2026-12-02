@@ -8,8 +8,8 @@ Question: does rclcpp's EventsCBGExecutor move the bridge's idle CPU, its
 10 Hz CPU or its host-to-MCU latency? The standalone executor_bridge binary
 loads the shipped r2s_bridge::Bridge component from the bridge build and
 spins it with the executor R2S_BENCH_EXECUTOR names: `single` is
-rclcpp::spin, the shipped behavior and the baseline, while `events` is
-EventsCBGExecutor with one thread. One thread keeps every callback
+rclcpp::spin, the pre-#765 baseline, while `events` is
+EventsCBGExecutor with one thread, the shipped behavior. One thread keeps every callback
 serialized, so the link table and the session poll stay on the
 single-threaded contract the bridge relies on after #726.
 
