@@ -11,6 +11,7 @@
 #include <rclcpp/version.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -20,7 +21,9 @@
 #include <stdexcept>
 #include <string>
 
+#include <rclcpp/executors/events_cbg_executor/events_cbg_executor.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <std_msgs/msg/empty.hpp>
 
 #include "r2s_bridge/link_waitable.hpp"
 #include "r2s_bridge/termios_transport.hpp"
@@ -259,6 +262,133 @@ TEST_F(LinkWaitableTest, AByteRunsTheCallbackOnTheExecutor)
   writer.join();
 
   EXPECT_EQ(ready, 1) << "the executor must run the receive path on the byte's wakeup";
+  node->get_node_waitables_interface()->remove_waitable(waitable, group);
+}
+
+// The transmit kick under the callback-group events executor: the bridge
+// fires it from a subscription callback, so this wires the same order under
+// the same one-thread executor. A kick the executor never runs leaves the
+// transmit to the heartbeat timer, which is the 500 ms stall behind #765.
+TEST_F(LinkWaitableTest, TriggerFromASubscriptionRunsTheCallbackUnderEventsCBG)
+{
+  auto node = std::make_shared<rclcpp::Node>("link_waitable_events_kick");
+  std::atomic<int> subscriptions{0};
+  std::atomic<int> ready{0};
+  auto waitable = std::make_shared<LinkWaitable>(
+    rclcpp::contexts::get_global_default_context(), [&ready]() {++ready;});
+  // The kick watches no descriptor, exactly as the bridge arms it.
+  waitable->watch(-1);
+  auto group = node->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+  node->get_node_waitables_interface()->add_waitable(waitable, group);
+  auto sub = node->create_subscription<std_msgs::msg::Empty>(
+    "link_waitable_events_kick/in", 10,
+    [&subscriptions, &waitable](std_msgs::msg::Empty::SharedPtr) {
+      ++subscriptions;
+      waitable->trigger();
+    });
+  rclcpp::executors::EventsCBGExecutor executor(rclcpp::ExecutorOptions(), 1u);
+  executor.add_node(node);
+  std::thread spinner([&executor]() {executor.spin();});
+  auto talker = std::make_shared<rclcpp::Node>("link_waitable_events_talker");
+  auto pub = talker->create_publisher<std_msgs::msg::Empty>("link_waitable_events_kick/in", 10);
+  // The subscription needs a moment to match before the publish, or the
+  // message is lost and the test waits out a match that never comes.
+  const auto match_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (pub->get_subscription_count() == 0u &&
+    std::chrono::steady_clock::now() < match_deadline)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  ASSERT_GT(pub->get_subscription_count(), 0u) << "the probe subscription must match";
+  pub->publish(std_msgs::msg::Empty());
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (ready.load() == 0 && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  executor.cancel();
+  spinner.join();
+
+  EXPECT_EQ(subscriptions.load(), 1) << "the subscription event must still run under the executor";
+  EXPECT_EQ(ready.load(), 1) << "the executor must run the transmit kick, not the next timer tick";
+  node->get_node_waitables_interface()->remove_waitable(waitable, group);
+}
+
+// The receive path under the same executor: a byte on the port must run the
+// callback with no timer and no other entity to produce the wakeup. Passing
+// here while the kick test fails points at the trigger path rather than at
+// waitables as a whole.
+TEST_F(LinkWaitableTest, AByteRunsTheCallbackUnderEventsCBG)
+{
+  Pty pty;
+  TermiosTransport transport(TermiosOptions{pty.name()});
+  std::atomic<int> ready{0};
+  auto waitable = std::make_shared<LinkWaitable>(
+    rclcpp::contexts::get_global_default_context(), [&ready]() {++ready;});
+  waitable->watch(transport.native_handle());
+  auto node = std::make_shared<rclcpp::Node>("link_waitable_events_byte");
+  auto group = node->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+  node->get_node_waitables_interface()->add_waitable(waitable, group);
+  rclcpp::executors::EventsCBGExecutor executor(rclcpp::ExecutorOptions(), 1u);
+  executor.add_node(node);
+  std::thread spinner([&executor]() {executor.spin();});
+  // The byte lands while the executor waits, which is the production order:
+  // a wakeup only exists for the wait it interrupts.
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  pty.write_byte();
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (ready.load() == 0 && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  executor.cancel();
+  spinner.join();
+
+  // The byte is never drained here, so the helper keeps re-firing while
+  // the executor spins: at least one run is what this pins, not exactly
+  // one. The single-threaded test above observes exactly one only
+  // because it stops spinning after the first.
+  EXPECT_GE(ready.load(), 1) << "the executor must run the receive path on the byte's wakeup";
+  node->get_node_waitables_interface()->remove_waitable(waitable, group);
+}
+
+// A byte that lands before the events executor syncs its groups must
+// still run the callback: the port is already open with traffic by the
+// time a spinning executor registers, and the edge the helper raised then
+// has no callback to report to. Without the replay in
+// set_on_ready_callback the pending latch parks the helper forever and
+// the link falls back to the timer, which is the #765 stall.
+TEST_F(LinkWaitableTest, AByteFromBeforeTheSyncStillRunsUnderEventsCBG)
+{
+  Pty pty;
+  TermiosTransport transport(TermiosOptions{pty.name()});
+  std::atomic<int> ready{0};
+  auto waitable = std::make_shared<LinkWaitable>(
+    rclcpp::contexts::get_global_default_context(), [&ready]() {++ready;});
+  waitable->watch(transport.native_handle());
+  pty.write_byte();
+  // The wait below proves the helper saw the byte before the sync: the
+  // guard it fired is what the wait returns on, so the edge is latched
+  // behind a callback the executor has not set yet.
+  rcl_wait_set_t wait_set = rcl_get_zero_initialized_wait_set();
+  ASSERT_EQ(
+    rcl_wait_set_init(&wait_set, 0, 1, 0, 0, 0, 0,
+    rclcpp::contexts::get_global_default_context()->get_rcl_context().get(),
+    rcl_get_default_allocator()), RCL_RET_OK);
+  ASSERT_EQ(wait_once(wait_set, *waitable, std::chrono::seconds(5)), RCL_RET_OK);
+  EXPECT_EQ(rcl_wait_set_fini(&wait_set), RCL_RET_OK);
+  auto node = std::make_shared<rclcpp::Node>("link_waitable_events_presync");
+  auto group = node->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+  node->get_node_waitables_interface()->add_waitable(waitable, group);
+  rclcpp::executors::EventsCBGExecutor executor(rclcpp::ExecutorOptions(), 1u);
+  executor.add_node(node);
+  std::thread spinner([&executor]() {executor.spin();});
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (ready.load() == 0 && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  executor.cancel();
+  spinner.join();
+
+  EXPECT_GE(ready.load(), 1) << "the pre-sync edge must not stay latched behind pending_";
   node->get_node_waitables_interface()->remove_waitable(waitable, group);
 }
 
