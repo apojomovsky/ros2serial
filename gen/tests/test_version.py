@@ -36,10 +36,12 @@ def test_the_generator_version_is_the_repository_version():
 def test_every_ros_manifest_carries_the_repository_version():
     # Installed copies are build outputs, not sources: the walkthrough builds
     # in-tree, so its install tree carries manifests with older versions.
+    # The benchmark package is scaffolding for a spike: it builds in its own
+    # workspace and is never installed or released, so the cut never stamps it.
     manifests = sorted(
         path
         for path in ROOT.rglob('package.xml')
-        if path.relative_to(ROOT).parts[0] not in ('build', 'install', 'log')
+        if path.relative_to(ROOT).parts[0] not in ('build', 'install', 'log', 'benchmark')
     )
     assert len(manifests) >= 3, manifests
     for manifest in manifests:
