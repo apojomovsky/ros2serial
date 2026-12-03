@@ -13,6 +13,9 @@
 #include <utility>
 #include <vector>
 
+#include <rcl/error_handling.h>
+#include <rcl/timer.h>
+
 #include <rclcpp_components/register_node_macro.hpp>
 
 #include "r2s_bridge/diagnostics.hpp"
@@ -191,23 +194,42 @@ void Bridge::on_ros_work()
 
 void Bridge::arm_timer()
 {
-    // Every arm replaces the timer: the node holds timers weakly, so the
-    // replaced one is released here. All arms run on the executor's thread,
-    // where the executor itself keeps the firing timer alive.
+    // One timer for the bridge's life, re-armed for the next deadline:
+    // every replaced timer kept its middleware state alive behind the
+    // executor, so re-arming on a live link grew without bound.
   if (!router_) {
         // The session opens the port while the router is still being built,
         // so this runs before the member holds it: the arm at the end of
         // construction covers that open.
     return;  // GCOVR_EXCL_LINE: no test observes the router mid-construction.
   }
+  if (!get_node_base_interface()->get_context()->is_valid()) {
+        // The executor runs one last callback past shutdown, and arming
+        // then throws out of rcl instead of going quiet.
+    return;
+  }
   const auto next = next_deadline();
   const std::chrono::nanoseconds now = clock_.now();
   const std::chrono::nanoseconds delay =
     clamp_delay(now, next.value_or(now + kTimerCeiling));
-  if (timer_) {
-    timer_->cancel();
+  if (!timer_) {
+    timer_ = create_wall_timer(delay, [this]() {poll();});
+    return;
   }
-  timer_ = create_wall_timer(delay, [this]() {poll();});
+  // The rcl period moves while the C++ object stays put: exchanging and
+  // resetting re-arms the same timer instead of replacing it. The C++
+  // layer offers no period setter on this distro, so the exchange goes
+  // through the handle the timer still owns.
+  rcl_timer_t * handle =
+    const_cast<rcl_timer_t *>(timer_->get_timer_handle().get());
+  int64_t old_period = 0;
+  if (rcl_timer_exchange_period(
+      handle, static_cast<int64_t>(delay.count()), &old_period) != RCL_RET_OK)
+  {
+    rcl_reset_error();
+    throw std::runtime_error("r2s_bridge::Bridge: cannot re-arm its timer");
+  }
+  timer_->reset();
 }
 
 std::optional<std::chrono::nanoseconds> Bridge::next_deadline() const
