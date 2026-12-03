@@ -206,7 +206,7 @@ void Bridge::arm_timer()
   if (!get_node_base_interface()->get_context()->is_valid()) {
         // The executor runs one last callback past shutdown, and arming
         // then throws out of rcl instead of going quiet.
-    return;
+    return;  // GCOVR_EXCL_LINE: arming past shutdown needs a dead context.
   }
   const auto next = next_deadline();
   const std::chrono::nanoseconds now = clock_.now();
@@ -223,12 +223,16 @@ void Bridge::arm_timer()
   rcl_timer_t * handle =
     const_cast<rcl_timer_t *>(timer_->get_timer_handle().get());
   int64_t old_period = 0;
+  // GCOVR_EXCL_START: the exchange fails only on a dead timer or a zero
+  // period, while the guard above keeps a dead context out and the clamp
+  // floor keeps the delay positive, which no test stages past.
   if (rcl_timer_exchange_period(
       handle, static_cast<int64_t>(delay.count()), &old_period) != RCL_RET_OK)
   {
     rcl_reset_error();
     throw std::runtime_error("r2s_bridge::Bridge: cannot re-arm its timer");
   }
+  // GCOVR_EXCL_STOP
   timer_->reset();
 }
 
