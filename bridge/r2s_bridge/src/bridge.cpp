@@ -6,15 +6,15 @@
 // and timed on a one-shot timer for everything else.
 #include "r2s_bridge/bridge.hpp"
 
+#include <rcl/error_handling.h>
+#include <rcl/timer.h>
+
 #include <algorithm>
 #include <chrono>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
-
-#include <rcl/error_handling.h>
-#include <rcl/timer.h>
 
 #include <rclcpp_components/register_node_macro.hpp>
 
