@@ -64,12 +64,17 @@ def test_every_bundle_bounds_entry_appears_with_the_storage_it_produced():
 
     assert {key: printed[key] for key in bundle.BUNDLE_BOUNDS} == {
         'geometry_msgs/msg/TransformStamped.child_frame_id': ('string', '16'),
+        'sensor_msgs/msg/BatteryState.cell_voltage': ('sequence', '4'),
+        'sensor_msgs/msg/BatteryState.cell_temperature': ('sequence', '4'),
+        'sensor_msgs/msg/BatteryState.location': ('string', '16'),
+        'sensor_msgs/msg/BatteryState.serial_number': ('string', '16'),
         'sensor_msgs/msg/JointState.name': ('string array', '6 x 16'),
         'sensor_msgs/msg/JointState.position': ('sequence', '6'),
         'sensor_msgs/msg/JointState.velocity': ('sequence', '6'),
         'sensor_msgs/msg/JointState.effort': ('sequence', '6'),
         'std_msgs/msg/Header.frame_id': ('string', '16'),
         'std_msgs/msg/String.data': ('string', '16'),
+        'std_srvs/srv/SetBool_Response.message': ('string', '16'),
         'std_srvs/srv/Trigger_Response.message': ('string', '16'),
         'tf2_msgs/action/LookupTransform_Goal.fixed_frame': ('string', '16'),
         'tf2_msgs/action/LookupTransform_Goal.source_frame': ('string', '16'),

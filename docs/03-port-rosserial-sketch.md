@@ -26,17 +26,35 @@ instead.
 | --- | --- | --- |
 | `#include <ros2serial/ros.h>` | `#include <ros2serial.h>` | The bundle header was already required; it now carries the runtime API alone. |
 | `ros2serial/std_msgs/Float32.h` | `<std_msgs/msg/float32.hpp>` | |
+| `ros2serial/std_msgs/Float64.h` | `<std_msgs/msg/float64.hpp>` | |
+| `ros2serial/std_msgs/Int8.h` | `<std_msgs/msg/int8.hpp>` | |
+| `ros2serial/std_msgs/Int16.h` | `<std_msgs/msg/int16.hpp>` | |
+| `ros2serial/std_msgs/Int32.h` | `<std_msgs/msg/int32.hpp>` | |
+| `ros2serial/std_msgs/Int64.h` | `<std_msgs/msg/int64.hpp>` | |
+| `ros2serial/std_msgs/UInt8.h` | `<std_msgs/msg/u_int8.hpp>` | |
+| `ros2serial/std_msgs/UInt16.h` | `<std_msgs/msg/u_int16.hpp>` | |
+| `ros2serial/std_msgs/UInt32.h` | `<std_msgs/msg/u_int32.hpp>` | |
+| `ros2serial/std_msgs/UInt64.h` | `<std_msgs/msg/u_int64.hpp>` | |
+| `ros2serial/std_msgs/Empty.h` | `<std_msgs/msg/empty.hpp>` | |
+| `ros2serial/std_msgs/ColorRGBA.h` | `<std_msgs/msg/color_rgba.hpp>` | |
 | `ros2serial/std_msgs/String.h` | `<std_msgs/msg/string.hpp>` | |
 | `ros2serial/std_msgs/Header.h` | `<std_msgs/msg/header.hpp>` | |
 | `ros2serial/builtin_interfaces/Time.h` | `<builtin_interfaces/msg/time.hpp>` | |
 | `ros2serial/geometry_msgs/Twist.h` | `<geometry_msgs/msg/twist.hpp>` | |
 | `ros2serial/geometry_msgs/Vector3.h` | `<geometry_msgs/msg/vector3.hpp>` | |
+| `ros2serial/geometry_msgs/Point.h` | `<geometry_msgs/msg/point.hpp>` | |
+| `ros2serial/geometry_msgs/Pose.h` | `<geometry_msgs/msg/pose.hpp>` | |
+| `ros2serial/geometry_msgs/PoseStamped.h` | `<geometry_msgs/msg/pose_stamped.hpp>` | |
 | `ros2serial/geometry_msgs/Quaternion.h` | `<geometry_msgs/msg/quaternion.hpp>` | |
 | `ros2serial/geometry_msgs/Transform.h` | `<geometry_msgs/msg/transform.hpp>` | |
 | `ros2serial/geometry_msgs/TransformStamped.h` | `<geometry_msgs/msg/transform_stamped.hpp>` | |
 | `ros2serial/sensor_msgs/Imu.h` | `<sensor_msgs/msg/imu.hpp>` | |
 | `ros2serial/sensor_msgs/JointState.h` | `<sensor_msgs/msg/joint_state.hpp>` | |
+| `ros2serial/sensor_msgs/Temperature.h` | `<sensor_msgs/msg/temperature.hpp>` | |
+| `ros2serial/sensor_msgs/BatteryState.h` | `<sensor_msgs/msg/battery_state.hpp>` | |
 | `ros2serial/std_srvs/Trigger.h` | `<std_srvs/srv/trigger.hpp>` | The service type, with its nested `Request` and `Response`. |
+| `ros2serial/std_srvs/SetBool.h` | `<std_srvs/srv/set_bool.hpp>` | The service type, with its nested `Request` and `Response`. |
+| `ros2serial/std_srvs/Empty.h` | `<std_srvs/srv/empty.hpp>` | The service type, with its nested `Request` and `Response`. |
 | `ros2serial/tf/tfMessage.h` | `<tf2_msgs/msg/tf_message.hpp>` | |
 | `ros2serial/tf/transform_broadcaster.h` | no header | The broadcaster is an ordinary publisher; see [tf](#tf-broadcasting). |
 

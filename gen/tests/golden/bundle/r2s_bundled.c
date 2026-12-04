@@ -27,18 +27,38 @@
 
 R2S_SIZE_CHECK(builtin_interfaces__msg__Duration);
 R2S_SIZE_CHECK(builtin_interfaces__msg__Time);
+R2S_SIZE_CHECK(geometry_msgs__msg__Point);
+R2S_SIZE_CHECK(geometry_msgs__msg__Pose);
+R2S_SIZE_CHECK(geometry_msgs__msg__PoseStamped);
 R2S_SIZE_CHECK(geometry_msgs__msg__Quaternion);
 R2S_SIZE_CHECK(geometry_msgs__msg__Transform);
 R2S_SIZE_CHECK(geometry_msgs__msg__TransformStamped);
 R2S_SIZE_CHECK(geometry_msgs__msg__Twist);
 R2S_SIZE_CHECK(geometry_msgs__msg__Vector3);
+R2S_SIZE_CHECK(sensor_msgs__msg__BatteryState);
 R2S_SIZE_CHECK(sensor_msgs__msg__Imu);
 R2S_SIZE_CHECK(sensor_msgs__msg__JointState);
 R2S_SIZE_CHECK(sensor_msgs__msg__Range);
+R2S_SIZE_CHECK(sensor_msgs__msg__Temperature);
 R2S_SIZE_CHECK(std_msgs__msg__Bool);
+R2S_SIZE_CHECK(std_msgs__msg__ColorRGBA);
+R2S_SIZE_CHECK(std_msgs__msg__Empty);
 R2S_SIZE_CHECK(std_msgs__msg__Float32);
+R2S_SIZE_CHECK(std_msgs__msg__Float64);
 R2S_SIZE_CHECK(std_msgs__msg__Header);
+R2S_SIZE_CHECK(std_msgs__msg__Int16);
+R2S_SIZE_CHECK(std_msgs__msg__Int32);
+R2S_SIZE_CHECK(std_msgs__msg__Int64);
+R2S_SIZE_CHECK(std_msgs__msg__Int8);
 R2S_SIZE_CHECK(std_msgs__msg__String);
+R2S_SIZE_CHECK(std_msgs__msg__UInt16);
+R2S_SIZE_CHECK(std_msgs__msg__UInt32);
+R2S_SIZE_CHECK(std_msgs__msg__UInt64);
+R2S_SIZE_CHECK(std_msgs__msg__UInt8);
+R2S_SIZE_CHECK(std_srvs__srv__Empty_Request);
+R2S_SIZE_CHECK(std_srvs__srv__Empty_Response);
+R2S_SIZE_CHECK(std_srvs__srv__SetBool_Request);
+R2S_SIZE_CHECK(std_srvs__srv__SetBool_Response);
 R2S_SIZE_CHECK(std_srvs__srv__Trigger_Request);
 R2S_SIZE_CHECK(std_srvs__srv__Trigger_Response);
 R2S_SIZE_CHECK(tf2_msgs__action__LookupTransform_Feedback);
@@ -79,6 +99,311 @@ const r2s_codec_table_t r2s_bundled_table_builtin_interfaces_Time = {
   1u,
   r2s_bundled_entries_builtin_interfaces_Time,
   2u,
+};
+
+const uint8_t R2S_FLASH r2s_bundled_records_geometry_msgs_Point[] = {
+  R2S_U16_LO(sizeof(geometry_msgs__msg__Point)),
+  R2S_U16_HI(sizeof(geometry_msgs__msg__Point)),
+  0x00,
+  0x00,
+  0x03, /* geometry_msgs/msg/Point */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_geometry_msgs_Point[] = {
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Point, x)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Point, x)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Point.x */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Point, y)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Point, y)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Point.y */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Point, z)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Point, z)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Point.z */
+};
+
+const r2s_codec_table_t r2s_bundled_table_geometry_msgs_Point = {
+  r2s_bundled_records_geometry_msgs_Point,
+  1u,
+  r2s_bundled_entries_geometry_msgs_Point,
+  3u,
+};
+
+const uint8_t R2S_FLASH r2s_bundled_records_geometry_msgs_Pose[] = {
+  R2S_U16_LO(sizeof(geometry_msgs__msg__Point)),
+  R2S_U16_HI(sizeof(geometry_msgs__msg__Point)),
+  0x00,
+  0x00,
+  0x03, /* geometry_msgs/msg/Point */
+  R2S_U16_LO(sizeof(geometry_msgs__msg__Quaternion)),
+  R2S_U16_HI(sizeof(geometry_msgs__msg__Quaternion)),
+  0x03,
+  0x00,
+  0x04, /* geometry_msgs/msg/Quaternion */
+  R2S_U16_LO(sizeof(geometry_msgs__msg__Pose)),
+  R2S_U16_HI(sizeof(geometry_msgs__msg__Pose)),
+  0x07,
+  0x00,
+  0x02, /* geometry_msgs/msg/Pose */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_geometry_msgs_Pose[] = {
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Point, x)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Point, x)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Point.x */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Point, y)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Point, y)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Point.y */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Point, z)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Point, z)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Point.z */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Quaternion, x)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Quaternion, x)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Quaternion.x */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Quaternion, y)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Quaternion, y)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Quaternion.y */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Quaternion, z)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Quaternion, z)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Quaternion.z */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Quaternion, w)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Quaternion, w)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Quaternion.w */
+  0x0c,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Pose, position)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Pose, position)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Pose.position */
+  0x0c,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Pose, orientation)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Pose, orientation)),
+  0x00,
+  0x00,
+  0x01,
+  0x00, /* geometry_msgs/msg/Pose.orientation */
+};
+
+const r2s_codec_table_t r2s_bundled_table_geometry_msgs_Pose = {
+  r2s_bundled_records_geometry_msgs_Pose,
+  3u,
+  r2s_bundled_entries_geometry_msgs_Pose,
+  9u,
+};
+
+const uint8_t R2S_FLASH r2s_bundled_records_geometry_msgs_PoseStamped[] = {
+  R2S_U16_LO(sizeof(builtin_interfaces__msg__Time)),
+  R2S_U16_HI(sizeof(builtin_interfaces__msg__Time)),
+  0x00,
+  0x00,
+  0x02, /* builtin_interfaces/msg/Time */
+  R2S_U16_LO(sizeof(std_msgs__msg__Header)),
+  R2S_U16_HI(sizeof(std_msgs__msg__Header)),
+  0x02,
+  0x00,
+  0x02, /* std_msgs/msg/Header */
+  R2S_U16_LO(sizeof(geometry_msgs__msg__Point)),
+  R2S_U16_HI(sizeof(geometry_msgs__msg__Point)),
+  0x04,
+  0x00,
+  0x03, /* geometry_msgs/msg/Point */
+  R2S_U16_LO(sizeof(geometry_msgs__msg__Quaternion)),
+  R2S_U16_HI(sizeof(geometry_msgs__msg__Quaternion)),
+  0x07,
+  0x00,
+  0x04, /* geometry_msgs/msg/Quaternion */
+  R2S_U16_LO(sizeof(geometry_msgs__msg__Pose)),
+  R2S_U16_HI(sizeof(geometry_msgs__msg__Pose)),
+  0x0b,
+  0x00,
+  0x02, /* geometry_msgs/msg/Pose */
+  R2S_U16_LO(sizeof(geometry_msgs__msg__PoseStamped)),
+  R2S_U16_HI(sizeof(geometry_msgs__msg__PoseStamped)),
+  0x0d,
+  0x00,
+  0x02, /* geometry_msgs/msg/PoseStamped */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_geometry_msgs_PoseStamped[] = {
+  0x06,
+  0x00,
+  R2S_U16_LO(offsetof(builtin_interfaces__msg__Time, sec)),
+  R2S_U16_HI(offsetof(builtin_interfaces__msg__Time, sec)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* builtin_interfaces/msg/Time.sec */
+  0x05,
+  0x00,
+  R2S_U16_LO(offsetof(builtin_interfaces__msg__Time, nanosec)),
+  R2S_U16_HI(offsetof(builtin_interfaces__msg__Time, nanosec)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* builtin_interfaces/msg/Time.nanosec */
+  0x0c,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__Header, stamp)),
+  R2S_U16_HI(offsetof(std_msgs__msg__Header, stamp)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/Header.stamp */
+  0x0b,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__Header, frame_id)),
+  R2S_U16_HI(offsetof(std_msgs__msg__Header, frame_id)),
+  0x00,
+  0x00,
+  0x10,
+  0x00, /* std_msgs/msg/Header.frame_id */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Point, x)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Point, x)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Point.x */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Point, y)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Point, y)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Point.y */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Point, z)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Point, z)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Point.z */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Quaternion, x)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Quaternion, x)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Quaternion.x */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Quaternion, y)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Quaternion, y)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Quaternion.y */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Quaternion, z)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Quaternion, z)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Quaternion.z */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Quaternion, w)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Quaternion, w)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* geometry_msgs/msg/Quaternion.w */
+  0x0c,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Pose, position)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Pose, position)),
+  0x00,
+  0x00,
+  0x02,
+  0x00, /* geometry_msgs/msg/Pose.position */
+  0x0c,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__Pose, orientation)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__Pose, orientation)),
+  0x00,
+  0x00,
+  0x03,
+  0x00, /* geometry_msgs/msg/Pose.orientation */
+  0x0c,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__PoseStamped, header)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__PoseStamped, header)),
+  0x00,
+  0x00,
+  0x01,
+  0x00, /* geometry_msgs/msg/PoseStamped.header */
+  0x0c,
+  0x00,
+  R2S_U16_LO(offsetof(geometry_msgs__msg__PoseStamped, pose)),
+  R2S_U16_HI(offsetof(geometry_msgs__msg__PoseStamped, pose)),
+  0x00,
+  0x00,
+  0x04,
+  0x00, /* geometry_msgs/msg/PoseStamped.pose */
+};
+
+const r2s_codec_table_t r2s_bundled_table_geometry_msgs_PoseStamped = {
+  r2s_bundled_records_geometry_msgs_PoseStamped,
+  6u,
+  r2s_bundled_entries_geometry_msgs_PoseStamped,
+  15u,
 };
 
 const uint8_t R2S_FLASH r2s_bundled_records_geometry_msgs_Quaternion[] = {
@@ -507,6 +832,194 @@ const r2s_codec_table_t r2s_bundled_table_geometry_msgs_Vector3 = {
   3u,
 };
 
+const uint8_t R2S_FLASH r2s_bundled_records_sensor_msgs_BatteryState[] = {
+  R2S_U16_LO(sizeof(builtin_interfaces__msg__Time)),
+  R2S_U16_HI(sizeof(builtin_interfaces__msg__Time)),
+  0x00,
+  0x00,
+  0x02, /* builtin_interfaces/msg/Time */
+  R2S_U16_LO(sizeof(std_msgs__msg__Header)),
+  R2S_U16_HI(sizeof(std_msgs__msg__Header)),
+  0x02,
+  0x00,
+  0x02, /* std_msgs/msg/Header */
+  R2S_U16_LO(sizeof(sensor_msgs__msg__BatteryState)),
+  R2S_U16_HI(sizeof(sensor_msgs__msg__BatteryState)),
+  0x04,
+  0x00,
+  0x10, /* sensor_msgs/msg/BatteryState */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_sensor_msgs_BatteryState[] = {
+  0x06,
+  0x00,
+  R2S_U16_LO(offsetof(builtin_interfaces__msg__Time, sec)),
+  R2S_U16_HI(offsetof(builtin_interfaces__msg__Time, sec)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* builtin_interfaces/msg/Time.sec */
+  0x05,
+  0x00,
+  R2S_U16_LO(offsetof(builtin_interfaces__msg__Time, nanosec)),
+  R2S_U16_HI(offsetof(builtin_interfaces__msg__Time, nanosec)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* builtin_interfaces/msg/Time.nanosec */
+  0x0c,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__Header, stamp)),
+  R2S_U16_HI(offsetof(std_msgs__msg__Header, stamp)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/Header.stamp */
+  0x0b,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__Header, frame_id)),
+  R2S_U16_HI(offsetof(std_msgs__msg__Header, frame_id)),
+  0x00,
+  0x00,
+  0x10,
+  0x00, /* std_msgs/msg/Header.frame_id */
+  0x0c,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__BatteryState, header)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__BatteryState, header)),
+  0x00,
+  0x00,
+  0x01,
+  0x00, /* sensor_msgs/msg/BatteryState.header */
+  0x09,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__BatteryState, voltage)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__BatteryState, voltage)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* sensor_msgs/msg/BatteryState.voltage */
+  0x09,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__BatteryState, temperature)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__BatteryState, temperature)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* sensor_msgs/msg/BatteryState.temperature */
+  0x09,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__BatteryState, current)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__BatteryState, current)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* sensor_msgs/msg/BatteryState.current */
+  0x09,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__BatteryState, charge)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__BatteryState, charge)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* sensor_msgs/msg/BatteryState.charge */
+  0x09,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__BatteryState, capacity)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__BatteryState, capacity)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* sensor_msgs/msg/BatteryState.capacity */
+  0x09,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__BatteryState, design_capacity)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__BatteryState, design_capacity)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* sensor_msgs/msg/BatteryState.design_capacity */
+  0x09,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__BatteryState, percentage)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__BatteryState, percentage)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* sensor_msgs/msg/BatteryState.percentage */
+  0x01,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__BatteryState, power_supply_status)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__BatteryState, power_supply_status)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* sensor_msgs/msg/BatteryState.power_supply_status */
+  0x01,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__BatteryState, power_supply_health)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__BatteryState, power_supply_health)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* sensor_msgs/msg/BatteryState.power_supply_health */
+  0x01,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__BatteryState, power_supply_technology)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__BatteryState, power_supply_technology)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* sensor_msgs/msg/BatteryState.power_supply_technology */
+  0x00,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__BatteryState, present)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__BatteryState, present)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* sensor_msgs/msg/BatteryState.present */
+  0x09,
+  0x02,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__BatteryState, cell_voltage.data)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__BatteryState, cell_voltage.data)),
+  0x04,
+  0x00,
+  0x00,
+  0x00, /* sensor_msgs/msg/BatteryState.cell_voltage */
+  0x09,
+  0x02,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__BatteryState, cell_temperature.data)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__BatteryState, cell_temperature.data)),
+  0x04,
+  0x00,
+  0x00,
+  0x00, /* sensor_msgs/msg/BatteryState.cell_temperature */
+  0x0b,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__BatteryState, location)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__BatteryState, location)),
+  0x00,
+  0x00,
+  0x10,
+  0x00, /* sensor_msgs/msg/BatteryState.location */
+  0x0b,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__BatteryState, serial_number)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__BatteryState, serial_number)),
+  0x00,
+  0x00,
+  0x10,
+  0x00, /* sensor_msgs/msg/BatteryState.serial_number */
+};
+
+const r2s_codec_table_t r2s_bundled_table_sensor_msgs_BatteryState = {
+  r2s_bundled_records_sensor_msgs_BatteryState,
+  3u,
+  r2s_bundled_entries_sensor_msgs_BatteryState,
+  20u,
+};
+
 const uint8_t R2S_FLASH r2s_bundled_records_sensor_msgs_Imu[] = {
   R2S_U16_LO(sizeof(builtin_interfaces__msg__Time)),
   R2S_U16_HI(sizeof(builtin_interfaces__msg__Time)),
@@ -905,6 +1418,90 @@ const r2s_codec_table_t r2s_bundled_table_sensor_msgs_Range = {
   11u,
 };
 
+const uint8_t R2S_FLASH r2s_bundled_records_sensor_msgs_Temperature[] = {
+  R2S_U16_LO(sizeof(builtin_interfaces__msg__Time)),
+  R2S_U16_HI(sizeof(builtin_interfaces__msg__Time)),
+  0x00,
+  0x00,
+  0x02, /* builtin_interfaces/msg/Time */
+  R2S_U16_LO(sizeof(std_msgs__msg__Header)),
+  R2S_U16_HI(sizeof(std_msgs__msg__Header)),
+  0x02,
+  0x00,
+  0x02, /* std_msgs/msg/Header */
+  R2S_U16_LO(sizeof(sensor_msgs__msg__Temperature)),
+  R2S_U16_HI(sizeof(sensor_msgs__msg__Temperature)),
+  0x04,
+  0x00,
+  0x03, /* sensor_msgs/msg/Temperature */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_sensor_msgs_Temperature[] = {
+  0x06,
+  0x00,
+  R2S_U16_LO(offsetof(builtin_interfaces__msg__Time, sec)),
+  R2S_U16_HI(offsetof(builtin_interfaces__msg__Time, sec)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* builtin_interfaces/msg/Time.sec */
+  0x05,
+  0x00,
+  R2S_U16_LO(offsetof(builtin_interfaces__msg__Time, nanosec)),
+  R2S_U16_HI(offsetof(builtin_interfaces__msg__Time, nanosec)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* builtin_interfaces/msg/Time.nanosec */
+  0x0c,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__Header, stamp)),
+  R2S_U16_HI(offsetof(std_msgs__msg__Header, stamp)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/Header.stamp */
+  0x0b,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__Header, frame_id)),
+  R2S_U16_HI(offsetof(std_msgs__msg__Header, frame_id)),
+  0x00,
+  0x00,
+  0x10,
+  0x00, /* std_msgs/msg/Header.frame_id */
+  0x0c,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__Temperature, header)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__Temperature, header)),
+  0x00,
+  0x00,
+  0x01,
+  0x00, /* sensor_msgs/msg/Temperature.header */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__Temperature, temperature)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__Temperature, temperature)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* sensor_msgs/msg/Temperature.temperature */
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(sensor_msgs__msg__Temperature, variance)),
+  R2S_U16_HI(offsetof(sensor_msgs__msg__Temperature, variance)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* sensor_msgs/msg/Temperature.variance */
+};
+
+const r2s_codec_table_t r2s_bundled_table_sensor_msgs_Temperature = {
+  r2s_bundled_records_sensor_msgs_Temperature,
+  3u,
+  r2s_bundled_entries_sensor_msgs_Temperature,
+  7u,
+};
+
 const uint8_t R2S_FLASH r2s_bundled_records_std_msgs_Bool[] = {
   R2S_U16_LO(sizeof(std_msgs__msg__Bool)),
   R2S_U16_HI(sizeof(std_msgs__msg__Bool)),
@@ -931,6 +1528,74 @@ const r2s_codec_table_t r2s_bundled_table_std_msgs_Bool = {
   1u,
 };
 
+const uint8_t R2S_FLASH r2s_bundled_records_std_msgs_ColorRGBA[] = {
+  R2S_U16_LO(sizeof(std_msgs__msg__ColorRGBA)),
+  R2S_U16_HI(sizeof(std_msgs__msg__ColorRGBA)),
+  0x00,
+  0x00,
+  0x04, /* std_msgs/msg/ColorRGBA */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_std_msgs_ColorRGBA[] = {
+  0x09,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__ColorRGBA, r)),
+  R2S_U16_HI(offsetof(std_msgs__msg__ColorRGBA, r)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/ColorRGBA.r */
+  0x09,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__ColorRGBA, g)),
+  R2S_U16_HI(offsetof(std_msgs__msg__ColorRGBA, g)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/ColorRGBA.g */
+  0x09,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__ColorRGBA, b)),
+  R2S_U16_HI(offsetof(std_msgs__msg__ColorRGBA, b)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/ColorRGBA.b */
+  0x09,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__ColorRGBA, a)),
+  R2S_U16_HI(offsetof(std_msgs__msg__ColorRGBA, a)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/ColorRGBA.a */
+};
+
+const r2s_codec_table_t r2s_bundled_table_std_msgs_ColorRGBA = {
+  r2s_bundled_records_std_msgs_ColorRGBA,
+  1u,
+  r2s_bundled_entries_std_msgs_ColorRGBA,
+  4u,
+};
+
+const uint8_t R2S_FLASH r2s_bundled_records_std_msgs_Empty[] = {
+  R2S_U16_LO(sizeof(std_msgs__msg__Empty)),
+  R2S_U16_HI(sizeof(std_msgs__msg__Empty)),
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/Empty */
+};
+
+/* No entries: one unread byte keeps the table symbol defined. */
+const uint8_t R2S_FLASH r2s_bundled_entries_std_msgs_Empty[1] = {0x00};
+
+const r2s_codec_table_t r2s_bundled_table_std_msgs_Empty = {
+  r2s_bundled_records_std_msgs_Empty,
+  1u,
+  r2s_bundled_entries_std_msgs_Empty,
+  0u,
+};
+
 const uint8_t R2S_FLASH r2s_bundled_records_std_msgs_Float32[] = {
   R2S_U16_LO(sizeof(std_msgs__msg__Float32)),
   R2S_U16_HI(sizeof(std_msgs__msg__Float32)),
@@ -954,6 +1619,32 @@ const r2s_codec_table_t r2s_bundled_table_std_msgs_Float32 = {
   r2s_bundled_records_std_msgs_Float32,
   1u,
   r2s_bundled_entries_std_msgs_Float32,
+  1u,
+};
+
+const uint8_t R2S_FLASH r2s_bundled_records_std_msgs_Float64[] = {
+  R2S_U16_LO(sizeof(std_msgs__msg__Float64)),
+  R2S_U16_HI(sizeof(std_msgs__msg__Float64)),
+  0x00,
+  0x00,
+  0x01, /* std_msgs/msg/Float64 */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_std_msgs_Float64[] = {
+  0x0a,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__Float64, data)),
+  R2S_U16_HI(offsetof(std_msgs__msg__Float64, data)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/Float64.data */
+};
+
+const r2s_codec_table_t r2s_bundled_table_std_msgs_Float64 = {
+  r2s_bundled_records_std_msgs_Float64,
+  1u,
+  r2s_bundled_entries_std_msgs_Float64,
   1u,
 };
 
@@ -1012,6 +1703,110 @@ const r2s_codec_table_t r2s_bundled_table_std_msgs_Header = {
   4u,
 };
 
+const uint8_t R2S_FLASH r2s_bundled_records_std_msgs_Int16[] = {
+  R2S_U16_LO(sizeof(std_msgs__msg__Int16)),
+  R2S_U16_HI(sizeof(std_msgs__msg__Int16)),
+  0x00,
+  0x00,
+  0x01, /* std_msgs/msg/Int16 */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_std_msgs_Int16[] = {
+  0x04,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__Int16, data)),
+  R2S_U16_HI(offsetof(std_msgs__msg__Int16, data)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/Int16.data */
+};
+
+const r2s_codec_table_t r2s_bundled_table_std_msgs_Int16 = {
+  r2s_bundled_records_std_msgs_Int16,
+  1u,
+  r2s_bundled_entries_std_msgs_Int16,
+  1u,
+};
+
+const uint8_t R2S_FLASH r2s_bundled_records_std_msgs_Int32[] = {
+  R2S_U16_LO(sizeof(std_msgs__msg__Int32)),
+  R2S_U16_HI(sizeof(std_msgs__msg__Int32)),
+  0x00,
+  0x00,
+  0x01, /* std_msgs/msg/Int32 */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_std_msgs_Int32[] = {
+  0x06,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__Int32, data)),
+  R2S_U16_HI(offsetof(std_msgs__msg__Int32, data)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/Int32.data */
+};
+
+const r2s_codec_table_t r2s_bundled_table_std_msgs_Int32 = {
+  r2s_bundled_records_std_msgs_Int32,
+  1u,
+  r2s_bundled_entries_std_msgs_Int32,
+  1u,
+};
+
+const uint8_t R2S_FLASH r2s_bundled_records_std_msgs_Int64[] = {
+  R2S_U16_LO(sizeof(std_msgs__msg__Int64)),
+  R2S_U16_HI(sizeof(std_msgs__msg__Int64)),
+  0x00,
+  0x00,
+  0x01, /* std_msgs/msg/Int64 */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_std_msgs_Int64[] = {
+  0x08,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__Int64, data)),
+  R2S_U16_HI(offsetof(std_msgs__msg__Int64, data)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/Int64.data */
+};
+
+const r2s_codec_table_t r2s_bundled_table_std_msgs_Int64 = {
+  r2s_bundled_records_std_msgs_Int64,
+  1u,
+  r2s_bundled_entries_std_msgs_Int64,
+  1u,
+};
+
+const uint8_t R2S_FLASH r2s_bundled_records_std_msgs_Int8[] = {
+  R2S_U16_LO(sizeof(std_msgs__msg__Int8)),
+  R2S_U16_HI(sizeof(std_msgs__msg__Int8)),
+  0x00,
+  0x00,
+  0x01, /* std_msgs/msg/Int8 */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_std_msgs_Int8[] = {
+  0x02,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__Int8, data)),
+  R2S_U16_HI(offsetof(std_msgs__msg__Int8, data)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/Int8.data */
+};
+
+const r2s_codec_table_t r2s_bundled_table_std_msgs_Int8 = {
+  r2s_bundled_records_std_msgs_Int8,
+  1u,
+  r2s_bundled_entries_std_msgs_Int8,
+  1u,
+};
+
 const uint8_t R2S_FLASH r2s_bundled_records_std_msgs_String[] = {
   R2S_U16_LO(sizeof(std_msgs__msg__String)),
   R2S_U16_HI(sizeof(std_msgs__msg__String)),
@@ -1036,6 +1831,206 @@ const r2s_codec_table_t r2s_bundled_table_std_msgs_String = {
   1u,
   r2s_bundled_entries_std_msgs_String,
   1u,
+};
+
+const uint8_t R2S_FLASH r2s_bundled_records_std_msgs_UInt16[] = {
+  R2S_U16_LO(sizeof(std_msgs__msg__UInt16)),
+  R2S_U16_HI(sizeof(std_msgs__msg__UInt16)),
+  0x00,
+  0x00,
+  0x01, /* std_msgs/msg/UInt16 */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_std_msgs_UInt16[] = {
+  0x03,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__UInt16, data)),
+  R2S_U16_HI(offsetof(std_msgs__msg__UInt16, data)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/UInt16.data */
+};
+
+const r2s_codec_table_t r2s_bundled_table_std_msgs_UInt16 = {
+  r2s_bundled_records_std_msgs_UInt16,
+  1u,
+  r2s_bundled_entries_std_msgs_UInt16,
+  1u,
+};
+
+const uint8_t R2S_FLASH r2s_bundled_records_std_msgs_UInt32[] = {
+  R2S_U16_LO(sizeof(std_msgs__msg__UInt32)),
+  R2S_U16_HI(sizeof(std_msgs__msg__UInt32)),
+  0x00,
+  0x00,
+  0x01, /* std_msgs/msg/UInt32 */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_std_msgs_UInt32[] = {
+  0x05,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__UInt32, data)),
+  R2S_U16_HI(offsetof(std_msgs__msg__UInt32, data)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/UInt32.data */
+};
+
+const r2s_codec_table_t r2s_bundled_table_std_msgs_UInt32 = {
+  r2s_bundled_records_std_msgs_UInt32,
+  1u,
+  r2s_bundled_entries_std_msgs_UInt32,
+  1u,
+};
+
+const uint8_t R2S_FLASH r2s_bundled_records_std_msgs_UInt64[] = {
+  R2S_U16_LO(sizeof(std_msgs__msg__UInt64)),
+  R2S_U16_HI(sizeof(std_msgs__msg__UInt64)),
+  0x00,
+  0x00,
+  0x01, /* std_msgs/msg/UInt64 */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_std_msgs_UInt64[] = {
+  0x07,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__UInt64, data)),
+  R2S_U16_HI(offsetof(std_msgs__msg__UInt64, data)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/UInt64.data */
+};
+
+const r2s_codec_table_t r2s_bundled_table_std_msgs_UInt64 = {
+  r2s_bundled_records_std_msgs_UInt64,
+  1u,
+  r2s_bundled_entries_std_msgs_UInt64,
+  1u,
+};
+
+const uint8_t R2S_FLASH r2s_bundled_records_std_msgs_UInt8[] = {
+  R2S_U16_LO(sizeof(std_msgs__msg__UInt8)),
+  R2S_U16_HI(sizeof(std_msgs__msg__UInt8)),
+  0x00,
+  0x00,
+  0x01, /* std_msgs/msg/UInt8 */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_std_msgs_UInt8[] = {
+  0x01,
+  0x00,
+  R2S_U16_LO(offsetof(std_msgs__msg__UInt8, data)),
+  R2S_U16_HI(offsetof(std_msgs__msg__UInt8, data)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_msgs/msg/UInt8.data */
+};
+
+const r2s_codec_table_t r2s_bundled_table_std_msgs_UInt8 = {
+  r2s_bundled_records_std_msgs_UInt8,
+  1u,
+  r2s_bundled_entries_std_msgs_UInt8,
+  1u,
+};
+
+const uint8_t R2S_FLASH r2s_bundled_records_std_srvs_Empty_Request[] = {
+  R2S_U16_LO(sizeof(std_srvs__srv__Empty_Request)),
+  R2S_U16_HI(sizeof(std_srvs__srv__Empty_Request)),
+  0x00,
+  0x00,
+  0x00, /* std_srvs/srv/Empty_Request */
+};
+
+/* No entries: one unread byte keeps the table symbol defined. */
+const uint8_t R2S_FLASH r2s_bundled_entries_std_srvs_Empty_Request[1] = {0x00};
+
+const r2s_codec_table_t r2s_bundled_table_std_srvs_Empty_Request = {
+  r2s_bundled_records_std_srvs_Empty_Request,
+  1u,
+  r2s_bundled_entries_std_srvs_Empty_Request,
+  0u,
+};
+
+const uint8_t R2S_FLASH r2s_bundled_records_std_srvs_Empty_Response[] = {
+  R2S_U16_LO(sizeof(std_srvs__srv__Empty_Response)),
+  R2S_U16_HI(sizeof(std_srvs__srv__Empty_Response)),
+  0x00,
+  0x00,
+  0x00, /* std_srvs/srv/Empty_Response */
+};
+
+/* No entries: one unread byte keeps the table symbol defined. */
+const uint8_t R2S_FLASH r2s_bundled_entries_std_srvs_Empty_Response[1] = {0x00};
+
+const r2s_codec_table_t r2s_bundled_table_std_srvs_Empty_Response = {
+  r2s_bundled_records_std_srvs_Empty_Response,
+  1u,
+  r2s_bundled_entries_std_srvs_Empty_Response,
+  0u,
+};
+
+const uint8_t R2S_FLASH r2s_bundled_records_std_srvs_SetBool_Request[] = {
+  R2S_U16_LO(sizeof(std_srvs__srv__SetBool_Request)),
+  R2S_U16_HI(sizeof(std_srvs__srv__SetBool_Request)),
+  0x00,
+  0x00,
+  0x01, /* std_srvs/srv/SetBool_Request */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_std_srvs_SetBool_Request[] = {
+  0x00,
+  0x00,
+  R2S_U16_LO(offsetof(std_srvs__srv__SetBool_Request, data)),
+  R2S_U16_HI(offsetof(std_srvs__srv__SetBool_Request, data)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_srvs/srv/SetBool_Request.data */
+};
+
+const r2s_codec_table_t r2s_bundled_table_std_srvs_SetBool_Request = {
+  r2s_bundled_records_std_srvs_SetBool_Request,
+  1u,
+  r2s_bundled_entries_std_srvs_SetBool_Request,
+  1u,
+};
+
+const uint8_t R2S_FLASH r2s_bundled_records_std_srvs_SetBool_Response[] = {
+  R2S_U16_LO(sizeof(std_srvs__srv__SetBool_Response)),
+  R2S_U16_HI(sizeof(std_srvs__srv__SetBool_Response)),
+  0x00,
+  0x00,
+  0x02, /* std_srvs/srv/SetBool_Response */
+};
+
+const uint8_t R2S_FLASH r2s_bundled_entries_std_srvs_SetBool_Response[] = {
+  0x00,
+  0x00,
+  R2S_U16_LO(offsetof(std_srvs__srv__SetBool_Response, success)),
+  R2S_U16_HI(offsetof(std_srvs__srv__SetBool_Response, success)),
+  0x00,
+  0x00,
+  0x00,
+  0x00, /* std_srvs/srv/SetBool_Response.success */
+  0x0b,
+  0x00,
+  R2S_U16_LO(offsetof(std_srvs__srv__SetBool_Response, message)),
+  R2S_U16_HI(offsetof(std_srvs__srv__SetBool_Response, message)),
+  0x00,
+  0x00,
+  0x10,
+  0x00, /* std_srvs/srv/SetBool_Response.message */
+};
+
+const r2s_codec_table_t r2s_bundled_table_std_srvs_SetBool_Response = {
+  r2s_bundled_records_std_srvs_SetBool_Response,
+  1u,
+  r2s_bundled_entries_std_srvs_SetBool_Response,
+  2u,
 };
 
 const uint8_t R2S_FLASH r2s_bundled_records_std_srvs_Trigger_Request[] = {
@@ -2176,22 +3171,45 @@ const r2s_codec_table_t r2s_bundled_table_tf2_msgs_TFMessage = {
 
 R2S_FIELD_CHECK(builtin_interfaces__msg__Time, sec, sec);
 R2S_FIELD_CHECK(builtin_interfaces__msg__Time, nanosec, nanosec);
+R2S_FIELD_CHECK(geometry_msgs__msg__Point, x, x);
+R2S_FIELD_CHECK(geometry_msgs__msg__Point, y, y);
+R2S_FIELD_CHECK(geometry_msgs__msg__Point, z, z);
 R2S_FIELD_CHECK(geometry_msgs__msg__Quaternion, x, x);
 R2S_FIELD_CHECK(geometry_msgs__msg__Quaternion, y, y);
 R2S_FIELD_CHECK(geometry_msgs__msg__Quaternion, z, z);
 R2S_FIELD_CHECK(geometry_msgs__msg__Quaternion, w, w);
+R2S_FIELD_CHECK(geometry_msgs__msg__Pose, position, position);
+R2S_FIELD_CHECK(geometry_msgs__msg__Pose, orientation, orientation);
+R2S_FIELD_CHECK(std_msgs__msg__Header, stamp, stamp);
+R2S_FIELD_CHECK(std_msgs__msg__Header, frame_id, frame_id);
+R2S_FIELD_CHECK(geometry_msgs__msg__PoseStamped, header, header);
+R2S_FIELD_CHECK(geometry_msgs__msg__PoseStamped, pose, pose);
 R2S_FIELD_CHECK(geometry_msgs__msg__Vector3, x, x);
 R2S_FIELD_CHECK(geometry_msgs__msg__Vector3, y, y);
 R2S_FIELD_CHECK(geometry_msgs__msg__Vector3, z, z);
 R2S_FIELD_CHECK(geometry_msgs__msg__Transform, translation, translation);
 R2S_FIELD_CHECK(geometry_msgs__msg__Transform, rotation, rotation);
-R2S_FIELD_CHECK(std_msgs__msg__Header, stamp, stamp);
-R2S_FIELD_CHECK(std_msgs__msg__Header, frame_id, frame_id);
 R2S_FIELD_CHECK(geometry_msgs__msg__TransformStamped, header, header);
 R2S_FIELD_CHECK(geometry_msgs__msg__TransformStamped, child_frame_id, child_frame_id);
 R2S_FIELD_CHECK(geometry_msgs__msg__TransformStamped, transform, transform);
 R2S_FIELD_CHECK(geometry_msgs__msg__Twist, linear, linear);
 R2S_FIELD_CHECK(geometry_msgs__msg__Twist, angular, angular);
+R2S_FIELD_CHECK(sensor_msgs__msg__BatteryState, header, header);
+R2S_FIELD_CHECK(sensor_msgs__msg__BatteryState, voltage, voltage);
+R2S_FIELD_CHECK(sensor_msgs__msg__BatteryState, temperature, temperature);
+R2S_FIELD_CHECK(sensor_msgs__msg__BatteryState, current, current);
+R2S_FIELD_CHECK(sensor_msgs__msg__BatteryState, charge, charge);
+R2S_FIELD_CHECK(sensor_msgs__msg__BatteryState, capacity, capacity);
+R2S_FIELD_CHECK(sensor_msgs__msg__BatteryState, design_capacity, design_capacity);
+R2S_FIELD_CHECK(sensor_msgs__msg__BatteryState, percentage, percentage);
+R2S_FIELD_CHECK(sensor_msgs__msg__BatteryState, power_supply_status, power_supply_status);
+R2S_FIELD_CHECK(sensor_msgs__msg__BatteryState, power_supply_health, power_supply_health);
+R2S_FIELD_CHECK(sensor_msgs__msg__BatteryState, power_supply_technology, power_supply_technology);
+R2S_FIELD_CHECK(sensor_msgs__msg__BatteryState, present, present);
+R2S_FIELD_CHECK(sensor_msgs__msg__BatteryState, cell_voltage, cell_voltage.size);
+R2S_FIELD_CHECK(sensor_msgs__msg__BatteryState, cell_temperature, cell_temperature.size);
+R2S_FIELD_CHECK(sensor_msgs__msg__BatteryState, location, location);
+R2S_FIELD_CHECK(sensor_msgs__msg__BatteryState, serial_number, serial_number);
 R2S_FIELD_CHECK(sensor_msgs__msg__Imu, header, header);
 R2S_FIELD_CHECK(sensor_msgs__msg__Imu, orientation, orientation);
 R2S_FIELD_CHECK(sensor_msgs__msg__Imu, orientation_covariance, orientation_covariance);
@@ -2212,9 +3230,28 @@ R2S_FIELD_CHECK(sensor_msgs__msg__Range, min_range, min_range);
 R2S_FIELD_CHECK(sensor_msgs__msg__Range, max_range, max_range);
 R2S_FIELD_CHECK(sensor_msgs__msg__Range, range, range);
 R2S_FIELD_CHECK(sensor_msgs__msg__Range, variance, variance);
+R2S_FIELD_CHECK(sensor_msgs__msg__Temperature, header, header);
+R2S_FIELD_CHECK(sensor_msgs__msg__Temperature, temperature, temperature);
+R2S_FIELD_CHECK(sensor_msgs__msg__Temperature, variance, variance);
 R2S_FIELD_CHECK(std_msgs__msg__Bool, data, data);
+R2S_FIELD_CHECK(std_msgs__msg__ColorRGBA, r, r);
+R2S_FIELD_CHECK(std_msgs__msg__ColorRGBA, g, g);
+R2S_FIELD_CHECK(std_msgs__msg__ColorRGBA, b, b);
+R2S_FIELD_CHECK(std_msgs__msg__ColorRGBA, a, a);
 R2S_FIELD_CHECK(std_msgs__msg__Float32, data, data);
+R2S_FIELD_CHECK(std_msgs__msg__Float64, data, data);
+R2S_FIELD_CHECK(std_msgs__msg__Int16, data, data);
+R2S_FIELD_CHECK(std_msgs__msg__Int32, data, data);
+R2S_FIELD_CHECK(std_msgs__msg__Int64, data, data);
+R2S_FIELD_CHECK(std_msgs__msg__Int8, data, data);
 R2S_FIELD_CHECK(std_msgs__msg__String, data, data);
+R2S_FIELD_CHECK(std_msgs__msg__UInt16, data, data);
+R2S_FIELD_CHECK(std_msgs__msg__UInt32, data, data);
+R2S_FIELD_CHECK(std_msgs__msg__UInt64, data, data);
+R2S_FIELD_CHECK(std_msgs__msg__UInt8, data, data);
+R2S_FIELD_CHECK(std_srvs__srv__SetBool_Request, data, data);
+R2S_FIELD_CHECK(std_srvs__srv__SetBool_Response, success, success);
+R2S_FIELD_CHECK(std_srvs__srv__SetBool_Response, message, message);
 R2S_FIELD_CHECK(std_srvs__srv__Trigger_Response, success, success);
 R2S_FIELD_CHECK(std_srvs__srv__Trigger_Response, message, message);
 R2S_FIELD_CHECK(builtin_interfaces__msg__Duration, sec, sec);
