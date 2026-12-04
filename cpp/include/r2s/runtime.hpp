@@ -46,9 +46,11 @@ namespace builtin_interfaces
 {
 namespace msg
 {
-// Forward declared: including the message header here would pull the
-// bundled C header into every translation unit, and the handwritten
-// test fixture defines those C structs itself.
+/// The stamp helper's return type; the message header completes it.
+/**
+ * Forward declared so this header stays free of the bundled C header:
+ * the handwritten test fixture defines those C structs itself.
+ */
 struct Time;
 } // namespace msg
 } // namespace builtin_interfaces
@@ -59,6 +61,7 @@ struct Time;
 // bundled C header named above.
 #if defined(__has_include)
 #if __has_include(<builtin_interfaces/msg/time.hpp>)
+/// Set when the bundled Time header is present for the templates below.
 #define R2S_HAVE_TIME_HEADER 1
 #endif
 #endif
@@ -70,9 +73,12 @@ namespace builtin_interfaces
 {
 namespace msg
 {
-// A type library stages no bundled messages, so the stamp type falls back
-// to its shape: calling the helpers still fails with the message below,
-// since the assertion fires first.
+/// The stamp shape when the type library stages no message header.
+/**
+ * A type library stages no bundled messages, so the stamp type falls back
+ * to its shape here: calling the helpers still fails with the message
+ * below, since the assertion fires first.
+ */
 struct Time
 {
   int32_t sec;
@@ -278,6 +284,7 @@ public:
    * below, so a topics-only build never pays for the time channel.
    *
    * \tparam T unused; keeps the failure on the calling line.
+   * \return Nothing; the call does not compile.
    */
   template<typename T = void>
   builtin_interfaces::msg::Time stamp() const
@@ -296,6 +303,7 @@ public:
    * below, so a topics-only build never pays for the time channel.
    *
    * \tparam T unused; keeps the failure on the calling line.
+   * \return Nothing; the call does not compile.
    */
   template<typename T = void>
   bool time_synced() const
