@@ -18,6 +18,8 @@ from r2s_gen.reference import messages
 from support import SEED
 from support import matches
 from support import random_message
+from support import require_checkout
+from support import require_core_tree
 from support import walk_decode
 from support import walk_encode
 from support import write_message
@@ -27,8 +29,18 @@ FLOAT32 = 'std_msgs/msg/Float32'
 TWIST = 'geometry_msgs/msg/Twist'
 VECTOR3 = 'geometry_msgs/msg/Vector3'
 HEADER_BOUNDS = {'std_msgs/msg/Header.frame_id': 130}
-CORE_INCLUDE = Path(__file__).resolve().parents[2] / 'core' / 'include'
-CORE_SUPPORT = Path(__file__).resolve().parents[2] / 'core' / 'tests' / 'support'
+
+
+def core_include() -> Path:
+    """The core headers here, from the checkout or the installed share."""
+    return require_core_tree('include')
+
+
+def core_support() -> Path:
+    """The core test support here; an isolated build has none and skips."""
+    return require_checkout('core', 'tests', 'support')
+
+
 JOINT_STATE_BOUNDS = {
     **HEADER_BOUNDS,
     'sensor_msgs/msg/JointState.name': [130, 130],
@@ -137,7 +149,7 @@ def compiled_bytes(tmp_path, resolved, roots):
             '-I',
             str(tmp_path),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             str(dump),
             str(tmp_path / 'r2s_descriptors.c'),
             '-o',
@@ -216,7 +228,7 @@ def test_an_empty_message_has_a_record_with_no_entries(tmp_path):
             '-I',
             str(tmp_path),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             str(link),
             str(tmp_path / 'r2s_descriptors.c'),
             '-o',
@@ -308,7 +320,7 @@ def test_a_wide_sequence_counts_its_elements_in_two_bytes(tmp_path):
                 '-I',
                 str(tmp_path),
                 '-I',
-                str(CORE_INCLUDE),
+                str(core_include()),
                 '-c',
                 str(tmp_path / 'check.c'),
                 '-o',
@@ -418,7 +430,7 @@ def test_a_struct_only_padding_over_65535_fails_its_emitted_size_check(tmp_path)
             '-I',
             str(tmp_path),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             '-c',
             str(source),
             '-o',
@@ -491,7 +503,7 @@ def test_the_descriptors_see_the_header_nesting_bound(tmp_path):
             '-I',
             str(tmp_path),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             '-c',
             str(proof),
             '-o',
@@ -534,7 +546,7 @@ def test_the_core_sees_the_header_nesting_bound(tmp_path):
             '-I',
             str(tmp_path),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             '-c',
             str(proof),
             '-o',
@@ -800,12 +812,12 @@ def test_generated_tables_match_c9_handwritten_tables(tmp_path):
             '-I',
             str(tmp_path),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             '-I',
-            str(CORE_SUPPORT),
+            str(core_support()),
             str(compare),
             str(tmp_path / 'r2s_descriptors.c'),
-            str(CORE_SUPPORT / 'handwritten.c'),
+            str(core_support() / 'handwritten.c'),
             '-o',
             str(binary),
         ],
@@ -925,7 +937,7 @@ def test_core_codec_round_trips_generated_tables(narrow, tmp_path):
         ),
         encoding='utf-8',
     )
-    core = Path(__file__).resolve().parents[2] / 'core' / 'src'
+    core = require_core_tree('src')
     binary = tmp_path / 'roundtrip'
     # The G8 (#75) firmware compiles the core with the generated header visible; -include
     # proves the header alone configures the interpreter, with no -D.
@@ -942,7 +954,7 @@ def test_core_codec_round_trips_generated_tables(narrow, tmp_path):
             '-I',
             str(tmp_path),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             '-include',
             str(tmp_path / 'r2s_generated.h'),
             f'-DDRV_TYPES={len(table.records)}u',

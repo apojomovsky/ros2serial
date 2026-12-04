@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+name: isolated-package-build
+
+# Bloom-shaped gate: every released package builds from its own directory.
+# Bloom hands the release build only one package directory, so a build input
+# that reaches outside it fails there. This workflow runs that shape on every
+# version tag, once per distro: each package builds alone against the
+# isolated installs before it, runs its tests and installed entry points,
+# and fails on any path outside its copy. It runs on tags only, never on
+# pull requests, branch pushes or the nightly schedule.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  # The isolated images, resolved from ci/versions.env before the job starts:
+  # a job's container is fixed before any step runs, so a job of its own
+  # resolves the pins first. Shared with the farm job's setup.
+  pins:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.pins.outputs.matrix }}
+      images: ${{ steps.pins.outputs.images }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - id: pins
+        run: bash scripts/bridge-images.sh >> "$GITHUB_OUTPUT"
+
+  isolated:
+    needs: pins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.pins.outputs.matrix) }}
+    container:
+      image: ${{ fromJSON(needs.pins.outputs.images)[matrix.distro] }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+      # Dependencies resolve through rosdep: anything this installs is a
+      # released package or a rosdep rule, never a network fetch at build
+      # time. The script itself runs no Docker and no fetch.
+      - name: Install dependencies through rosdep
+        run: |
+          bash scripts/apt-install.sh update
+          rosdep update
+          rosdep install --from-paths core cpp ports/arduino gen rosidl bridge --ignore-src -r -y --rosdistro "$ROS_DISTRO"
+        env:
+          ROS_DISTRO: ${{ matrix.distro }}
+      - name: Build, test and smoke each package in isolation
+        run: bash scripts/isolated-package-build.sh
+        env:
+          R2S_BUILD_DIR: /tmp/r2s-build

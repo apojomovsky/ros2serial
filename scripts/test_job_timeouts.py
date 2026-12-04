@@ -18,6 +18,7 @@ WORKFLOWS = (
     ROOT / '.github' / 'workflows' / 'ci.yml',
     ROOT / '.github' / 'workflows' / 'nightly-jobs.yml',
     ROOT / '.github' / 'workflows' / 'release.yml',
+    ROOT / '.github' / 'workflows' / 'isolated-package-build.yml',
 )
 
 
@@ -69,10 +70,12 @@ def test_every_timeout_stays_within_two_hours():
 
 # Jobs that build nothing keep the small bound; everything else builds or
 # pulls an image (see the rule comment in ci.yml). The plan reads the diff
-# and bridge-images resolves the pinned images: neither pulls a container.
+# and both image resolvers only print the pinned images: none pulls a
+# container.
 NO_BUILD_JOBS = {
     ('ci.yml', 'plan'),
     ('ci.yml', 'bridge-images'),
+    ('isolated-package-build.yml', 'pins'),
 }
 
 

@@ -20,12 +20,17 @@ from r2s_gen import services
 from r2s_gen.config import Config
 from r2s_gen.config import Service
 from r2s_gen.version import __version__
+from support import require_core_tree
 from support import write_message
 from support import write_service
 
 GOLDEN = Path(__file__).parent / 'golden' / 'services'
-ROOT = Path(__file__).resolve().parents[2]
-CORE_INCLUDE = ROOT / 'core' / 'include'
+
+
+def core_include() -> Path:
+    """The core headers here, from the checkout or the installed share."""
+    return require_core_tree('include')
+
 
 CONFIG_TEXT = """\
 node: base_controller
@@ -174,7 +179,7 @@ def test_the_service_table_is_c99(tmp_path):
             '-Wall',
             '-Wextra',
             '-Werror',
-            f'-I{CORE_INCLUDE}',
+            f'-I{core_include()}',
             f'-I{tmp_path}',
             '-DR2S_WITH_SERVICES',
             '-c',

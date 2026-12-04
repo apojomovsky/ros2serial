@@ -27,12 +27,22 @@ from r2s_gen import typehash
 from r2s_gen.docs import BOUNDS_URL
 from r2s_gen.reference import messages
 from r2s_gen.version import __version__
+from support import require_checkout
+from support import require_core_tree
 from support import write_message
 
 GOLDEN = Path(__file__).parent / 'golden' / 'bundle'
-CORE = Path(__file__).resolve().parents[2] / 'core'
-CORE_INCLUDE = CORE / 'include'
-CORE_SRC = CORE / 'src'
+
+
+def core_include() -> Path:
+    """The core headers here, from the checkout or the installed share."""
+    return require_core_tree('include')
+
+
+def core_src() -> Path:
+    """The core sources here, from the checkout or the installed share."""
+    return require_core_tree('src')
+
 
 SKETCH_TOPICS = """\
 #define R2S_NODE_NAME "test_bundle"
@@ -429,7 +439,7 @@ def compile_unit(root, source, extra=()):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             *extra,
             '-c',
             str(source),
@@ -459,7 +469,7 @@ def compile_cxx_unit(root, source):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             '-c',
             str(source),
             '-o',
@@ -820,8 +830,8 @@ def test_the_expansion_matches_the_reference_on_the_host(tmp_path):
             str(root / 'src' / 'r2s_bundled.c'),
         ],
         [
-            str(CORE_SRC / 'codec.c'),
-            str(CORE_SRC / 'varint.c'),
+            str(core_src() / 'codec.c'),
+            str(core_src() / 'varint.c'),
         ],
         extra=(
             '-DR2S_WITH_CODEC',
@@ -1032,8 +1042,8 @@ def test_the_c_expansion_matches_the_reference_on_the_host(tmp_path):
             str(root / 'src' / 'r2s_bundled.c'),
         ],
         [
-            str(CORE_SRC / 'codec.c'),
-            str(CORE_SRC / 'varint.c'),
+            str(core_src() / 'codec.c'),
+            str(core_src() / 'varint.c'),
         ],
         extra=(
             '-DR2S_WITH_CODEC',
@@ -1076,7 +1086,7 @@ def compile_case(root, body):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             str(root / 'case.c'),
         ],
         capture_output=True,
@@ -1097,7 +1107,7 @@ def compile_case_cxx(root, body):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             str(root / 'case.cpp'),
         ],
         capture_output=True,
@@ -1182,7 +1192,7 @@ def test_an_empty_list_fails_in_cxx(tmp_path):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             str(root / 'case.cpp'),
         ],
         capture_output=True,
@@ -1265,7 +1275,7 @@ def compile_ch32v_c(root, source):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             '-fsyntax-only',
             str(source),
         ],
@@ -1328,7 +1338,7 @@ def compile_strict_cxx(root, body):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             '-c',
             str(root / 'case.cpp'),
             '-o',
@@ -1408,7 +1418,7 @@ def test_a_cxx_sketch_links_against_the_c_library(tmp_path):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             '-c',
             str(root / 'case.cpp'),
             '-o',
@@ -1427,8 +1437,8 @@ def test_a_cxx_sketch_links_against_the_c_library(tmp_path):
         for name in (
             'stubs.c',
             'src/r2s_bundled.c',
-            str(CORE_SRC / 'codec.c'),
-            str(CORE_SRC / 'varint.c'),
+            str(core_src() / 'codec.c'),
+            str(core_src() / 'varint.c'),
         )
     ]
     linked = subprocess.run(
@@ -1501,9 +1511,9 @@ def test_every_action_include_resolves_to_a_shipped_file():
 
 
 def test_the_bundle_ships_every_frozen_action_nested_header():
-    root = Path(__file__).resolve().parents[2]
+    root = require_checkout('cpp')
     for type_name in bundle.ACTION_NESTED_HEADERS:
         path = f'src/{cpp.message_path(type_name)}'
         assert path in files(), path
-        frozen = root / 'cpp' / 'include' / Path(path).relative_to('src')
+        frozen = root / 'include' / Path(path).relative_to('src')
         assert files()[path] == frozen.read_text(encoding='utf-8'), path

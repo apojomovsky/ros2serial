@@ -17,15 +17,19 @@ from r2s_gen import arduino
 def test_library_contains_runtime_core_port_and_example(tmp_path):
     out = tmp_path / 'library'
     assert arduino.main(['library', '--out', str(out), '--distro', 'jazzy']) == 0
-    for name in (
+    expected = [
         'src/r2s/r2s.h',
         'src/session.c',
         'src/runtime.cpp',
         'src/r2s_arduino_port.cpp',
         'src/r2s_config.h',
         'src/std_msgs/msg/bool.hpp',
-        'examples/button_led/button_led.ino',
-    ):
+    ]
+    # An isolated build installs no examples: the sketches ship in the release
+    # ZIP instead, so only a checkout stages them.
+    if arduino._examples_root() is not None:
+        expected.append('examples/button_led/button_led.ino')
+    for name in expected:
         assert (out / name).is_file(), name
     assert not (out / 'src/test_reset.c').exists()
 
@@ -58,6 +62,9 @@ def test_compile_passes_limits_and_paths_without_shell_expansion(tmp_path, monke
     monkeypatch.setenv('PATH', str(tmp_path) + os.pathsep + os.environ['PATH'])
     monkeypatch.setenv('CAPTURE', str(capture))
     sketch = library / 'examples/button_led'
+    if not sketch.is_dir():
+        # An isolated build stages no examples: the compile path only needs a directory.
+        sketch.mkdir(parents=True)
     out = tmp_path / 'firmware'
     result = arduino.main(
         [
@@ -105,6 +112,10 @@ def test_compile_rejects_incomplete_library(tmp_path, capsys):
 def test_compile_reports_missing_arduino_cli(tmp_path, monkeypatch, capsys):
     library = tmp_path / 'library'
     assert arduino.main(['library', '--out', str(library)]) == 0
+    sketch = library / 'examples/button_led'
+    if not sketch.is_dir():
+        # An isolated build stages no examples: the missing binary, not the sketch, is under test.
+        sketch.mkdir(parents=True)
     monkeypatch.setenv('PATH', '')
     assert (
         arduino.main(
@@ -116,7 +127,7 @@ def test_compile_reports_missing_arduino_cli(tmp_path, monkeypatch, capsys):
                 'arduino:avr:uno',
                 '--out',
                 str(tmp_path / 'out'),
-                str(library / 'examples/button_led'),
+                str(sketch),
             ]
         )
         == 1
@@ -204,7 +215,11 @@ def installed_mode(monkeypatch, shares: dict[str, Path]) -> None:
 
 def test_checkout_trees_win_over_the_shares(tmp_path, monkeypatch):
     # From a checkout the trees come from the working tree, so an edit is
-    # staged without reinstalling; the shares are never consulted.
+    # staged without reinstalling; the shares are never consulted. An isolated
+    # build has no checkout, so the premise is inverted there.
+    if arduino._checkout_root() is None:
+        pytest.skip('no checkout here; an isolated build resolves every tree from shares')
+
     def no_share(package: str):
         raise AssertionError(f'shares must not resolve in a checkout: {package}')
 

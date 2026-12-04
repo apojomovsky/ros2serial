@@ -12,12 +12,19 @@ build compiles.
 
 from pathlib import Path
 
+import pytest
 from r2s_gen import actions
 from r2s_gen import bounds
 from r2s_gen import config
 from r2s_gen import layouts
 from r2s_gen import msgs
 from r2s_gen import services
+from support import checkout_tree
+
+pytestmark = pytest.mark.skipif(
+    checkout_tree('examples', 'custom_interfaces') is None,
+    reason='no checkout examples here; an isolated build skips example-driven tests',
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / 'examples' / 'custom_interfaces'

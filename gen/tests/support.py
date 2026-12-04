@@ -19,6 +19,85 @@ from r2s_gen.reference import varint
 VECTORS = Path(__file__).resolve().parents[2] / 'spec' / 'vectors'
 SEED = 20261026
 
+# An isolated package build (bloom) stages only the package under test, so a
+# test that needs a checkout sibling resolves it from the installed shares
+# when the checkout is absent, and skips with a message when neither has it.
+# CI always builds from a checkout and runs them all.
+
+
+def _anchor() -> Path:
+    """The directory holding this checkout's packages, or the staged sources."""
+    return Path(__file__).resolve().parents[2]
+
+
+def in_checkout() -> bool:
+    """Whether the tests run from a full checkout instead of an isolated copy."""
+    root = _anchor()
+    return (root / 'VERSION').is_file() and (root / 'spec' / 'protocol.md').is_file()
+
+
+def checkout_tree(*parts: str) -> Path | None:
+    """The checkout directory joining parts, or None in an isolated build."""
+    if not in_checkout():
+        return None
+    path = _anchor().joinpath(*parts)
+    return path if path.exists() else None
+
+
+def installed_tree(package: str, *parts: str) -> Path | None:
+    """The installed share directory joining parts, or None when unavailable."""
+    try:
+        from ament_index_python.packages import PackageNotFoundError
+        from ament_index_python.packages import get_package_share_directory
+    except ImportError:
+        return None
+    try:
+        path = Path(get_package_share_directory(package)).joinpath(*parts)
+    except PackageNotFoundError:
+        return None
+    return path if path.exists() else None
+
+
+def core_tree(*parts: str) -> Path | None:
+    """The core tree from the checkout, else from the installed r2s_core share."""
+    tree = checkout_tree('core', *parts)
+    if tree is not None:
+        return tree
+    return installed_tree('r2s_core', 'core', *parts)
+
+
+def cpp_tree(*parts: str) -> Path | None:
+    """The C++ tree from the checkout, else from the installed r2s_cpp share."""
+    tree = checkout_tree('cpp', *parts)
+    if tree is not None:
+        return tree
+    return installed_tree('r2s_cpp', 'cpp', *parts)
+
+
+def require_core_tree(*parts: str) -> Path:
+    """The core tree here, skipping the test when an isolated build lacks it."""
+    tree = core_tree(*parts)
+    if tree is None:
+        pytest.skip('no core tree here; an isolated build skips tests that compile it')
+    return tree
+
+
+def require_cpp_tree(*parts: str) -> Path:
+    """The C++ tree here, skipping the test when an isolated build lacks it."""
+    tree = cpp_tree(*parts)
+    if tree is None:
+        pytest.skip('no C++ tree here; an isolated build skips tests that compile it')
+    return tree
+
+
+def require_checkout(*parts: str) -> Path:
+    """The checkout path here, skipping the test when an isolated build lacks it."""
+    tree = checkout_tree(*parts)
+    if tree is None:
+        pytest.skip('no checkout here; an isolated build skips tests that need it')
+    return tree
+
+
 _INTEGER_RANGES = {
     'int8': (-128, 127),
     'uint8': (0, 255),
@@ -56,10 +135,27 @@ def h(text: str) -> bytes:
     return bytes.fromhex(text)
 
 
-def vector_cases(kind: str, reject: bool = False) -> list:
+def _no_vector_params() -> list:
+    """One skipped parameter, so vector tests collect without vectors."""
+    return [
+        pytest.param(
+            None,
+            marks=pytest.mark.skip(
+                reason='no spec/vectors here; an isolated build skips vector-driven tests'
+            ),
+            id='no-vectors',
+        )
+    ]
+
+
+def vector_cases(kind: str, reject: bool = False, vectors_dir: Path | None = None) -> list:
     """Every case of the `kind` vector files, as pytest parameters named by file and index."""
+    root = vectors_dir if vectors_dir is not None else VECTORS
+    paths = sorted((root / kind).glob('*.yaml')) if root.is_dir() else []
+    if not paths:
+        return _no_vector_params()
     params = []
-    for path in sorted((VECTORS / kind).glob('*.yaml')):
+    for path in paths:
         doc = yaml.safe_load(path.read_text())
         for i, case in enumerate(doc.get('cases') or []):
             if ('reject' in case) == reject:
@@ -67,10 +163,18 @@ def vector_cases(kind: str, reject: bool = False) -> list:
     return params
 
 
-def vector_files(kind: str) -> list:
+def vector_files(kind: str, vectors_dir: Path | None = None) -> list:
     """Every `kind` vector file, as pytest parameters named by the file."""
-    paths = sorted((VECTORS / kind).glob('*.yaml'))
+    root = vectors_dir if vectors_dir is not None else VECTORS
+    paths = sorted((root / kind).glob('*.yaml')) if root.is_dir() else []
+    if not paths:
+        return _no_vector_params()
     return [pytest.param(yaml.safe_load(path.read_text()), id=path.stem) for path in paths]
+
+
+def missing_vector_kinds(*kinds: str) -> list[str]:
+    """Vector kinds with no directory here, empty in a full checkout."""
+    return [kind for kind in kinds if not (VECTORS / kind).is_dir()]
 
 
 def random_message(

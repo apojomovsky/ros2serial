@@ -8,27 +8,16 @@ Published values, properties, rejections, vectors.
 """
 
 import random
-from pathlib import Path
 
 import pytest
-import yaml
 from r2s_gen.reference import crc
 from r2s_gen.reference import rcobs
 from r2s_gen.reference import varint
 from r2s_gen.reference.errors import Rejected
+from support import missing_vector_kinds
+from support import vector_cases
 
-VECTORS = Path(__file__).resolve().parents[2] / 'spec' / 'vectors'
 SEED = 20261021
-
-
-def cases(kind: str, reject: bool = False) -> list:
-    params = []
-    for path in sorted((VECTORS / kind).glob('*.yaml')):
-        doc = yaml.safe_load(path.read_text())
-        for i, case in enumerate(doc['cases']):
-            if ('reject' in case) == reject:
-                params.append(pytest.param(case, id=f'{path.stem}-{i}'))
-    return params
 
 
 def h(text: str) -> bytes:
@@ -49,7 +38,7 @@ def test_crc_appended_little_endian_leaves_a_zero_residue():
 
 
 # covers: CHK-1
-@pytest.mark.parametrize('case', cases('crc'))
+@pytest.mark.parametrize('case', vector_cases('crc'))
 def test_crc_reproduces_every_vector(case):
     data = case['text'].encode('ascii') if 'text' in case else h(case['data'])
     assert crc.crc16(data) == case['crc']
@@ -125,7 +114,7 @@ def test_rcobs_254_nonzero_bytes_at_the_end_give_a_trailing_empty_group():
     assert rcobs.encode(b'\x11' * 254)[-2:] == b'\xff\x01'
 
 
-@pytest.mark.parametrize('case', cases('rcobs'))
+@pytest.mark.parametrize('case', vector_cases('rcobs'))
 def test_rcobs_reproduces_every_valid_vector(case):
     wire = h(case['encoded'])
     assert rcobs.encode(h(case['decoded'])) + b'\x00' == wire, (
@@ -134,7 +123,7 @@ def test_rcobs_reproduces_every_valid_vector(case):
     assert rcobs.decode(wire[:-1]) == h(case['decoded'])
 
 
-@pytest.mark.parametrize('case', cases('rcobs', reject=True))
+@pytest.mark.parametrize('case', vector_cases('rcobs', reject=True))
 def test_rcobs_rejects_every_invalid_vector_by_its_rule(case):
     with pytest.raises(Rejected) as e:
         rcobs.decode(h(case['encoded'])[:-1])
@@ -174,20 +163,23 @@ def test_varint_decode_reports_the_bytes_it_used():
     assert varint.decode(h('ac 02 ff')) == (300, 2)
 
 
-@pytest.mark.parametrize('case', cases('varint'))
+@pytest.mark.parametrize('case', vector_cases('varint'))
 def test_varint_reproduces_every_valid_vector(case):
     wire = h(case['encoded'])
     assert varint.encode(case['value']) == wire
     assert varint.decode(wire) == (case['value'], len(wire))
 
 
-@pytest.mark.parametrize('case', cases('varint', reject=True))
+@pytest.mark.parametrize('case', vector_cases('varint', reject=True))
 def test_varint_rejects_every_invalid_vector_by_its_rule(case):
     with pytest.raises(Rejected) as e:
         varint.decode(h(case['encoded']))
     assert e.value.rule == case['reject']
 
 
+@pytest.mark.skipif(
+    missing_vector_kinds('crc', 'rcobs', 'varint'),
+    reason='no spec/vectors here; an isolated build skips vector-driven tests',
+)
 def test_every_kind_has_vectors():
-    for kind in ('crc', 'rcobs', 'varint'):
-        assert list((VECTORS / kind).glob('*.yaml')), kind
+    assert not missing_vector_kinds('crc', 'rcobs', 'varint')

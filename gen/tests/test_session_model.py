@@ -14,6 +14,7 @@ traffic stays out: P1 and P2 specify that behavior when they land.
 
 import struct
 
+import pytest
 from hypothesis import HealthCheck
 from hypothesis import settings
 from hypothesis import strategies as st
@@ -22,10 +23,21 @@ from hypothesis.stateful import initialize
 from hypothesis.stateful import invariant
 from hypothesis.stateful import rule
 from hypothesis.stateful import run_state_machine_as_test
+from r2s_gen.reference import host as host_mod
 from r2s_gen.reference import session as model
 from session_harness import TOPIC_IDS
 from session_harness import Pair
 from session_harness import wire
+
+
+@pytest.fixture(autouse=True)
+def _needs_host_lib():
+    """Skip when libr2s_host is absent: an isolated build stages no C core."""
+    try:
+        host_mod.find_library()
+    except FileNotFoundError as err:
+        pytest.skip(f'no libr2s_host here; an isolated build skips model tests: {err}')
+
 
 MAX_EXAMPLES = 30
 
