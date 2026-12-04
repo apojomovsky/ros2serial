@@ -16,12 +16,29 @@ import subprocess
 from pathlib import Path
 
 from r2s_gen import bundle
+from support import require_core_tree
+from support import require_cpp_tree
 
-ROOT = Path(__file__).resolve().parents[2]
-CORE_INCLUDE = ROOT / 'core' / 'include'
-CORE_SRC = ROOT / 'core' / 'src'
-CPP_INCLUDE = ROOT / 'cpp' / 'include'
-CPP_SRC = ROOT / 'cpp' / 'src'
+
+def core_include() -> Path:
+    """The core headers here, from the checkout or the installed share."""
+    return require_core_tree('include')
+
+
+def core_src() -> Path:
+    """The core sources here, from the checkout or the installed share."""
+    return require_core_tree('src')
+
+
+def cpp_include() -> Path:
+    """The C++ headers here, from the checkout or the installed share."""
+    return require_cpp_tree('include')
+
+
+def cpp_src() -> Path:
+    """The C++ sources here, from the checkout or the installed share."""
+    return require_cpp_tree('src')
+
 
 RUNTIME_DECLS = """\
 #include "ros2serial.h"
@@ -318,9 +335,9 @@ def compile_variant(tmp_path, bundle_root, decls, name, extra_sources):
                 '-I',
                 str(bundle_root / 'src'),
                 '-I',
-                str(CORE_INCLUDE),
+                str(core_include()),
                 '-I',
-                str(CPP_INCLUDE),
+                str(cpp_include()),
                 # The staged limits reach every unit as defines, as a build
                 # passes them: the core's own files never see the bundled
                 # header, and it never defaults the frame limit (#640).
@@ -337,7 +354,7 @@ def compile_variant(tmp_path, bundle_root, decls, name, extra_sources):
         )
         assert compiled.returncode == 0, compiled.stderr
         objects.append(obj)
-    for source in (CORE_SRC / 'codec.c', CORE_SRC / 'varint.c'):
+    for source in (core_src() / 'codec.c', core_src() / 'varint.c'):
         obj = root / (source.stem + '.o')
         compiled = subprocess.run(
             [
@@ -348,7 +365,7 @@ def compile_variant(tmp_path, bundle_root, decls, name, extra_sources):
                 '-Wall',
                 '-Wextra',
                 '-I',
-                str(CORE_INCLUDE),
+                str(core_include()),
                 '-DR2S_WITH_CODEC',
                 f'-DR2S_MAX_FRAME={frame}',
                 f'-DR2S_MAX_NEST={nest}',
@@ -382,7 +399,7 @@ def run_variant(binary):
 
 def test_the_shared_body_behaves_the_same_on_both_declaration_styles(tmp_path):
     bundle_root = stage_bundle(tmp_path)
-    runtime_sources = [(CPP_SRC / 'runtime.cpp', 'g++', 'c++11', ())]
+    runtime_sources = [(cpp_src() / 'runtime.cpp', 'g++', 'c++11', ())]
     runtime = compile_variant(tmp_path, bundle_root, RUNTIME_DECLS, 'runtime', runtime_sources)
     statik = compile_variant(tmp_path, bundle_root, STATIC_DECLS, 'static', [])
 

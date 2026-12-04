@@ -24,10 +24,16 @@ from r2s_gen.config import Config
 from r2s_gen.config import Topic
 from r2s_gen.msgs import MessageError
 from r2s_gen.version import __version__
+from support import require_checkout
+from support import require_core_tree
 
 GOLDEN = Path(__file__).parent / 'golden' / 'topics'
-ROOT = Path(__file__).resolve().parents[2]
-CORE_INCLUDE = Path(__file__).resolve().parents[2] / 'core' / 'include'
+
+
+def core_include() -> Path:
+    """The core headers here, from the checkout or the installed share."""
+    return require_core_tree('include')
+
 
 POSIX_TEXT = """\
 node: r2s_posix
@@ -345,7 +351,7 @@ def compile_pair(tmp_path, header, source):
             '-I',
             str(tmp_path),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             '-DR2S_WITH_CODEC',
             '-c',
             str(tmp_path / 'r2s_generated.c'),
@@ -388,7 +394,7 @@ def test_the_generated_header_exposes_session_configure(tmp_path):
             '-I',
             str(tmp_path),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             '-c',
             str(tmp_path / 'user.c'),
             '-o',
@@ -490,7 +496,7 @@ def _uncrustify_clean(paths):
     binary = shutil.which('uncrustify')
     if binary is None:
         pytest.skip('uncrustify is not installed')
-    config = ROOT / 'tools' / 'vendor' / 'ament_code_style.cfg'
+    config = require_checkout('tools', 'vendor', 'ament_code_style.cfg')
     completed = subprocess.run(
         [binary, '-c', str(config), '-l', 'C', '--check', *(str(path) for path in paths)],
         capture_output=True,
