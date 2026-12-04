@@ -216,6 +216,19 @@ def test_nightly_runs_a_lone_strict_sync_suite():
     assert str(env.get('R2S_SYNC_BOUND_NS')) == '1000000'
 
 
+def test_the_strict_suite_reruns_once_before_it_may_fail():
+    """One flaky window must not turn the default branch red: the lone
+    suite runs twice and the job fails only when both attempts fail, so
+    the failure reporter below stays quiet on a recovered flake."""
+    job, runs = strict_sync_job()
+    assert len(runs) == 1
+    body = str(runs[0].get('run', ''))
+    assert 'make test E2E=posix' in body
+    assert 'for attempt in 1 2' in body, body
+    assert 'break' in body, body
+    assert 'exit 1' in body, body
+
+
 def list_file_entries(name):
     """Scenario file names from a legs list file, minus comments and blanks."""
     lines = (ROOT / 'tests' / 'e2e' / name).read_text(encoding='utf-8').splitlines()
@@ -286,6 +299,9 @@ def test_a_failed_scheduled_nightly_files_or_comments_one_issue():
     if isinstance(needs, str):
         needs = [needs]
     assert any('nightly-jobs.yml' in str(doc['jobs'][need].get('uses', '')) for need in needs)
+    assert 'e2e-sync-strict' in needs, (
+        f'a strict suite that fails both attempts must still file an issue, needs: {needs}'
+    )
     runs = '\n'.join(str(step.get('run', '')) for step in reporter['steps'])
     assert FAILURE_TITLE in runs
     assert 'needs-triage' in runs
