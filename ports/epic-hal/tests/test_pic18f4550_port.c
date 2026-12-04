@@ -144,16 +144,16 @@ static int check_write_queues_in_order(void)
   return 0;
 }
 
-static int check_tx_free_reports_the_register(void)
+static int check_tx_free_reports_a_blocking_port(void)
 {
   r2s_pic18f4550_test_regs_reset();
   r2s_pic18f4550_init(20000000u, 115200u);
-  /* One byte fits the transmit register, so the core may write one
-   * byte now. */
+  /* The write blocks on the transmit register, so the core may hand over
+   * any length whatever the register holds. */
   R2S_PIC18F4550_TEST_regs.tx_busy = 0u;
-  CHECK(r2s_port_tx_free() == 1u);
+  CHECK(r2s_port_tx_free() == 0xFFFFu);
   R2S_PIC18F4550_TEST_regs.tx_busy = 1u;
-  CHECK(r2s_port_tx_free() == 0u);
+  CHECK(r2s_port_tx_free() == 0xFFFFu);
   return 0;
 }
 
@@ -224,7 +224,7 @@ int main(void)
   rc |= check_read_respects_max();
   rc |= check_read_clears_an_overrun();
   rc |= check_write_queues_in_order();
-  rc |= check_tx_free_reports_the_register();
+  rc |= check_tx_free_reports_a_blocking_port();
   rc |= check_tick_converts_the_count();
   rc |= check_tick_accumulates_the_hardware_wrap();
   rc |= check_tick_keeps_counting_past_a_second();

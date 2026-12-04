@@ -156,10 +156,12 @@ void r2s_port_write(const uint8_t *buf, uint16_t len)
 
 uint16_t r2s_port_tx_free(void)
 {
-  /* The transmit register holds one byte. Reporting the real depth keeps
-   * the core from queueing a frame the UART cannot take; 0xFFFF is the
-   * escape for a port that blocks instead, and this one reports honestly. */
-  return (r2s_pic18f4550_txif() != 0u) ? 1u : 0u;
+  /* The write above blocks on the transmit register, so the core may hand
+   * over any length: 0xFFFF is the contract's spelling for a blocking
+   * write, the same one every sibling port reports. A depth of 1 would
+   * refuse every frame, since the core reserves the whole wire bound up
+   * front. */
+  return 0xFFFFu;
 }
 
 uint32_t r2s_port_tick(void)
