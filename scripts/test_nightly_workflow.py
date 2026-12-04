@@ -223,10 +223,12 @@ def test_the_strict_suite_reruns_once_before_it_may_fail():
     job, runs = strict_sync_job()
     assert len(runs) == 1
     body = str(runs[0].get('run', ''))
-    assert 'make test E2E=posix' in body
-    assert 'for attempt in 1 2' in body, body
-    assert 'break' in body, body
-    assert 'exit 1' in body, body
+    assert 'for attempt in 1 2;' in body, body
+    assert 'make test E2E=posix && break' in body, body
+    assert '[ "$attempt" = 2 ] && exit 1' in body, body
+    assert job.get('timeout-minutes', 0) >= 60, (
+        f'two suite attempts need the headroom of one: {job.get("timeout-minutes")}'
+    )
 
 
 def list_file_entries(name):
