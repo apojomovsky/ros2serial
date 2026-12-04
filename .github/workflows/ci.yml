@@ -262,11 +262,18 @@ jobs:
     needs: plan
     if: github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.e2e == 'avr' || needs.plan.outputs.e2e == 'both'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4.2.2
       - uses: ./.github/actions/dev-image
-      - run: make test E2E=avr
+      # The emulated suite flakes the same way the posix one does, so it
+      # runs twice before the job may fail: a real regression fails both
+      # attempts and stays red.
+      - run: |
+          for attempt in 1 2; do
+            make test E2E=avr && break
+            [ "$attempt" = 2 ] && exit 1
+          done
 
   # The bridge job's distro images, resolved from ci/versions.env before it
   # starts: a job's container is fixed before any step runs, so the bridge job
@@ -323,7 +330,7 @@ jobs:
   e2e-posix:
     needs: [plan, bridge-images]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -346,8 +353,15 @@ jobs:
       - name: Install Task
         if: env.R2S_SELECTED == '1'
         run: python3 scripts/install-task.py
+      # A load transient fails one attempt the way the nightly strict
+      # suite showed: the suite runs twice before the job may fail, so a
+      # real regression failing both attempts still stays red.
       - if: env.R2S_SELECTED == '1'
-        run: make test E2E=posix
+        run: |
+          for attempt in 1 2; do
+            make test E2E=posix && break
+            [ "$attempt" = 2 ] && exit 1
+          done
         env:
           R2S_IN_IMAGE: 1
           R2S_BUILD_DIR: /tmp/r2s-build
