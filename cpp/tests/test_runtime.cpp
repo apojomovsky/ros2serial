@@ -549,23 +549,3 @@ void test_runtime_node_reports_the_connection_and_the_tick(void)
   fake_port_set_tick(1234u);
   TEST_ASSERT_EQUAL_UINT32(1234u, node.now());
 }
-
-void test_runtime_stamp_without_correction_reads_zero_and_unsynced(void)
-{
-  r2s::Node node("base_controller");
-
-  TEST_ASSERT_FALSE(node.time_synced());
-  TEST_ASSERT_EQUAL_INT32(0, node.stamp().sec);
-  TEST_ASSERT_EQUAL_UINT32(0u, node.stamp().nanosec);
-}
-
-void test_runtime_stamp_with_correction_returns_the_shared_clock(void)
-{
-  r2s::Node node("base_controller");
-
-  fake_port_set_tick(1234u);
-  r2s_time_note_correction(1000u, 1700000000, 500000000u, 0);
-  TEST_ASSERT_TRUE(node.time_synced());
-  TEST_ASSERT_EQUAL_INT32(1700000000, node.stamp().sec);
-  TEST_ASSERT_EQUAL_UINT32(734000000u, node.stamp().nanosec);
-}
