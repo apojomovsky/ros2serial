@@ -135,6 +135,77 @@ class TestLeastDelayedError(unittest.TestCase):
             checks.least_delayed_error_ns(self.stamps_of(0), [], 10)
 
 
+class TestLeastDelayedRecordedNoise(unittest.TestCase):
+    """The judge against fastest-10 profiles recorded under load.
+
+    The error lists below are the ten fastest arrivals of real
+    scenario 8 windows run beside four spinning CPUs for #774. The
+    same profile shifted by a genuine 2 ms skew must fail, so the
+    retried window cannot hide a clock that is really off.
+    """
+
+    HOST = 100_000_000
+    BOUND = 1_000_000
+
+    def stamps_with_one_way(self, rtt_ns, errors):
+        """Stamps whose fastest-10 errors are exactly errors."""
+        one_way_ns = rtt_ns // 2
+        true = self.HOST - one_way_ns
+        return [(true + error, self.HOST) for error in errors]
+
+    def test_a_recorded_passing_window_stays_within_the_strict_bound(self):
+        errors = [
+            304970,
+            324793,
+            375646,
+            495357,
+            496106,
+            520641,
+            587340,
+            751216,
+            827646,
+            846155,
+        ]
+        stamps = self.stamps_with_one_way(374425, errors)
+        self.assertEqual(checks.least_delayed_error_ns(stamps, [374425], 10), 520641)
+        self.assertLessEqual(abs(checks.least_delayed_error_ns(stamps, [374425], 10)), self.BOUND)
+
+    def test_the_recorded_window_shifted_by_a_genuine_2ms_skew_fails(self):
+        errors = [
+            304970 + 2_000_000,
+            324793 + 2_000_000,
+            375646 + 2_000_000,
+            495357 + 2_000_000,
+            496106 + 2_000_000,
+            520641 + 2_000_000,
+            587340 + 2_000_000,
+            751216 + 2_000_000,
+            827646 + 2_000_000,
+            846155 + 2_000_000,
+        ]
+        stamps = self.stamps_with_one_way(374425, errors)
+        self.assertEqual(checks.least_delayed_error_ns(stamps, [374425], 10), 2_520_641)
+        self.assertGreater(abs(checks.least_delayed_error_ns(stamps, [374425], 10)), self.BOUND)
+
+    def test_a_recorded_failing_window_still_fails_the_strict_bound(self):
+        errors = [
+            1010043,
+            1048042,
+            1063880,
+            1108513,
+            1157879,
+            1160131,
+            1196779,
+            1265486,
+            1337180,
+            1378591,
+        ]
+        stamps = self.stamps_with_one_way(263864, errors)
+        judged = checks.least_delayed_error_ns(stamps, [263864], 10)
+        self.assertEqual(judged, 1160131)
+        self.assertGreater(abs(judged), self.BOUND)
+
+
 class TestCollectUntil(unittest.TestCase):
     def test_pumps_until_count_reached(self):
         seen = []
