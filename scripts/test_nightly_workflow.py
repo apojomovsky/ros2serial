@@ -216,6 +216,21 @@ def test_nightly_runs_a_lone_strict_sync_suite():
     assert str(env.get('R2S_SYNC_BOUND_NS')) == '1000000'
 
 
+def test_the_strict_suite_reruns_once_before_it_may_fail():
+    """One flaky window must not turn the default branch red: the lone
+    suite runs twice and the job fails only when both attempts fail, so
+    the failure reporter below stays quiet on a recovered flake."""
+    job, runs = strict_sync_job()
+    assert len(runs) == 1
+    body = str(runs[0].get('run', ''))
+    assert 'for attempt in 1 2;' in body, body
+    assert 'make test E2E=posix && break' in body, body
+    assert '[ "$attempt" = 2 ] && exit 1' in body, body
+    assert job.get('timeout-minutes', 0) >= 60, (
+        f'two suite attempts need the headroom of one: {job.get("timeout-minutes")}'
+    )
+
+
 def list_file_entries(name):
     """Scenario file names from a legs list file, minus comments and blanks."""
     lines = (ROOT / 'tests' / 'e2e' / name).read_text(encoding='utf-8').splitlines()
@@ -236,6 +251,32 @@ def test_the_lone_strict_suite_runs_only_scenario_8():
     }
     assert 'test_scenario_8_posix' in runnable
     assert skipped == runnable - {'test_scenario_8_posix'}
+
+
+def ci_e2e_jobs():
+    """The push e2e jobs and the suite command each one runs."""
+    return {
+        'e2e-posix': 'make test E2E=posix',
+        'e2e-avr': 'make test E2E=avr',
+    }
+
+
+def test_the_push_e2e_jobs_rerun_once_before_they_may_fail():
+    """The push suites flake under load the way the nightly strict suite
+    does, so each runs twice and the job fails only when both attempts
+    fail, while a real regression stays red."""
+    doc = workflow(CI)
+    for name, command in ci_e2e_jobs().items():
+        job = doc['jobs'][name]
+        runs = [step for step in job.get('steps', []) if command in str(step.get('run', ''))]
+        assert len(runs) == 1, f'{name} should run one E2E suite: {runs!r}'
+        body = str(runs[0].get('run', ''))
+        assert 'for attempt in 1 2;' in body, (name, body)
+        assert f'{command} && break' in body, (name, body)
+        assert '[ "$attempt" = 2 ] && exit 1' in body, (name, body)
+        assert job.get('timeout-minutes', 0) >= 60, (
+            f'two {name} attempts need the headroom of one: {job.get("timeout-minutes")}'
+        )
 
 
 def pass_vars():
@@ -286,6 +327,9 @@ def test_a_failed_scheduled_nightly_files_or_comments_one_issue():
     if isinstance(needs, str):
         needs = [needs]
     assert any('nightly-jobs.yml' in str(doc['jobs'][need].get('uses', '')) for need in needs)
+    assert 'e2e-sync-strict' in needs, (
+        f'a strict suite that fails both attempts must still file an issue, needs: {needs}'
+    )
     runs = '\n'.join(str(step.get('run', '')) for step in reporter['steps'])
     assert FAILURE_TITLE in runs
     assert 'needs-triage' in runs
