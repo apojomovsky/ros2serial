@@ -135,6 +135,105 @@ class TestLeastDelayedError(unittest.TestCase):
             checks.least_delayed_error_ns(self.stamps_of(0), [], 10)
 
 
+class TestLeastDelayedRecordedNoise(unittest.TestCase):
+    """The judge against fastest-10 profiles recorded under load.
+
+    The error lists below are transcribed from the fastest-ten lines
+    of instrumented scenario 8 runs beside four spinning CPUs for
+    #774: the passing profile judged 520641 ns with min_rtt 374425 ns,
+    and the failing profile judged 1160131 ns with min_rtt 263864 ns.
+    The same profile shifted by a genuine 2 ms skew must fail, so the
+    retried window cannot hide a clock that is really off.
+    """
+
+    HOST = 100_000_000
+    BOUND = 1_000_000
+    # Decoys a lag ranking must cut: skewed stamps read late by the same
+    # amount, so each judges error zero at the full one-way lag. That lag
+    # ranks behind every recorded arrival, while a ranking by error
+    # magnitude would select these zero-error decoys first.
+    DECOY_SKEWS_NS = [1_000_000, 1_500_000, 2_000_000, 2_500_000, 3_000_000]
+
+    def window_with_starved(self, rtt_ns, errors):
+        """The recorded errors plus starved decoys the ranking must cut."""
+        one_way_ns = rtt_ns // 2
+        true = self.HOST - one_way_ns
+        stamps = [(true + error, self.HOST) for error in errors]
+        stamps += [(true + skew, self.HOST + skew) for skew in self.DECOY_SKEWS_NS]
+        return stamps
+
+    def magnitude_median(self, stamps, rtt_ns, keep):
+        """What a ranking by error magnitude would judge on these stamps."""
+        one_way_ns = rtt_ns // 2
+        by_magnitude = sorted(
+            (checks.stamp_error_ns(stamp_ns, host_ns, one_way_ns) for stamp_ns, host_ns in stamps),
+            key=abs,
+        )
+        kept = sorted(by_magnitude[:keep])
+        return kept[len(kept) // 2]
+
+    def test_a_recorded_passing_window_stays_within_the_strict_bound(self):
+        errors = [
+            304970,
+            324793,
+            375646,
+            495357,
+            496106,
+            520641,
+            587340,
+            751216,
+            827646,
+            846155,
+        ]
+        stamps = self.window_with_starved(374425, errors)
+        judged = checks.least_delayed_error_ns(stamps, [374425], 10)
+        self.assertEqual(judged, 520641)
+        self.assertLessEqual(abs(judged), self.BOUND)
+        # The decoys are live: a magnitude ranking selects the five
+        # zero-error decoys first and judges 304970 instead of 520641.
+        self.assertEqual(self.magnitude_median(stamps, 374425, 10), 304970)
+        self.assertNotEqual(self.magnitude_median(stamps, 374425, 10), judged)
+
+    def test_the_recorded_window_shifted_by_a_genuine_2ms_skew_fails(self):
+        errors = [
+            error + 2_000_000
+            for error in (
+                304970,
+                324793,
+                375646,
+                495357,
+                496106,
+                520641,
+                587340,
+                751216,
+                827646,
+                846155,
+            )
+        ]
+        stamps = self.window_with_starved(374425, errors)
+        judged = checks.least_delayed_error_ns(stamps, [374425], 10)
+        self.assertEqual(judged, 2_520_641)
+        self.assertGreater(abs(judged), self.BOUND)
+
+    def test_a_recorded_failing_window_still_fails_the_strict_bound(self):
+        errors = [
+            1010043,
+            1048042,
+            1063880,
+            1108513,
+            1157879,
+            1160131,
+            1196779,
+            1265486,
+            1337180,
+            1378591,
+        ]
+        stamps = self.window_with_starved(263864, errors)
+        judged = checks.least_delayed_error_ns(stamps, [263864], 10)
+        self.assertEqual(judged, 1160131)
+        self.assertGreater(abs(judged), self.BOUND)
+
+
 class TestCollectUntil(unittest.TestCase):
     def test_pumps_until_count_reached(self):
         seen = []
