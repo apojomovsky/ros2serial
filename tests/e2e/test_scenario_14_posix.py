@@ -7,9 +7,11 @@ The firmware serves reset and calls trigger (both std_srvs Trigger). The
 ROS client calls /reset and reads the MCU's answer, proving the
 ROS-initiated round trip with MCU-generated content. The ROS server on
 /trigger answers the MCU's call, and the firmware reports the outcome on
-log_text, proving the MCU-initiated round trip the same way. The server is
-created before the firmware boots, and the service proxies exist from the
-handshake, so the MCU's single call per connection always finds it.
+log_text, proving the MCU-initiated round trip the same way. The services
+firmware also serves set_bool (std_srvs SetBool) and publishes a UInt16
+counter, so the suite drives a bundled scalar service and topic there. The
+server is created before the firmware boots, and the service proxies exist
+from the handshake, so the MCU's single call per connection always finds it.
 """
 
 import os
@@ -29,6 +31,8 @@ from e2e_support.relay import PtyRelay
 from rclpy.qos import QoSProfile
 from rclpy.qos import ReliabilityPolicy
 from std_msgs.msg import String
+from std_msgs.msg import UInt16
+from std_srvs.srv import SetBool
 from std_srvs.srv import Trigger
 
 # covers: SVR-4, SVR-5, SVR-6
@@ -112,6 +116,11 @@ def _service_firmware():
     )
 
 
+def _is_services_cpp():
+    """Whether this leg is the services C++ firmware with set_bool and counter16."""
+    return os.environ.get('R2S_E2E_FW', '').endswith('/r2s_posix_services_firmware')
+
+
 @unittest.skipUnless(
     _service_firmware(),
     'scenario 14 needs a firmware serving services; the runtime and static C++ shapes serve none',
@@ -148,6 +157,10 @@ class TestScenario14(unittest.TestCase):
                 markers = []
                 node.create_subscription(
                     String, '/log_text', lambda msg: markers.append(msg.data), best_effort
+                )
+                counts = []
+                node.create_subscription(
+                    UInt16, '/counter16', lambda msg: counts.append(msg.data), best_effort
                 )
                 received = []
                 node.create_subscription(DiagnosticArray, '/diagnostics', received.append, 10)
@@ -208,6 +221,42 @@ class TestScenario14(unittest.TestCase):
                         time.monotonic(), deadline, 'the MCU never reported its call outcome'
                     )
                 self.assertTrue(served, 'the ROS server never saw the trigger call')
+                if _is_services_cpp():
+                    set_bool = node.create_client(SetBool, '/set_bool')
+                    try:
+                        self.assertTrue(
+                            set_bool.wait_for_service(timeout_sec=SERVICE_TIMEOUT),
+                            'the set_bool service never appeared',
+                        )
+                        for value in (True, False):
+                            request = SetBool.Request()
+                            request.data = value
+                            future = set_bool.call_async(request)
+                            deadline = time.monotonic() + CALL_TIMEOUT
+                            while not future.done():
+                                rclpy.spin_once(node, timeout_sec=0.2)
+                                self.assertLess(
+                                    time.monotonic(),
+                                    deadline,
+                                    'the set_bool call never answered',
+                                )
+                            response = future.result()
+                            self.assertEqual(
+                                response.success,
+                                value,
+                                'the MCU did not echo the set_bool data',
+                            )
+                            self.assertEqual(
+                                response.message, 'ok', 'the MCU answer carries its own text'
+                            )
+                    finally:
+                        node.destroy_client(set_bool)
+                    deadline = time.monotonic() + CALL_TIMEOUT
+                    while not counts:
+                        rclpy.spin_once(node, timeout_sec=0.2)
+                        self.assertLess(
+                            time.monotonic(), deadline, 'no UInt16 counter sample arrived'
+                        )
             finally:
                 node.destroy_service(server)
         finally:

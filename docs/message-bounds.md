@@ -84,6 +84,10 @@ below is the command's output, and the docs job fails when the two differ.
 ```text
 type                                  field                           kind          limit   source
 geometry_msgs/msg/TransformStamped    child_frame_id                  string        16      BUNDLE_BOUNDS
+sensor_msgs/msg/BatteryState          cell_voltage                    sequence      4       BUNDLE_BOUNDS
+sensor_msgs/msg/BatteryState          cell_temperature                sequence      4       BUNDLE_BOUNDS
+sensor_msgs/msg/BatteryState          location                        string        16      BUNDLE_BOUNDS
+sensor_msgs/msg/BatteryState          serial_number                   string        16      BUNDLE_BOUNDS
 sensor_msgs/msg/Imu                   orientation_covariance          array         9       .msg
 sensor_msgs/msg/Imu                   angular_velocity_covariance     array         9       .msg
 sensor_msgs/msg/Imu                   linear_acceleration_covariance  array         9       .msg
@@ -93,6 +97,7 @@ sensor_msgs/msg/JointState            velocity                        sequence  
 sensor_msgs/msg/JointState            effort                          sequence      6       BUNDLE_BOUNDS
 std_msgs/msg/Header                   frame_id                        string        16      BUNDLE_BOUNDS
 std_msgs/msg/String                   data                            string        16      BUNDLE_BOUNDS
+std_srvs/srv/SetBool_Response         message                         string        16      BUNDLE_BOUNDS
 std_srvs/srv/Trigger_Response         message                         string        16      BUNDLE_BOUNDS
 tf2_msgs/action/LookupTransform_Goal  target_frame                    string        16      BUNDLE_BOUNDS
 tf2_msgs/action/LookupTransform_Goal  source_frame                    string        16      BUNDLE_BOUNDS

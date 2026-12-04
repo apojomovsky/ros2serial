@@ -13,7 +13,8 @@ are under the Apache 2.0 license
 [rcl_interfaces LICENSE](https://github.com/ros2/rcl_interfaces/blob/jazzy/LICENSE));
 geometry2 is under the BSD 3-Clause license
 ([geometry2 LICENSE](https://github.com/ros2/geometry2/blob/jazzy/LICENSE)).
-common_interfaces supplies the bundled messages and `std_srvs/srv/Trigger`;
+common_interfaces supplies the bundled messages and `std_srvs/srv/Trigger`,
+`std_srvs/srv/SetBool` and `std_srvs/srv/Empty`;
 rcl_interfaces supplies `builtin_interfaces/Time` and `builtin_interfaces/Duration`;
 geometry2 supplies `tf2_msgs/TFMessage` and `tf2_msgs/action/LookupTransform`
 with its `tf2_msgs/TF2Error` dependency.

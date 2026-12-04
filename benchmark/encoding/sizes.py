@@ -24,6 +24,7 @@ F64 = ('f64',)
 U8 = ('u8',)
 I8 = ('i8',)
 U16 = ('u16',)
+I16 = ('i16',)
 U32 = ('u32',)
 I32 = ('i32',)
 U64 = ('u64',)
@@ -61,6 +62,85 @@ LAYOUTS = {
     'std_msgs/msg/Float32': [
         ('data', F32),
     ],
+    'std_msgs/msg/Float64': [
+        ('data', F64),
+    ],
+    'std_msgs/msg/Int8': [
+        ('data', I8),
+    ],
+    'std_msgs/msg/Int16': [
+        ('data', I16),
+    ],
+    'std_msgs/msg/Int32': [
+        ('data', I32),
+    ],
+    'std_msgs/msg/Int64': [
+        ('data', I64),
+    ],
+    'std_msgs/msg/UInt8': [
+        ('data', U8),
+    ],
+    'std_msgs/msg/UInt16': [
+        ('data', U16),
+    ],
+    'std_msgs/msg/UInt32': [
+        ('data', U32),
+    ],
+    'std_msgs/msg/UInt64': [
+        ('data', U64),
+    ],
+    'std_msgs/msg/Empty': [],
+    'std_msgs/msg/ColorRGBA': [
+        ('r', F32),
+        ('g', F32),
+        ('b', F32),
+        ('a', F32),
+    ],
+    'geometry_msgs/msg/Point': [
+        ('x', F64),
+        ('y', F64),
+        ('z', F64),
+    ],
+    'geometry_msgs/msg/Pose': [
+        ('position', ('nest', 'geometry_msgs/msg/Point')),
+        ('orientation', ('nest', 'geometry_msgs/msg/Quaternion')),
+    ],
+    'geometry_msgs/msg/PoseStamped': [
+        ('header', ('nest', 'std_msgs/msg/Header')),
+        ('pose', ('nest', 'geometry_msgs/msg/Pose')),
+    ],
+    'sensor_msgs/msg/Temperature': [
+        ('header', ('nest', 'std_msgs/msg/Header')),
+        ('temperature', F64),
+        ('variance', F64),
+    ],
+    'sensor_msgs/msg/BatteryState': [
+        ('header', ('nest', 'std_msgs/msg/Header')),
+        ('voltage', F32),
+        ('temperature', F32),
+        ('current', F32),
+        ('charge', F32),
+        ('capacity', F32),
+        ('design_capacity', F32),
+        ('percentage', F32),
+        ('power_supply_status', U8),
+        ('power_supply_health', U8),
+        ('power_supply_technology', U8),
+        ('present', BOOL),
+        ('cell_voltage', ('seq', F32)),
+        ('cell_temperature', ('seq', F32)),
+        ('location', STR),
+        ('serial_number', STR),
+    ],
+    'std_srvs/srv/SetBool_Request': [
+        ('data', BOOL),
+    ],
+    'std_srvs/srv/SetBool_Response': [
+        ('success', BOOL),
+        ('message', STR),
+    ],
+    'std_srvs/srv/Empty_Request': [],
+    'std_srvs/srv/Empty_Response': [],
     'sensor_msgs/msg/Range': [
         ('header', ('nest', 'std_msgs/msg/Header')),
         ('radiation_type', U8),
@@ -137,6 +217,10 @@ MAVLINK_BOUNDS = {
     'std_msgs/msg/Header.frame_id': 16,
     'std_msgs/msg/String.data': 16,
     'geometry_msgs/msg/TransformStamped.child_frame_id': 16,
+    'sensor_msgs/msg/BatteryState.cell_voltage': 4,
+    'sensor_msgs/msg/BatteryState.cell_temperature': 4,
+    'sensor_msgs/msg/BatteryState.location': 16,
+    'sensor_msgs/msg/BatteryState.serial_number': 16,
     'sensor_msgs/msg/JointState.name': [6, 16],
     'sensor_msgs/msg/JointState.position': 6,
     'sensor_msgs/msg/JointState.velocity': 6,
@@ -146,6 +230,7 @@ MAVLINK_BOUNDS = {
     'tf2_msgs/action/LookupTransform_Goal.source_frame': 16,
     'tf2_msgs/action/LookupTransform_Goal.fixed_frame': 16,
     'tf2_msgs/msg/TF2Error.error_string': 16,
+    'std_srvs/srv/SetBool_Response.message': 16,
     'std_srvs/srv/Trigger_Response.message': 16,
 }
 
@@ -346,6 +431,129 @@ REPRESENTATIVE = {
     },
     'std_srvs/srv/Trigger_Response': {
         'wide': {'success': True, 'message': 'ok'},
+        'narrow': None,
+    },
+    'std_msgs/msg/Float64': {
+        'wide': {'data': 1.5},
+        'narrow': {'data': 1.5},
+    },
+    'std_msgs/msg/Int8': {
+        'wide': {'data': -5},
+        'narrow': None,
+    },
+    'std_msgs/msg/Int16': {
+        'wide': {'data': -1000},
+        'narrow': None,
+    },
+    'std_msgs/msg/Int32': {
+        'wide': {'data': -100000},
+        'narrow': None,
+    },
+    'std_msgs/msg/Int64': {
+        'wide': {'data': -10000000000},
+        'narrow': None,
+    },
+    'std_msgs/msg/UInt8': {
+        'wide': {'data': 200},
+        'narrow': None,
+    },
+    'std_msgs/msg/UInt16': {
+        'wide': {'data': 50000},
+        'narrow': None,
+    },
+    'std_msgs/msg/UInt32': {
+        'wide': {'data': 3000000000},
+        'narrow': None,
+    },
+    'std_msgs/msg/UInt64': {
+        'wide': {'data': 10000000000},
+        'narrow': None,
+    },
+    'std_msgs/msg/Empty': {
+        'wide': {},
+        'narrow': None,
+    },
+    'std_msgs/msg/ColorRGBA': {
+        'wide': {'r': 1.0, 'g': 0.5, 'b': 0.0, 'a': 1.0},
+        'narrow': None,
+    },
+    'geometry_msgs/msg/Point': {
+        'wide': {'x': 1.5, 'y': -2.0, 'z': 0.5},
+        'narrow': {'x': 1.5, 'y': -2.0, 'z': 0.5},
+    },
+    'geometry_msgs/msg/Pose': {
+        'wide': {
+            'position': {'x': 1.5, 'y': -2.0, 'z': 0.5},
+            'orientation': {'x': 0.0, 'y': 0.0, 'z': 0.0, 'w': 1.0},
+        },
+        'narrow': {
+            'position': {'x': 1.5, 'y': -2.0, 'z': 0.5},
+            'orientation': {'x': 0.0, 'y': 0.0, 'z': 0.0, 'w': 1.0},
+        },
+    },
+    'geometry_msgs/msg/PoseStamped': {
+        'wide': {
+            'header': {'stamp': {'sec': 7, 'nanosec': 8}, 'frame_id': 'base'},
+            'pose': {
+                'position': {'x': 1.5, 'y': -2.0, 'z': 0.5},
+                'orientation': {'x': 0.0, 'y': 0.0, 'z': 0.0, 'w': 1.0},
+            },
+        },
+        'narrow': {
+            'header': {'stamp': {'sec': 7, 'nanosec': 8}, 'frame_id': 'base'},
+            'pose': {
+                'position': {'x': 1.5, 'y': -2.0, 'z': 0.5},
+                'orientation': {'x': 0.0, 'y': 0.0, 'z': 0.0, 'w': 1.0},
+            },
+        },
+    },
+    'sensor_msgs/msg/Temperature': {
+        'wide': {
+            'header': {'stamp': {'sec': 1, 'nanosec': 2}, 'frame_id': 'sonar'},
+            'temperature': 21.5,
+            'variance': 0.0,
+        },
+        'narrow': {
+            'header': {'stamp': {'sec': 1, 'nanosec': 2}, 'frame_id': 'sonar'},
+            'temperature': 21.5,
+            'variance': 0.0,
+        },
+    },
+    'sensor_msgs/msg/BatteryState': {
+        'wide': {
+            'header': {'stamp': {'sec': 7, 'nanosec': 8}, 'frame_id': 'base'},
+            'voltage': 12.5,
+            'temperature': 21.5,
+            'current': -1.0,
+            'charge': 2.0,
+            'capacity': 4.0,
+            'design_capacity': 4.5,
+            'percentage': 0.5,
+            'power_supply_status': 2,
+            'power_supply_health': 1,
+            'power_supply_technology': 2,
+            'present': True,
+            'cell_voltage': [3.7, 3.8],
+            'cell_temperature': [25.0],
+            'location': 'slot0',
+            'serial_number': 'SN001',
+        },
+        'narrow': None,
+    },
+    'std_srvs/srv/SetBool_Request': {
+        'wide': {'data': True},
+        'narrow': None,
+    },
+    'std_srvs/srv/SetBool_Response': {
+        'wide': {'success': True, 'message': 'ok'},
+        'narrow': None,
+    },
+    'std_srvs/srv/Empty_Request': {
+        'wide': {},
+        'narrow': None,
+    },
+    'std_srvs/srv/Empty_Response': {
+        'wide': {},
         'narrow': None,
     },
 }

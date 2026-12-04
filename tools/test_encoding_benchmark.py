@@ -283,6 +283,8 @@ NESTED = {
     'Header': 'std_msgs/msg/Header',
     'Vector3': 'geometry_msgs/msg/Vector3',
     'Quaternion': 'geometry_msgs/msg/Quaternion',
+    'Point': 'geometry_msgs/msg/Point',
+    'Pose': 'geometry_msgs/msg/Pose',
     'Transform': 'geometry_msgs/msg/Transform',
     'TransformStamped': 'geometry_msgs/msg/TransformStamped',
 }
