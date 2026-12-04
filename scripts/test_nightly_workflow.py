@@ -253,6 +253,32 @@ def test_the_lone_strict_suite_runs_only_scenario_8():
     assert skipped == runnable - {'test_scenario_8_posix'}
 
 
+def ci_e2e_jobs():
+    """The push e2e jobs and the suite command each one runs."""
+    return {
+        'e2e-posix': 'make test E2E=posix',
+        'e2e-avr': 'make test E2E=avr',
+    }
+
+
+def test_the_push_e2e_jobs_rerun_once_before_they_may_fail():
+    """The push suites flake under load the way the nightly strict suite
+    does, so each runs twice and the job fails only when both attempts
+    fail, while a real regression stays red."""
+    doc = workflow(CI)
+    for name, command in ci_e2e_jobs().items():
+        job = doc['jobs'][name]
+        runs = [step for step in job.get('steps', []) if command in str(step.get('run', ''))]
+        assert len(runs) == 1, f'{name} should run one E2E suite: {runs!r}'
+        body = str(runs[0].get('run', ''))
+        assert 'for attempt in 1 2;' in body, (name, body)
+        assert f'{command} && break' in body, (name, body)
+        assert '[ "$attempt" = 2 ] && exit 1' in body, (name, body)
+        assert job.get('timeout-minutes', 0) >= 60, (
+            f'two {name} attempts need the headroom of one: {job.get("timeout-minutes")}'
+        )
+
+
 def pass_vars():
     """The variables make forwards into the dev image, one per list line."""
     return (ROOT / 'scripts' / 'pass-vars.list').read_text().split()
