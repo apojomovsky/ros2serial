@@ -9,10 +9,3 @@
 #
 # To update: run make pic-sim, copy the reported "new gap" line in, and
 # check it in with whatever explains it.
-#
-# epic-cc#: iselcore adds two GEP offsets over the same base with
-# checked_add and panics when the sum overflows. It needs a whole-program
-# link to reproduce: the same core links when the port's read does not store
-# through its buffer, and a three-file subset (framer, rcobs, crc) is
-# enough to show it.
-pic18f4550 firmware | iselcore: gep offset overflow in r2s_spin_some
