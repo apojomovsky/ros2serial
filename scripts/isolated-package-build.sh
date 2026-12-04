@@ -73,11 +73,14 @@ leaf_of() {
 
 # A path outside the staged copy: the build inputs must never name the
 # checkout they were copied from, so any reference to it fails the package.
+# The grep covers the checkout root, not just the staged directory: a build
+# naming a sibling tree fails the gate too. Both workspaces stage outside
+# the checkout, the default under the user's cache and the CI one under /tmp.
 assert_no_checkout_references() {
   name=$1
   dir=$2
   stage=$3
-  if grep -rFa -e "$root/$dir" "$stage/build" "$stage/log" "$prefix" 2>/dev/null; then
+  if grep -rFa -e "$root/" "$stage/build" "$stage/log" "$prefix" 2>/dev/null; then
     echo "isolated: $name reaches outside its staged copy ($root/$dir)" >&2
     exit 1
   fi

@@ -15,6 +15,7 @@ once per distro. These tests pin that contract from the script and the file.
 import os
 import re
 import stat
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -53,7 +54,7 @@ def package_table(text):
     rows = []
     for line in text.splitlines():
         match = re.fullmatch(r'([a-z0-9_]+) ([a-z0-9_/]+)', line.strip())
-        if match and '/' in match.group(2) or match and match.group(1).startswith('r2s_'):
+        if match and ('/' in match.group(2) or match.group(1).startswith('r2s_')):
             rows.append((match.group(1), match.group(2)))
     return rows
 
@@ -85,6 +86,11 @@ def test_each_build_sees_only_its_own_package_directory():
     assert 'ports/arduino gen rosidl bridge' not in text, (
         'the farm multi-root build must not leak into the isolated script'
     )
+    assert text.count('cp -a ') == 1, (
+        'each iteration stages exactly one leaf directory with one copy'
+    )
+    (copy,) = [line for line in text.splitlines() if 'cp -a ' in line]
+    assert '$stage/src/' in copy, 'the one copy stages into the per-package workspace sources'
 
 
 def test_each_build_runs_the_package_tests():
@@ -146,7 +152,53 @@ def test_the_script_fails_on_any_path_outside_the_copy():
     text = script_text()
     assert '-type l' in text, 'a symlink in the staged copy fails the build'
     assert '__pycache__' in text, 'copied bytecode would smuggle checkout paths in'
-    assert 'grep' in text, 'the script searches the build outputs for checkout paths'
+    assert 'grep -rFa -e "$root/"' in text, (
+        'the gate searches the checkout root, so a staged build naming a sibling '
+        'checkout path fails it too, not just its own directory'
+    )
+
+
+def _leak_grep_pattern(text):
+    """The checkout pattern the script's leak grep searches, with $root expanded."""
+    (pattern,) = re.findall(r'grep -rFa -e "([^"]+)"', text)
+    return pattern.replace('$root', str(ROOT))
+
+
+def test_the_leak_check_fails_a_build_naming_a_sibling_checkout_path(tmp_path):
+    """A staged r2s_gen build referencing $root/core must fail the gate."""
+    pattern = _leak_grep_pattern(script_text())
+    stage = tmp_path / 'stage'
+    (stage / 'build').mkdir(parents=True)
+    (stage / 'log').mkdir()
+    (stage / 'build' / 'CMakeCache.txt').write_text(
+        f'staged from: {ROOT}/gen\nsibling ref: {ROOT}/core/src/session.c\n',
+        encoding='utf-8',
+    )
+    (stage / 'log' / 'events.log').write_text('staged copy paths only\n', encoding='utf-8')
+    proc = subprocess.run(
+        ['grep', '-rFa', '-e', pattern, str(stage / 'build'), str(stage / 'log')],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, 'the gate must fire on a sibling checkout path'
+    assert 'core/src/session.c' in proc.stdout
+
+
+def test_the_leak_check_passes_a_build_with_only_staged_paths(tmp_path):
+    """A clean staged build passes the gate."""
+    pattern = _leak_grep_pattern(script_text())
+    stage = tmp_path / 'stage'
+    (stage / 'build').mkdir(parents=True)
+    (stage / 'log').mkdir()
+    (stage / 'build' / 'CMakeCache.txt').write_text(
+        'staged: isolated/r2s_gen/src/gen/CMakeLists.txt\n', encoding='utf-8'
+    )
+    proc = subprocess.run(
+        ['grep', '-rFa', '-e', pattern, str(stage / 'build'), str(stage / 'log')],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 1, proc.stdout
 
 
 def test_the_script_runs_no_docker_or_network_fetch():
