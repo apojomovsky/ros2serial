@@ -340,6 +340,17 @@ for source in "$build/check_service_noflag.cpp" "$build/check_action_noflag.cpp"
     status=1
   fi
 done
+# The time helpers without the time channel: calling them fails to compile
+# with the message the noflag case pins, so a topics-only build never pays
+# for the time channel.
+if avr-g++ "${flags[@]}" -fsyntax-only "$root/cpp/tests/stamp_noflag.cpp" \
+  2>"$build/stamp_noflag.log"; then
+  echo "avr-syntax: cpp/tests/stamp_noflag.cpp compiled without R2S_WITH_TIME"
+  status=1
+elif ! grep -q "r2s::Node::stamp() needs R2S_WITH_TIME" "$build/stamp_noflag.log"; then
+  echo "avr-syntax: the noflag stamp case fails without the pinned message"
+  status=1
+fi
 # The Arduino build of the migration guide's after sketch, so the native
 # API's Serial branch and its flash-string log compile for the board. The
 # log channel is a build flag, so the sketch that logs passes it. The port
