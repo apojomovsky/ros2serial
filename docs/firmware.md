@@ -100,9 +100,9 @@ Whichever value reaches the build first wins: every limit in `r2s_config.h`
 keeps its `#ifndef`, so a flag an application passes overrides the shipped
 one. `docs/services-and-parameters.md` shows the flag strings for the service
 and action examples, which lower the limit to fit a smaller part. The optional
-channels stay off until enabled: services, parameters and actions each wait
-as a commented line in the same file, with the frame the channel needs beside
-it. [Enabling a channel](services-and-parameters.md#enabling-a-channel)
+channels stay off until enabled: services, parameters, actions and time each
+wait as a commented line in the same file, with the frame the channel needs
+beside it. [Enabling a channel](services-and-parameters.md#enabling-a-channel)
 describes the edit, which a library update overwrites.
 
 ## Message storage and limits
@@ -121,9 +121,13 @@ can exhaust RAM or serial bandwidth even when the sketch compiles.
 
 AVR `double` is 32 bits: `float64` fields are sent with that precision and widened
 on the host. The time channel synchronizes timestamps with the host once the firmware
-is built with `R2S_WITH_TIME`, which the bundled helper leaves out. `node.now()` is
-milliseconds since boot, not a ROS `Time` object. The [design's Time
-section](00-design.md#time) describes the protocol.
+is built with `R2S_WITH_TIME`, which the bundled helper leaves out. In the IDE,
+uncomment the time line in the installed library's `src/r2s_config.h`, as
+[enabling a channel](services-and-parameters.md#enabling-a-channel) describes;
+on the command line, pass `-DR2S_WITH_TIME` the way the services recipe passes
+its own flag. `node.now()` is milliseconds since boot, not a ROS `Time` object:
+fill a stamp with `node.stamp()` instead, and check `node.time_synced()` first.
+The [design's Time section](00-design.md#time) describes the protocol.
 
 Do not print debugging text to the serial stream used by ros2serial. Use its
 logging API, which the bridge forwards to `/rosout` once the firmware defines
