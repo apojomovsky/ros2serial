@@ -148,22 +148,29 @@ class TestLeastDelayedRecordedNoise(unittest.TestCase):
 
     HOST = 100_000_000
     BOUND = 1_000_000
-    # Decoys a lag ranking must cut: read milliseconds late, so their
-    # lags rank behind every recorded arrival however large their
-    # errors read, which ranking by error magnitude would select.
-    STARVED_READ_LAG_NS = 5_000_000
-    DECOY_ERRORS = [2_000_000, 3_000_000, -2_000_000, 1_500_000, -1_500_000]
+    # Decoys a lag ranking must cut: skewed stamps read late by the same
+    # amount, so each judges error zero at the full one-way lag. That lag
+    # ranks behind every recorded arrival, while a ranking by error
+    # magnitude would select these zero-error decoys first.
+    DECOY_SKEWS_NS = [1_000_000, 1_500_000, 2_000_000, 2_500_000, 3_000_000]
 
     def window_with_starved(self, rtt_ns, errors):
         """The recorded errors plus starved decoys the ranking must cut."""
         one_way_ns = rtt_ns // 2
         true = self.HOST - one_way_ns
         stamps = [(true + error, self.HOST) for error in errors]
-        stamps += [
-            (true + error, self.HOST + self.STARVED_READ_LAG_NS + error)
-            for error in self.DECOY_ERRORS
-        ]
+        stamps += [(true + skew, self.HOST + skew) for skew in self.DECOY_SKEWS_NS]
         return stamps
+
+    def magnitude_median(self, stamps, rtt_ns, keep):
+        """What a ranking by error magnitude would judge on these stamps."""
+        one_way_ns = rtt_ns // 2
+        by_magnitude = sorted(
+            (checks.stamp_error_ns(stamp_ns, host_ns, one_way_ns) for stamp_ns, host_ns in stamps),
+            key=abs,
+        )
+        kept = sorted(by_magnitude[:keep])
+        return kept[len(kept) // 2]
 
     def test_a_recorded_passing_window_stays_within_the_strict_bound(self):
         errors = [
@@ -182,6 +189,10 @@ class TestLeastDelayedRecordedNoise(unittest.TestCase):
         judged = checks.least_delayed_error_ns(stamps, [374425], 10)
         self.assertEqual(judged, 520641)
         self.assertLessEqual(abs(judged), self.BOUND)
+        # The decoys are live: a magnitude ranking selects the five
+        # zero-error decoys first and judges 304970 instead of 520641.
+        self.assertEqual(self.magnitude_median(stamps, 374425, 10), 304970)
+        self.assertNotEqual(self.magnitude_median(stamps, 374425, 10), judged)
 
     def test_the_recorded_window_shifted_by_a_genuine_2ms_skew_fails(self):
         errors = [

@@ -10,10 +10,9 @@ A fast clock needs negative drift: its ticks outrun ROS time, so each
 nominal millisecond carries fewer ROS nanoseconds. The stamps are only
 judged once the fitted drift tracks the skew, and the judge reads the
 window's least delayed arrivals, so the probe's own scheduling delay
-does not decide the result. The ten second window retries up to
-MAX_WINDOWS times: one window can catch a load transient the next
-corrections pull back, so the run passes when any window lands within
-the bound.
+does not decide the result. Up to MAX_WINDOWS ten second windows judge
+the clock: one window can catch a load transient the next corrections
+pull back, so the run passes when any window lands within the bound.
 """
 
 import os
