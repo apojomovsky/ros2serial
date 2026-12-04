@@ -126,12 +126,17 @@ def test_every_bundled_type_resolves_from_the_snapshot():
 # bounds it: the bundle ships no fallback, so this list is the whole supply.
 BUNDLED_UNBOUNDED_FIELDS = {
     'geometry_msgs/msg/TransformStamped.child_frame_id': 16,
+    'sensor_msgs/msg/BatteryState.cell_temperature': 4,
+    'sensor_msgs/msg/BatteryState.cell_voltage': 4,
+    'sensor_msgs/msg/BatteryState.location': 16,
+    'sensor_msgs/msg/BatteryState.serial_number': 16,
     'sensor_msgs/msg/JointState.name': [6, 16],
     'sensor_msgs/msg/JointState.position': 6,
     'sensor_msgs/msg/JointState.velocity': 6,
     'sensor_msgs/msg/JointState.effort': 6,
     'std_msgs/msg/Header.frame_id': 16,
     'std_msgs/msg/String.data': 16,
+    'std_srvs/srv/SetBool_Response.message': 16,
     'std_srvs/srv/Trigger_Response.message': 16,
     'tf2_msgs/action/LookupTransform_Goal.fixed_frame': 16,
     'tf2_msgs/action/LookupTransform_Goal.source_frame': 16,
