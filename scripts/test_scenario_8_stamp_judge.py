@@ -352,6 +352,13 @@ def test_scenario_8_passes_when_a_retry_window_recovers(monkeypatch):
     judges = _judges(world)
     assert len(judges) == 2, f'expected a failed window plus its retry, got {judges!r}'
     assert [keep for _, _, _, keep in judges] == [module.JUDGE_STAMPS] * 2
+    # Round trips accumulate across the windows while each window's
+    # stamps start over, so the one-way estimate on a retry only gains
+    # faster samples instead of relearning the link from one window.
+    (_, _, first_rtts, _), (_, retry_stamps, retry_rtts, _) = judges
+    assert len(retry_stamps) >= module.MIN_STAMPS
+    assert len(retry_rtts) > len(first_rtts)
+    assert retry_rtts[: len(first_rtts)] == first_rtts
 
 
 def test_scenario_8_fails_when_every_window_carries_a_2ms_skew(monkeypatch):

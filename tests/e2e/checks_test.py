@@ -138,20 +138,32 @@ class TestLeastDelayedError(unittest.TestCase):
 class TestLeastDelayedRecordedNoise(unittest.TestCase):
     """The judge against fastest-10 profiles recorded under load.
 
-    The error lists below are the ten fastest arrivals of real
-    scenario 8 windows run beside four spinning CPUs for #774. The
-    same profile shifted by a genuine 2 ms skew must fail, so the
+    The error lists below are transcribed from the fastest-ten lines
+    of instrumented scenario 8 runs beside four spinning CPUs for
+    #774: the passing profile judged 520641 ns with min_rtt 374425 ns,
+    and the failing profile judged 1160131 ns with min_rtt 263864 ns.
+    The same profile shifted by a genuine 2 ms skew must fail, so the
     retried window cannot hide a clock that is really off.
     """
 
     HOST = 100_000_000
     BOUND = 1_000_000
+    # Decoys a lag ranking must cut: read milliseconds late, so their
+    # lags rank behind every recorded arrival however large their
+    # errors read, which ranking by error magnitude would select.
+    STARVED_READ_LAG_NS = 5_000_000
+    DECOY_ERRORS = [2_000_000, 3_000_000, -2_000_000, 1_500_000, -1_500_000]
 
-    def stamps_with_one_way(self, rtt_ns, errors):
-        """Stamps whose fastest-10 errors are exactly errors."""
+    def window_with_starved(self, rtt_ns, errors):
+        """The recorded errors plus starved decoys the ranking must cut."""
         one_way_ns = rtt_ns // 2
         true = self.HOST - one_way_ns
-        return [(true + error, self.HOST) for error in errors]
+        stamps = [(true + error, self.HOST) for error in errors]
+        stamps += [
+            (true + error, self.HOST + self.STARVED_READ_LAG_NS + error)
+            for error in self.DECOY_ERRORS
+        ]
+        return stamps
 
     def test_a_recorded_passing_window_stays_within_the_strict_bound(self):
         errors = [
@@ -166,26 +178,31 @@ class TestLeastDelayedRecordedNoise(unittest.TestCase):
             827646,
             846155,
         ]
-        stamps = self.stamps_with_one_way(374425, errors)
-        self.assertEqual(checks.least_delayed_error_ns(stamps, [374425], 10), 520641)
-        self.assertLessEqual(abs(checks.least_delayed_error_ns(stamps, [374425], 10)), self.BOUND)
+        stamps = self.window_with_starved(374425, errors)
+        judged = checks.least_delayed_error_ns(stamps, [374425], 10)
+        self.assertEqual(judged, 520641)
+        self.assertLessEqual(abs(judged), self.BOUND)
 
     def test_the_recorded_window_shifted_by_a_genuine_2ms_skew_fails(self):
         errors = [
-            304970 + 2_000_000,
-            324793 + 2_000_000,
-            375646 + 2_000_000,
-            495357 + 2_000_000,
-            496106 + 2_000_000,
-            520641 + 2_000_000,
-            587340 + 2_000_000,
-            751216 + 2_000_000,
-            827646 + 2_000_000,
-            846155 + 2_000_000,
+            error + 2_000_000
+            for error in (
+                304970,
+                324793,
+                375646,
+                495357,
+                496106,
+                520641,
+                587340,
+                751216,
+                827646,
+                846155,
+            )
         ]
-        stamps = self.stamps_with_one_way(374425, errors)
-        self.assertEqual(checks.least_delayed_error_ns(stamps, [374425], 10), 2_520_641)
-        self.assertGreater(abs(checks.least_delayed_error_ns(stamps, [374425], 10)), self.BOUND)
+        stamps = self.window_with_starved(374425, errors)
+        judged = checks.least_delayed_error_ns(stamps, [374425], 10)
+        self.assertEqual(judged, 2_520_641)
+        self.assertGreater(abs(judged), self.BOUND)
 
     def test_a_recorded_failing_window_still_fails_the_strict_bound(self):
         errors = [
@@ -200,7 +217,7 @@ class TestLeastDelayedRecordedNoise(unittest.TestCase):
             1337180,
             1378591,
         ]
-        stamps = self.stamps_with_one_way(263864, errors)
+        stamps = self.window_with_starved(263864, errors)
         judged = checks.least_delayed_error_ns(stamps, [263864], 10)
         self.assertEqual(judged, 1160131)
         self.assertGreater(abs(judged), self.BOUND)
