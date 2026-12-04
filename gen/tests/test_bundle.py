@@ -284,7 +284,7 @@ def test_the_config_header_offers_each_channel_as_a_commented_line():
     """The IDE passes no build property, so each channel waits as a comment."""
     config = files()['src/r2s_config.h']
 
-    for name in ('R2S_WITH_SERVICES', 'R2S_WITH_PARAMS', 'R2S_WITH_ACTIONS'):
+    for name in ('R2S_WITH_SERVICES', 'R2S_WITH_PARAMS', 'R2S_WITH_ACTIONS', 'R2S_WITH_TIME'):
         assert f'/* #define {name} */' in config, name
         assert re.search(rf'^#define {name}(\s|$)', config, re.MULTILINE) is None, name
 
