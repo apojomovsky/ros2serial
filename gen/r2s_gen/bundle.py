@@ -483,8 +483,8 @@ def _config_h(library: Library, max_nest: int) -> str:
     declare: one build, one number, whichever file the build reads. The
     optional channels wait here as commented lines, because the Arduino IDE
     passes no build property (#690): uncommenting a channel enables it for
-    every unit the library compiles, and the frame beside it is the one the
-    channel's example build proves on the Uno.
+    every unit the library compiles, and a frame beside the line is the one
+    the channel's example build proves on the Uno.
     """
     lines = [
         _banner('/*', library) + ' */',
@@ -500,7 +500,7 @@ def _config_h(library: Library, max_nest: int) -> str:
         '#define R2S_WITH_CODEC 1',
         '#endif /* R2S_WITH_CODEC */',
         '',
-        '/* Services, parameters and actions. The IDE passes no build',
+        '/* Services, parameters, actions and time. The IDE passes no build',
         ' * property, so a sketch that needs a channel enables it here by',
         ' * uncommenting its line. The flags are #ifdef, so each line stays',
         ' * a bare #define. A flag the build passes still wins, because these',
@@ -519,6 +519,10 @@ def _config_h(library: Library, max_nest: int) -> str:
         ' * below. The action channel keeps frame-sized buffers, and the',
         ' * bundle default leaves the Uno no room beside them. */',
         '/* #define R2S_WITH_ACTIONS */',
+        '',
+        '/* Time: uncomment the channel. The anchor keeps a few bytes of RAM,',
+        ' * so the frame below stays as it is. */',
+        '/* #define R2S_WITH_TIME */',
         '',
         '/* The frame limit: the largest payload any carried type encodes, in',
         ' * either float64 width, plus headroom for the hello and announce frames',

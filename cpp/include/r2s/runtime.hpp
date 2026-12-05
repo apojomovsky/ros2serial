@@ -16,6 +16,10 @@
 #include <float.h>
 #include <stdint.h>
 
+/* The staged library's channel choice comes first, so the time helpers
+ * below see the IDE route's uncommented line with no flag passed. */
+#include "r2s/r2s_arch.h"
+
 #include "r2s/r2s.h"
 #include "r2s/r2s_codec.h"
 #include "r2s/r2s_error.h"
@@ -36,6 +40,53 @@
 #else
 /// Clear when the build's double is 64 bits; topics travel full width.
 #define R2S_RUNTIME_NARROW_FLAG 0x00u
+#endif
+
+namespace builtin_interfaces
+{
+namespace msg
+{
+/// The stamp helper's return type; the message header completes it.
+/**
+ * Forward declared so this header stays free of the bundled C header:
+ * the handwritten test fixture defines those C structs itself.
+ */
+struct Time;
+} // namespace msg
+} // namespace builtin_interfaces
+
+#ifndef R2S_WITH_TIME
+// The templates below name the stamp type by value, so the message header
+// completes it here. With the channel, this header stays free of the
+// bundled C header named above.
+#if defined(__has_include)
+#if __has_include(<builtin_interfaces/msg/time.hpp>)
+/// Set when the bundled Time header is present for the templates below.
+#define R2S_HAVE_TIME_HEADER 1
+#endif
+#endif
+#ifdef R2S_HAVE_TIME_HEADER
+#include <builtin_interfaces/msg/time.hpp>
+#undef R2S_HAVE_TIME_HEADER
+#else
+namespace builtin_interfaces
+{
+namespace msg
+{
+/// The stamp shape when the type library stages no message header.
+/**
+ * A type library stages no bundled messages, so the stamp type falls back
+ * to its shape here: calling the helpers still fails with the message
+ * below, since the assertion fires first.
+ */
+struct Time
+{
+  int32_t sec;
+  uint32_t nanosec;
+};
+} // namespace msg
+} // namespace builtin_interfaces
+#endif
 #endif
 
 namespace r2s
@@ -203,12 +254,64 @@ public:
 
   /// Milliseconds since boot, taken from the port tick.
   /**
-   * The host's time sync replaces it with the shared clock when that
-   * channel lands.
+   * The time channel leaves it alone: stamp() carries the shared clock
+   * once a correction anchors it, and reads {0, 0} before that.
    *
    * \return Ticks since boot in milliseconds.
    */
   uint32_t now() const;
+
+#ifdef R2S_WITH_TIME
+  /// The MCU's ROS time, the shape of builtin_interfaces/Time.
+  /**
+   * Copies r2s_now() field by field. It reads {0, 0} while no correction
+   * anchors the clock, so a sketch that stamps messages checks
+   * time_synced() first.
+   *
+   * \return The current ROS time, or {0, 0} while unsynced.
+   */
+  builtin_interfaces::msg::Time stamp() const;
+
+  /// True while a correction anchors the clock.
+  /**
+   * \return Nonzero when time is synced, 0 otherwise.
+   */
+  bool time_synced() const;
+#else
+  /// The MCU's ROS time; needs the time channel.
+  /**
+   * Calling it without R2S_WITH_TIME fails to compile with the message
+   * below, so a topics-only build never pays for the time channel.
+   *
+   * \tparam T unused; keeps the failure on the calling line.
+   * \return Nothing; the call does not compile.
+   */
+  template<typename T = void>
+  builtin_interfaces::msg::Time stamp() const
+  {
+    static_assert(!sizeof(T *), "r2s::Node::stamp() needs R2S_WITH_TIME");
+    builtin_interfaces::msg::Time out;
+
+    out.sec = 0;
+    out.nanosec = 0u;
+    return out;
+  }
+
+  /// True while a correction anchors the clock; needs the time channel.
+  /**
+   * Calling it without R2S_WITH_TIME fails to compile with the message
+   * below, so a topics-only build never pays for the time channel.
+   *
+   * \tparam T unused; keeps the failure on the calling line.
+   * \return Nothing; the call does not compile.
+   */
+  template<typename T = void>
+  bool time_synced() const
+  {
+    static_assert(!sizeof(T *), "r2s::Node::stamp() needs R2S_WITH_TIME");
+    return false;
+  }
+#endif
 
   /// True when the firmware asked for something the runtime refused.
   /**

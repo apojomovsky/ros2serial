@@ -346,6 +346,17 @@ for board in uno mega; do
     status=1
   fi
 done
+# The time channel keeps no frame-sized buffers, so the frame stays at the
+# bundle default. The range sketch fills its stamp only with the channel on,
+# so the build itself proves the IDE route enables it: without the
+# uncommented line the stamp call would not compile.
+ide_channel_stage R2S_WITH_TIME 325 || status=1
+for board in uno mega; do
+  out="$ide_scratch/arduino_range/$board"
+  arduino-cli compile --fqbn "arduino:avr:$board" \
+    --library "$ide_scratch/ide_R2S_WITH_TIME" --build-path "$out/build" --output-dir "$out" \
+    examples/arduino_range || status=1
+done
 rm -rf "$ide_scratch"
 
 # The task sketches build against the same runtime library: they register
