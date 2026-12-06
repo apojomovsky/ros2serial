@@ -4,7 +4,8 @@
 """Check 8 of the ritual: a wire rule and its vector change together.
 
 A section whose heading ends in `(local)` specifies bytes that never appear
-on the wire, so its rules are checked by tests; a rule in any other section
+on the wire, so its rules are checked by tests, as are the rules whose text
+starts with the `[host]` tag; a rule in any other section without the tag
 crosses the wire, and a change to one needs a change under `spec/vectors`.
 """
 
@@ -57,6 +58,27 @@ def with_wire_rule(text: str) -> str:
     )
 
 
+HOST_RULE = (
+    '- [SES-36] [host] Outside CONNECTED the host drops host-to-MCU user frames and counts them.\n'
+)
+HOST_SENTENCE = (
+    '- [SES-36] Outside CONNECTED the host drops host-to-MCU user frames and counts them.\n'
+)
+
+
+def wire_failure(rule: str) -> str:
+    """The gate's failure line for one wire rule changed without a vector."""
+    return (
+        'spec/protocol.md changed without spec/vectors changes: '
+        f'{rule} crosses the wire{spec_sync_check.EXEMPT}'
+    )
+
+
+def with_host_rule(text: str) -> str:
+    """A new host-side rule, tagged so it needs no vector."""
+    return text.replace('## 9. Descriptors (local)', HOST_RULE + '\n## 9. Descriptors (local)')
+
+
 def write(root: Path, name: str, text: str) -> None:
     (root / name).parent.mkdir(parents=True, exist_ok=True)
     (root / name).write_text(text)
@@ -72,17 +94,13 @@ def problems(root: Path) -> list[str]:
 def test_a_wire_rule_added_without_a_vector_fails(tmp_path):
     root = repo_with(tmp_path, LOCAL)
     write(root, 'spec/protocol.md', with_wire_rule(LOCAL))
-    assert problems(root) == [
-        'spec/protocol.md changed without spec/vectors changes: FRM-2 crosses the wire'
-    ]
+    assert problems(root) == [wire_failure('FRM-2')]
 
 
 def test_a_wire_rule_reworded_without_a_vector_fails(tmp_path):
     root = repo_with(tmp_path, LOCAL)
     write(root, 'spec/protocol.md', LOCAL.replace('A frame is bytes.', 'A frame is some bytes.'))
-    assert problems(root) == [
-        'spec/protocol.md changed without spec/vectors changes: FRM-1 crosses the wire'
-    ]
+    assert problems(root) == [wire_failure('FRM-1')]
 
 
 def test_a_local_rule_added_without_a_vector_passes(tmp_path):
@@ -115,17 +133,13 @@ def test_a_wire_rule_moved_into_a_local_section_fails(tmp_path):
         '- [DSC-1] A type record is 5 bytes.\n- [FRM-2] A frame has a topic.\n',
     )
     write(root, 'spec/protocol.md', moved)
-    assert problems(root) == [
-        'spec/protocol.md changed without spec/vectors changes: FRM-2 crosses the wire'
-    ]
+    assert problems(root) == [wire_failure('FRM-2')]
 
 
 def test_a_section_after_the_local_one_is_wire_again(tmp_path):
     root = repo_with(tmp_path, LOCAL)
     write(root, 'spec/protocol.md', LOCAL + '\n## 10. Session\n\n- [SES-1] A session starts.\n')
-    assert problems(root) == [
-        'spec/protocol.md changed without spec/vectors changes: SES-1 crosses the wire'
-    ]
+    assert problems(root) == [wire_failure('SES-1')]
 
 
 def test_prose_changed_without_a_vector_passes(tmp_path):
@@ -215,9 +229,7 @@ def test_a_spec_change_with_a_head_spec_that_is_not_utf8_fails(tmp_path):
     target.write_bytes(LOCAL.encode('utf-8') + b'\xff')
     git(root, 'add', '-A')
     git(root, 'commit', '-q', '-m', 'change')
-    assert problems(root) == [
-        'spec/protocol.md changed without spec/vectors changes: spec/protocol.md crosses the wire'
-    ]
+    assert problems(root) == [wire_failure('spec/protocol.md')]
 
 
 def test_a_spec_change_with_a_base_spec_that_is_not_utf8_fails(tmp_path):
@@ -229,9 +241,7 @@ def test_a_spec_change_with_a_base_spec_that_is_not_utf8_fails(tmp_path):
     target.write_text(with_wire_rule(LOCAL))
     git(root, 'add', '-A')
     git(root, 'commit', '-q', '-m', 'change')
-    assert problems(root) == [
-        'spec/protocol.md changed without spec/vectors changes: spec/protocol.md crosses the wire'
-    ]
+    assert problems(root) == [wire_failure('spec/protocol.md')]
 
 
 def test_a_spec_and_vectors_change_with_a_head_spec_that_is_not_utf8_fails(tmp_path):
@@ -289,6 +299,50 @@ def test_a_wire_rule_with_only_a_placeholder_change_fails(tmp_path):
     root = repo_with(tmp_path, LOCAL, {'spec/vectors/crc/.gitkeep': ''})
     git(root, 'rm', '-q', 'spec/vectors/crc/.gitkeep')
     write(root, 'spec/protocol.md', with_wire_rule(LOCAL))
-    assert problems(root) == [
-        'spec/protocol.md changed without spec/vectors changes: FRM-2 crosses the wire'
-    ]
+    assert problems(root) == [wire_failure('FRM-2')]
+
+
+def test_a_host_tagged_rule_added_without_a_vector_passes(tmp_path):
+    root = repo_with(tmp_path, LOCAL)
+    write(root, 'spec/protocol.md', with_host_rule(LOCAL))
+    assert problems(root) == []
+
+
+def test_a_host_tagged_rule_reworded_without_a_vector_passes(tmp_path):
+    root = repo_with(tmp_path, with_host_rule(LOCAL))
+    write(
+        root, 'spec/protocol.md', with_host_rule(LOCAL).replace('counts them.', 'counts each one.')
+    )
+    assert problems(root) == []
+
+
+def test_an_untagged_drop_sentence_without_a_vector_fails(tmp_path):
+    """A new rule without the tag is treated as crossing the wire."""
+    root = repo_with(tmp_path, LOCAL)
+    write(
+        root,
+        'spec/protocol.md',
+        LOCAL.replace('## 9. Descriptors (local)', HOST_SENTENCE + '\n## 9. Descriptors (local)'),
+    )
+    assert problems(root) == [wire_failure('SES-36')]
+
+
+def test_removing_the_host_tag_without_a_vector_fails(tmp_path):
+    """Dropping the tag moves the rule onto the wire without a vector."""
+    root = repo_with(tmp_path, with_host_rule(LOCAL))
+    write(
+        root,
+        'spec/protocol.md',
+        with_host_rule(LOCAL).replace('[SES-36] [host] Outside', '[SES-36] Outside'),
+    )
+    assert problems(root) == [wire_failure('SES-36')]
+
+
+def test_relabelling_a_wire_rule_as_host_without_a_vector_fails(tmp_path):
+    """Tagging a wire rule as host takes it off the wire without a vector."""
+    base = LOCAL.replace(
+        '## 9. Descriptors (local)', HOST_SENTENCE + '\n## 9. Descriptors (local)'
+    )
+    root = repo_with(tmp_path, base)
+    write(root, 'spec/protocol.md', with_host_rule(LOCAL))
+    assert problems(root) == [wire_failure('SES-36')]
