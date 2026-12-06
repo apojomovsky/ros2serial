@@ -263,11 +263,19 @@ const std::shared_ptr<LinkWaitable> & Bridge::link_waitable() const
 void Bridge::poll()
 {
   router_->poll();
+  // The period bounds the staleness of every value, while a transition
+  // into or out of CONNECTED publishes on the poll that sees it: the
+  // handshake wait judges the carried entry time, not the arrival. One
+  // snapshot feeds both the edge and the content, so they never disagree.
+  const Router::Diagnostics snapshot = router_->diagnostics();
+  const bool connected = snapshot.link_state == "connected";
+  const bool entered_or_left = connected != last_connected_;
+  last_connected_ = connected;
   const std::chrono::nanoseconds tick = clock_.now();
-  if (tick - last_diagnostics_ >= kDiagnosticsPeriod) {
+  if (tick - last_diagnostics_ >= kDiagnosticsPeriod || entered_or_left) {
     last_diagnostics_ = tick;
     diagnostic_msgs::msg::DiagnosticArray message =
-      diagnostics_message(router_->diagnostics(), get_name(), diagnostics_hardware_id_);
+      diagnostics_message(snapshot, get_name(), diagnostics_hardware_id_);
     message.header.stamp = now();
     try {
       publish_diagnostics(message);
