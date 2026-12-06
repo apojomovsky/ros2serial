@@ -32,6 +32,7 @@ class Stream : public Print
 public:
   virtual int available(void) = 0;
   virtual int read(void) = 0;
+  virtual size_t readBytes(uint8_t *buffer, size_t length) = 0;
   virtual ~Stream() = default;
 };
 
@@ -46,12 +47,19 @@ public:
   int availableForWrite(void) override;
   int available(void) override;
   int read(void) override;
+  size_t readBytes(uint8_t *buffer, size_t length) override;
   void begin(unsigned long baud);
   void push(const uint8_t *data, size_t len);
+  void reset_counts(void);
 
   unsigned long begun_baud;
   bool begun;
   int tx_space;
+  unsigned available_calls;
+  unsigned read_calls;
+  unsigned read_bytes_calls;
+  size_t short_read;
+  bool fail_reads;
 
 private:
   static const size_t CAPACITY = 256;
