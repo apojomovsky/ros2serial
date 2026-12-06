@@ -496,3 +496,68 @@ void test_service_client_call_from_a_callback_refuses_without_sending(void)
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   assert_tx(0, 5u, 0u, report, sizeof report);
 }
+
+static r2s::Client<std_srvs::srv::Trigger> *s_service_nested_client;
+static uint8_t s_service_nested_calls;
+static bool s_service_nested_result;
+
+static void on_reset_calling(
+  const std_srvs::srv::Trigger::Request & req, std_srvs::srv::Trigger::Response & res)
+{
+  std_srvs::srv::Trigger::Request call_req;
+  std_srvs::srv::Trigger::Response call_res;
+
+  (void)req;
+  s_service_nested_calls++;
+  memset(&call_req, 0, sizeof call_req);
+  memset(&call_res, 0, sizeof call_res);
+  s_service_nested_result = s_service_nested_client->call(call_req, call_res);
+  res.success = 1u;
+  res.message[0] = 'o';
+  res.message[1] = 'k';
+  res.message[2] = '\0';
+}
+
+/* A blocking call from inside a service callback refuses the same way:
+ * the pump runs inside the node's spin, so waiting there never returns.
+ * The server still answers, and the refusal is reported. */
+void test_service_client_call_from_a_service_callback_refuses(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset_calling);
+  r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  /* RESPONSE rel 0, req 9, ok, success true and "ok". */
+  const uint8_t response[] = {0x05u, 0x00u, 0x09u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
+  /* code 6, services, one occurrence, client 1. */
+  const uint8_t report[] = {0x06u, 0x07u, 0x01u, 0x00u, 0x01u};
+
+  (void)battery;
+  s_service_nested_calls = 0u;
+  s_service_nested_result = true;
+  s_service_nested_client = &trigger;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  feed_host(7u, 0u, request, sizeof request);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_service_nested_calls);
+  TEST_ASSERT_FALSE(s_service_nested_result);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 6u, 0u, ack, sizeof ack);
+  assert_tx(1, 7u, 0u, response, sizeof response);
+  /* Ack the response before its retry timer fires, so the last spin
+   * below releases only the busy report and the heartbeat. */
+  queue_host(6u, 0u, ack, sizeof ack);
+  /* The busy report waits out its once-per-second limit, so a second of
+   * link time releases it on the next spin, ahead of the heartbeat the
+   * same spin releases. */
+  fake_port_advance(1000u);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(2, 5u, 0u, report, sizeof report);
+}
