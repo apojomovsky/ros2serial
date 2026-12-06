@@ -2,13 +2,16 @@
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 /* Minimal CMake example firmware: the generated pair on an ATmega328P at
- * 16 MHz, publishing battery and counting cmd_vel frames. */
+ * 16 MHz, publishing battery and counting cmd_vel frames. Receive runs
+ * through the RX-complete interrupt into the core ring, since a publish
+ * busy-waits on the transmitter while host bytes keep arriving. */
 #include <avr/interrupt.h>
 #include <avr/io.h>
 #include <stdint.h>
 
 #include "r2s/r2s.h"
 #include "r2s/r2s_port.h"
+#include "r2s/r2s_rx.h"
 #include "r2s/r2s_session.h"
 #include "r2s_generated.h"
 
@@ -33,6 +36,9 @@ static void hardware_init(void)
 {
   UBRR0 = (uint16_t)UBRR_VALUE;
   UCSR0B = (uint8_t)((1 << RXEN0) | (1 << TXEN0));
+#ifdef R2S_WITH_RX_RING
+  UCSR0B |= (uint8_t)(1 << RXCIE0);
+#endif
   UCSR0C = (uint8_t)((1 << UCSZ01) | (1 << UCSZ00));
   TCCR0A = (uint8_t)(1 << WGM01);
   TCCR0B = (uint8_t)((1 << CS01) | (1 << CS00));
@@ -41,6 +47,17 @@ static void hardware_init(void)
   sei();
 }
 
+#ifdef R2S_WITH_RX_RING
+/* The UART holds two bytes and a publish busy-waits on the transmitter,
+ * so bytes arriving mid-publish would overrun a polled reader. The
+ * interrupt pushes each byte into the core ring, which r2s_spin_some()
+ * drains, so no transmit window loses a receive byte. */
+ISR(USART_RX_vect)
+{
+  r2s_rx_push(UDR0);
+}
+#else
+/* Host test builds compile without the ring, so the port polls UDR0. */
 uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
 {
   uint16_t count = 0u;
@@ -51,6 +68,7 @@ uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
   }
   return count;
 }
+#endif
 
 void r2s_port_write(const uint8_t *buf, uint16_t len)
 {
