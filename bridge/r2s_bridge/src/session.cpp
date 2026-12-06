@@ -2850,6 +2850,9 @@ std::uint32_t Session::reliable_replaced() const
 
 bool Session::send_user(std::uint8_t topic_id, const std::vector<std::uint8_t> & payload)
 {
+  if (impl_->state != SessionState::kConnected) {
+    return false;
+  }
   const std::size_t cap = std::max<std::uint16_t>(impl_->hello.rx_capacity, impl_->hello.max_frame);
   if (impl_->pending_bytes_ > 0u && impl_->pending_bytes_ >= cap) {
     return false;

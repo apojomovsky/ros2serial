@@ -56,6 +56,7 @@ Router::Diagnostics connected_snapshot()
   battery.durability = "transient_local";
   battery.seq_gaps = 4u;
   battery.dropped = 0u;
+  battery.not_connected_dropped = 2u;
   battery.publish_failures = 1u;
   battery.mcu_errors = {{0u, 2u, 0u, 0u, 0u, 5u}};
   snapshot.topics.push_back(battery);
@@ -103,6 +104,7 @@ TEST(DiagnosticsMessage, ReportsConnectedSnapshot)
     EXPECT_EQ(values.at("topic 17 cmd_vel route"), "ok");
     EXPECT_EQ(values.at("topic 16 battery seq gaps"), "4");
     EXPECT_EQ(values.at("topic 16 battery dropped"), "0");
+    EXPECT_EQ(values.at("topic 16 battery not connected drops"), "2");
     EXPECT_EQ(values.at("topic 16 battery publish failures"), "1");
     EXPECT_EQ(values.at("topic 17 cmd_vel direction"), "host to device");
     EXPECT_EQ(values.at("topic 17 cmd_vel seq gaps"), "0");

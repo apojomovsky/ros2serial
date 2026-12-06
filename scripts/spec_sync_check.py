@@ -6,8 +6,12 @@
 
 Check 8 of the takeoff ritual. A rule in a section whose heading ends in
 `(local)` specifies bytes that never appear on the wire, so a test covers it
-and a branch that changes only such rules needs no vector. Every other rule
-crosses the wire, and a change to one comes with a change under spec/vectors.
+and a branch that changes only such rules needs no vector. A rule whose text
+starts with the `[host]` tag specifies host-side behaviour with no wire
+effect, such as a drop that sends nothing, so tests cover it the same way.
+Every other rule crosses the wire, and a change to one comes with a change
+under spec/vectors. A new rule without the tag and outside a local section is
+treated as crossing the wire.
 The other way round, a branch that changes only vectors needs no spec change
 when every rule ID its vectors cover is already defined: new vectors for old
 rules are the seed tickets' daily work. A vector naming an unknown rule fails.
@@ -25,12 +29,19 @@ from pathlib import Path
 SPEC = 'spec/protocol.md'
 VECTORS = 'spec/vectors/'
 MARKER = '(local)'
+HOST_TAG = '[host]'
 RULE = re.compile(r'^\s*- \[([A-Z]{2,4}-\d+)\] (.*)$')
 HEADING = re.compile(r'^(#{1,6})\s+(.*\S)\s*$')
+EXEMPT = ' (only [host] rules and (local) sections are exempt)'
+
+
+def _host_tagged(body: str) -> bool:
+    """Whether a rule body carries the host-side tag up front."""
+    return body == HOST_TAG or body.startswith(HOST_TAG + ' ')
 
 
 def _rules(text: str) -> dict[str, tuple[bool, str]]:
-    """Every rule in document order, with whether a local section holds it."""
+    """Every rule in document order, with whether it stays off the wire."""
     rules: dict[str, tuple[bool, str]] = {}
     stack: list[tuple[int, bool]] = []
     for line in text.splitlines():
@@ -44,7 +55,9 @@ def _rules(text: str) -> dict[str, tuple[bool, str]]:
             continue
         rule = RULE.match(line)
         if rule:
-            rules[rule.group(1)] = (stack[-1][1] if stack else False, rule.group(2))
+            body = rule.group(2)
+            off_wire = (stack[-1][1] if stack else False) or _host_tagged(body)
+            rules[rule.group(1)] = (off_wire, body)
     return rules
 
 
@@ -119,7 +132,7 @@ def check(root: Path, base: str) -> list[str]:
         if new_text is None or old_text is None:
             # An unreadable spec names itself, as unreadable vectors do.
             problems.append(
-                f'{SPEC} changed without spec/vectors changes: {SPEC} crosses the wire'
+                f'{SPEC} changed without spec/vectors changes: {SPEC} crosses the wire{EXEMPT}'
             )
         else:
             old = _rules(old_text)
@@ -135,7 +148,7 @@ def check(root: Path, base: str) -> list[str]:
             if wire:
                 problems.append(
                     f'{SPEC} changed without spec/vectors changes: '
-                    f'{", ".join(wire)} crosses the wire'
+                    f'{", ".join(wire)} crosses the wire{EXEMPT}'
                 )
 
     if vectors_changed and not spec_changed:
