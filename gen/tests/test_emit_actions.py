@@ -132,6 +132,27 @@ def test_more_actions_than_the_core_tracks_is_an_error(tmp_path):
     )
 
 
+def test_colliding_action_names_are_an_error(tmp_path):
+    loaded = Config(
+        node='base_controller',
+        topics=(),
+        actions=(
+            config.Action(name='arm/reset', type_name='tf2_msgs/action/LookupTransform'),
+            config.Action(name='arm_reset', type_name='tf2_msgs/action/LookupTransform'),
+        ),
+        distro='jazzy',
+    )
+    repository = msgs.MessageRepository(msg_paths=[tmp_path])
+
+    with pytest.raises(msgs.MessageError) as caught:
+        actions.build(loaded, {}, repository)
+
+    assert str(caught.value) == (
+        "r2s.yaml: actions[1].name: action name 'arm_reset' collides with 'arm/reset' "
+        "as C identifier 'arm_reset'; rename one of the actions"
+    )
+
+
 def test_generate_returns_the_emitted_fragments(tmp_path):
     loaded, resolved, repository = load_actions(tmp_path)
     table = build_loaded(loaded, resolved, repository)

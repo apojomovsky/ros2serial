@@ -130,8 +130,10 @@ _TAKEN = frozenset(
 )
 
 
-def check_collisions(names: Sequence[str], source: str) -> None:
-    """Reject topic names that map onto the same C identifier, naming both."""
+def check_collisions(
+    names: Sequence[str], source: str, section: str = 'topics', kind: str = 'topic'
+) -> None:
+    """Reject names that map onto the same C identifier, naming both entries."""
     seen: dict[str, str] = {}
     for index, name in enumerate(names):
         ident = c_identifier(name)
@@ -139,15 +141,15 @@ def check_collisions(names: Sequence[str], source: str) -> None:
         if key in seen:
             if seen[key] != name:
                 raise MessageError(
-                    f'{source}: topics[{index}].name',
-                    f"topic name '{name}' collides with '{seen[key]}' as C identifier '{ident}'",
-                    'rename one of the topics',
+                    f'{source}: {section}[{index}].name',
+                    f"{kind} name '{name}' collides with '{seen[key]}' as C identifier '{ident}'",
+                    f'rename one of the {kind}s',
                 )
         else:
             seen[key] = name
-        if ident in _TAKEN:
+        if kind == 'topic' and ident in _TAKEN:
             raise MessageError(
-                f'{source}: topics[{index}].name',
+                f'{source}: {section}[{index}].name',
                 f"topic name '{name}' has no C identifier the generated file can use "
                 f"('{ident}' is taken)",
                 'rename the topic',

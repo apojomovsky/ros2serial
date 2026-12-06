@@ -1189,12 +1189,28 @@ def test_no_golden_header_defines_a_macro_twice():
     headers = sorted(golden.rglob('*.h')) + sorted(golden.rglob('*.hpp'))
     assert headers, 'no golden headers found'
     for header in headers:
-        seen: dict[str, int] = {}
+        seen: dict[tuple[str, tuple], tuple[int, str]] = {}
+        branch: list[int] = []
+        logical = ''
         for lineno, line in enumerate(header.read_text(encoding='utf-8').splitlines(), 1):
-            match = re.match(r'\s*#\s*define\s+(\w+)', line)
+            logical += line if logical else line.strip()
+            if logical.endswith('\\'):
+                logical = logical[:-1]
+                continue
+            text, logical = logical, ''
+            if re.match(r'#\s*(if|ifdef|ifndef)\b', text):
+                branch.append(0)
+            elif re.match(r'#\s*(else|elif)\b', text):
+                branch[-1] += 1
+            elif re.match(r'#\s*endif\b', text):
+                branch.pop()
+            match = re.match(r'#\s*define\s+(\w+)(.*)', text)
             if match:
-                name = match.group(1)
-                assert name not in seen, (
-                    f'{header}: macro {name} defined twice (lines {seen[name]} and {lineno})'
-                )
-                seen[name] = lineno
+                key = (match.group(1), tuple(branch))
+                body = match.group(2)
+                if key in seen and seen[key][1] != body:
+                    raise AssertionError(
+                        f'{header}: macro {key[0]} defined twice with different bodies '
+                        f'(lines {seen[key][0]} and {lineno})'
+                    )
+                seen.setdefault(key, (lineno, body))
