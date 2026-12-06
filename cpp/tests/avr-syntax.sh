@@ -275,6 +275,31 @@ for source in "${service_sources[@]}" "$root/cpp/src/service.cpp"; do
     status=1
   fi
 done
+# A frame above the Uno cap refuses to compile, naming the limit: the
+# service channel shares one scratch buffer, so 64 is the most an Uno
+# carries beside its own tables.
+cat >"$build/check_service_frame_limit.cpp" <<'EOF'
+#include <r2s/service.hpp>
+int main()
+{
+    return 0;
+}
+EOF
+service_limit_flags=()
+for flag in "${flags[@]}"; do
+  case $flag in
+    -DR2S_MAX_FRAME=*) continue ;;
+    *) service_limit_flags+=("$flag") ;;
+  esac
+done
+if avr-g++ "${service_limit_flags[@]}" -DR2S_WITH_SERVICES -DR2S_MAX_FRAME=65 -fsyntax-only \
+  "$build/check_service_frame_limit.cpp" 2>"$build/service_frame_limit.log"; then
+  echo "avr-syntax: the oversized service frame compiled"
+  status=1
+elif ! grep -q "R2S_MAX_FRAME" "$build/service_frame_limit.log"; then
+  echo "avr-syntax: the oversized service frame fails without naming R2S_MAX_FRAME"
+  status=1
+fi
 # The runtime's own source, since a board compiles it as well. The AVR
 # toolchains carry no C++ standard library, so this catches a header the
 # host build accepts and the board does not.
@@ -292,6 +317,31 @@ for source in "${action_sources[@]}" "$root/cpp/src/action.cpp"; do
     status=1
   fi
 done
+# A frame above the Uno cap refuses to compile, naming the limit: the
+# action channel shares one scratch buffer, so 128 is the most an Uno
+# carries beside its own tables.
+cat >"$build/check_action_frame_limit.cpp" <<'EOF'
+#include <r2s/action.hpp>
+int main()
+{
+    return 0;
+}
+EOF
+action_limit_flags=()
+for flag in "${flags[@]}"; do
+  case $flag in
+    -DR2S_MAX_FRAME=*) continue ;;
+    *) action_limit_flags+=("$flag") ;;
+  esac
+done
+if avr-g++ "${action_limit_flags[@]}" -DR2S_WITH_ACTIONS -DR2S_MAX_FRAME=129 -fsyntax-only \
+  "$build/check_action_frame_limit.cpp" 2>"$build/action_frame_limit.log"; then
+  echo "avr-syntax: the oversized action frame compiled"
+  status=1
+elif ! grep -q "R2S_MAX_FRAME" "$build/action_frame_limit.log"; then
+  echo "avr-syntax: the oversized action frame fails without naming R2S_MAX_FRAME"
+  status=1
+fi
 # The IDE route: the channel headers read a staged r2s_config.h before their
 # #error, so a sketch including one of them first builds with no flag.
 config_stage="$build/config_stage"
