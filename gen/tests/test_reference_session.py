@@ -184,6 +184,51 @@ def test_declare_and_set_cover_float_and_writable_int():
     assert session.snapshot()['params'] == [(model.PARAM_F64, 2.5), (model.PARAM_I64, 8)]
 
 
+# covers: REL-2, REL-3, REL-8, PAR-8
+def test_third_set_waits_for_a_free_status_slot():
+    session = model.McuSession(topics=list(TOPICS), params=model_params())
+    session.reset(0)
+    session.take_tx()
+    connect(session)
+    session.feed(wire(3, 0, bytes((model.OP_PARAM_SET, 0, 0, 0))))
+    session.spin()
+    session.feed(wire(3, 1, bytes((model.OP_PARAM_SET, 1, 2, 2)) + b'hi'))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 0, bytes((model.PARAM_CHANNEL, 0))),
+        model.encode_frame(3, 0, bytes((model.OP_PARAM_STATUS, 0, 0, model.PARAM_APPLIED))),
+        model.encode_frame(6, 1, bytes((model.PARAM_CHANNEL, 1))),
+    ]
+    # Both STATUS slots are full, so the third stays unacked and unapplied.
+    session.feed(wire(3, 2, bytes((model.OP_PARAM_SET, 2, 0, 1))))
+    session.spin()
+    assert session.take_tx() == []
+    assert session.snapshot()['params'][0] == (model.PARAM_BOOL, 0)
+    assert session.snapshot()['counters'][3] == 0
+    # The first ack releases the pending STATUS with its own rel seq.
+    session.feed(wire(6, 0, bytes((model.PARAM_CHANNEL, 0))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(3, 1, bytes((model.OP_PARAM_STATUS, 1, 2, model.PARAM_APPLIED))),
+    ]
+    # The retry carries the next frame seq with the same rel seq.
+    session.feed(wire(3, 3, bytes((model.OP_PARAM_SET, 2, 0, 1))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 2, bytes((model.PARAM_CHANNEL, 2))),
+    ]
+    assert session.snapshot()['params'][0] == (model.PARAM_BOOL, 1)
+    session.feed(wire(6, 1, bytes((model.PARAM_CHANNEL, 1))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(3, 2, bytes((model.OP_PARAM_STATUS, 2, 0, model.PARAM_APPLIED))),
+    ]
+    session.feed(wire(6, 2, bytes((model.PARAM_CHANNEL, 2))))
+    session.spin()
+    assert session.take_tx() == []
+    assert session.snapshot()['params'][2] == (model.PARAM_STRING, b'hi')
+
+
 # covers: SES-5
 def test_hello_repeats_after_one_silent_second():
     session = fresh()
