@@ -61,8 +61,8 @@ base in the job summary.
 | arduino_range/esp32/arduino_range.ino.elf | 275444 | 330400 | 75633 | 90700 | n/a | n/a |
 | arduino_range/mega/arduino_range.ino.elf | 8722 | 10400 | 1073 | 1290 | 230 | 264 |
 | arduino_range/uno/arduino_range.ino.elf | 8386 | 9950 | 1073 | 1290 | 221 | 256 |
-| arduino_service/mega/arduino_service.ino.elf | 13992 | 16500 | 1248 | 1500 | 178 | 210 |
-| arduino_service/uno/arduino_service.ino.elf | 13656 | 16000 | 1248 | 1500 | 170 | 200 |
+| arduino_service/mega/arduino_service.ino.elf | 14028 | 16500 | 1248 | 1500 | 178 | 210 |
+| arduino_service/uno/arduino_service.ino.elf | 13692 | 16000 | 1248 | 1500 | 170 | 200 |
 | arduino_servo/esp32/arduino_servo.ino.elf | 286199 | 343300 | 77821 | 93400 | n/a | n/a |
 | arduino_servo/mega/arduino_servo.ino.elf | 9574 | 11400 | 1085 | 1320 | 16 | 32 |
 | arduino_servo/uno/arduino_servo.ino.elf | 9096 | 10900 | 1085 | 1320 | 13 | 32 |
@@ -79,7 +79,7 @@ base in the job summary.
 | arduino_xmacro_custom/uno/arduino_xmacro_custom.ino.elf | 7728 | 9400 | 532 | 650 | 141 | 170 |
 | ch32v_minimal/ch32v/ch32v_minimal.elf | 9708 | 11500 | 344 | 400 | n/a | n/a |
 | cmake_minimal/hello_cmake | 10558 | 11200 | 374 | 400 | 184 | 224 |
-| custom_interfaces/custom_firmware.elf | 17150 | 20200 | 837 | 1020 | 320 | 350 |
+| custom_interfaces/custom_firmware.elf | 17178 | 20200 | 837 | 1020 | 320 | 350 |
 | rp2040/firmware.elf | 7655 | 9200 | 340 | 410 | n/a | n/a |
 | stm32/firmware.elf | 7263 | 8700 | 340 | 410 | n/a | n/a |
 
