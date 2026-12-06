@@ -48,6 +48,11 @@ struct registry
 };
 
 registry reg;
+/* One frame-sized scratch buffer for the channel: every server encodes
+ * its pending answer here at flush time, and the pump takes requests
+ * here, so the channel carries one buffer no matter how many servers the
+ * firmware serves. */
+uint8_t scratch[R2S_MAX_FRAME];
 } // namespace
 
 namespace r2s
@@ -128,6 +133,11 @@ bool registration_error(void)
   return reg.error != 0u;
 }
 
+uint8_t * scratch_buffer(void)
+{
+  return scratch;
+}
+
 void note_bound(void)
 {
   reg.bound = 1u;
@@ -145,11 +155,13 @@ void pump_services(void)
   for (;; ) {
     uint8_t index = 0xFFu;
     uint8_t req_id = 0xFFu;
-    uint8_t payload[R2S_MAX_FRAME];
     uint16_t len = 0u;
     uint8_t j;
 
-    if (r2s_service_take_request(&index, &req_id, payload, (uint16_t)sizeof payload,
+    /* Taken into the shared buffer: the dispatch decodes it into the
+     * server's request value before anything encodes over it, and the
+     * blocking call keeps its own stack buffer while this pump runs. */
+    if (r2s_service_take_request(&index, &req_id, scratch, R2S_MAX_FRAME,
       &len) != R2S_OK)
     {
       return;
@@ -157,7 +169,7 @@ void pump_services(void)
     for (j = 0u; j < reg.count; j++) {
       if (j == index && r2s_service_servers[j].dispatch_request != NULL) {
         r2s_service_servers[j].dispatch_request(r2s_service_servers[j].server, index, req_id,
-          payload, len);
+          scratch, len);
         break;
       }
     }
