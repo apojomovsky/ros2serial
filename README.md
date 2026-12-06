@@ -256,4 +256,5 @@ The [design](docs/00-design.md) explains the implementation and
 
 MIT licensed; see [LICENSE](LICENSE). Bundled message definitions retain their
 upstream attribution: Apache 2.0 for `common_interfaces` and `rcl_interfaces`,
-BSD 3-Clause for the `tf2_msgs` types.
+BSD 3-Clause for the `tf2_msgs` types. To report a vulnerability privately,
+see the [security policy](SECURITY.md).
