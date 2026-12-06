@@ -142,6 +142,37 @@ class TestDrops(unittest.TestCase):
         finally:
             link.stop()
 
+    def test_zero_length_write_is_retried(self):
+        link = relay.PtyRelay(write_timeout=0.2)
+        link.start()
+        try:
+            mcu = open_raw(link.mcu_port)
+            host = open_raw(link.host_port)
+            try:
+                payload = bytes(range(1, 128)) * 4
+                slaves = (mcu, host)
+                real_write = os.write
+                zeroed = []
+
+                def zero_once(fd, data):
+                    if fd not in slaves and not zeroed:
+                        zeroed.append(fd)
+                        return 0
+                    return real_write(fd, data)
+
+                with mock.patch.object(os, 'write', side_effect=zero_once):
+                    os.write(mcu, payload)
+                    self.assertEqual(read_available(host), payload)
+                self.assertEqual(len(zeroed), 1)
+                counts = link.counts()['mcu_to_host']
+                self.assertEqual(counts.bytes_out, len(payload))
+                self.assertEqual(counts.dropped, 0)
+            finally:
+                os.close(mcu)
+                os.close(host)
+        finally:
+            link.stop()
+
     def test_persistent_write_error_is_counted_and_logged(self):
         link = relay.PtyRelay(write_timeout=0.2)
         link.start()
@@ -163,8 +194,11 @@ class TestDrops(unittest.TestCase):
                     with redirect_stderr(logged):
                         os.write(mcu, payload)
                         wait_for(
-                            lambda: link.counts()['mcu_to_host'].dropped == len(payload),
-                            'dropped bytes were never counted',
+                            lambda: (
+                                link.counts()['mcu_to_host'].dropped == len(payload)
+                                and str(len(payload)) in logged.getvalue()
+                            ),
+                            'dropped bytes were never counted and logged',
                         )
                 self.assertIn(str(len(payload)), logged.getvalue())
             finally:
