@@ -661,3 +661,42 @@ void test_action_static_rows_declare_and_run(void)
   TEST_ASSERT_EQUAL_UINT8(1, r2s_actions_count());
   TEST_ASSERT_EQUAL_UINT8(0, static_fib.index());
 }
+
+void test_action_destroyed_server_before_spin_ignores_its_goal(void)
+{
+  uint8_t goal_payload[R2S_MAX_FRAME];
+  uint8_t goal[4 + R2S_MAX_FRAME];
+  uint16_t goal_len;
+  uint16_t i;
+  r2s::Node node("base_controller");
+  {
+    r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  }
+
+  TEST_ASSERT_FALSE(r2s::action::registration_error());
+  reset_calls();
+  connect_resolved(node);
+  fake_port_tx_clear();
+  goal_len = pack_float(5.0f, goal_payload);
+  goal[0] = 0x04u;
+  goal[1] = 0x00u;
+  goal[2] = 0x00u;
+  goal[3] = 0x00u;
+  for (i = 0u; i < goal_len; i++) {
+    goal[4u + i] = goal_payload[i];
+  }
+  feed_host(8, 0, goal, (uint16_t)(4u + goal_len));
+  TEST_ASSERT_EQUAL_UINT8(0, s_goal_calls);
+  TEST_ASSERT_EQUAL_UINT8(0, s_accepted_calls);
+}
+
+void test_action_destroyed_server_after_spin_sets_the_error(void)
+{
+  r2s::Node node("base_controller");
+  {
+    r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+
+    node.spin_some();
+  }
+  TEST_ASSERT_TRUE(r2s::action::registration_error());
+}

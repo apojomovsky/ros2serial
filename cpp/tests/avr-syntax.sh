@@ -414,6 +414,17 @@ elif ! grep -q "r2s::Node::stamp() needs R2S_WITH_TIME" "$build/stamp_noflag.log
   echo "avr-syntax: the noflag stamp case fails without the pinned message"
   status=1
 fi
+# The declarations are neither copyable nor movable: copying one fails to
+# compile naming the deleted function, so a sketch that copies a
+# declaration is refused on the board toolchain too.
+if avr-g++ "${flags[@]}" -fsyntax-only "$root/cpp/tests/copy_deleted.cpp" \
+  2>"$build/copy_deleted.log"; then
+  echo "avr-syntax: cpp/tests/copy_deleted.cpp compiled although declarations are not copyable"
+  status=1
+elif ! grep -q "deleted function" "$build/copy_deleted.log"; then
+  echo "avr-syntax: the copy case fails without naming the deleted function"
+  status=1
+fi
 # The Arduino build of the migration guide's after sketch, so the native
 # API's Serial branch and its flash-string log compile for the board. The
 # log channel is a build flag, so the sketch that logs passes it. The port

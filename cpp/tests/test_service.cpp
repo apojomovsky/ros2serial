@@ -442,3 +442,40 @@ void test_service_client_call_refuses_while_disconnected(void)
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   assert_tx(0, 5u, 0u, report, sizeof report);
 }
+
+void test_service_destroyed_server_before_spin_ignores_its_request(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
+
+  (void)battery;
+  {
+    r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  }
+  TEST_ASSERT_FALSE(r2s::service::registration_error());
+  s_reset_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  feed_host(7u, 0u, request, sizeof request);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(0, s_reset_calls);
+}
+
+void test_service_destroyed_server_after_spin_sets_the_error(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+
+  (void)battery;
+  {
+    r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+
+    node.spin_some();
+  }
+  TEST_ASSERT_TRUE(r2s::service::registration_error());
+}

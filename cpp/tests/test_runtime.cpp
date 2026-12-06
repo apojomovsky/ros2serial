@@ -549,3 +549,56 @@ void test_runtime_node_reports_the_connection_and_the_tick(void)
   fake_port_set_tick(1234u);
   TEST_ASSERT_EQUAL_UINT32(1234u, node.now());
 }
+
+void test_runtime_destroyed_subscription_before_spin_receives_nothing(void)
+{
+  r2s::Node node("base_controller");
+  {
+    r2s::Subscription<Twist> cmd_vel_sub(node, "cmd_vel", on_twist);
+  }
+  const Twist sent = {{1.5, -2.0, 0.5}, {1.0, -0.0, 3.0}};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+
+  TEST_ASSERT_FALSE(node.registration_error());
+  s_got_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  len = twist_payload(payload, sent, 0u);
+  feed_host(FIRST_TOPIC_ID, 0u, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(0, s_got_calls);
+}
+
+void test_runtime_destroyed_subscription_after_spin_sets_the_error(void)
+{
+  r2s::Node node("base_controller");
+  {
+    r2s::Subscription<Twist> cmd_vel_sub(node, "cmd_vel", on_twist);
+
+    node.spin_some();
+  }
+  TEST_ASSERT_TRUE(node.registration_error());
+}
+
+void test_runtime_destroyed_publisher_before_spin_leaves_no_error(void)
+{
+  r2s::Node node("base_controller");
+  {
+    r2s::Publisher<Float32> battery_pub(node, "battery");
+  }
+
+  TEST_ASSERT_FALSE(node.registration_error());
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_topic_count());
+}
+
+void test_runtime_destroyed_publisher_after_spin_sets_the_error(void)
+{
+  r2s::Node node("base_controller");
+  {
+    r2s::Publisher<Float32> battery_pub(node, "battery");
+
+    node.spin_some();
+  }
+  TEST_ASSERT_TRUE(node.registration_error());
+}
