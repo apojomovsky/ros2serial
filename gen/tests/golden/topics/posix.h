@@ -46,6 +46,12 @@ typedef struct std_msgs__msg__String
 #ifndef R2S_MAX_FRAME
 #define R2S_MAX_FRAME 52u
 #endif
+/* A stray build flag below the configuration need fails here naming
+ * R2S_FRAME_NEED, instead of silently dropping what does not fit. */
+#define R2S_FRAME_NEED 52u
+#if R2S_MAX_FRAME < R2S_FRAME_NEED
+#error R2S_MAX_FRAME is below R2S_FRAME_NEED
+#endif
 
 #include "r2s/r2s_codec.h"
 #include "r2s/r2s_port.h"
