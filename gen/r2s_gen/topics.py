@@ -60,11 +60,12 @@ class TopicEntry:
 
 @dataclass(frozen=True)
 class TopicTable:
-    """The node's topic table: its entries and the frame limit they need."""
+    """The node's topic table: its entries, the frame limit, and the need it guards."""
 
     node: str
     entries: tuple[TopicEntry, ...]
     max_frame: int
+    frame_need: int
 
 
 def c_identifier(name: str) -> str:
@@ -130,8 +131,10 @@ _TAKEN = frozenset(
 )
 
 
-def check_collisions(names: Sequence[str], source: str) -> None:
-    """Reject topic names that map onto the same C identifier, naming both."""
+def check_collisions(
+    names: Sequence[str], source: str, section: str = 'topics', kind: str = 'topic'
+) -> None:
+    """Reject names that map onto the same C identifier, naming both entries."""
     seen: dict[str, str] = {}
     for index, name in enumerate(names):
         ident = c_identifier(name)
@@ -139,15 +142,15 @@ def check_collisions(names: Sequence[str], source: str) -> None:
         if key in seen:
             if seen[key] != name:
                 raise MessageError(
-                    f'{source}: topics[{index}].name',
-                    f"topic name '{name}' collides with '{seen[key]}' as C identifier '{ident}'",
-                    'rename one of the topics',
+                    f'{source}: {section}[{index}].name',
+                    f"{kind} name '{name}' collides with '{seen[key]}' as C identifier '{ident}'",
+                    f'rename one of the {kind}s',
                 )
         else:
             seen[key] = name
-        if ident in _TAKEN:
+        if kind == 'topic' and ident in _TAKEN:
             raise MessageError(
-                f'{source}: topics[{index}].name',
+                f'{source}: {section}[{index}].name',
                 f"topic name '{name}' has no C identifier the generated file can use "
                 f"('{ident}' is taken)",
                 'rename the topic',
@@ -208,8 +211,12 @@ def build(
         )
         for position, topic in enumerate(config.topics)
     )
+    need = _frame_need(config, resolved, entries)
     return TopicTable(
-        node=config.node, entries=entries, max_frame=_max_frame(config, resolved, entries, source)
+        node=config.node,
+        entries=entries,
+        max_frame=_max_frame(config, need, source),
+        frame_need=need,
     )
 
 
@@ -265,10 +272,8 @@ def _string_wire(text: str) -> int:
     return _varint_len(len(text)) + len(text)
 
 
-def _max_frame(
-    config: Config, resolved: Mapping[str, ResolvedMessage], entries: tuple, source: str
-) -> int:
-    """Return the largest decoded frame the firmware sends or receives, overhead included."""
+def _frame_need(config: Config, resolved: Mapping[str, ResolvedMessage], entries: tuple) -> int:
+    """Return the minimum frame limit the configuration needs, overhead included."""
     memo: dict = {}
     configured = {
         entry.name: (entry.type_name, entry.flags & _NARROW_FLAG != 0) for entry in entries
@@ -282,7 +287,11 @@ def _max_frame(
         [hello]
         + [12 + _string_wire(entry.type_name) + _string_wire(entry.name) for entry in entries]
     )
-    need = max(user, announced) + FRAME_OVERHEAD
+    return max(user, announced) + FRAME_OVERHEAD
+
+
+def _max_frame(config: Config, need: int, source: str) -> int:
+    """Return the build's frame limit: the override wins once it covers the need."""
     if need > FRAME_LIMIT:
         raise MessageError(
             f'{source}: topics',
@@ -558,6 +567,12 @@ def emit_h(table: TopicTable) -> str:
         f'#define R2S_TOPIC_COUNT {len(table.entries)}u',
         '#ifndef R2S_MAX_FRAME',
         f'#define R2S_MAX_FRAME {table.max_frame}u',
+        '#endif',
+        '/* A stray build flag below the configuration need fails here naming',
+        ' * R2S_FRAME_NEED, instead of silently dropping what does not fit. */',
+        f'#define R2S_FRAME_NEED {table.frame_need}u',
+        '#if R2S_MAX_FRAME < R2S_FRAME_NEED',
+        '#error R2S_MAX_FRAME is below R2S_FRAME_NEED',
         '#endif',
     ]
     if len(table.entries) > DEFAULT_TOPIC_MAX_COUNT:

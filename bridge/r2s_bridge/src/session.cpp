@@ -432,6 +432,7 @@ struct Session::Impl
     clear_queue();
     state = SessionState::kBootWait;
     boot_wait_deadline_ms = now_ms() + config.boot_wait_ms;
+    boot_wait_expired_ = false;
     // The receiver waits on this descriptor instead of sampling the
     // timer, so it learns of the open here and of the close below.
     config.on_port(transport->native_handle());
@@ -958,6 +959,7 @@ struct Session::Impl
     time_supported_ = (hello.features & 0x01u) != 0u;
     narrow_float64_ = (hello.features & kDouble32FeaturesBit) != 0u;
     connected_ms_ = now_ms();
+    connected_ns_ = now_ns();
     next_ping_ms_ = connected_ms_;
     ping_id = 0;
     seq_time = 0;
@@ -2220,6 +2222,7 @@ struct Session::Impl
           // The board is either done booting or not talking at all;
           // ask for its HELLO from now on ([SES-13], [SES-14]).
           begin_handshake_wait();
+          boot_wait_expired_ = true;
           send_hello_req();
         }
         break;
@@ -2356,6 +2359,8 @@ struct Session::Impl
   SessionState state = SessionState::kDisconnected;
   std::int64_t next_open_ms = 0;
   std::int64_t boot_wait_deadline_ms = 0;
+  bool boot_wait_expired_ = false;
+  std::int64_t connected_ns_ = 0;
   std::int64_t next_hello_req_ms = 0;
   std::int64_t topic_deadline_ms = 0;
   std::int64_t next_heartbeat_ms = 0;
@@ -2615,6 +2620,16 @@ std::uint32_t Session::seq_gaps(std::uint8_t topic_id) const
 std::uint32_t Session::resets() const
 {
   return impl_->resets;
+}
+
+bool Session::boot_wait_expired() const
+{
+  return impl_->boot_wait_expired_;
+}
+
+std::int64_t Session::connected_at_ns() const
+{
+  return impl_->connected_ns_;
 }
 
 bool Session::time_available() const

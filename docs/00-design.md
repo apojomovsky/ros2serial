@@ -1152,7 +1152,7 @@ Generator errors are precise and actionable: file, key or field path, what is wr
 
 ### Outputs
 
-- `r2s_generated.h` and `r2s_generated.c`: types, descriptors, topic table, publish functions, dispatch, `R2S_MAX_FRAME`, `R2S_MAX_NEST` and `R2S_TOPIC_COUNT`. No feature macro and no protocol version is emitted.
+- `r2s_generated.h` and `r2s_generated.c`: types, descriptors, topic table, publish functions, dispatch, `R2S_MAX_FRAME` with its `R2S_FRAME_NEED` floor, `R2S_MAX_NEST` and `R2S_TOPIC_COUNT`. A build flag sizing `R2S_MAX_FRAME` below the floor fails naming `R2S_FRAME_NEED`. No feature macro and no protocol version is emitted.
 - A `layout`-specific wrapper (`library.properties`, `library.json` or `CMakeLists.txt`); the Arduino and PlatformIO layouts place the generated pair under `src/`, the cmake layout at the output root.
 - Neither `--cpp` nor the compact-mode `r2s_node_map.yaml` is emitted yet: both fail with the fix to apply, and `handshake: full` is the working mode.
 - Every output file starts with a header naming the generator version and config hash. Output is deterministic: same inputs, byte-identical files.
@@ -1195,7 +1195,7 @@ by `launch/r2s_bridge.launch.py` with `port`, `params_file`, `namespace` and `re
 
 ### Published by the bridge
 
-- `/diagnostics` (a `diagnostic_msgs/DiagnosticArray` the bridge publishes at 1 Hz from its one-shot timer): link state, session token and resets detected, coalesced control frames, protocol version, MCU counters from heartbeats, running MCU error report sums per code (`mcu error code 1` through `mcu error code 6`) and the per-topic breakdown (`topic <id> <name> mcu errors`), per-topic direction, verdict, sequence gaps, drops, drops while not connected and publish failures, each keyed `topic <id> <name> <key>` with `key` one of `direction`, `status`, `route`, `reliability`, `durability`, `seq gaps`, `dropped`, `not connected drops`, `publish failures` or `mcu errors`, time sync offset in nanoseconds, drift in ppm and round trip in nanoseconds.
+- `/diagnostics` (a `diagnostic_msgs/DiagnosticArray` the bridge publishes at 1 Hz from its one-shot timer, and within one poll of entering or leaving CONNECTED): link state, the steady-clock nanoseconds at which the link entered CONNECTED (`connected at`, `not available` off the link) so the handshake wait judges the transition instead of the report's arrival, whether the boot wait ran out with no unsolicited HELLO on this open (`boot wait expired`), session token and resets detected, coalesced control frames, protocol version, MCU counters from heartbeats, running MCU error report sums per code (`mcu error code 1` through `mcu error code 6`) and the per-topic breakdown (`topic <id> <name> mcu errors`), per-topic direction, verdict, sequence gaps, drops, drops while not connected and publish failures, each keyed `topic <id> <name> <key>` with `key` one of `direction`, `status`, `route`, `reliability`, `durability`, `seq gaps`, `dropped`, `not connected drops`, `publish failures` or `mcu errors`, time sync offset in nanoseconds, drift in ppm and round trip in nanoseconds.
 - The MCU's topics, under the names it announced, after remapping and namespacing.
 - MCU log messages and error reports through the bridge's logger (`<node_name>.mcu`), so they reach `/rosout`; a report names its code, topic, count since the previous report, and the field path for a bound violation.
 

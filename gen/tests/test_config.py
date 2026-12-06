@@ -5,6 +5,7 @@
 
 import json
 import sys
+from pathlib import Path
 
 import jsonschema
 import pytest
@@ -1088,3 +1089,142 @@ def test_an_action_field_bound_loads(tmp_path):
     )
 
     assert loaded.bounds == {'tf2_msgs/action/LookupTransform_Goal.target_frame': 16}
+
+
+def test_colliding_service_names_are_an_error(tmp_path):
+    path = write(
+        tmp_path / 'r2s.yaml',
+        'node: base_controller\ntopics:\n  - name: battery\n    type: std_msgs/msg/Float32\n'
+        '    direction: pub\nservices:\n  - name: arm/reset\n    type: std_srvs/srv/Trigger\n'
+        '    role: server\n  - name: arm_reset\n    type: std_srvs/srv/Trigger\n'
+        '    role: client\n',
+    )
+
+    with pytest.raises(MessageError) as caught:
+        config.load(path)
+
+    assert str(caught.value) == (
+        f"{path}: services[1].name: service name 'arm_reset' collides with 'arm/reset' "
+        "as C identifier 'arm_reset'; rename one of the services"
+    )
+
+
+def test_service_names_differing_only_by_case_collide(tmp_path):
+    path = write(
+        tmp_path / 'r2s.yaml',
+        'node: base_controller\ntopics:\n  - name: battery\n    type: std_msgs/msg/Float32\n'
+        '    direction: pub\nservices:\n  - name: Reset\n    type: std_srvs/srv/Trigger\n'
+        '    role: server\n  - name: reset\n    type: std_srvs/srv/Trigger\n'
+        '    role: client\n',
+    )
+
+    with pytest.raises(MessageError) as caught:
+        config.load(path)
+
+    assert str(caught.value) == (
+        f"{path}: services[1].name: service name 'reset' collides with 'Reset' "
+        "as C identifier 'reset'; rename one of the services"
+    )
+
+
+def test_colliding_action_names_are_an_error(tmp_path):
+    path = write(
+        tmp_path / 'r2s.yaml',
+        'node: base_controller\ntopics:\n  - name: battery\n    type: std_msgs/msg/Float32\n'
+        '    direction: pub\nactions:\n  - name: arm/reset\n'
+        '    type: tf2_msgs/action/LookupTransform\n  - name: arm_reset\n'
+        '    type: tf2_msgs/action/LookupTransform\n',
+    )
+
+    with pytest.raises(MessageError) as caught:
+        config.load(path)
+
+    assert str(caught.value) == (
+        f"{path}: actions[1].name: action name 'arm_reset' collides with 'arm/reset' "
+        "as C identifier 'arm_reset'; rename one of the actions"
+    )
+
+
+def test_action_names_differing_only_by_case_collide(tmp_path):
+    path = write(
+        tmp_path / 'r2s.yaml',
+        'node: base_controller\ntopics:\n  - name: battery\n    type: std_msgs/msg/Float32\n'
+        '    direction: pub\nactions:\n  - name: Reset\n'
+        '    type: tf2_msgs/action/LookupTransform\n  - name: reset\n'
+        '    type: tf2_msgs/action/LookupTransform\n',
+    )
+
+    with pytest.raises(MessageError) as caught:
+        config.load(path)
+
+    assert str(caught.value) == (
+        f"{path}: actions[1].name: action name 'reset' collides with 'Reset' "
+        "as C identifier 'reset'; rename one of the actions"
+    )
+
+
+def test_the_same_name_in_each_section_is_valid(tmp_path):
+    loaded = load_text(
+        tmp_path,
+        'node: base_controller\ntopics:\n  - name: reset\n    type: std_msgs/msg/Float32\n'
+        '    direction: pub\nservices:\n  - name: reset\n    type: std_srvs/srv/Trigger\n'
+        '    role: server\nactions:\n  - name: reset\n'
+        '    type: tf2_msgs/action/LookupTransform\n',
+    )
+
+    assert [topic.name for topic in loaded.topics] == ['reset']
+    assert [service.name for service in loaded.services] == ['reset']
+    assert [action.name for action in loaded.actions] == ['reset']
+
+
+def test_check_rejects_colliding_service_names(capsys, tmp_path):
+    path = write(
+        tmp_path / 'r2s.yaml',
+        'node: base_controller\ntopics:\n  - name: battery\n    type: std_msgs/msg/Float32\n'
+        '    direction: pub\nservices:\n  - name: arm/reset\n    type: std_srvs/srv/Trigger\n'
+        '    role: server\n  - name: arm_reset\n    type: std_srvs/srv/Trigger\n'
+        '    role: client\n',
+    )
+
+    assert cli.main(['check', '--config', str(path)]) == 1
+    out, err = capsys.readouterr()
+    assert out == ''
+    assert err == (
+        f"r2s-gen: error: {path}: services[1].name: service name 'arm_reset' "
+        "collides with 'arm/reset' as C identifier 'arm_reset'; "
+        'rename one of the services\n'
+    )
+
+
+def test_no_golden_header_defines_a_macro_twice():
+    import re
+
+    golden = Path(__file__).parent / 'golden'
+    headers = sorted(golden.rglob('*.h')) + sorted(golden.rglob('*.hpp'))
+    assert headers, 'no golden headers found'
+    for header in headers:
+        seen: dict[tuple[str, tuple], tuple[int, str]] = {}
+        branch: list[int] = []
+        logical = ''
+        for lineno, line in enumerate(header.read_text(encoding='utf-8').splitlines(), 1):
+            logical += line if logical else line.strip()
+            if logical.endswith('\\'):
+                logical = logical[:-1]
+                continue
+            text, logical = logical, ''
+            if re.match(r'#\s*(if|ifdef|ifndef)\b', text):
+                branch.append(0)
+            elif re.match(r'#\s*(else|elif)\b', text):
+                branch[-1] += 1
+            elif re.match(r'#\s*endif\b', text):
+                branch.pop()
+            match = re.match(r'#\s*define\s+(\w+)(.*)', text)
+            if match:
+                key = (match.group(1), tuple(branch))
+                body = match.group(2)
+                if key in seen and seen[key][1] != body:
+                    raise AssertionError(
+                        f'{header}: macro {key[0]} defined twice with different bodies '
+                        f'(lines {seen[key][0]} and {lineno})'
+                    )
+                seen.setdefault(key, (lineno, body))

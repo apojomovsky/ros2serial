@@ -48,6 +48,8 @@ Router::Diagnostics connected_snapshot()
   snapshot.mcu_counters.rx_overflows = 1u;
   snapshot.mcu_counters.dropped_frames = 3u;
   snapshot.mcu_error_sums = {{0u, 0u, 7u, 0u, 0u, 9u}};
+  snapshot.connected_at_ns = 1729000000000LL;
+  snapshot.boot_wait_expired = true;
   Router::TopicDiagnostics battery;
   battery.topic_id = 16u;
   battery.topic_name = "battery";
@@ -118,6 +120,8 @@ TEST(DiagnosticsMessage, ReportsConnectedSnapshot)
     EXPECT_EQ(values.at("topic 16 battery mcu errors"), "1=0 2=2 3=0 4=0 5=0 6=5");
     EXPECT_EQ(values.at("topic 17 cmd_vel mcu errors"), "1=0 2=0 3=0 4=0 5=0 6=0");
     EXPECT_EQ(values.at("control coalesced"), "6");
+    EXPECT_EQ(values.at("connected at"), "1729000000000");
+    EXPECT_EQ(values.at("boot wait expired"), "true");
     EXPECT_EQ(values.at("time sync offset"), "-1500");
     EXPECT_EQ(values.at("time sync drift"), "12");
     EXPECT_EQ(values.at("time sync round trip"), "2300000");
@@ -254,6 +258,18 @@ TEST(DiagnosticsMessage, NamesTimeSyncKeysBeforeTheFirstCorrection)
     EXPECT_EQ(values.at("time sync drift"), "not available");
     EXPECT_EQ(values.at("time sync round trip"), "not available");
     EXPECT_EQ(values.at("mcu node name"), "not available");
+}
+
+TEST(DiagnosticsMessage, HidesConnectTimeOutsideConnected)
+{
+    Router::Diagnostics snapshot;
+    snapshot.link_state = "boot_wait";
+    snapshot.connected_at_ns = 1729000000000LL;
+    const std::map<std::string, std::string> values =
+    values_of(diagnostics_message(snapshot, "test_node", "").status[0]);
+    EXPECT_EQ(values.at("connected at"), "not available")
+        << "a stale time never reads as a fresh transition";
+    EXPECT_EQ(values.at("boot wait expired"), "false");
 }
 
 TEST(DiagnosticsMessage, MapsLinkStateToLevel)

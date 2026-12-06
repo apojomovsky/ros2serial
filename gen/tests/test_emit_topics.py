@@ -261,6 +261,29 @@ def test_a_max_frame_override_is_used(tmp_path):
     assert build_loaded(loaded).max_frame == 128
 
 
+def test_frame_need_names_the_configuration_minimum(tmp_path):
+    table = build_loaded(load(POSIX_TEXT, tmp_path))
+
+    # covers: FRM-9
+    assert table.frame_need == 52
+
+
+def test_a_max_frame_override_keeps_the_need(tmp_path):
+    loaded = load(POSIX_TEXT + 'limits:\n  max_frame: 128\n', tmp_path)
+    table = build_loaded(loaded)
+
+    assert table.max_frame == 128
+    assert table.frame_need == 52
+
+
+def test_the_header_guards_an_undersized_frame_flag(tmp_path):
+    header, _source = generated_pair(tmp_path)
+
+    assert '#define R2S_FRAME_NEED 52u' in header
+    assert '#if R2S_MAX_FRAME < R2S_FRAME_NEED' in header
+    assert 'R2S_MAX_FRAME is below R2S_FRAME_NEED' in header
+
+
 def test_a_max_frame_override_below_the_need_is_an_error(tmp_path):
     loaded = load(POSIX_TEXT + 'limits:\n  max_frame: 40\n', tmp_path)
 
@@ -369,6 +392,48 @@ def test_the_golden_pair_compiles_as_c99(tmp_path):
     header, source = generated_pair(tmp_path)
 
     compile_pair(tmp_path, header, source)
+
+
+def compile_user(tmp_path, header, defines=()):
+    """Compile a translation unit over the generated header with extra defines."""
+    (tmp_path / 'r2s_generated.h').write_text(header, encoding='utf-8')
+    (tmp_path / 'user.c').write_text(
+        '#include "r2s_generated.h"\nint main(void)\n{\n    return 0;\n}\n',
+        encoding='utf-8',
+    )
+
+    return subprocess.run(
+        [
+            'cc',
+            '-std=c99',
+            '-Werror',
+            '-Wall',
+            '-Wextra',
+            '-I',
+            str(tmp_path),
+            '-I',
+            str(core_include()),
+            *defines,
+            '-c',
+            str(tmp_path / 'user.c'),
+            '-o',
+            str(tmp_path / 'user.o'),
+        ],
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_an_undersized_frame_flag_fails_the_build_naming_the_need(tmp_path):
+    header, _source = generated_pair(tmp_path)
+    need = build_loaded(load(POSIX_TEXT, tmp_path)).frame_need
+
+    small = compile_user(tmp_path, header, (f'-DR2S_MAX_FRAME={need - 1}',))
+    exact = compile_user(tmp_path, header, (f'-DR2S_MAX_FRAME={need}',))
+
+    assert small.returncode != 0
+    assert 'R2S_FRAME_NEED' in small.stderr
+    assert exact.returncode == 0, exact.stderr
 
 
 def test_the_generated_header_exposes_session_configure(tmp_path):
