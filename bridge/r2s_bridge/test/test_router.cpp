@@ -1196,7 +1196,7 @@ TEST_F(RouterNode, AlternatingTablesBoundEndpointCreations)
         [](const Router::TopicDiagnostics & topic) {return topic.route_missing;}))
         << "the excess topics wait without a route";
     fixture.advance(61000u);
-    fixture.router().poll();
+    handshake_table(false);
     const Router::Diagnostics healed = fixture.router().diagnostics();
     EXPECT_FALSE(
       std::any_of(healed.topics.begin(), healed.topics.end(),
