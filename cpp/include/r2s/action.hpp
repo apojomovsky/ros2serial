@@ -28,6 +28,7 @@
 #include "r2s/r2s_codec.h"
 #include "r2s/r2s_error.h"
 #include "r2s/r2s_framer.h"
+#include "r2s/runtime.hpp"
 
 /// Set when the build's double is 32 bits, so every action travels narrow.
 /**
@@ -258,7 +259,11 @@ template<typename T>
  * handle_cancel answers each cancel, and handle_accepted receives the
  * running goal. Capture-less lambdas convert to the function pointers the
  * callbacks take. Keep the server alive while the node spins: the registry
- * keeps the address of its record.
+ * keeps the address of its record. The callbacks must not spin the node
+ * or make a blocking call: the dispatch releases the frame only after the
+ * handler returns, so a nested spin would redeliver the same goal, and a
+ * blocking call never returns. A spin_some from inside one returns at
+ * once, and a blocking service call refuses.
  *
  * \tparam T the action type this server serves.
  */
@@ -325,7 +330,14 @@ private:
     }
     /* The enumerators ride along by name, not value: the wire decision
      * for accepted is 0, while the enum reads like rclcpp. */
-    GoalResponse decision = self->m_goal_cb(self->m_goal);
+    GoalResponse decision;
+
+    /* The flag covers the callbacks alone: the decode above reaches no
+     * user code, so a spin or a blocking call they make refuses. */
+    {
+      r2s::detail::dispatch_guard guard;
+      decision = self->m_goal_cb(self->m_goal);
+    }
     uint8_t wire = (decision ==
       GoalResponse::ACCEPT_AND_EXECUTE) ? R2S_ACT_ACCEPTED : R2S_ACT_REJECTED;
     if (r2s_actions_answer_goal(index, goal_seq, wire) != R2S_OK) {
@@ -334,14 +346,22 @@ private:
     if (decision == GoalResponse::ACCEPT_AND_EXECUTE) {
       self->m_handle.m_seq = goal_seq;
       self->m_handle.m_canceling = false;
-      self->m_accepted_cb(self->m_handle);
+      {
+        r2s::detail::dispatch_guard guard;
+        self->m_accepted_cb(self->m_handle);
+      }
     }
   }
 
   static void dispatch_cancel(void *record, uint8_t index, uint8_t goal_seq)
   {
     Server<T> *self = static_cast<Server<T> *>(record);
-    CancelResponse decision = self->m_cancel_cb(self->m_goal);
+    CancelResponse decision;
+
+    {
+      r2s::detail::dispatch_guard guard;
+      decision = self->m_cancel_cb(self->m_goal);
+    }
     uint8_t wire =
       (decision == CancelResponse::ACCEPT) ? R2S_ACT_CANCEL_ACCEPTED : R2S_ACT_CANCEL_REJECTED;
 

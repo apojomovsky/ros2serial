@@ -59,6 +59,7 @@ struct registry
   uint8_t node_claimed;
   uint8_t bound;
   const char *node_name;
+  uint8_t dispatch_depth;
 };
 
 registry reg;
@@ -221,7 +222,27 @@ r2s_status_t publish(uint8_t topic_id, const void *msg)
 
 void spin(void)
 {
+  /* A spin from inside a callback returns at once: the framer still holds
+   * the frame being dispatched, so a nested poll would redeliver it. */
+  if (reg.dispatch_depth != 0u) {
+    return;
+  }
   r2s_spin_some();
+}
+
+bool in_dispatch(void)
+{
+  return reg.dispatch_depth != 0u;
+}
+
+dispatch_guard::dispatch_guard()
+{
+  reg.dispatch_depth++;
+}
+
+dispatch_guard::~dispatch_guard()
+{
+  reg.dispatch_depth--;
 }
 
 bool registration_error(void)
@@ -246,6 +267,11 @@ Node::Node(const char *name)
 
 void Node::spin_some()
 {
+  /* A spin from inside a callback returns at once, and skips the service
+   * pump with it: both would re-enter the dispatch in progress. */
+  if (reg.dispatch_depth != 0u) {
+    return;
+  }
   if (m_owned && reg.bound == 0u) {
     /* The table closes with the first spin: the session binds it and
      * starts announcing, and a topic declared after that is refused. */
@@ -395,5 +421,6 @@ extern "C" void r2s_runtime_test_reset(void)
   reg.node_claimed = 0u;
   reg.bound = 0u;
   reg.node_name = nullptr;
+  reg.dispatch_depth = 0u;
 }
 #endif

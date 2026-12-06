@@ -112,6 +112,32 @@ struct msg_traits;
 
 namespace detail
 {
+/// True while a user callback runs on this link.
+/**
+ * The dispatch sets it around every handler it calls, so a spin or a
+ * blocking call from inside a callback refuses instead of re-entering
+ * the core.
+ *
+ * \return Nonzero inside a subscription, service or action handler.
+ */
+bool in_dispatch(void);
+/// Holds the dispatch flag for one handler call.
+/**
+ * The constructor sets it, the destructor clears it, so an early return
+ * still leaves the depth exact.
+ */
+class dispatch_guard
+{
+public:
+  /// Sets the flag for the handler call starting here.
+  dispatch_guard();
+  /// Clears the flag the constructor set.
+  ~dispatch_guard();
+
+private:
+  dispatch_guard(const dispatch_guard &);
+  dispatch_guard & operator=(const dispatch_guard &);
+};
 template<typename T>
 /// One subscriber's storage and callback, typed by the message it carries.
 /**
@@ -158,7 +184,12 @@ void dispatch_subscriber(
       r2s_framer_count_refused();
       return;
   }
-  sub->callback(*sub->storage);
+  /* The flag covers the handler alone: the decode above reaches no user
+   * code, so a spin or a blocking call it makes refuses. */
+  {
+    dispatch_guard guard;
+    sub->callback(*sub->storage);
+  }
 }
 
 /// Announces a publisher topic against the session.
@@ -214,6 +245,11 @@ r2s_status_t register_subscriber(
  */
 r2s_status_t publish(uint8_t topic_id, const void *msg);
 /// Serves the link once.
+/**
+ * Returns at once while a user callback runs: the frame being dispatched
+ * releases only after its handler returns, so a nested poll would
+ * redeliver it.
+ */
 void spin(void);
 /// True when the firmware asked for something the runtime refused.
 /**
@@ -242,7 +278,9 @@ public:
   /// Runs the session.
   /**
    * The first call binds the topic table and starts the handshake, the
-   * later ones serve the link.
+   * later ones serve the link. A call from inside a callback returns at
+   * once: the frame being dispatched releases only after its handler
+   * returns, so a nested poll would redeliver it.
    */
   void spin_some();
 
@@ -455,6 +493,11 @@ template<typename T>
  * the node spins: the registry keeps the address of its record, which
  * carries the storage and the handler, so destroying it first leaves a
  * dangling record. Sketches declare it at file scope, next to the node.
+ * The handler must not spin the node or make a blocking call: the
+ * dispatch releases the frame only after the handler returns, so a
+ * nested spin would redeliver the same message and a blocking call
+ * never returns. A spin_some from inside one returns at once, and a
+ * blocking service call refuses.
  *
  * \tparam T the message type this subscription receives.
  * \pre The subscription outlives the spinning node.
