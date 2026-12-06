@@ -25,6 +25,16 @@ extern "C" void r2s_test_set_tx_cap(uint16_t cap);
     } \
   } while (0)
 
+#ifdef R2S_ARDUINO_RX_BUFFERED
+/* The chunk the port buffers with: the build's override when run.sh sets
+ * one, else the port default. Count assertions scale with it. */
+#ifdef R2S_ARDUINO_RX_CHUNK
+#define TEST_RX_CHUNK R2S_ARDUINO_RX_CHUNK
+#else
+#define TEST_RX_CHUNK 64
+#endif
+#endif
+
 static void reset_all(void)
 {
   Serial = StubStream();
@@ -160,6 +170,208 @@ static int check_tx_cap_budgets_writes_per_tick(void)
 }
 #endif
 
+/* A 60-byte frame read one byte at a time costs one chunk refill when the
+ * port buffers, and one available plus one read per byte when it does not:
+ * the call pattern the buffering exists to change. */
+static int check_frame_costs_one_chunk_refill(void)
+{
+  uint8_t frame[60];
+  uint8_t next;
+
+  reset_all();
+  for (size_t i = 0; i < sizeof frame; i++) {
+    frame[i] = (uint8_t)i;
+  }
+  Serial.push(frame, sizeof frame);
+  Serial.reset_counts();
+  for (size_t i = 0; i < sizeof frame; i++) {
+    CHECK(r2s_port_read(&next, 1u) == 1u);
+    CHECK(next == (uint8_t)i);
+  }
+#ifdef R2S_ARDUINO_RX_BUFFERED
+  CHECK(Serial.read_bytes_calls == (60u + TEST_RX_CHUNK - 1u) / TEST_RX_CHUNK);
+  CHECK(Serial.read_calls == 0u);
+#else
+  CHECK(Serial.read_calls == 60u);
+  CHECK(Serial.available_calls == 60u);
+#endif
+  return 0;
+}
+
+/* A frame longer than the chunk read one byte at a time, the framer's
+ * pattern: refills cross the chunk boundary mid-frame with no byte lost
+ * or repeated. */
+static int check_long_frame_one_byte_at_a_time(void)
+{
+  uint8_t frame[100];
+  uint8_t next;
+
+  reset_all();
+  for (size_t i = 0; i < sizeof frame; i++) {
+    frame[i] = (uint8_t)(i & 0xFFu);
+  }
+  Serial.push(frame, sizeof frame);
+  Serial.reset_counts();
+  for (size_t i = 0; i < sizeof frame; i++) {
+    CHECK(r2s_port_read(&next, 1u) == 1u);
+    CHECK(next == frame[i]);
+  }
+#ifdef R2S_ARDUINO_RX_BUFFERED
+  CHECK(Serial.read_bytes_calls ==
+    (100u + TEST_RX_CHUNK - 1u) / TEST_RX_CHUNK);
+  CHECK(Serial.read_calls == 0u);
+#else
+  CHECK(Serial.read_calls == 100u);
+  CHECK(Serial.available_calls == 100u);
+#endif
+  return 0;
+}
+
+/* A short driver read still delivers every byte: the port refills until
+ * the buffer holds enough or the stream runs dry. */
+static int check_short_refill_still_delivers(void)
+{
+  const uint8_t ten[] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9'};
+  uint8_t buf[16];
+  uint16_t got;
+
+  reset_all();
+  Serial.short_read = 3u;
+  Serial.push(ten, sizeof ten);
+  Serial.reset_counts();
+  got = r2s_port_read(buf, sizeof buf);
+  CHECK(got == 10u);
+  for (size_t i = 0; i < 10u; i++) {
+    CHECK(buf[i] == ten[i]);
+  }
+#ifdef R2S_ARDUINO_RX_BUFFERED
+  CHECK(Serial.read_bytes_calls == 4u);
+#endif
+  return 0;
+}
+
+/* A flood past the chunk takes one refill per chunk: 200 bytes in 64-byte
+ * refills, with the tail served from the last partial one. */
+static int check_flood_past_chunk_refills_per_chunk(void)
+{
+  uint8_t flood[200];
+  uint8_t buf[200];
+  uint16_t got;
+
+  reset_all();
+  for (size_t i = 0; i < sizeof flood; i++) {
+    flood[i] = (uint8_t)(i & 0xFFu);
+  }
+  Serial.push(flood, sizeof flood);
+  Serial.reset_counts();
+  got = r2s_port_read(buf, sizeof buf);
+  CHECK(got == 200u);
+  for (size_t i = 0; i < sizeof flood; i++) {
+    CHECK(buf[i] == flood[i]);
+  }
+#ifdef R2S_ARDUINO_RX_BUFFERED
+  CHECK(Serial.read_bytes_calls == (200u + TEST_RX_CHUNK - 1u) / TEST_RX_CHUNK);
+#endif
+  return 0;
+}
+
+/* Nothing waiting means no driver read: the port asks available() once
+ * and returns 0 without touching readBytes(). */
+static int check_empty_read_makes_no_driver_call(void)
+{
+  uint8_t buf[8];
+
+  reset_all();
+  Serial.reset_counts();
+  CHECK(r2s_port_read(buf, sizeof buf) == 0u);
+#ifdef R2S_ARDUINO_RX_BUFFERED
+  CHECK(Serial.read_bytes_calls == 0u);
+  CHECK(Serial.read_calls == 0u);
+#endif
+  return 0;
+}
+
+/* A zero-length read makes no driver call even with bytes waiting, and
+ * the waiting bytes are still there afterwards. */
+static int check_zero_length_read_makes_no_call(void)
+{
+  const uint8_t one[] = {'q'};
+  uint8_t buf[8];
+
+  reset_all();
+  Serial.push(one, sizeof one);
+  Serial.reset_counts();
+  CHECK(r2s_port_read(buf, 0u) == 0u);
+#ifdef R2S_ARDUINO_RX_BUFFERED
+  CHECK(Serial.read_bytes_calls == 0u);
+  CHECK(Serial.read_calls == 0u);
+#endif
+  CHECK(r2s_port_read(buf, sizeof buf) == 1u);
+  CHECK(buf[0] == (uint8_t)'q');
+  return 0;
+}
+
+/* A read smaller than the buffered bytes serves from the buffer: the
+ * second read takes the leftover with no new driver call. */
+static int check_small_max_served_from_buffer(void)
+{
+  const uint8_t ten[] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9'};
+  uint8_t buf[16];
+
+  reset_all();
+  Serial.push(ten, sizeof ten);
+  Serial.reset_counts();
+  CHECK(r2s_port_read(buf, 4u) == 4u);
+  CHECK(buf[0] == (uint8_t)'0' && buf[3] == (uint8_t)'3');
+  CHECK(r2s_port_read(buf, sizeof buf) == 6u);
+  CHECK(buf[0] == (uint8_t)'4' && buf[5] == (uint8_t)'9');
+#ifdef R2S_ARDUINO_RX_BUFFERED
+  CHECK(Serial.read_bytes_calls == (10u + TEST_RX_CHUNK - 1u) / TEST_RX_CHUNK);
+#endif
+  return 0;
+}
+
+/* Attaching another stream drops buffered bytes: leftovers from the old
+ * stream never leak into the new one. */
+static int check_stream_switch_drops_buffered_bytes(void)
+{
+  const uint8_t old_bytes[] = {'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'};
+  const uint8_t new_bytes[] = {'x', 'y', 'z'};
+  uint8_t buf[16];
+
+  reset_all();
+  Serial.push(old_bytes, sizeof old_bytes);
+  CHECK(r2s_port_read(buf, 4u) == 4u);
+  r2s::detail::arduino_port_begin(Serial1, 115200u);
+  Serial1.push(new_bytes, sizeof new_bytes);
+  CHECK(r2s_port_read(buf, sizeof buf) == 3u);
+  CHECK(buf[0] == (uint8_t)'x' && buf[1] == (uint8_t)'y' &&
+        buf[2] == (uint8_t)'z');
+  return 0;
+}
+
+/* A refill that returns 0 ends the read at once with no bytes lost: the
+ * stream still holds them for the next call. Buffered builds only, since
+ * the byte path never calls readBytes(). */
+#ifdef R2S_ARDUINO_RX_BUFFERED
+static int check_failed_refill_returns_zero_keeps_bytes(void)
+{
+  const uint8_t five[] = {'a', 'b', 'c', 'd', 'e'};
+  uint8_t buf[16];
+
+  reset_all();
+  Serial.push(five, sizeof five);
+  Serial.fail_reads = true;
+  Serial.reset_counts();
+  CHECK(r2s_port_read(buf, sizeof buf) == 0u);
+  CHECK(Serial.read_bytes_calls == 1u);
+  Serial.fail_reads = false;
+  CHECK(r2s_port_read(buf, sizeof buf) == 5u);
+  CHECK(buf[0] == (uint8_t)'a' && buf[4] == (uint8_t)'e');
+  return 0;
+}
+#endif
+
 int main(void)
 {
   CHECK(check_default_port_is_serial() == 0);
@@ -169,6 +381,17 @@ int main(void)
   CHECK(check_tick_is_the_millis_counter() == 0);
   CHECK(check_tick_wraps_at_2_32() == 0);
   CHECK(check_another_port_is_selectable_without_port_code() == 0);
+  CHECK(check_frame_costs_one_chunk_refill() == 0);
+  CHECK(check_long_frame_one_byte_at_a_time() == 0);
+  CHECK(check_short_refill_still_delivers() == 0);
+  CHECK(check_flood_past_chunk_refills_per_chunk() == 0);
+  CHECK(check_empty_read_makes_no_driver_call() == 0);
+  CHECK(check_zero_length_read_makes_no_call() == 0);
+  CHECK(check_small_max_served_from_buffer() == 0);
+  CHECK(check_stream_switch_drops_buffered_bytes() == 0);
+#ifdef R2S_ARDUINO_RX_BUFFERED
+  CHECK(check_failed_refill_returns_zero_keeps_bytes() == 0);
+#endif
 #ifdef R2S_TEST_TX_CAP
   CHECK(check_tx_cap_starts_disarmed() == 0);
   CHECK(check_tx_cap_budgets_writes_per_tick() == 0);

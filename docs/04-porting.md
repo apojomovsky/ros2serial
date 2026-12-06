@@ -36,7 +36,15 @@ source. The read and write poll the status bits: RXNE (a byte waits),
 TXE (space to send). Where the vendor HAL already keeps its own
 interrupt-driven ring, as on Arduino (`HardwareSerial`) and epic-hal
 (`lib/serial`), the read drains that ring and the core keeps no second
-one, which saves RAM on a small part.
+one, which saves RAM on a small part. Where each inbound call instead
+costs a locked driver round trip, as on the ESP32 Arduino core, the port
+may read ahead: refill a small buffer with one bulk read of the count
+`available()` reports, and serve the one-byte reads from it. The Arduino
+port enables this for `ARDUINO_ARCH_ESP32` only; another 32-bit Arduino
+core opts in by defining `R2S_ARDUINO_RX_BUFFERED`, with
+`R2S_ARDUINO_RX_CHUNK` (default 64, 1 to 255) sizing the buffer.
+Attaching a new stream drops buffered bytes, and AVR keeps the
+single-byte path.
 
 ## What the tick may do
 

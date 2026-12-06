@@ -74,6 +74,21 @@ public:
     return (int)next;
   }
 
+  size_t readBytes(uint8_t *buffer, size_t length) override
+  {
+    size_t n = length;
+
+    if (n > m_rx.size()) {
+      n = m_rx.size();
+    }
+    for (size_t i = 0; i < n; i++) {
+      buffer[i] = m_rx[i];
+    }
+    m_rx.erase(
+      m_rx.begin(), m_rx.begin() + (std::vector<uint8_t>::difference_type)n);
+    return n;
+  }
+
   const std::vector<uint8_t> & tx(void) const
   {
     return m_tx;

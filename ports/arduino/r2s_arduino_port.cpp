@@ -9,11 +9,43 @@
 
 #include "r2s_arduino_port.h"
 
+/* The framer asks for one byte at a time, and on the ESP32 each available()
+ * and read() takes the UART driver lock, so one frame costs a locked call
+ * per byte. A small buffer refilled with one readBytes() serves those
+ * one-byte reads. Only the ESP32 enables it, where the calls measure slow;
+ * another 32-bit core opts in with R2S_ARDUINO_RX_BUFFERED, and AVR keeps
+ * the byte path so its flash and RAM stay as they were. */
+#ifndef R2S_ARDUINO_RX_BUFFERED
+#define R2S_ARDUINO_RX_BUFFERED 0
+#endif
+#if (defined(ARDUINO_ARCH_ESP32) || R2S_ARDUINO_RX_BUFFERED) && \
+  !defined(__AVR__)
+#define R2S_ARDUINO_RX_BUFFERED_ON 1
+#else
+#define R2S_ARDUINO_RX_BUFFERED_ON 0
+#endif
+
+#if R2S_ARDUINO_RX_BUFFERED_ON
+#ifndef R2S_ARDUINO_RX_CHUNK
+#define R2S_ARDUINO_RX_CHUNK 64
+#endif
+#if R2S_ARDUINO_RX_CHUNK < 1 || R2S_ARDUINO_RX_CHUNK > 255
+#error "R2S_ARDUINO_RX_CHUNK is a byte count from 1 to 255"
+#endif
+#endif
+
 namespace
 {
 // Selected stream, null until attached; the accessors then serve Serial, so
 // a sketch that never selects still talks on the default port.
 Stream *s_selected;
+
+#if R2S_ARDUINO_RX_BUFFERED_ON
+// Bytes read ahead from the stream, served before the next refill.
+uint8_t s_rx[R2S_ARDUINO_RX_CHUNK];
+uint16_t s_rx_len;
+uint16_t s_rx_pos;
+#endif
 
 Stream & selected(void)
 {
@@ -22,6 +54,14 @@ Stream & selected(void)
   }
   return Serial;
 }
+
+#if R2S_ARDUINO_RX_BUFFERED_ON
+void drop_buffered(void)
+{
+  s_rx_len = 0u;
+  s_rx_pos = 0u;
+}
+#endif
 } // namespace
 
 namespace r2s
@@ -31,12 +71,46 @@ namespace detail
 void arduino_port_attach(Stream & port)
 {
   s_selected = &port;
+#if R2S_ARDUINO_RX_BUFFERED_ON
+  // A new stream starts with an empty buffer, so no byte read ahead
+  // from the old one leaks into it.
+  drop_buffered();
+#endif
 }
 } // namespace detail
 } // namespace r2s
 
 uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
 {
+#if R2S_ARDUINO_RX_BUFFERED_ON
+  uint16_t count = 0u;
+
+  /* The refill asks only for the count available() just reported, so
+   * readBytes() never waits out its timeout; a short or empty refill
+   * ends the read instead of blocking. */
+  while (count < max) {
+    if (s_rx_pos == s_rx_len) {
+      Stream & port = selected();
+      int avail = port.available();
+
+      if (avail <= 0) {
+        break;
+      }
+      if (avail > R2S_ARDUINO_RX_CHUNK) {
+        avail = R2S_ARDUINO_RX_CHUNK;
+      }
+      s_rx_len = (uint16_t)port.readBytes(s_rx, (size_t)avail);
+      s_rx_pos = 0u;
+      if (s_rx_len == 0u) {
+        break;
+      }
+    }
+    buf[count] = s_rx[s_rx_pos];
+    s_rx_pos++;
+    count++;
+  }
+  return count;
+#else
   Stream & port = selected();
   uint16_t count = 0u;
 
@@ -45,6 +119,7 @@ uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
     count++;
   }
   return count;
+#endif
 }
 
 #ifdef R2S_TEST_TX_CAP
@@ -115,6 +190,9 @@ uint32_t r2s_port_tick(void)
 void r2s_arduino_port_test_reset(void)
 {
   s_selected = nullptr;
+#if R2S_ARDUINO_RX_BUFFERED_ON
+  drop_buffered();
+#endif
 #ifdef R2S_TEST_TX_CAP
   s_tx_cap = 0xFFFFu;
   s_tx_left = 0xFFFFu;

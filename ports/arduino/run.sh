@@ -23,6 +23,9 @@ if [ "${1:-}" = --build-only ]; then build_only=1; shift; fi
 [ "$#" -eq 0 ] || { echo "usage: ports/arduino/run.sh [--build-only]" >&2; exit 2; }
 
 cxx=${CXX:-g++}
+# The byte path the AVR builds ship, then the buffered path the ESP32
+# build enables: the same test binary, with R2S_ARDUINO_RX_BUFFERED
+# selecting the chunk refill the host test counts.
 "$cxx" -std=c++17 -Werror -Wall -Wextra -Wconversion -Wshadow \
   -DR2S_TESTING -DR2S_TEST_TX_CAP=16 \
   -I"$root/ports/arduino/tests/stubs" \
@@ -32,5 +35,28 @@ cxx=${CXX:-g++}
   "$root/ports/arduino/tests/test_arduino_port.cpp" \
   "$root/ports/arduino/tests/stubs/Arduino.cpp" \
   -o "$build/test_arduino_port" || exit 1
+"$cxx" -std=c++17 -Werror -Wall -Wextra -Wconversion -Wshadow \
+  -DR2S_TESTING -DR2S_TEST_TX_CAP=16 -DR2S_ARDUINO_RX_BUFFERED \
+  -I"$root/ports/arduino/tests/stubs" \
+  -I"$root/ports/arduino" \
+  -I"$root/core/include" \
+  "$root/ports/arduino/r2s_arduino_port.cpp" \
+  "$root/ports/arduino/tests/test_arduino_port.cpp" \
+  "$root/ports/arduino/tests/stubs/Arduino.cpp" \
+  -o "$build/test_arduino_port_buffered" || exit 1
+# A third binary proves the chunk macro works at a non-default size: the
+# same test binary, with count assertions scaling through TEST_RX_CHUNK.
+"$cxx" -std=c++17 -Werror -Wall -Wextra -Wconversion -Wshadow \
+  -DR2S_TESTING -DR2S_TEST_TX_CAP=16 -DR2S_ARDUINO_RX_BUFFERED \
+  -DR2S_ARDUINO_RX_CHUNK=8 \
+  -I"$root/ports/arduino/tests/stubs" \
+  -I"$root/ports/arduino" \
+  -I"$root/core/include" \
+  "$root/ports/arduino/r2s_arduino_port.cpp" \
+  "$root/ports/arduino/tests/test_arduino_port.cpp" \
+  "$root/ports/arduino/tests/stubs/Arduino.cpp" \
+  -o "$build/test_arduino_port_smallchunk" || exit 1
 [ "$build_only" = 1 ] && exit 0
 "$build/test_arduino_port" || exit 1
+"$build/test_arduino_port_buffered" || exit 1
+"$build/test_arduino_port_smallchunk" || exit 1
