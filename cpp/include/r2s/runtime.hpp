@@ -118,7 +118,7 @@ namespace detail
  * blocking call from inside a callback refuses instead of re-entering
  * the core.
  *
- * \return Nonzero inside a subscription, service or action handler.
+ * \return True inside a subscription, service or action handler.
  */
 bool in_dispatch(void);
 /// Holds the dispatch flag for one handler call.

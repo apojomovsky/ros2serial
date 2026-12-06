@@ -170,9 +170,10 @@ template<typename Svc>
  * answer is kept as its value and encoded at flush time. Keep the server
  * alive while the node spins: the registry keeps the address of its
  * record. The callback must not spin the node or make a blocking call:
- * the pump runs inside the node's spin, so a nested spin would take the
- * same request again, and a blocking call never returns. A spin_some
- * from inside one returns at once, and a blocking service call refuses.
+ * the pump runs inside the node's spin, so a nested spin would dispatch
+ * further frames re-entrantly, and a blocking call never returns. A
+ * spin_some from inside one returns at once, and a blocking service
+ * call refuses.
  *
  * \tparam Svc the service type this server serves.
  */
