@@ -68,6 +68,16 @@ class PtyRelay:
         self._thread = threading.Thread(target=self._run, name='pty-relay', daemon=True)
         self._thread.start()
 
+    def _drop(self, state, direction, view, error):
+        # The deadline passed with bytes still unsent: count the rest as
+        # dropped and log the direction with the byte count.
+        with self._lock:
+            state.dropped += len(view)
+        print(
+            f'r2s-e2e: pty relay dropped {len(view)} bytes {direction}: {error}',
+            file=sys.stderr,
+        )
+
     def _forward(self, source, target, state, direction):
         # A master reads EIO until its slave is open and after it closes, so
         # a failure here only skips one turn: both processes open their slaves
@@ -88,12 +98,15 @@ class PtyRelay:
                 written = os.write(target, view)
             except OSError as error:
                 if time.monotonic() >= deadline:
-                    with self._lock:
-                        state.dropped += len(view)
-                    print(
-                        f'r2s-e2e: pty relay dropped {len(view)} bytes {direction}: {error}',
-                        file=sys.stderr,
-                    )
+                    self._drop(state, direction, view, error)
+                    return
+                time.sleep(0.005)
+                continue
+            if written == 0:
+                # A zero return wrote nothing, so it retries like a
+                # transient error instead of spinning past the deadline.
+                if time.monotonic() >= deadline:
+                    self._drop(state, direction, view, 'write timed out')
                     return
                 time.sleep(0.005)
                 continue
