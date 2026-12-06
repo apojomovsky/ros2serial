@@ -28,6 +28,7 @@ from r2s_gen.msgs import MessageError
 from r2s_gen.version import __version__
 from support import require_checkout
 from support import require_core_tree
+from support import write_message
 from support import write_service
 
 GOLDEN = Path(__file__).parent / 'golden' / 'layouts'
@@ -287,6 +288,137 @@ def test_the_generate_command_resolves_service_roots(tmp_path, capsys):
     source = (out / 'r2s_generated.c').read_text(encoding='utf-8')
     assert 'demo_srvs__srv__Spin_Request' in header
     assert 'reset' in source
+
+
+DEP_TEXT = """\
+node: r2s_dep
+topics:
+  - name: battery
+    type: std_msgs/msg/Float32
+    direction: pub
+services:
+  - name: reset
+    type: demo_srvs/srv/Spin
+    role: server
+actions:
+  - name: spin
+    type: demo_msgs/action/Spin
+"""
+
+DEP_SRV_TEXT = 'demo_msgs/msg/Nested reading\n---\nint32 result\n'
+DEP_NESTED_TEXT = 'int32 value\n'
+
+
+def split_depfile(text):
+    """Split a depfile line on unescaped spaces, unescaping each token."""
+    tokens, current, escaped = [], '', False
+    for char in text.strip():
+        if escaped:
+            current += char
+            escaped = False
+        elif char == '\\':
+            escaped = True
+        elif char == ' ':
+            tokens.append(current)
+            current = ''
+        else:
+            current += char
+    tokens.append(current)
+    targets, _, deps = ' '.join(tokens).partition(': ')
+    return targets.split(' '), deps.split(' ')
+
+
+def test_the_generate_command_writes_a_depfile_naming_every_input(tmp_path, capsys):
+    messages = tmp_path / 'messages'
+    write_message(messages, 'demo_msgs/msg/Nested', DEP_NESTED_TEXT)
+    write_service(messages, 'demo_srvs/srv/Spin', DEP_SRV_TEXT)
+    write_action(tmp_path / 'messages', 'demo_msgs/action/Spin', SPIN_ACTION_TEXT)
+    out = tmp_path / 'out'
+    depfile = tmp_path / 'out.d'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(write_config(DEP_TEXT, tmp_path)),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--msg-path',
+                str(messages),
+                '--depfile',
+                str(depfile),
+            ]
+        )
+        == 0
+    )
+
+    targets, deps = split_depfile(depfile.read_text(encoding='utf-8'))
+    assert sorted(targets) == sorted(str(out / name) for name in layouts.files_for('cmake'))
+    for name in (
+        tmp_path / 'r2s.yaml',
+        messages / 'demo_srvs' / 'srv' / 'Spin.srv',
+        messages / 'demo_msgs' / 'action' / 'Spin.action',
+        messages / 'demo_msgs' / 'msg' / 'Nested.msg',
+    ):
+        assert str(name) in deps
+    assert len(deps) == len(set(deps))
+
+
+def test_the_generate_command_escapes_depfile_paths_with_spaces(tmp_path, capsys):
+    messages = tmp_path / 'my msgs'
+    write_message(messages, 'demo_msgs/msg/Nested', DEP_NESTED_TEXT)
+    write_service(messages, 'demo_srvs/srv/Spin', DEP_SRV_TEXT)
+    write_action(messages, 'demo_msgs/action/Spin', SPIN_ACTION_TEXT)
+    out = tmp_path / 'out'
+    depfile = tmp_path / 'out.d'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(write_config(DEP_TEXT, tmp_path)),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--msg-path',
+                str(messages),
+                '--depfile',
+                str(depfile),
+            ]
+        )
+        == 0
+    )
+
+    text = depfile.read_text(encoding='utf-8')
+    assert 'my\\ msgs' in text
+    _, deps = split_depfile(text)
+    assert str(messages / 'demo_msgs' / 'msg' / 'Nested.msg') in deps
+
+
+def test_the_generate_command_writes_no_depfile_by_default(tmp_path, capsys):
+    out = tmp_path / 'out'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(write_config(POSIX_TEXT, tmp_path)),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+            ]
+        )
+        == 0
+    )
+
+    assert list(tmp_path.glob('*.d')) == []
 
 
 def test_the_generate_command_rejects_an_unknown_layout(tmp_path, capsys):
