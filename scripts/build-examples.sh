@@ -292,9 +292,9 @@ done
 # services channel on: the bundled flags leave the channel out, so its
 # compile adds the flag. Its Trigger-only exchange fits small frames, so
 # it caps the frame at 64: the service channel shares one scratch buffer
-# between its servers and the pump, and the blocking call keeps the one
-# stack buffer a nested pump leaves it. A bigger frame fails the AVR
-# frame guard instead of crashing the Uno on its first QUERY.
+# between its servers and the pump, while the blocking call keeps its own
+# stack buffer across a nested pump. A bigger frame fails the AVR frame
+# guard instead of crashing the Uno on its first QUERY.
 svex="$extras -DR2S_WITH_SERVICES -DR2S_MAX_FRAME=64"
 for board in uno mega; do
   out="$build/arduino_service/$board"
