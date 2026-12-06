@@ -4,7 +4,7 @@ Version 0.5 (draft) · protocol version 4
 
 This document is normative. Every normative statement is a list item starting with an ID in brackets, such as `[FRM-1]`. Conformance vectors (`spec/vectors/`) and tests name the IDs they cover, and `tools/spec_coverage.py` fails on a rule no test claims, except one listed in `tools/spec_pending.txt` with the ticket that will cover it (`docs/01-testing.md`, section 3). IDs are never reused: a removed rule keeps its list item, with its text replaced by "Retired.", so the numbering has no gaps.
 
-A section whose heading ends in `(local)` specifies bytes that never appear on the wire, so tests, not conformance vectors, cover its rules.
+A section whose heading ends in `(local)` specifies bytes that never appear on the wire, so tests, not conformance vectors, cover its rules. A rule whose text starts with the `[host]` tag specifies host-side behaviour with no wire effect, such as a drop that sends nothing, so tests cover it the same way. A new rule without the tag and outside a `(local)` section is treated as crossing the wire.
 
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Prose outside the ID items, tables included, is informative.
 
@@ -329,7 +329,7 @@ DISCONNECTED --port open--> BOOT_WAIT --HELLO or boot_wait_ms--> HANDSHAKING --a
 - [SES-15] The host refuses a HELLO whose protocol version it does not support, and logs an error naming both versions.
 - [SES-16] For each topic index, the host sends TOPIC_REQ with a 200 ms timeout and at most 3 retries, resolves the type support, checks the hash, sends TOPIC_STATUS, and creates or reuses the publisher or subscription. When the retries are spent without a TOPIC, it abandons the walk and returns to HANDSHAKING.
 - [SES-17] The host sends READY with a nonzero token it assigns for the handshake when every topic, parameter, service and action is resolved.
-- [SES-18] In CONNECTED the host sends a heartbeat every 500 ms and forwards user traffic. Outside CONNECTED the host drops host-to-MCU user frames and counts them.
+- [SES-18] In CONNECTED the host sends a heartbeat every 500 ms and forwards user traffic.
 - [SES-19] The host detects a reset when a HELLO arrives while it is connected, or when a HELLO carries a different `session_token` than the one recorded. A HELLO that repeats the recorded token of the handshake under way, while topics are still being collected, changes nothing: the walk answering the first HELLO continues.
 - [SES-20] On a re-handshake the host keeps its publishers and subscriptions when the new topic table is identical to the previous one, and destroys and recreates them otherwise.
 - [SES-21] The host returns to DISCONNECTED on a port error, and to HANDSHAKING on a link timeout or a reset.
@@ -356,6 +356,7 @@ so unit and integration tests cover them and no vector does.
 - [SES-33] While the link cannot take bytes, the host keeps at most one queued frame per control kind (HELLO_REQ, TOPIC_REQ, PARAM_REQ, SVC_QUERY, ACT_QUERY, READY, heartbeat, PING), with the newer replacing the older in place and keeping its seq, and at most one TOPIC_STATUS per topic id. A frame already reaching the port is left to finish. Each replaced frame is counted. On a return to HANDSHAKING the host drops its pending control frames.
 - [SES-34] The host answers an MCU service call by mapping the wire `req_id` to the ROS service sequence number, with its own timeout and prune path so unanswered calls cannot leak entries. A service type the host cannot load throws a precise error naming the package and type, and never produces wrong bytes.
 - [SES-35] The host is the ROS 2 action server for every MCU action: it generates the goal UUID on accept and maps it to the wire (action index, `goal_seq`) pair, publishes the goal status array, stores results until taken, expires terminal goals, and rejects a second ROS goal while one is EXECUTING or CANCELING. On a link timeout, a disconnect or an MCU reset it aborts every active goal.
+- [SES-36] [host] Outside CONNECTED the host drops host-to-MCU user frames and counts them.
 
 ## 9. Codec descriptors (local)
 
