@@ -1183,6 +1183,7 @@ The generator computes the REP-2011 RIHS01 hash for each type in `gen/r2s_gen/ty
 | `reconnect_period_ms` | int | 1000 | |
 | `heartbeat_period_ms` | int | 500 | |
 | `link_timeout_ms` | int | 2000 | |
+| `max_resets_per_minute` | int | 10 | Resets per rolling minute before the re-handshake holds with exponential backoff ([SES-37]); at least 1 |
 | `time_sync.enabled` | bool | true | |
 | `time_sync.period_ms` | int | 5000 | Steady-state period, between 1 and 5000; refused outside |
 | `rate_limit.default_hz` | double | 0 (none) | Default host-to-MCU rate limit per topic |
@@ -1196,7 +1197,7 @@ by `launch/r2s_bridge.launch.py` with `port`, `params_file`, `namespace` and `re
 
 ### Published by the bridge
 
-- `/diagnostics` (a `diagnostic_msgs/DiagnosticArray` the bridge publishes at 1 Hz from its one-shot timer, and within one poll of entering or leaving CONNECTED): link state, the steady-clock nanoseconds at which the link entered CONNECTED (`connected at`, `not available` off the link) so the handshake wait judges the transition instead of the report's arrival, whether the boot wait ran out with no unsolicited HELLO on this open (`boot wait expired`), session token and resets detected, coalesced control frames, protocol version, MCU counters from heartbeats, running MCU error report sums per code (`mcu error code 1` through `mcu error code 6`) and the per-topic breakdown (`topic <id> <name> mcu errors`), per-topic direction, verdict, sequence gaps, drops, drops while not connected and publish failures, each keyed `topic <id> <name> <key>` with `key` one of `direction`, `status`, `route`, `reliability`, `durability`, `seq gaps`, `dropped`, `not connected drops`, `publish failures` or `mcu errors`, time sync offset in nanoseconds, drift in ppm and round trip in nanoseconds.
+- `/diagnostics` (a `diagnostic_msgs/DiagnosticArray` the bridge publishes at 1 Hz from its one-shot timer, and within one poll of entering or leaving CONNECTED): link state, the steady-clock nanoseconds at which the link entered CONNECTED (`connected at`, `not available` off the link) so the handshake wait judges the transition instead of the report's arrival, whether the boot wait ran out with no unsolicited HELLO on this open (`boot wait expired`), session token and resets detected, whether a reset storm holds the re-handshake (`reset hold`) and for how long (`reset hold remaining ms`), lifetime endpoint creations (`endpoint creations`), coalesced control frames, protocol version, MCU counters from heartbeats, running MCU error report sums per code (`mcu error code 1` through `mcu error code 6`) and the per-topic breakdown (`topic <id> <name> mcu errors`), per-topic direction, verdict, sequence gaps, drops, drops while not connected and publish failures, each keyed `topic <id> <name> <key>` with `key` one of `direction`, `status`, `route`, `reliability`, `durability`, `seq gaps`, `dropped`, `not connected drops`, `publish failures` or `mcu errors`, time sync offset in nanoseconds, drift in ppm and round trip in nanoseconds.
 - The MCU's topics, under the names it announced, after remapping and namespacing.
 - MCU log messages and error reports through the bridge's logger (`<node_name>.mcu`), so they reach `/rosout`; a report names its code, topic, count since the previous report, and the field path for a bound violation.
 

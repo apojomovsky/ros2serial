@@ -16,6 +16,7 @@ r2s_bridge:
     reconnect_period_ms: 1000
     heartbeat_period_ms: 500
     link_timeout_ms: 2000
+    max_resets_per_minute: 10
     time_sync:
       enabled: true
       period_ms: 5000
