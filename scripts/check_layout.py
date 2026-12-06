@@ -53,6 +53,7 @@ REQUIRED_DIRS = [
 REQUIRED_FILES = [
     'LICENSE',
     'README.md',
+    'SECURITY.md',
     'AGENTS.md',
     'CLAUDE.md',
     'CONTRIBUTING.md',
@@ -234,6 +235,16 @@ def check(root: Path) -> list[str]:
     lic = root / 'LICENSE'
     if lic.is_file() and not lic.read_text().startswith('MIT License'):
         problems.append('LICENSE is not the MIT license')
+    readme = root / 'README.md'
+    if readme.is_file() and 'SECURITY.md' not in readme.read_text():
+        problems.append('README.md does not link SECURITY.md')
+    quality = root / 'QUALITY_DECLARATION.md'
+    if quality.is_file():
+        text = quality.read_text()
+        if 'SECURITY.md' not in text:
+            problems.append('QUALITY_DECLARATION.md does not point at SECURITY.md')
+        if 'issue tracker' in text:
+            problems.append('QUALITY_DECLARATION.md still sends reporters to the issue tracker')
     ignore = root / '.gitignore'
     if ignore.is_file():
         lines = ignore.read_text().splitlines()

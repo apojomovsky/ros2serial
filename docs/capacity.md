@@ -70,21 +70,21 @@ the refresh can only correct the stamp's own banners.
 
 ### Services
 
-The runtime route serving `std_srvs/srv/Trigger` at 64-byte frames, the cap the service channel's three frame buffers allow on an Uno. The service table grows with the ladder while the topic table stays at one slot, so the slope is the cost of the service alone.
+The runtime route serving `std_srvs/srv/Trigger` at 64-byte frames, the cap the service channel's shared scratch buffer allows on an Uno. The service table grows with the ladder while the topic table stays at one slot, so the slope is the cost of the service alone.
 
 | board | services | flash | RAM |
 | --- | --- | --- | --- |
-| Uno | 0 | 6622 | 629 |
-| Uno | 1 | 12246 | 803 |
-| Uno | 2 | 12414 | 920 |
-| Uno | 4 | 12432 | 1156 |
-| Mega | 0 | 6962 | 629 |
-| Mega | 1 | 12592 | 803 |
-| Mega | 2 | 12764 | 920 |
-| Mega | 4 | 12790 | 1156 |
+| Uno | 0 | 6560 | 693 |
+| Uno | 1 | 12308 | 801 |
+| Uno | 2 | 12468 | 852 |
+| Uno | 4 | 12488 | 956 |
+| Mega | 0 | 6898 | 693 |
+| Mega | 1 | 12654 | 801 |
+| Mega | 2 | 12818 | 852 |
+| Mega | 4 | 12846 | 956 |
 
-Uno: 117.7 bytes of RAM per service, and 7 fit the RAM left by the allowance (fitted, not built).
-Mega: 117.7 bytes of RAM per service, and 59 fit the RAM left by the allowance (fitted, not built).
+Uno: 51.7 bytes of RAM per service, and 16 fit the RAM left by the allowance (fitted, not built).
+Mega: 51.7 bytes of RAM per service, and 135 fit the RAM left by the allowance (fitted, not built).
 
 ### Runtime route against the X-macro route
 

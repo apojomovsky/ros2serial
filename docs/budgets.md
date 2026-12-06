@@ -41,8 +41,8 @@ base in the job summary.
 
 | firmware | flash | flash budget | RAM | RAM budget | stack | stack budget |
 | --- | --- | --- | --- | --- | --- | --- |
-| arduino_action/mega/arduino_action.ino.elf | 14786 | 18000 | 1508 | 1700 | 171 | 210 |
-| arduino_action/uno/arduino_action.ino.elf | 14436 | 17500 | 1508 | 1700 | 163 | 200 |
+| arduino_action/mega/arduino_action.ino.elf | 14714 | 18000 | 1506 | 1700 | 173 | 210 |
+| arduino_action/uno/arduino_action.ino.elf | 14364 | 17500 | 1506 | 1700 | 165 | 200 |
 | arduino_blink/esp32/arduino_blink.ino.elf | 277912 | 333400 | 75945 | 91100 | n/a | n/a |
 | arduino_blink/mega/arduino_blink.ino.elf | 9040 | 10800 | 1082 | 1300 | 16 | 32 |
 | arduino_blink/uno/arduino_blink.ino.elf | 8318 | 9900 | 1082 | 1300 | 13 | 32 |
@@ -61,8 +61,8 @@ base in the job summary.
 | arduino_range/esp32/arduino_range.ino.elf | 275444 | 330400 | 75633 | 90700 | n/a | n/a |
 | arduino_range/mega/arduino_range.ino.elf | 8722 | 10400 | 1073 | 1290 | 230 | 264 |
 | arduino_range/uno/arduino_range.ino.elf | 8386 | 9950 | 1073 | 1290 | 221 | 256 |
-| arduino_service/mega/arduino_service.ino.elf | 14028 | 16500 | 1248 | 1500 | 178 | 210 |
-| arduino_service/uno/arduino_service.ino.elf | 13692 | 16000 | 1248 | 1500 | 170 | 200 |
+| arduino_service/mega/arduino_service.ino.elf | 13992 | 16500 | 1246 | 1500 | 178 | 210 |
+| arduino_service/uno/arduino_service.ino.elf | 13654 | 16000 | 1246 | 1500 | 170 | 200 |
 | arduino_servo/esp32/arduino_servo.ino.elf | 286199 | 343300 | 77821 | 93400 | n/a | n/a |
 | arduino_servo/mega/arduino_servo.ino.elf | 9574 | 11400 | 1085 | 1320 | 16 | 32 |
 | arduino_servo/uno/arduino_servo.ino.elf | 9096 | 10900 | 1085 | 1320 | 13 | 32 |
