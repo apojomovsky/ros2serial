@@ -239,7 +239,10 @@ static int check_tick_accumulates_the_hardware_wrap(void)
   half = (uint16_t)(TICK_COUNTS / 2u);
   R2S_PIC18F4550_TEST_regs.TMR1 = (uint16_t)(0xFFFFu - half);
   before = r2s_port_tick();
+  /* Crossing the top latches the overflow flag on the part, so the
+   * test latches it too before the read that pairs it. */
   R2S_PIC18F4550_TEST_regs.TMR1 = half;
+  R2S_PIC18F4550_TEST_regs.PIR1 |= R2S_PIC18F4550_PIR1_TMR1IF;
   after = r2s_port_tick();
   /* One whole tick went by, measured across the wrap. */
   CHECK((uint32_t)(after - before) == 1u);
@@ -261,7 +264,10 @@ static int check_tick_keeps_counting_past_a_second(void)
   for (i = 0u; i < 60u; i++) {
     R2S_PIC18F4550_TEST_regs.TMR1 = 60000u;
     (void)r2s_port_tick();
+    /* Each pass crosses the top, which latches the overflow flag on
+     * the part, so the test latches it too. */
     R2S_PIC18F4550_TEST_regs.TMR1 = 0u;
+    R2S_PIC18F4550_TEST_regs.PIR1 |= R2S_PIC18F4550_PIR1_TMR1IF;
     (void)r2s_port_tick();
   }
   CHECK(r2s_port_tick() > 700u);

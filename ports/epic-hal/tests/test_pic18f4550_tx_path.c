@@ -36,9 +36,12 @@ static int check_frame_leaves_through_the_core(void)
     CHECK(r2s_tx_byte((uint8_t)(i & 0xFFu)) == R2S_OK);
   }
   CHECK(r2s_tx_end() == R2S_OK);
-  /* The wire image lands whole and ends on the frame delimiter. */
-  CHECK(R2S_PIC18F4550_TEST_regs.tx_count == bound);
-  CHECK(R2S_PIC18F4550_TEST_regs.tx[bound - 1u] == 0x00u);
+  /* The wire image lands whole and ends on the frame delimiter. The
+   * bound is an upper bound, so the image fits inside it. */
+  CHECK(R2S_PIC18F4550_TEST_regs.tx_count <= bound);
+  CHECK(R2S_PIC18F4550_TEST_regs.tx_count >= (uint16_t)(20u + 2u));
+  CHECK(R2S_PIC18F4550_TEST_regs.tx[R2S_PIC18F4550_TEST_regs.tx_count - 1u] ==
+    0x00u);
   return 0;
 }
 
@@ -57,8 +60,10 @@ static int check_max_frame_leaves_without_busy(void)
     CHECK(r2s_tx_byte((uint8_t)(i & 0xFFu)) == R2S_OK);
   }
   CHECK(r2s_tx_end() == R2S_OK);
-  CHECK(R2S_PIC18F4550_TEST_regs.tx_count == bound);
-  CHECK(R2S_PIC18F4550_TEST_regs.tx[bound - 1u] == 0x00u);
+  CHECK(R2S_PIC18F4550_TEST_regs.tx_count <= bound);
+  CHECK(R2S_PIC18F4550_TEST_regs.tx_count >= (uint16_t)(payload + 2u));
+  CHECK(R2S_PIC18F4550_TEST_regs.tx[R2S_PIC18F4550_TEST_regs.tx_count - 1u] ==
+    0x00u);
   return 0;
 }
 

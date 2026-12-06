@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 /* PIC18F4550 port: the core's port contract over EUSART1 with Timer1 as
- * the millisecond source. Polling only, so the glue needs no interrupt
- * vector and the simulator can drive it one byte at a time. */
+ * the tick source. The serial path polls; a Timer1 overflow interrupt
+ * extends the 16-bit timer, so the tick keeps whole wraps. */
 #ifndef R2S_PIC18F4550_PORT_H
 #define R2S_PIC18F4550_PORT_H
 
