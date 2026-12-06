@@ -25,3 +25,5 @@ void setup()
     node.begin(Serial, 115200);
 }
 void loop() { node.spin_some(); }
+
+#error "scratch proof for #785: deliberately broken example"
