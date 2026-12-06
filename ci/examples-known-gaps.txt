@@ -1,0 +1,5 @@
+# Known gaps in the example builds: sketches that do not compile yet, one
+# per line as `<sketch> #<ticket>: <reason>`. build-examples.sh skips a
+# listed sketch on every board and leg, printing its ticket, so the matrix
+# stays blocking while the gap is open. Every sketch builds today, so the
+# registry carries no entries.

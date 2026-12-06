@@ -20,6 +20,11 @@ if [ -z "${R2S_EXAMPLES_LOCKED:-}" ]; then
 fi
 mkdir -p "$build" || exit 1
 
+# A known-broken sketch skips by name with its ticket (#785): the registry
+# check fails the run on wiring, so a typo never silences a build.
+. "$root/scripts/build-examples-skip.sh"
+check_examples_gaps || exit 1
+
 # The RAM the runtime path costs, printed from the linked ELF: the topic
 # table the core announces, the records beside it, and the marginal cost of
 # one topic. The table is sized for the worst case, so the per-topic figure
@@ -160,12 +165,14 @@ for sketch in examples/arduino_minimal/arduino_minimal.ino examples/arduino_xmac
     status=1
   fi
 done
-cmake -S examples/cmake_minimal -B "$build/cmake_minimal" \
-  --toolchain "$root/examples/cmake_minimal/avr-toolchain.cmake" \
-  -DCMAKE_C_FLAGS="-fstack-usage" || status=1
-cmake --build "$build/cmake_minimal" || status=1
-if [ "$status" -eq 0 ]; then
-  avr-size "$build/cmake_minimal/hello_cmake" || status=1
+if ! skip_example cmake_minimal; then
+  cmake -S examples/cmake_minimal -B "$build/cmake_minimal" \
+    --toolchain "$root/examples/cmake_minimal/avr-toolchain.cmake" \
+    -DCMAKE_C_FLAGS="-fstack-usage" || status=1
+  cmake --build "$build/cmake_minimal" || status=1
+  if [ "$status" -eq 0 ]; then
+    avr-size "$build/cmake_minimal/hello_cmake" || status=1
+  fi
 fi
 
 # The custom-interface example: r2s-gen emits its pair from the example
@@ -174,16 +181,18 @@ fi
 # The generated pair is emitted into the build tree, never checked in, and
 # the firmware target sits outside any `build/` directory so the budget
 # scanners find it.
-custom_gen="$build/custom_interfaces-gen"
-PYTHONPATH="$root/gen" python3 -m r2s_gen.cli generate \
-  --config "$root/examples/custom_interfaces/custom_firmware/r2s.yaml" \
-  --msg-path "$root/examples" --out "$custom_gen" --layout cmake || status=1
-cmake -S examples/custom_interfaces/custom_firmware -B "$build/custom_interfaces" \
-  --toolchain "$root/examples/custom_interfaces/custom_firmware/avr-toolchain.cmake" \
-  -DR2S_GENERATED_DIR="$custom_gen" -DCMAKE_C_FLAGS="-fstack-usage" || status=1
-cmake --build "$build/custom_interfaces" || status=1
-if [ "$status" -eq 0 ]; then
-  avr-size "$build/custom_interfaces/custom_firmware.elf" || status=1
+if ! skip_example custom_interfaces; then
+  custom_gen="$build/custom_interfaces-gen"
+  PYTHONPATH="$root/gen" python3 -m r2s_gen.cli generate \
+    --config "$root/examples/custom_interfaces/custom_firmware/r2s.yaml" \
+    --msg-path "$root/examples" --out "$custom_gen" --layout cmake || status=1
+  cmake -S examples/custom_interfaces/custom_firmware -B "$build/custom_interfaces" \
+    --toolchain "$root/examples/custom_interfaces/custom_firmware/avr-toolchain.cmake" \
+    -DR2S_GENERATED_DIR="$custom_gen" -DCMAKE_C_FLAGS="-fstack-usage" || status=1
+  cmake --build "$build/custom_interfaces" || status=1
+  if [ "$status" -eq 0 ]; then
+    avr-size "$build/custom_interfaces/custom_firmware.elf" || status=1
+  fi
 fi
 
 # The runtime sketch builds against the bundled library: r2s-gen emits the
@@ -251,22 +260,24 @@ elf_has_symbol() {
         *) return 1 ;;
     esac
 }
-for board in uno mega; do
-  out="$build/arduino_minimal/$board"
-  arduino-cli compile --fqbn "arduino:avr:$board" \
-    --build-property "compiler.c.extra_flags=$extras -fstack-usage" \
-    --build-property "compiler.cpp.extra_flags=$extras -fstack-usage" \
-    --library "$stage" --build-path "$out/build" --output-dir "$out" examples/arduino_minimal || status=1
-  # The subscriber records prove the codec flag reached the core. The
-  # runtime path has no generated receive buffer like the static one, but
-  # the records are only reachable through the dispatch hook, and the
-  # linker drops them when the core never dispatches a user frame.
-  if ! elf_has_symbol "$out/arduino_minimal.ino.elf" r2s_runtime_subscribers; then
-    echo "arduino_minimal ($board): the firmware links no subscriber records" >&2
-    status=1
-  fi
-  report_runtime_ram "$out/arduino_minimal.ino.elf" "$board" examples/arduino_minimal/arduino_minimal.ino "$extras"
-done
+if ! skip_example arduino_minimal; then
+  for board in uno mega; do
+    out="$build/arduino_minimal/$board"
+    arduino-cli compile --fqbn "arduino:avr:$board" \
+      --build-property "compiler.c.extra_flags=$extras -fstack-usage" \
+      --build-property "compiler.cpp.extra_flags=$extras -fstack-usage" \
+      --library "$stage" --build-path "$out/build" --output-dir "$out" examples/arduino_minimal || status=1
+    # The subscriber records prove the codec flag reached the core. The
+    # runtime path has no generated receive buffer like the static one, but
+    # the records are only reachable through the dispatch hook, and the
+    # linker drops them when the core never dispatches a user frame.
+    if ! elf_has_symbol "$out/arduino_minimal.ino.elf" r2s_runtime_subscribers; then
+      echo "arduino_minimal ($board): the firmware links no subscriber records" >&2
+      status=1
+    fi
+    report_runtime_ram "$out/arduino_minimal.ino.elf" "$board" examples/arduino_minimal/arduino_minimal.ino "$extras"
+  done
+fi
 
 # The action sketch builds against the same runtime library with the
 # actions channel on: the bundled flags leave the channel out, so its
@@ -274,19 +285,21 @@ done
 # it also caps the frame at 128: the channel shares one scratch buffer,
 # and the bundle's 325-byte frames fail the AVR frame guard.
 aextras="$extras -DR2S_WITH_ACTIONS -DR2S_MAX_FRAME=128"
-for board in uno mega; do
-  out="$build/arduino_action/$board"
-  arduino-cli compile --fqbn "arduino:avr:$board" \
-    --build-property "compiler.c.extra_flags=$aextras -fstack-usage" \
-    --build-property "compiler.cpp.extra_flags=$aextras -fstack-usage" \
-    --library "$stage" --build-path "$out/build" --output-dir "$out" examples/arduino_action || status=1
-  if ! elf_has_symbol "$out/arduino_action.ino.elf" r2s_action_table; then
-    echo "arduino_action ($board): the firmware links no action table" >&2
-    status=1
-  fi
-  report_action_ram "$out/arduino_action.ino.elf" "$board" examples/arduino_action/arduino_action.ino \
-    "$aextras" || status=1
-done
+if ! skip_example arduino_action; then
+  for board in uno mega; do
+    out="$build/arduino_action/$board"
+    arduino-cli compile --fqbn "arduino:avr:$board" \
+      --build-property "compiler.c.extra_flags=$aextras -fstack-usage" \
+      --build-property "compiler.cpp.extra_flags=$aextras -fstack-usage" \
+      --library "$stage" --build-path "$out/build" --output-dir "$out" examples/arduino_action || status=1
+    if ! elf_has_symbol "$out/arduino_action.ino.elf" r2s_action_table; then
+      echo "arduino_action ($board): the firmware links no action table" >&2
+      status=1
+    fi
+    report_action_ram "$out/arduino_action.ino.elf" "$board" examples/arduino_action/arduino_action.ino \
+      "$aextras" || status=1
+  done
+fi
 
 # The service sketch builds against the same runtime library with the
 # services channel on: the bundled flags leave the channel out, so its
@@ -296,19 +309,21 @@ done
 # stack buffer across a nested pump. A bigger frame fails the AVR frame
 # guard instead of crashing the Uno on its first QUERY.
 svex="$extras -DR2S_WITH_SERVICES -DR2S_MAX_FRAME=64"
-for board in uno mega; do
-  out="$build/arduino_service/$board"
-  arduino-cli compile --fqbn "arduino:avr:$board" \
-    --build-property "compiler.c.extra_flags=$svex -fstack-usage" \
-    --build-property "compiler.cpp.extra_flags=$svex -fstack-usage" \
-    --library "$stage" --build-path "$out/build" --output-dir "$out" examples/arduino_service || status=1
-  if ! elf_has_symbol "$out/arduino_service.ino.elf" r2s_service_table; then
-    echo "arduino_service ($board): the firmware links no service table" >&2
-    status=1
-  fi
-  report_service_ram "$out/arduino_service.ino.elf" "$board" examples/arduino_service/arduino_service.ino \
-    "$svex" || status=1
-done
+if ! skip_example arduino_service; then
+  for board in uno mega; do
+    out="$build/arduino_service/$board"
+    arduino-cli compile --fqbn "arduino:avr:$board" \
+      --build-property "compiler.c.extra_flags=$svex -fstack-usage" \
+      --build-property "compiler.cpp.extra_flags=$svex -fstack-usage" \
+      --library "$stage" --build-path "$out/build" --output-dir "$out" examples/arduino_service || status=1
+    if ! elf_has_symbol "$out/arduino_service.ino.elf" r2s_service_table; then
+      echo "arduino_service ($board): the firmware links no service table" >&2
+      status=1
+    fi
+    report_service_ram "$out/arduino_service.ino.elf" "$board" examples/arduino_service/arduino_service.ino \
+      "$svex" || status=1
+  done
+fi
 
 # The IDE route: the installed library configures the build itself, with no
 # build property. A copy of the stage enables each sized channel the way an
@@ -326,39 +341,45 @@ ide_channel_stage() {
     -e "s/^#define R2S_MAX_FRAME [0-9]*u$/#define R2S_MAX_FRAME ${frame}u/" \
     "$dest/src/r2s_config.h" || return 1
 }
-ide_channel_stage R2S_WITH_SERVICES 64 || status=1
-for board in uno mega; do
-  out="$ide_scratch/arduino_service/$board"
-  arduino-cli compile --fqbn "arduino:avr:$board" \
-    --library "$ide_scratch/ide_R2S_WITH_SERVICES" --build-path "$out/build" --output-dir "$out" \
-    examples/arduino_service || status=1
-  if ! elf_has_symbol "$out/arduino_service.ino.elf" r2s_service_table; then
-    echo "arduino_service ($board): the IDE route links no service table" >&2
-    status=1
-  fi
-done
-ide_channel_stage R2S_WITH_ACTIONS 128 || status=1
-for board in uno mega; do
-  out="$ide_scratch/arduino_action/$board"
-  arduino-cli compile --fqbn "arduino:avr:$board" \
-    --library "$ide_scratch/ide_R2S_WITH_ACTIONS" --build-path "$out/build" --output-dir "$out" \
-    examples/arduino_action || status=1
-  if ! elf_has_symbol "$out/arduino_action.ino.elf" r2s_action_table; then
-    echo "arduino_action ($board): the IDE route links no action table" >&2
-    status=1
-  fi
-done
+if ! skip_example arduino_service; then
+  ide_channel_stage R2S_WITH_SERVICES 64 || status=1
+  for board in uno mega; do
+    out="$ide_scratch/arduino_service/$board"
+    arduino-cli compile --fqbn "arduino:avr:$board" \
+      --library "$ide_scratch/ide_R2S_WITH_SERVICES" --build-path "$out/build" --output-dir "$out" \
+      examples/arduino_service || status=1
+    if ! elf_has_symbol "$out/arduino_service.ino.elf" r2s_service_table; then
+      echo "arduino_service ($board): the IDE route links no service table" >&2
+      status=1
+    fi
+  done
+fi
+if ! skip_example arduino_action; then
+  ide_channel_stage R2S_WITH_ACTIONS 128 || status=1
+  for board in uno mega; do
+    out="$ide_scratch/arduino_action/$board"
+    arduino-cli compile --fqbn "arduino:avr:$board" \
+      --library "$ide_scratch/ide_R2S_WITH_ACTIONS" --build-path "$out/build" --output-dir "$out" \
+      examples/arduino_action || status=1
+    if ! elf_has_symbol "$out/arduino_action.ino.elf" r2s_action_table; then
+      echo "arduino_action ($board): the IDE route links no action table" >&2
+      status=1
+    fi
+  done
+fi
 # The time channel keeps no frame-sized buffers, so the frame stays at the
 # bundle default. The range sketch fills its stamp only with the channel on,
 # so the build itself proves the IDE route enables it: without the
 # uncommented line the stamp call would not compile.
-ide_channel_stage R2S_WITH_TIME 325 || status=1
-for board in uno mega; do
-  out="$ide_scratch/arduino_range/$board"
-  arduino-cli compile --fqbn "arduino:avr:$board" \
-    --library "$ide_scratch/ide_R2S_WITH_TIME" --build-path "$out/build" --output-dir "$out" \
-    examples/arduino_range || status=1
-done
+if ! skip_example arduino_range; then
+  ide_channel_stage R2S_WITH_TIME 325 || status=1
+  for board in uno mega; do
+    out="$ide_scratch/arduino_range/$board"
+    arduino-cli compile --fqbn "arduino:avr:$board" \
+      --library "$ide_scratch/ide_R2S_WITH_TIME" --build-path "$out/build" --output-dir "$out" \
+      examples/arduino_range || status=1
+  done
+fi
 rm -rf "$ide_scratch"
 
 # The task sketches build against the same runtime library: they register
@@ -366,6 +387,7 @@ rm -rf "$ide_scratch"
 # with no new stage. Each firmware links the runtime topic table, which a
 # static sketch would not.
 for sketch in arduino_hello arduino_blink arduino_button arduino_button_led arduino_servo arduino_range; do
+  skip_example "$sketch" && continue
   for board in uno mega; do
     out="$build/$sketch/$board"
     arduino-cli compile --fqbn "arduino:avr:$board" \
@@ -413,22 +435,24 @@ case "$xextras" in
         exit 1
         ;;
 esac
-for board in uno mega; do
-  out="$build/arduino_xmacro/$board"
-  arduino-cli compile --fqbn "arduino:avr:$board" --build-property "compiler.c.extra_flags=$xextras -fstack-usage" \
-    --build-property "compiler.cpp.extra_flags=$xextras -fstack-usage" \
-    --library "$xstage" --build-path "$out/build" --output-dir "$out" examples/arduino_xmacro || status=1
-  if ! elf_has_symbol "$out/arduino_xmacro.ino.elf" r2s_rx_buf; then
-    echo "arduino_xmacro ($board): the firmware links no receive buffer" >&2
-    status=1
-  fi
-  for unused in sensor_msgs_Imu geometry_msgs_Quaternion std_msgs_Header; do
-    if elf_has_symbol "$out/arduino_xmacro.ino.elf" "r2s_bundled_table_$unused"; then
-      echo "arduino_xmacro ($board): the linker kept the unused $unused table" >&2
+if ! skip_example arduino_xmacro; then
+  for board in uno mega; do
+    out="$build/arduino_xmacro/$board"
+    arduino-cli compile --fqbn "arduino:avr:$board" --build-property "compiler.c.extra_flags=$xextras -fstack-usage" \
+      --build-property "compiler.cpp.extra_flags=$xextras -fstack-usage" \
+      --library "$xstage" --build-path "$out/build" --output-dir "$out" examples/arduino_xmacro || status=1
+    if ! elf_has_symbol "$out/arduino_xmacro.ino.elf" r2s_rx_buf; then
+      echo "arduino_xmacro ($board): the firmware links no receive buffer" >&2
       status=1
     fi
+    for unused in sensor_msgs_Imu geometry_msgs_Quaternion std_msgs_Header; do
+      if elf_has_symbol "$out/arduino_xmacro.ino.elf" "r2s_bundled_table_$unused"; then
+        echo "arduino_xmacro ($board): the linker kept the unused $unused table" >&2
+        status=1
+      fi
+    done
   done
-done
+fi
 
 # The static C++ sketch builds against the same bundled library: the rows
 # expand to the global objects through the static header, so one publisher
@@ -463,26 +487,28 @@ case "$sextras" in
         exit 1
         ;;
 esac
-for board in uno mega; do
-  out="$build/arduino_static/$board"
-  arduino-cli compile --fqbn "arduino:avr:$board" --build-property "compiler.c.extra_flags=$sextras" \
-    --build-property "compiler.cpp.extra_flags=$sextras" \
-    --library "$sstage" --build-path "$out/build" --output-dir "$out" examples/arduino_static || status=1
-  if ! elf_has_symbol "$out/arduino_static.ino.elf" r2s_rx_buf; then
-    echo "arduino_static ($board): the firmware links no receive buffer" >&2
-    status=1
-  fi
-  if elf_has_symbol "$out/arduino_static.ino.elf" r2s_runtime_topics; then
-    echo "arduino_static ($board): the firmware links the runtime topic table" >&2
-    status=1
-  fi
-  for unused in sensor_msgs_Imu geometry_msgs_Quaternion std_msgs_Header; do
-    if elf_has_symbol "$out/arduino_static.ino.elf" "r2s_bundled_table_$unused"; then
-      echo "arduino_static ($board): the linker kept the unused $unused table" >&2
+if ! skip_example arduino_static; then
+  for board in uno mega; do
+    out="$build/arduino_static/$board"
+    arduino-cli compile --fqbn "arduino:avr:$board" --build-property "compiler.c.extra_flags=$sextras" \
+      --build-property "compiler.cpp.extra_flags=$sextras" \
+      --library "$sstage" --build-path "$out/build" --output-dir "$out" examples/arduino_static || status=1
+    if ! elf_has_symbol "$out/arduino_static.ino.elf" r2s_rx_buf; then
+      echo "arduino_static ($board): the firmware links no receive buffer" >&2
       status=1
     fi
+    if elf_has_symbol "$out/arduino_static.ino.elf" r2s_runtime_topics; then
+      echo "arduino_static ($board): the firmware links the runtime topic table" >&2
+      status=1
+    fi
+    for unused in sensor_msgs_Imu geometry_msgs_Quaternion std_msgs_Header; do
+      if elf_has_symbol "$out/arduino_static.ino.elf" "r2s_bundled_table_$unused"; then
+        echo "arduino_static ($board): the linker kept the unused $unused table" >&2
+        status=1
+      fi
+    done
   done
-done
+fi
 # The C X-macro sketch builds against the same bundled library: its rows
 # spell the generated C struct names, so a pure-C translation unit expands
 # the table, the publish functions and the dispatch, with the same receive
@@ -516,25 +542,27 @@ case "$cextras" in
         exit 1
         ;;
 esac
-for board in uno mega; do
-  out="$build/arduino_xmacro_c/$board"
-  arduino-cli compile --fqbn "arduino:avr:$board" --build-property "compiler.c.extra_flags=$cextras" \
-    --library "$cstage" --build-path "$out/build" --output-dir "$out" examples/arduino_xmacro_c || status=1
-  if ! elf_has_symbol "$out/arduino_xmacro_c.ino.elf" r2s_rx_buf; then
-    echo "arduino_xmacro_c ($board): the firmware links no receive buffer" >&2
-    status=1
-  fi
-  if elf_has_symbol "$out/arduino_xmacro_c.ino.elf" r2s_runtime_topics; then
-    echo "arduino_xmacro_c ($board): the firmware links the runtime topic table" >&2
-    status=1
-  fi
-  for unused in sensor_msgs_Imu geometry_msgs_Quaternion std_msgs_Header; do
-    if elf_has_symbol "$out/arduino_xmacro_c.ino.elf" "r2s_bundled_table_$unused"; then
-      echo "arduino_xmacro_c ($board): the linker kept the unused $unused table" >&2
+if ! skip_example arduino_xmacro_c; then
+  for board in uno mega; do
+    out="$build/arduino_xmacro_c/$board"
+    arduino-cli compile --fqbn "arduino:avr:$board" --build-property "compiler.c.extra_flags=$cextras" \
+      --library "$cstage" --build-path "$out/build" --output-dir "$out" examples/arduino_xmacro_c || status=1
+    if ! elf_has_symbol "$out/arduino_xmacro_c.ino.elf" r2s_rx_buf; then
+      echo "arduino_xmacro_c ($board): the firmware links no receive buffer" >&2
       status=1
     fi
+    if elf_has_symbol "$out/arduino_xmacro_c.ino.elf" r2s_runtime_topics; then
+      echo "arduino_xmacro_c ($board): the firmware links the runtime topic table" >&2
+      status=1
+    fi
+    for unused in sensor_msgs_Imu geometry_msgs_Quaternion std_msgs_Header; do
+      if elf_has_symbol "$out/arduino_xmacro_c.ino.elf" "r2s_bundled_table_$unused"; then
+        echo "arduino_xmacro_c ($board): the linker kept the unused $unused table" >&2
+        status=1
+      fi
+    done
   done
-done
+fi
 
 # The custom-type X-macro sketch builds against a library for the example's
 # own message: `r2s-gen types` emits it from the interface package beside the
@@ -572,20 +600,22 @@ case "$custextras" in
         exit 1
         ;;
 esac
-for board in uno mega; do
-  out="$build/arduino_xmacro_custom/$board"
-  arduino-cli compile --fqbn "arduino:avr:$board" --build-property "compiler.c.extra_flags=$custextras" \
-    --build-property "compiler.cpp.extra_flags=$custextras" \
-    --library "$custstage" --build-path "$out/build" --output-dir "$out" examples/arduino_xmacro_custom || status=1
-  if ! elf_has_symbol "$out/arduino_xmacro_custom.ino.elf" r2s_bundled_entries_custom_interfaces_SensorReading; then
-    echo "arduino_xmacro_custom ($board): the firmware links no descriptor for the custom type" >&2
-    status=1
-  fi
-  if elf_has_symbol "$out/arduino_xmacro_custom.ino.elf" r2s_runtime_topics; then
-    echo "arduino_xmacro_custom ($board): the firmware links the runtime topic table" >&2
-    status=1
-  fi
-done
+if ! skip_example arduino_xmacro_custom; then
+  for board in uno mega; do
+    out="$build/arduino_xmacro_custom/$board"
+    arduino-cli compile --fqbn "arduino:avr:$board" --build-property "compiler.c.extra_flags=$custextras" \
+      --build-property "compiler.cpp.extra_flags=$custextras" \
+      --library "$custstage" --build-path "$out/build" --output-dir "$out" examples/arduino_xmacro_custom || status=1
+    if ! elf_has_symbol "$out/arduino_xmacro_custom.ino.elf" r2s_bundled_entries_custom_interfaces_SensorReading; then
+      echo "arduino_xmacro_custom ($board): the firmware links no descriptor for the custom type" >&2
+      status=1
+    fi
+    if elf_has_symbol "$out/arduino_xmacro_custom.ino.elf" r2s_runtime_topics; then
+      echo "arduino_xmacro_custom ($board): the firmware links the runtime topic table" >&2
+      status=1
+    fi
+  done
+fi
 
 # The stack budgets need .su files, which avr-gcc does not write under the
 # shipped link-time optimized flags, so the budget gate rebuilds each sketch
@@ -595,6 +625,7 @@ if [ -n "${R2S_STACK_BUILD:-}" ]; then
   for sketch in arduino_minimal arduino_action arduino_service arduino_hello arduino_blink arduino_button \
     arduino_button_led arduino_servo arduino_range arduino_xmacro arduino_static arduino_xmacro_c \
     arduino_xmacro_custom; do
+    skip_example "$sketch" && continue
     # The runtime sketches share the minimal stage; the static C++ and C
     # sketches keep their own.
     case "$sketch" in
@@ -657,12 +688,38 @@ if [ -z "${R2S_STACK_BUILD:-}" ] && [ -z "${R2S_EXAMPLES_NO_SIMAVR:-}" ]; then
   bash "$root/tests/harness/simavr/run.sh" --build-only || status=1
   sim_harness=$(dirname "$build")/harness/simavr
   sim_fw=$(mktemp -d "${TMPDIR:-/tmp}/r2s-examples-simavr.XXXXXX") || status=1
-  cp "$build/arduino_hello/uno/arduino_hello.ino.elf" "$sim_fw/hello-atmega328p.elf" || status=1
-  cp "$build/arduino_blink/uno/arduino_blink.ino.elf" "$sim_fw/blink-atmega328p.elf" || status=1
-  cp "$build/arduino_action/uno/arduino_action.ino.elf" "$sim_fw/action-atmega328p.elf" || status=1
-  R2S_SIMAVR_BIN="$sim_harness/r2s_simavr" R2S_SIMAVR_FW="$sim_fw" \
-    python3 -m pytest "$root/examples/tests/test_examples_simavr.py" \
-    "$root/examples/tests/test_examples_simavr_action.py" -q || status=1
+  # A skipped sketch leaves no firmware: only the images that built prove
+  # their link, selected per image so a gap for one never silences the
+  # other. The node ids name each case, so a renamed test fails the run
+  # instead of selecting nothing.
+  sim_tests=()
+  if ! skip_example arduino_hello; then
+    cp "$build/arduino_hello/uno/arduino_hello.ino.elf" "$sim_fw/hello-atmega328p.elf" || status=1
+    sim_tests+=(
+      "$root/examples/tests/test_examples_simavr.py::test_hello_announces_its_chatter_topic"
+      "$root/examples/tests/test_examples_simavr.py::test_hello_publishes_strings_within_its_bound"
+    )
+  fi
+  if ! skip_example arduino_blink; then
+    cp "$build/arduino_blink/uno/arduino_blink.ino.elf" "$sim_fw/blink-atmega328p.elf" || status=1
+    sim_tests+=(
+      "$root/examples/tests/test_examples_simavr.py::test_blink_answers_bool_without_an_error"
+    )
+  fi
+  action_built=1
+  if skip_example arduino_action; then
+    action_built=0
+  else
+    cp "$build/arduino_action/uno/arduino_action.ino.elf" "$sim_fw/action-atmega328p.elf" || status=1
+  fi
+  if [ "${#sim_tests[@]}" -gt 0 ]; then
+    R2S_SIMAVR_BIN="$sim_harness/r2s_simavr" R2S_SIMAVR_FW="$sim_fw" \
+      python3 -m pytest "${sim_tests[@]}" -q || status=1
+  fi
+  if [ "$action_built" = 1 ]; then
+    R2S_SIMAVR_BIN="$sim_harness/r2s_simavr" R2S_SIMAVR_FW="$sim_fw" \
+      python3 -m pytest "$root/examples/tests/test_examples_simavr_action.py" -q || status=1
+  fi
   rm -rf "$sim_fw" || status=1
 fi
 
