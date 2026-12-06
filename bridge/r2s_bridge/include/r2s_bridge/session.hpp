@@ -578,6 +578,28 @@ public:
    */
   std::uint32_t resets() const;
 
+  /// Whether the boot wait ran out with no HELLO on this open.
+  /**
+   * Set when the boot wait deadline passes ([SES-13], [SES-14]) and
+   * cleared on every open, so it reports whether the completed handshake
+   * started through the wait's expiry. The flag is per open: a later
+   * HELLO on the same open starts a new handshake but keeps the open's
+   * history.
+   *
+   * \return True when the boot wait expired on this open.
+   */
+  bool boot_wait_expired() const;
+
+  /// When the link last entered connected, in steady-clock nanoseconds.
+  /**
+   * Zero before the first handshake. The bridge reports it in
+   * /diagnostics so the handshake wait judges the transition instead of
+   * the report's arrival.
+   *
+   * \return The entry time, in the steady clock's domain.
+   */
+  std::int64_t connected_at_ns() const;
+
   /// Whether the estimator has anchored a correction.
   /**
    * False before the first CORRECTION, after every re-handshake, and
