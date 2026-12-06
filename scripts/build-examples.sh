@@ -271,8 +271,8 @@ done
 # The action sketch builds against the same runtime library with the
 # actions channel on: the bundled flags leave the channel out, so its
 # compile adds the flag. Its Float32-only exchange fits small frames, so
-# it also caps the frame at 128: the bundle's 325-byte frames would leave
-# the Uno no room beside the action retry buffers.
+# it also caps the frame at 128: the channel shares one scratch buffer,
+# and the bundle's 325-byte frames fail the AVR frame guard.
 aextras="$extras -DR2S_WITH_ACTIONS -DR2S_MAX_FRAME=128"
 for board in uno mega; do
   out="$build/arduino_action/$board"
@@ -291,8 +291,10 @@ done
 # The service sketch builds against the same runtime library with the
 # services channel on: the bundled flags leave the channel out, so its
 # compile adds the flag. Its Trigger-only exchange fits small frames, so
-# it caps the frame at 64: the service channel keeps three frame-sized
-# buffers, and 128-byte frames crash the Uno on their first QUERY.
+# it caps the frame at 64: the service channel shares one scratch buffer
+# between its servers and the pump, while the blocking call keeps its own
+# stack buffer across a nested pump. A bigger frame fails the AVR frame
+# guard instead of crashing the Uno on its first QUERY.
 svex="$extras -DR2S_WITH_SERVICES -DR2S_MAX_FRAME=64"
 for board in uno mega; do
   out="$build/arduino_service/$board"

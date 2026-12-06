@@ -35,9 +35,9 @@ BOARDS = ('uno', 'mega')
 # The two limits the page compares: the one a firmware caps itself at to fit
 # an Uno beside its own buffers, and the one the bundled library emits.
 FRAMES = {'128': 128, 'bundle': 325}
-# The service channel keeps three frame-sized buffers, and 128-byte frames
-# crash an Uno on the first QUERY, so a service firmware caps lower; this is
-# the cap examples/arduino_service already builds at.
+# The service channel shares one scratch buffer, and a bigger frame fails
+# the AVR frame guard, so a service firmware caps at 64; this is the cap
+# examples/arduino_service already builds at.
 SERVICE_FRAME = 64
 TOPIC_COUNTS = (1, 2, 4, 8, 16)
 SERVICE_COUNTS = (1, 2, 4)
@@ -512,8 +512,8 @@ def measure(root: Path, work: Path) -> dict:
                     ceiling.append(
                         _probe(root, work, library, board, label, frame, route, shape, boards)
                     )
-        # Services run at their own cap, once per board: the channel's three
-        # frame buffers make a bigger frame a crash rather than a tight fit.
+        # Services run at their own cap, once per board: a bigger frame
+        # fails the AVR frame guard rather than fitting tight.
         for count in (0, *SERVICE_COUNTS):
             name = f'{board}_service_{count}'
             sizes = build(
@@ -828,7 +828,7 @@ def _services_section(measurements: dict) -> str:
         '### Services',
         '',
         'The runtime route serving `std_srvs/srv/Trigger` at 64-byte frames, the'
-        " cap the service channel's three frame buffers allow on an Uno. The"
+        " cap the service channel's shared scratch buffer allows on an Uno. The"
         ' service table grows with the ladder while the topic table stays at one'
         ' slot, so the slope is the cost of the service alone.',
         '',

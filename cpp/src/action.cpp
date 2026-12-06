@@ -46,6 +46,10 @@ struct registry
 };
 
 registry reg;
+/* One frame-sized scratch buffer for the channel: every server encodes
+ * its feedback and results here, so the channel carries one buffer no
+ * matter how many servers the firmware serves. */
+uint8_t scratch[R2S_MAX_FRAME];
 } // namespace
 
 namespace r2s
@@ -92,6 +96,11 @@ uint8_t register_server(
 bool registration_error(void)
 {
   return reg.error != 0u;
+}
+
+uint8_t * scratch_buffer(void)
+{
+  return scratch;
 }
 } // namespace detail
 } // namespace action
