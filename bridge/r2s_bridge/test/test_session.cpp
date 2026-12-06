@@ -412,6 +412,7 @@ std::vector<std::string> transcript_vectors()
     "service_walk.yaml",
     "service_not_connected.yaml",
     "service_call.yaml",
+    "service_request_hold.yaml",
     "action_walk.yaml",
     "action_goal.yaml",
     "action_cancel.yaml",

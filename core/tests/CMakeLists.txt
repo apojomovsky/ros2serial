@@ -331,6 +331,7 @@ set(R2S_SESSION_HOST_NAMES
   service_walk
   service_call
   service_not_connected
+  service_request_hold
   action_walk
   action_goal
   action_cancel

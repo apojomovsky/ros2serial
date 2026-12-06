@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+name: service_request_hold
+covers: [SVR-4, SVR-5, SVR-6, REL-2, REL-3, REL-8]
+# Exchange only, like service_call: the harness handshakes first, then
+# drives the host calls.
+steps:
+  - from: host
+    frame: "07 00 04 00 00 00 4d 66"
+    at_ms: 0
+    note: "ROS call: REQUEST rel 0, req 0, index 0, the empty Trigger request"
+  - from: mcu
+    frame: "06 00 07 00 b3 05"
+    at_ms: 0
+  - from: host
+    frame: "07 01 04 01 01 00 0d 2e"
+    at_ms: 50
+    note: "second ROS call: REQUEST rel 1, req 1, index 0; the request slot still holds the first"
+  - from: mcu
+    frame: "07 00 05 00 00 00 01 02 6f 6b 58 5d"
+    at_ms: 100
+    note: "RESPONSE rel 0, req 0, ok, the packed Trigger response"
+  - from: host
+    frame: "06 00 07 00 b3 05"
+    at_ms: 100
+  - from: host
+    frame: "07 02 04 01 01 00 c1 33"
+    at_ms: 550
+    note: "no ack for 500 ms: the slot held the frame, so the retry goes out with the next frame seq and the same rel seq"
+  - from: mcu
+    frame: "06 01 07 01 e6 4e"
+    at_ms: 560
+    note: "the take freed the slot, so the retry applies and is acked"
+  - from: mcu
+    frame: "07 01 05 01 01 00 01 02 6f 6b 5b 8b"
+    at_ms: 600
+    note: "RESPONSE rel 1, req 1, ok"
+  - from: host
+    frame: "06 01 07 01 e6 4e"
+    at_ms: 600

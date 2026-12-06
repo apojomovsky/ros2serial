@@ -571,6 +571,60 @@ void test_reliable_second_set_waits_behind_the_first(void)
   TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
 }
 
+/* covers: REL-2, REL-3, REL-8, PAR-8 */
+void test_reliable_third_set_waits_for_a_free_status_slot(void)
+{
+  const uint8_t first[] = {0x03u, 0x00u, 0x00u, 0x00u};
+  const uint8_t second[] = {0x03u, 0x01u, 0x02u, 0x02u, 'h', 'i'};
+  const uint8_t third[] = {0x03u, 0x02u, 0x00u, 0x01u};
+  const uint8_t ack_first[] = {0x03u, 0x00u};
+  const uint8_t ack_second[] = {0x03u, 0x01u};
+  const uint8_t ack_third[] = {0x03u, 0x02u};
+  const uint8_t first_status[] = {0x04u, 0x00u, 0x00u, 0x00u};
+  const uint8_t second_status[] = {0x04u, 0x01u, 0x02u, 0x00u};
+  const uint8_t third_status[] = {0x04u, 0x02u, 0x00u, 0x00u};
+
+  configure();
+  connect();
+  fake_port_tx_clear();
+  feed_host(3, 0, first, sizeof first);
+  /* The second SET applies while the first STATUS is still outstanding,
+   * but its STATUS waits behind it: one payload per direction. */
+  feed_host(3, 1, second, sizeof second);
+  /* Both STATUS slots are full, so the third stays unacked and unapplied:
+   * the host's retry brings it back. A held frame is not a refused one. */
+  feed_host(3, 2, third, sizeof third);
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(0, 6, 0, ack_first, sizeof ack_first);
+  assert_tx(1, 3, 0, first_status, sizeof first_status);
+  assert_tx(2, 6, 1, ack_second, sizeof ack_second);
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_params_get(0)->value.b);
+  TEST_ASSERT_EQUAL_UINT16(0, r2s_framer_counters()->dropped_frames);
+  /* A duplicate of an applied SET is still acked while both slots are
+   * full: only the expected rel_seq can be held. */
+  feed_host(3, 3, first, sizeof first);
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(3, 6, 2, ack_first, sizeof ack_first);
+  TEST_ASSERT_EQUAL_UINT16(0, r2s_framer_counters()->dropped_frames);
+  /* The first ack releases the pending STATUS with its own rel seq. */
+  feed_host(6, 0, ack_first, sizeof ack_first);
+  TEST_ASSERT_EQUAL_UINT16(5, fake_port_tx_frame_count());
+  assert_tx(4, 3, 1, second_status, sizeof second_status);
+  /* The retry carries the next frame seq with the same rel seq: a slot is
+   * free now, so it applies and its STATUS waits behind the outstanding. */
+  feed_host(3, 4, third, sizeof third);
+  TEST_ASSERT_EQUAL_UINT16(6, fake_port_tx_frame_count());
+  assert_tx(5, 6, 3, ack_third, sizeof ack_third);
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_params_get(0)->value.b);
+  /* Every verdict reaches the wire in order as the acks free the slots. */
+  feed_host(6, 1, ack_second, sizeof ack_second);
+  TEST_ASSERT_EQUAL_UINT16(7, fake_port_tx_frame_count());
+  assert_tx(6, 3, 2, third_status, sizeof third_status);
+  feed_host(6, 2, ack_third, sizeof ack_third);
+  TEST_ASSERT_EQUAL_UINT16(7, fake_port_tx_frame_count());
+  TEST_ASSERT_EQUAL_STRING("hi", r2s_params_get(2)->value.s);
+}
+
 /* covers: PAR-3 */
 void test_params_string_set_applies_and_rejects_nul(void)
 {

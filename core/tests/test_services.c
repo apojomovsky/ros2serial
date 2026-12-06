@@ -912,7 +912,7 @@ void test_services_take_response_before_any_answer_is_empty(void)
     &len));
 }
 
-/* covers: SVR-4, SVR-5, REL-3 */
+/* covers: SVR-4, SVR-5, REL-3, REL-8 */
 void test_services_second_request_waits_for_the_take(void)
 {
   /* Two REQUESTs on rel 0 and 1, req 7 then 8, index 0. */
@@ -930,17 +930,32 @@ void test_services_second_request_waits_for_the_take(void)
   fake_port_tx_clear();
   feed_host(7, 0, first, sizeof first);
   feed_host(7, 1, second, sizeof second);
-  /* Both are acked, each on its own rel seq; the slot still holds
-   * the first. */
-  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  /* The slot still holds the first, so the second stays unacked and the
+   * expected rel_seq stays put: the host's retry brings it back. A held
+   * frame is not a refused one. */
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   assert_tx(0, 6, 0, ack0, sizeof ack0);
-  assert_tx(1, 6, 1, ack1, sizeof ack1);
+  TEST_ASSERT_EQUAL_UINT16(0, r2s_framer_counters()->dropped_frames);
+  /* A duplicate of the applied REQUEST is still acked while the slot is
+   * full: only the expected rel_seq can be held. */
+  feed_host(7, 2, first, sizeof first);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(1, 6, 1, ack0, sizeof ack0);
+  TEST_ASSERT_EQUAL_UINT16(0, r2s_framer_counters()->dropped_frames);
   TEST_ASSERT_EQUAL_INT8(R2S_OK,
     r2s_service_take_request(&index, &req_id, payload, sizeof payload, &len));
   TEST_ASSERT_EQUAL_UINT8(7, req_id);
   TEST_ASSERT_EQUAL_UINT8(R2S_SVC_EMPTY,
                             r2s_service_take_request(&index, &req_id, payload, sizeof payload,
     &len));
+  /* The take freed the slot, so the retry with the same rel_seq applies
+   * and is acked. */
+  feed_host(7, 3, second, sizeof second);
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(2, 6, 2, ack1, sizeof ack1);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+    r2s_service_take_request(&index, &req_id, payload, sizeof payload, &len));
+  TEST_ASSERT_EQUAL_UINT8(8, req_id);
 }
 
 /* covers: SVR-5, REL-3 */
