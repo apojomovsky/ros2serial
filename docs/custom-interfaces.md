@@ -110,7 +110,11 @@ colcon build --packages-up-to sensor_firmware --cmake-args -DBUILD_TESTING=OFF
 Sources appear under `build/sensor_firmware/r2s_generated/`.
 `OUTPUT_DIR` changes that destination; `MSG_PATHS` accepts directories relative
 to the firmware package. Invalid configurations fail the build with the
-field or type that needs attention.
+field or type that needs attention. Editing a `.msg`, `.srv` or `.action` the
+firmware uses regenerates the sources on the next build, as does reinstalling
+`r2s_gen`. Two firmwares share one package with two calls and distinct
+`OUTPUT_DIR`s; the default search path needs no `msg/` directory when the
+package only carries services or actions.
 
 This step generates sources. It does not cross-compile or flash the MCU.
 Compile them with your board toolchain and the matching ros2serial core and

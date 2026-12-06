@@ -334,7 +334,9 @@ class MessageRepository:
 
     A message path holds packages as `<package>/msg/<Type>.msg` and
     `<package>/action/<Name>.action`; a ROS prefix is read as
-    `<prefix>/share/<package>/...` in the same layout.
+    `<prefix>/share/<package>/...` in the same layout. Every definition file
+    read lands in `files_read`, in read order, so a caller can depend on
+    exactly what generation consumed.
     """
 
     def __init__(
@@ -361,12 +363,19 @@ class MessageRepository:
         self._cache: dict[str, Message] = {}
         self._actions: dict[str, Action] = {}
         self._services: dict[str, Service] = {}
+        self.files_read: list[Path] = []
         self.warnings: tuple[str, ...] = ()
         if sourced_distro is not None and sourced_distro != distro:
             self.warnings = (
                 f"the sourced ROS distro is '{sourced_distro}' but '{distro}' is configured; "
                 'search paths may resolve different definitions',
             )
+
+    def _note(self, path: Path) -> None:
+        """Record a definition file read, once, as an absolute path."""
+        absolute = path.absolute()
+        if absolute not in self.files_read:
+            self.files_read.append(absolute)
 
     def _files(self, package: str, name: str):
         relative = Path(package) / 'msg' / f'{name}.msg'
@@ -405,6 +414,7 @@ class MessageRepository:
             return cached
         for path in self._service_files(package, name):
             if path.is_file():
+                self._note(path)
                 service = parse_service(path.read_text(encoding='utf-8'), service_name, path)
                 self._services[service_name] = service
                 self._cache[service.request.type_name] = service.request
@@ -429,6 +439,7 @@ class MessageRepository:
             return cached
         for path in self._action_files(package, name):
             if path.is_file():
+                self._note(path)
                 action = parse_action(path.read_text(encoding='utf-8'), action_name, path)
                 self._actions[action_name] = action
                 self._cache[action.goal.type_name] = action.goal
@@ -488,6 +499,7 @@ class MessageRepository:
         package, _, name = canonical.partition('/msg/')
         for path in self._files(package, name):
             if path.is_file():
+                self._note(path)
                 message = parse_message(path.read_text(encoding='utf-8'), canonical, path)
                 self._cache[canonical] = message
                 return message

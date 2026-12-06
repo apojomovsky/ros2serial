@@ -309,23 +309,40 @@ DEP_SRV_TEXT = 'demo_msgs/msg/Nested reading\n---\nint32 result\n'
 DEP_NESTED_TEXT = 'int32 value\n'
 
 
-def split_depfile(text):
-    """Split a depfile line on unescaped spaces, unescaping each token."""
+def _split_tokens(fragment):
+    """Split a depfile fragment on unescaped spaces, unescaping each token."""
     tokens, current, escaped = [], '', False
-    for char in text.strip():
+    for char in fragment:
         if escaped:
             current += char
             escaped = False
         elif char == '\\':
             escaped = True
         elif char == ' ':
-            tokens.append(current)
-            current = ''
+            if current:
+                tokens.append(current)
+                current = ''
         else:
             current += char
-    tokens.append(current)
-    targets, _, deps = ' '.join(tokens).partition(': ')
-    return targets.split(' '), deps.split(' ')
+    if current:
+        tokens.append(current)
+    return tokens
+
+
+def split_depfile(text):
+    """Split a depfile into its target and dependency token lists."""
+    line = text.strip()
+    split_at, escaped = None, False
+    for index, char in enumerate(line):
+        if escaped:
+            escaped = False
+        elif char == '\\':
+            escaped = True
+        elif char == ':':
+            split_at = index
+            break
+    assert split_at is not None
+    return _split_tokens(line[:split_at]), _split_tokens(line[split_at + 1 :])
 
 
 def test_the_generate_command_writes_a_depfile_naming_every_input(tmp_path, capsys):

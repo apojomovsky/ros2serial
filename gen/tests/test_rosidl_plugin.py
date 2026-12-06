@@ -503,8 +503,8 @@ def test_colcon_build_supports_two_firmwares_in_one_package(tmp_path):
     header_b = (
         workspace / 'build' / 'fw_two' / 'fw_b' / 'r2s_generated' / 'r2s_generated.h'
     ).read_text(encoding='utf-8')
-    assert 'fw_a' in header_a
-    assert 'fw_b' in header_b
+    assert 'r2s_a.yaml' in header_a
+    assert 'r2s_b.yaml' in header_b
     assert header_a != header_b
 
 

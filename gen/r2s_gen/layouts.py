@@ -261,8 +261,35 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     parser.add_argument(
         '--cpp', action='store_true', help='also emit the C++ header (not emitted yet)'
     )
+    parser.add_argument(
+        '--depfile',
+        default=None,
+        metavar='FILE',
+        help='write a Makefile depfile naming every definition file read',
+    )
     parser.set_defaults(run=run)
     return docs.note(parser)
+
+
+def _escape(path: str) -> str:
+    """Escape a depfile path for Make and Ninja."""
+    return path.replace('\\', '\\\\').replace(' ', '\\ ')
+
+
+def write_depfile(path: str, out: str, files: dict[str, str], inputs: list[str]) -> None:
+    """Write a Makefile depfile naming the layout outputs and every input read.
+
+    :param path: the depfile to write, creating parent directories as needed.
+    :param out: the directory receiving the layout files.
+    :param files: relative path to file text, as `generate` returns.
+    :param inputs: the absolute input paths the outputs were built from.
+    """
+    root = Path(out).absolute()
+    targets = ' '.join(_escape(str(root / name)) for name in files)
+    deps = ' '.join(_escape(entry) for entry in inputs)
+    depfile = Path(path)
+    depfile.parent.mkdir(parents=True, exist_ok=True)
+    depfile.write_text(f'{targets}: {deps}\n', encoding='utf-8')
 
 
 def run(args: argparse.Namespace) -> int:
@@ -278,6 +305,10 @@ def run(args: argparse.Namespace) -> int:
         resolved = bounds.resolve(repository, roots, bounds=dict(loaded.bounds))
         files = generate(loaded, resolved, repository, args.layout, args.config, args.cpp)
         _write(args.out, files)
+        if args.depfile is not None:
+            inputs = [str(Path(args.config).absolute())]
+            inputs.extend(str(path) for path in repository.files_read)
+            write_depfile(args.depfile, args.out, files, inputs)
     except (MessageError, OSError) as error:
         print(f'r2s-gen: error: {error}', file=sys.stderr)
         return 1
