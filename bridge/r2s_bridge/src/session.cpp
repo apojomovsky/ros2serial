@@ -432,6 +432,7 @@ struct Session::Impl
     clear_queue();
     state = SessionState::kBootWait;
     boot_wait_deadline_ms = now_ms() + config.boot_wait_ms;
+    boot_wait_expired_ = false;
     // The receiver waits on this descriptor instead of sampling the
     // timer, so it learns of the open here and of the close below.
     config.on_port(transport->native_handle());
@@ -958,6 +959,7 @@ struct Session::Impl
     time_supported_ = (hello.features & 0x01u) != 0u;
     narrow_float64_ = (hello.features & kDouble32FeaturesBit) != 0u;
     connected_ms_ = now_ms();
+    connected_ns_ = now_ns();
     next_ping_ms_ = connected_ms_;
     ping_id = 0;
     seq_time = 0;
@@ -2220,6 +2222,7 @@ struct Session::Impl
           // The board is either done booting or not talking at all;
           // ask for its HELLO from now on ([SES-13], [SES-14]).
           begin_handshake_wait();
+          boot_wait_expired_ = true;
           send_hello_req();
         }
         break;
