@@ -4,7 +4,7 @@
 // The router between the MCU's topics and the ROS graph: remapping,
 // QoS depth, paced host-to-MCU traffic and converted payloads both ways,
 // through a real node with a scripted link and real type support.
-// covers: SES-16, SES-18, SES-20, SES-27, SES-31, FRM-11
+// covers: SES-16, SES-18, SES-20, SES-27, SES-31, SES-36, FRM-11
 // covers: LOG-1, LOG-2
 #include <gtest/gtest.h>
 
@@ -755,8 +755,8 @@ TEST_F(RouterNode, HostToMcuSendsThePackedMessage)
 }
 
 // While the session is not CONNECTED, host-to-MCU frames never reach the
-// wire: every queued payload is dropped and counted per topic ([SES-18]).
-// covers: SES-18
+// wire: every queued payload is dropped and counted per topic ([SES-36]).
+// covers: SES-36
 TEST_F(RouterNode, HostToMcuFramesAreDroppedWhileNotConnected)
 {
     RouterFixture fixture("drop_nc", remapped(), RouterParams{});

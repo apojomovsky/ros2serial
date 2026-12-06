@@ -188,7 +188,7 @@ public:
    * The announced name and direction, the host's TOPIC_STATUS verdict for
    * it ([CTL-13]), the MCU-to-host frames it skipped ([FRM-15]), the
    * host-to-MCU payloads the pacer dropped ([SES-26], [SES-30]), the ones
-   * dropped while not connected ([SES-18]), and the converted frames a
+   * dropped while not connected ([SES-36]), and the converted frames a
    * failed serialized publish dropped instead of aborting. The direction
    * the topic never uses reads 0. Every announced
    * topic is listed in announcement order, including one the host
@@ -202,7 +202,7 @@ public:
     std::uint8_t status = 0;  ///< The host verdict [CTL-13].
     std::uint32_t seq_gaps = 0;  ///< Skipped MCU-to-host frames [FRM-15].
     std::size_t dropped = 0;  ///< Pacer-dropped host-to-MCU payloads.
-    /// Host-to-MCU payloads dropped while not connected [SES-18].
+    /// Host-to-MCU payloads dropped while not connected [SES-36].
     /**
      * Queued while the session was not CONNECTED, so the drain counted
      * them instead of sending them stale after READY. Separate from the

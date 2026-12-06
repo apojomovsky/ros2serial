@@ -2732,7 +2732,7 @@ void Router::transmit()
   if (impl_->session_.state() != SessionState::kConnected) {
     // User frames queued while the session is down never go out: the
     // drain counts them instead of sending them stale after READY
-    // ([SES-18]).
+    // ([SES-36]).
     impl_->scheduler_.drop_disconnected();
   } else {
     const std::chrono::nanoseconds now = impl_->clock.now();

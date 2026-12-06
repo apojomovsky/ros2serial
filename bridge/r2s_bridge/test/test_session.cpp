@@ -1572,6 +1572,7 @@ TEST(SessionTopics, AnUnknownTypeKeepsItsVerdictOverARepeatedName)
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
 }
 
+// covers: SES-36
 TEST(SessionSend, RefusesUserFramesWhileNotConnected)
 {
     Fixture fixture;

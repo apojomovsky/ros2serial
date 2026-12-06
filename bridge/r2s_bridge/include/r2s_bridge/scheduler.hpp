@@ -134,7 +134,7 @@ public:
   /// Drops every queued payload, counting it per topic.
   /**
    * While the session is not CONNECTED the host drops host-to-MCU user
-   * frames instead of sending them ([SES-18]). The pacer drop count is
+   * frames instead of sending them ([SES-36]). The pacer drop count is
    * untouched: these drops read through not_connected_dropped.
    */
   void drop_disconnected();

@@ -3,7 +3,7 @@
 
 // The host-to-MCU pacer: keep-latest, per-topic rates, the global bandwidth
 // budget, round-robin service and bounded queues (spec/protocol.md, 8.4).
-// covers: SES-18, SES-26, SES-27, SES-28, SES-29, SES-30, SES-32
+// covers: SES-18, SES-26, SES-27, SES-28, SES-29, SES-30, SES-32, SES-36
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -463,7 +463,7 @@ TEST(SchedulerDeadline, ZeroBudgetNeverComesDue)
         << "a frame no refill can ever earn sets no timer";
 }
 
-// covers: SES-18
+// covers: SES-36
 TEST(SchedulerNotConnected, DropsQueuedFramesAndCountsThem)
 {
     Scheduler scheduler;
