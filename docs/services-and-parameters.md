@@ -86,8 +86,9 @@ arduino-cli compile --fqbn arduino:avr:uno \
 
 The staged library's `src/r2s_config.h` supplies the other limits, so only the
 channel flag and the smaller frame are passed here. The frame stays at 64
-because the service channel keeps three frame-sized buffers: larger frames
-leave the Uno no room beside them.
+because the service channel shares one scratch buffer between its servers
+and the pump: a bigger frame fails the AVR compile guard instead of
+crashing the Uno on its first QUERY.
 
 In the IDE there is no build property to pass, so install the archive with
 *Sketch > Include Library > Add .ZIP Library*, copy

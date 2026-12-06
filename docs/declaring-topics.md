@@ -148,8 +148,10 @@ section of the [firmware guide](firmware.md#the-frame-limit-is-a-build-input):
 
 - The receive buffer costs about one byte of RAM per byte of the frame limit,
   plus one byte per 254.
-- Services keep three frame-sized buffers, so a byte of frame limit costs more
-  when a service is in the build.
+- Services and actions share one frame-sized scratch buffer per channel,
+  so a byte of frame limit costs about one byte of RAM when either is in
+  the build. An AVR build with services refuses frames above 64, and with
+  actions above 128, instead of crashing the board.
 - The runtime route's table is sized for its topic limit (16 entries by
   default), so its RAM floor does not depend on how many topics you register.
   Each entry is 14 bytes on an ATmega328P.

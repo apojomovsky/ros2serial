@@ -267,8 +267,16 @@ EOF
 service_sources=("$build/check_service_sketch.cpp")
 # The service sketch and the registry source, with the services channel on:
 # the channel is a build flag, so these prove the flag the sketch builds
-# with.
-service_flags=("${flags[@]}" -DR2S_WITH_SERVICES)
+# with. The frame is the capped one the service sketch ships, since a
+# bigger frame refuses to compile on AVR.
+service_base_flags=()
+for flag in "${flags[@]}"; do
+  case $flag in
+    -DR2S_MAX_FRAME=*) continue ;;
+    *) service_base_flags+=("$flag") ;;
+  esac
+done
+service_flags=("${service_base_flags[@]}" -DR2S_WITH_SERVICES -DR2S_MAX_FRAME=64)
 for source in "${service_sources[@]}" "$root/cpp/src/service.cpp"; do
   if ! avr-g++ "${service_flags[@]}" -fsyntax-only "$source"; then
     echo "avr-syntax: $source did not compile"
@@ -285,13 +293,7 @@ int main()
     return 0;
 }
 EOF
-service_limit_flags=()
-for flag in "${flags[@]}"; do
-  case $flag in
-    -DR2S_MAX_FRAME=*) continue ;;
-    *) service_limit_flags+=("$flag") ;;
-  esac
-done
+service_limit_flags=("${service_base_flags[@]}")
 if avr-g++ "${service_limit_flags[@]}" -DR2S_WITH_SERVICES -DR2S_MAX_FRAME=65 -fsyntax-only \
   "$build/check_service_frame_limit.cpp" 2>"$build/service_frame_limit.log"; then
   echo "avr-syntax: the oversized service frame compiled"
@@ -309,8 +311,16 @@ if ! avr-g++ "${flags[@]}" -fsyntax-only "$root/cpp/src/runtime.cpp"; then
 fi
 # The action sketches and the registry source, with the actions channel on:
 # the channel is a build flag, so these prove the flag the sketches build
-# with.
-action_flags=("${flags[@]}" -DR2S_WITH_ACTIONS)
+# with. The frame is the capped one the action sketch ships, since a
+# bigger frame refuses to compile on AVR.
+action_base_flags=()
+for flag in "${flags[@]}"; do
+  case $flag in
+    -DR2S_MAX_FRAME=*) continue ;;
+    *) action_base_flags+=("$flag") ;;
+  esac
+done
+action_flags=("${action_base_flags[@]}" -DR2S_WITH_ACTIONS -DR2S_MAX_FRAME=128)
 for source in "${action_sources[@]}" "$root/cpp/src/action.cpp"; do
   if ! avr-g++ "${action_flags[@]}" -fsyntax-only "$source"; then
     echo "avr-syntax: $source did not compile"
@@ -327,13 +337,7 @@ int main()
     return 0;
 }
 EOF
-action_limit_flags=()
-for flag in "${flags[@]}"; do
-  case $flag in
-    -DR2S_MAX_FRAME=*) continue ;;
-    *) action_limit_flags+=("$flag") ;;
-  esac
-done
+action_limit_flags=("${action_base_flags[@]}")
 if avr-g++ "${action_limit_flags[@]}" -DR2S_WITH_ACTIONS -DR2S_MAX_FRAME=129 -fsyntax-only \
   "$build/check_action_frame_limit.cpp" 2>"$build/action_frame_limit.log"; then
   echo "avr-syntax: the oversized action frame compiled"
@@ -356,18 +360,27 @@ int main()
     return 0;
 }
 EOF
-if ! avr-g++ "${flags[@]}" -I "$config_stage" -fsyntax-only "$build/check_config_first.cpp"; then
+# Both channels read the staged config, so this compiles with the frame
+# the stricter channel allows: the services cap of 64 also satisfies the
+# actions cap of 128.
+if ! avr-g++ "${service_base_flags[@]}" -DR2S_MAX_FRAME=64 -I "$config_stage" -fsyntax-only \
+  "$build/check_config_first.cpp"; then
   echo "avr-syntax: the channel headers ignore a staged r2s_config.h"
   status=1
 fi
 # The registry sources guard on the same flag, so they compile against the
-# staged config too: the sketch links them with no flag of its own.
-for source in "$root/cpp/src/service.cpp" "$root/cpp/src/action.cpp"; do
-  if ! avr-g++ "${flags[@]}" -I "$config_stage" -I "$root/cpp/include" -fsyntax-only "$source"; then
-    echo "avr-syntax: $source ignores a staged r2s_config.h"
-    status=1
-  fi
-done
+# staged config too: the sketch links them with no flag of its own. Each
+# compiles with its own channel's capped frame.
+if ! avr-g++ "${service_base_flags[@]}" -DR2S_MAX_FRAME=64 -I "$config_stage" -I "$root/cpp/include" \
+  -fsyntax-only "$root/cpp/src/service.cpp"; then
+  echo "avr-syntax: $root/cpp/src/service.cpp ignores a staged r2s_config.h"
+  status=1
+fi
+if ! avr-g++ "${action_base_flags[@]}" -DR2S_MAX_FRAME=128 -I "$config_stage" -I "$root/cpp/include" \
+  -fsyntax-only "$root/cpp/src/action.cpp"; then
+  echo "avr-syntax: $root/cpp/src/action.cpp ignores a staged r2s_config.h"
+  status=1
+fi
 # Without the flag and without the config the headers still refuse, so a
 # topics-only build never pays for the channels.
 cat >"$build/check_service_noflag.cpp" <<'EOF'
