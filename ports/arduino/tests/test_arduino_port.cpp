@@ -25,6 +25,16 @@ extern "C" void r2s_test_set_tx_cap(uint16_t cap);
     } \
   } while (0)
 
+#ifdef R2S_ARDUINO_RX_BUFFERED
+/* The chunk the port buffers with: the build's override when run.sh sets
+ * one, else the port default. Count assertions scale with it. */
+#ifdef R2S_ARDUINO_RX_CHUNK
+#define TEST_RX_CHUNK R2S_ARDUINO_RX_CHUNK
+#else
+#define TEST_RX_CHUNK 64
+#endif
+#endif
+
 static void reset_all(void)
 {
   Serial = StubStream();
@@ -179,11 +189,40 @@ static int check_frame_costs_one_chunk_refill(void)
     CHECK(next == (uint8_t)i);
   }
 #ifdef R2S_ARDUINO_RX_BUFFERED
-  CHECK(Serial.read_bytes_calls == 1u);
+  CHECK(Serial.read_bytes_calls == (60u + TEST_RX_CHUNK - 1u) / TEST_RX_CHUNK);
   CHECK(Serial.read_calls == 0u);
 #else
   CHECK(Serial.read_calls == 60u);
   CHECK(Serial.available_calls == 60u);
+#endif
+  return 0;
+}
+
+/* A frame longer than the chunk read one byte at a time, the framer's
+ * pattern: refills cross the chunk boundary mid-frame with no byte lost
+ * or repeated. */
+static int check_long_frame_one_byte_at_a_time(void)
+{
+  uint8_t frame[100];
+  uint8_t next;
+
+  reset_all();
+  for (size_t i = 0; i < sizeof frame; i++) {
+    frame[i] = (uint8_t)(i & 0xFFu);
+  }
+  Serial.push(frame, sizeof frame);
+  Serial.reset_counts();
+  for (size_t i = 0; i < sizeof frame; i++) {
+    CHECK(r2s_port_read(&next, 1u) == 1u);
+    CHECK(next == frame[i]);
+  }
+#ifdef R2S_ARDUINO_RX_BUFFERED
+  CHECK(Serial.read_bytes_calls ==
+    (100u + TEST_RX_CHUNK - 1u) / TEST_RX_CHUNK);
+  CHECK(Serial.read_calls == 0u);
+#else
+  CHECK(Serial.read_calls == 100u);
+  CHECK(Serial.available_calls == 100u);
 #endif
   return 0;
 }
@@ -231,7 +270,7 @@ static int check_flood_past_chunk_refills_per_chunk(void)
     CHECK(buf[i] == flood[i]);
   }
 #ifdef R2S_ARDUINO_RX_BUFFERED
-  CHECK(Serial.read_bytes_calls == 4u);
+  CHECK(Serial.read_bytes_calls == (200u + TEST_RX_CHUNK - 1u) / TEST_RX_CHUNK);
 #endif
   return 0;
 }
@@ -287,7 +326,7 @@ static int check_small_max_served_from_buffer(void)
   CHECK(r2s_port_read(buf, sizeof buf) == 6u);
   CHECK(buf[0] == (uint8_t)'4' && buf[5] == (uint8_t)'9');
 #ifdef R2S_ARDUINO_RX_BUFFERED
-  CHECK(Serial.read_bytes_calls == 1u);
+  CHECK(Serial.read_bytes_calls == (10u + TEST_RX_CHUNK - 1u) / TEST_RX_CHUNK);
 #endif
   return 0;
 }
@@ -343,6 +382,7 @@ int main(void)
   CHECK(check_tick_wraps_at_2_32() == 0);
   CHECK(check_another_port_is_selectable_without_port_code() == 0);
   CHECK(check_frame_costs_one_chunk_refill() == 0);
+  CHECK(check_long_frame_one_byte_at_a_time() == 0);
   CHECK(check_short_refill_still_delivers() == 0);
   CHECK(check_flood_past_chunk_refills_per_chunk() == 0);
   CHECK(check_empty_read_makes_no_driver_call() == 0);
