@@ -21,6 +21,18 @@ and the bootloader timing.
 Compiling for a board is not a promise about its hardware. Only the rows marked
 as simulation or a board run say anything about behavior.
 
+## Supported Arduino boards
+
+Uno and Mega are the supported Arduino boards. Every example sketch
+builds for both of them in CI through the Arduino layout, their RAM
+and flash sit in the [size and stack budgets](budgets.md), they run
+simulated in simavr, and the maintainer checks them on real hardware.
+Other Arduino-compatible boards are not supported for now: the Leonardo
+and Micro (ATmega32u4, native USB), the Nano Every (megaAVR 0-series),
+SAMD boards (Zero, MKR), Teensy and ESP8266 stay deferred to the late
+stages of the project. A board named neither here nor in the table above
+has no coverage level at all.
+
 ## How to run a board check
 
 From the repository root, with the board plugged in and the dev image built
@@ -70,6 +82,13 @@ Two things differ on real hardware:
   by default) before it talks, which also covers an ESP32 reset on open.
 - The adapters differ. A clone board may carry a CH340, whose port name and
   reset behavior differ from the 16U2 on an official board.
+- Boards with native USB reset differently again. A 32u4 or SAMD board
+  presents its sketch as a USB CDC port, so opening the port does not
+  reset it through DTR the way an Uno resets; the port can re-enumerate
+  while the sketch restarts, and reaching the bootloader is a 1200 bps
+  touch rather than the two second wait `boot_wait_ms` covers. Those
+  boards are unsupported (see above), so the bridge timing is tuned for
+  Uno and Mega only.
 
 ## Results
 

@@ -26,12 +26,22 @@ from r2s_gen.config import Config
 from r2s_gen.config import Topic
 from r2s_gen.msgs import MessageError
 from r2s_gen.version import __version__
+from support import require_checkout
+from support import require_core_tree
 from support import write_service
 
-ROOT = Path(__file__).resolve().parents[2]
-CORE = ROOT / 'core'
-EXAMPLES = ROOT / 'examples'
 GOLDEN = Path(__file__).parent / 'golden' / 'layouts'
+
+
+def core_root() -> Path:
+    """The core tree here, from the checkout or the installed share."""
+    return require_core_tree()
+
+
+def examples() -> Path:
+    """The checkout examples here; an isolated build has none and skips."""
+    return require_checkout('examples')
+
 
 POSIX_TEXT = """\
 node: r2s_posix
@@ -374,7 +384,7 @@ def test_every_platformio_file_names_the_version_and_the_config_hash(tmp_path):
 
 
 def test_the_platformio_library_json_matches_the_golden(tmp_path):
-    config_path = EXAMPLES / 'cmake_minimal' / 'r2s.yaml'
+    config_path = examples() / 'cmake_minimal' / 'r2s.yaml'
     loaded = config.load(config_path)
     repository = msgs.MessageRepository()
     roots = [topic.type_name for topic in loaded.topics]
@@ -391,8 +401,9 @@ def configure_lib(tmp_path, files):
         path = source / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding='utf-8')
+    core = f'-DR2S_CORE_DIR={core_root()}'
     return subprocess.run(
-        ['cmake', '-S', str(source), '-B', str(tmp_path / 'build'), f'-DR2S_CORE_DIR={CORE}'],
+        ['cmake', '-S', str(source), '-B', str(tmp_path / 'build'), core],
         capture_output=True,
         text=True,
     )
@@ -544,7 +555,7 @@ def test_the_generate_command_rejects_an_empty_topic_list(tmp_path, capsys):
 
 
 def test_the_cmake_example_matches_the_generator(tmp_path):
-    config_path = EXAMPLES / 'cmake_minimal' / 'r2s.yaml'
+    config_path = examples() / 'cmake_minimal' / 'r2s.yaml'
     loaded = config.load(config_path)
     repository = msgs.MessageRepository()
     roots = [topic.type_name for topic in loaded.topics]
@@ -552,7 +563,7 @@ def test_the_cmake_example_matches_the_generator(tmp_path):
     files = layouts.generate(loaded, resolved, repository, 'cmake', source=config_path.name)
 
     for name, text in files.items():
-        assert text == (EXAMPLES / 'cmake_minimal' / 'lib' / name).read_text(encoding='utf-8'), (
+        assert text == (examples() / 'cmake_minimal' / 'lib' / name).read_text(encoding='utf-8'), (
             name
         )
 
@@ -562,7 +573,7 @@ def test_the_arduino_example_matches_the_generator(tmp_path):
     # r2s.yaml and no generated output to pin. The arduino layout's
     # generated pair is the cmake layout's pair, so the cmake example
     # covers both layouts' bytes.
-    config_path = EXAMPLES / 'cmake_minimal' / 'r2s.yaml'
+    config_path = examples() / 'cmake_minimal' / 'r2s.yaml'
     loaded = config.load(config_path)
     repository = msgs.MessageRepository()
     roots = [topic.type_name for topic in loaded.topics]
@@ -570,13 +581,13 @@ def test_the_arduino_example_matches_the_generator(tmp_path):
     files = layouts.generate(loaded, resolved, repository, 'arduino', source=config_path.name)
 
     for name in ('src/r2s_generated.h', 'src/r2s_generated.c'):
-        assert files[name] == (EXAMPLES / 'cmake_minimal' / 'lib' / Path(name).name).read_text(
+        assert files[name] == (examples() / 'cmake_minimal' / 'lib' / Path(name).name).read_text(
             encoding='utf-8'
         ), name
 
 
 def test_the_arduino_layout_names_the_node_and_the_config(tmp_path):
-    config_path = EXAMPLES / 'cmake_minimal' / 'r2s.yaml'
+    config_path = examples() / 'cmake_minimal' / 'r2s.yaml'
     loaded = config.load(config_path)
     repository = msgs.MessageRepository()
     roots = [topic.type_name for topic in loaded.topics]
@@ -729,7 +740,7 @@ def test_build_defines_rejects_a_tab_separated_valueless_topic_limit(tmp_path):
 
 
 def test_the_posix_build_mirrors_the_malformed_topic_limit_guard():
-    text = (ROOT / 'ports' / 'posix' / 'CMakeLists.txt').read_text(encoding='utf-8')
+    text = (require_checkout('ports', 'posix', 'CMakeLists.txt')).read_text(encoding='utf-8')
 
     assert (
         'file(STRINGS src/r2s_generated.h R2S_MAX_FRAME_LINE '
@@ -800,7 +811,9 @@ def run_encode(tmp_path, header, source, defines):
     (tmp_path / 'r2s_generated.c').write_text(source, encoding='utf-8')
     (tmp_path / 'encode_main.c').write_text(ENCODE_MAIN, encoding='utf-8')
     core_sources = [
-        str(path) for path in sorted((CORE / 'src').glob('*.c')) if path.name != 'test_reset.c'
+        str(path)
+        for path in sorted((core_root() / 'src').glob('*.c'))
+        if path.name != 'test_reset.c'
     ]
     compiled = subprocess.run(
         [
@@ -813,7 +826,7 @@ def run_encode(tmp_path, header, source, defines):
             '-I',
             str(tmp_path),
             '-I',
-            str(CORE / 'include'),
+            str(core_root() / 'include'),
         ]
         + [f'-D{define}' for define in defines]
         + core_sources

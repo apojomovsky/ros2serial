@@ -19,8 +19,12 @@ void loop()
 {
     sensor_msgs::msg::Range msg;
 
+#ifdef R2S_WITH_TIME
+    msg.header.stamp = node.stamp();
+#else
     msg.header.stamp.sec = 0;
     msg.header.stamp.nanosec = 0u;
+#endif
     msg.header.frame_id[0] = '\0';
     msg.radiation_type = 0u;
     msg.field_of_view = 0.26f;

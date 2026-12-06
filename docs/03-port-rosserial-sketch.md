@@ -26,17 +26,35 @@ instead.
 | --- | --- | --- |
 | `#include <ros2serial/ros.h>` | `#include <ros2serial.h>` | The bundle header was already required; it now carries the runtime API alone. |
 | `ros2serial/std_msgs/Float32.h` | `<std_msgs/msg/float32.hpp>` | |
+| `ros2serial/std_msgs/Float64.h` | `<std_msgs/msg/float64.hpp>` | |
+| `ros2serial/std_msgs/Int8.h` | `<std_msgs/msg/int8.hpp>` | |
+| `ros2serial/std_msgs/Int16.h` | `<std_msgs/msg/int16.hpp>` | |
+| `ros2serial/std_msgs/Int32.h` | `<std_msgs/msg/int32.hpp>` | |
+| `ros2serial/std_msgs/Int64.h` | `<std_msgs/msg/int64.hpp>` | |
+| `ros2serial/std_msgs/UInt8.h` | `<std_msgs/msg/u_int8.hpp>` | |
+| `ros2serial/std_msgs/UInt16.h` | `<std_msgs/msg/u_int16.hpp>` | |
+| `ros2serial/std_msgs/UInt32.h` | `<std_msgs/msg/u_int32.hpp>` | |
+| `ros2serial/std_msgs/UInt64.h` | `<std_msgs/msg/u_int64.hpp>` | |
+| `ros2serial/std_msgs/Empty.h` | `<std_msgs/msg/empty.hpp>` | |
+| `ros2serial/std_msgs/ColorRGBA.h` | `<std_msgs/msg/color_rgba.hpp>` | |
 | `ros2serial/std_msgs/String.h` | `<std_msgs/msg/string.hpp>` | |
 | `ros2serial/std_msgs/Header.h` | `<std_msgs/msg/header.hpp>` | |
 | `ros2serial/builtin_interfaces/Time.h` | `<builtin_interfaces/msg/time.hpp>` | |
 | `ros2serial/geometry_msgs/Twist.h` | `<geometry_msgs/msg/twist.hpp>` | |
 | `ros2serial/geometry_msgs/Vector3.h` | `<geometry_msgs/msg/vector3.hpp>` | |
+| `ros2serial/geometry_msgs/Point.h` | `<geometry_msgs/msg/point.hpp>` | |
+| `ros2serial/geometry_msgs/Pose.h` | `<geometry_msgs/msg/pose.hpp>` | |
+| `ros2serial/geometry_msgs/PoseStamped.h` | `<geometry_msgs/msg/pose_stamped.hpp>` | |
 | `ros2serial/geometry_msgs/Quaternion.h` | `<geometry_msgs/msg/quaternion.hpp>` | |
 | `ros2serial/geometry_msgs/Transform.h` | `<geometry_msgs/msg/transform.hpp>` | |
 | `ros2serial/geometry_msgs/TransformStamped.h` | `<geometry_msgs/msg/transform_stamped.hpp>` | |
 | `ros2serial/sensor_msgs/Imu.h` | `<sensor_msgs/msg/imu.hpp>` | |
 | `ros2serial/sensor_msgs/JointState.h` | `<sensor_msgs/msg/joint_state.hpp>` | |
+| `ros2serial/sensor_msgs/Temperature.h` | `<sensor_msgs/msg/temperature.hpp>` | |
+| `ros2serial/sensor_msgs/BatteryState.h` | `<sensor_msgs/msg/battery_state.hpp>` | |
 | `ros2serial/std_srvs/Trigger.h` | `<std_srvs/srv/trigger.hpp>` | The service type, with its nested `Request` and `Response`. |
+| `ros2serial/std_srvs/SetBool.h` | `<std_srvs/srv/set_bool.hpp>` | The service type, with its nested `Request` and `Response`. |
+| `ros2serial/std_srvs/Empty.h` | `<std_srvs/srv/empty.hpp>` | The service type, with its nested `Request` and `Response`. |
 | `ros2serial/tf/tfMessage.h` | `<tf2_msgs/msg/tf_message.hpp>` | |
 | `ros2serial/tf/transform_broadcaster.h` | no header | The broadcaster is an ordinary publisher; see [tf](#tf-broadcasting). |
 
@@ -65,7 +83,7 @@ Every type moves under its ROS 2 name: `std_msgs::Float32` becomes
 | `nh.connected();` | `node.connected();` | |
 | `nh.setSpinTimeout(ms);` | no equivalent | Drop the call; the loop controls how long one pass takes. |
 | `nh.getHardware();` | no equivalent | There is no hardware object: the port is the `Serial` stream your sketch already names. |
-| `nh.now();` | `r2s_now();` | With `R2S_WITH_TIME`, the same shared clock as `builtin_interfaces::msg::Time`. Without it, `node.now()` gives milliseconds since boot. |
+| `nh.now();` | `msg.header.stamp = node.stamp();` | With `R2S_WITH_TIME`, the same shared clock the old call read. An unsynced stamp reads `{0, 0}`, so check `node.time_synced()` first. Without the channel, `node.now()` gives milliseconds since boot. |
 | `ros::Time`, `ros::Duration` | `builtin_interfaces::msg::Time`, `builtin_interfaces::msg::Duration` | Plain structs with no arithmetic; see [time arithmetic](#time-and-duration-arithmetic). |
 
 ### Services

@@ -7,6 +7,10 @@
  * keeps no function pointer; the callbacks live here. */
 #include "r2s/runtime.hpp"
 
+#ifdef R2S_WITH_TIME
+#include <builtin_interfaces/msg/time.hpp>
+#endif
+
 #ifdef R2S_WITH_SERVICES
 #include "r2s/service.hpp"
 #endif
@@ -288,6 +292,25 @@ bool Node::registration_error() const
 {
   return detail::registration_error();
 }
+
+#ifdef R2S_WITH_TIME
+builtin_interfaces::msg::Time Node::stamp() const
+{
+  /* The two shapes hold the same fields, so the copy names each one and
+   * never assumes their layouts match. */
+  r2s_time_t now = r2s_now();
+  builtin_interfaces::msg::Time out;
+
+  out.sec = now.sec;
+  out.nanosec = now.nanosec;
+  return out;
+}
+
+bool Node::time_synced() const
+{
+  return r2s_time_synced() != 0u;
+}
+#endif
 
 r2s_status_t Node::register_publisher(
   const char *topic, const r2s_codec_table_t *table, uint16_t type_index,

@@ -99,7 +99,11 @@ Where the value comes from on each route:
 Whichever value reaches the build first wins: every limit in `r2s_config.h`
 keeps its `#ifndef`, so a flag an application passes overrides the shipped
 one. `docs/services-and-parameters.md` shows the flag strings for the service
-and action examples, which lower the limit to fit a smaller part.
+and action examples, which lower the limit to fit a smaller part. The optional
+channels stay off until enabled: services, parameters, actions and time each
+wait as a commented line in the same file, with the frame the channel needs
+beside it. [Enabling a channel](services-and-parameters.md#enabling-a-channel)
+describes the edit, which a library update overwrites.
 
 ## Message storage and limits
 
@@ -117,9 +121,13 @@ can exhaust RAM or serial bandwidth even when the sketch compiles.
 
 AVR `double` is 32 bits: `float64` fields are sent with that precision and widened
 on the host. The time channel synchronizes timestamps with the host once the firmware
-is built with `R2S_WITH_TIME`, which the bundled helper leaves out. `node.now()` is
-milliseconds since boot, not a ROS `Time` object. The [design's Time
-section](00-design.md#time) describes the protocol.
+is built with `R2S_WITH_TIME`, which the bundled helper leaves out. In the IDE,
+uncomment the time line in the installed library's `src/r2s_config.h`, as
+[enabling a channel](services-and-parameters.md#enabling-a-channel) describes;
+on the command line, pass `-DR2S_WITH_TIME` the way the services recipe passes
+its own flag. `node.now()` is milliseconds since boot, not a ROS `Time` object:
+fill a stamp with `node.stamp()` instead, and check `node.time_synced()` first.
+The [design's Time section](00-design.md#time) describes the protocol.
 
 Do not print debugging text to the serial stream used by ros2serial. Use its
 logging API, which the bridge forwards to `/rosout` once the firmware defines
@@ -132,18 +140,38 @@ To port an existing ROS 1 rosserial sketch, logging and time included, see the
 | Type |
 | --- |
 | `builtin_interfaces/msg/Time` |
+| `geometry_msgs/msg/Point` |
+| `geometry_msgs/msg/Pose` |
+| `geometry_msgs/msg/PoseStamped` |
 | `geometry_msgs/msg/Quaternion` |
 | `geometry_msgs/msg/Transform` |
 | `geometry_msgs/msg/TransformStamped` |
 | `geometry_msgs/msg/Twist` |
 | `geometry_msgs/msg/Vector3` |
+| `sensor_msgs/msg/BatteryState` |
 | `sensor_msgs/msg/Imu` |
 | `sensor_msgs/msg/JointState` |
 | `sensor_msgs/msg/Range` |
+| `sensor_msgs/msg/Temperature` |
 | `std_msgs/msg/Bool` |
+| `std_msgs/msg/ColorRGBA` |
+| `std_msgs/msg/Empty` |
 | `std_msgs/msg/Float32` |
+| `std_msgs/msg/Float64` |
 | `std_msgs/msg/Header` |
+| `std_msgs/msg/Int16` |
+| `std_msgs/msg/Int32` |
+| `std_msgs/msg/Int64` |
+| `std_msgs/msg/Int8` |
 | `std_msgs/msg/String` |
+| `std_msgs/msg/UInt16` |
+| `std_msgs/msg/UInt32` |
+| `std_msgs/msg/UInt64` |
+| `std_msgs/msg/UInt8` |
+| `std_srvs/srv/Empty_Request` |
+| `std_srvs/srv/Empty_Response` |
+| `std_srvs/srv/SetBool_Request` |
+| `std_srvs/srv/SetBool_Response` |
 | `std_srvs/srv/Trigger_Request` |
 | `std_srvs/srv/Trigger_Response` |
 | `tf2_msgs/action/LookupTransform_Feedback` |

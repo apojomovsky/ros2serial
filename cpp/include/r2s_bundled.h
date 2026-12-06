@@ -4,7 +4,7 @@
 
 /* The bundle's content hash, kept in this one place so adding a type
  * or bound does not rewrite every generated banner. */
-#define R2S_BUNDLE_HASH "f7114fae7fd39c46"
+#define R2S_BUNDLE_HASH "743fa250a11078f8"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -48,6 +48,13 @@ typedef struct builtin_interfaces__msg__Time
   uint32_t nanosec;
 } builtin_interfaces__msg__Time;
 
+typedef struct geometry_msgs__msg__Point
+{
+  double x;
+  double y;
+  double z;
+} geometry_msgs__msg__Point;
+
 typedef struct geometry_msgs__msg__Quaternion
 {
   double x;
@@ -55,6 +62,24 @@ typedef struct geometry_msgs__msg__Quaternion
   double z;
   double w;
 } geometry_msgs__msg__Quaternion;
+
+typedef struct geometry_msgs__msg__Pose
+{
+  geometry_msgs__msg__Point position;
+  geometry_msgs__msg__Quaternion orientation;
+} geometry_msgs__msg__Pose;
+
+typedef struct std_msgs__msg__Header
+{
+  builtin_interfaces__msg__Time stamp;
+  char frame_id[17];
+} std_msgs__msg__Header;
+
+typedef struct geometry_msgs__msg__PoseStamped
+{
+  std_msgs__msg__Header header;
+  geometry_msgs__msg__Pose pose;
+} geometry_msgs__msg__PoseStamped;
 
 typedef struct geometry_msgs__msg__Vector3
 {
@@ -69,12 +94,6 @@ typedef struct geometry_msgs__msg__Transform
   geometry_msgs__msg__Quaternion rotation;
 } geometry_msgs__msg__Transform;
 
-typedef struct std_msgs__msg__Header
-{
-  builtin_interfaces__msg__Time stamp;
-  char frame_id[17];
-} std_msgs__msg__Header;
-
 typedef struct geometry_msgs__msg__TransformStamped
 {
   std_msgs__msg__Header header;
@@ -87,6 +106,37 @@ typedef struct geometry_msgs__msg__Twist
   geometry_msgs__msg__Vector3 linear;
   geometry_msgs__msg__Vector3 angular;
 } geometry_msgs__msg__Twist;
+
+typedef struct sensor_msgs__msg__BatteryState
+{
+  std_msgs__msg__Header header;
+  float voltage;
+  float temperature;
+  float current;
+  float charge;
+  float capacity;
+  float design_capacity;
+  float percentage;
+  uint8_t power_supply_status;
+  uint8_t power_supply_health;
+  uint8_t power_supply_technology;
+  uint8_t present;
+  struct
+  {
+    float data[4];
+    uint8_t size;
+  } cell_voltage;
+  struct
+  {
+    float data[4];
+    uint8_t size;
+  } cell_temperature;
+  char location[17];
+  char serial_number[17];
+} sensor_msgs__msg__BatteryState;
+
+R2S_COUNT_CHECK(sensor_msgs__msg__BatteryState, cell_voltage, 4, 1);
+R2S_COUNT_CHECK(sensor_msgs__msg__BatteryState, cell_temperature, 4, 1);
 
 typedef struct sensor_msgs__msg__Imu
 {
@@ -140,20 +190,106 @@ typedef struct sensor_msgs__msg__Range
   float variance;
 } sensor_msgs__msg__Range;
 
+typedef struct sensor_msgs__msg__Temperature
+{
+  std_msgs__msg__Header header;
+  double temperature;
+  double variance;
+} sensor_msgs__msg__Temperature;
+
 typedef struct std_msgs__msg__Bool
 {
   uint8_t data;
 } std_msgs__msg__Bool;
+
+typedef struct std_msgs__msg__ColorRGBA
+{
+  float r;
+  float g;
+  float b;
+  float a;
+} std_msgs__msg__ColorRGBA;
+
+typedef struct std_msgs__msg__Empty
+{
+  uint8_t structure_needs_at_least_one_member;
+} std_msgs__msg__Empty;
 
 typedef struct std_msgs__msg__Float32
 {
   float data;
 } std_msgs__msg__Float32;
 
+typedef struct std_msgs__msg__Float64
+{
+  double data;
+} std_msgs__msg__Float64;
+
+typedef struct std_msgs__msg__Int16
+{
+  int16_t data;
+} std_msgs__msg__Int16;
+
+typedef struct std_msgs__msg__Int32
+{
+  int32_t data;
+} std_msgs__msg__Int32;
+
+typedef struct std_msgs__msg__Int64
+{
+  int64_t data;
+} std_msgs__msg__Int64;
+
+typedef struct std_msgs__msg__Int8
+{
+  int8_t data;
+} std_msgs__msg__Int8;
+
 typedef struct std_msgs__msg__String
 {
   char data[17];
 } std_msgs__msg__String;
+
+typedef struct std_msgs__msg__UInt16
+{
+  uint16_t data;
+} std_msgs__msg__UInt16;
+
+typedef struct std_msgs__msg__UInt32
+{
+  uint32_t data;
+} std_msgs__msg__UInt32;
+
+typedef struct std_msgs__msg__UInt64
+{
+  uint64_t data;
+} std_msgs__msg__UInt64;
+
+typedef struct std_msgs__msg__UInt8
+{
+  uint8_t data;
+} std_msgs__msg__UInt8;
+
+typedef struct std_srvs__srv__Empty_Request
+{
+  uint8_t structure_needs_at_least_one_member;
+} std_srvs__srv__Empty_Request;
+
+typedef struct std_srvs__srv__Empty_Response
+{
+  uint8_t structure_needs_at_least_one_member;
+} std_srvs__srv__Empty_Response;
+
+typedef struct std_srvs__srv__SetBool_Request
+{
+  uint8_t data;
+} std_srvs__srv__SetBool_Request;
+
+typedef struct std_srvs__srv__SetBool_Response
+{
+  uint8_t success;
+  char message[17];
+} std_srvs__srv__SetBool_Response;
 
 typedef struct std_srvs__srv__Trigger_Request
 {
@@ -220,6 +356,27 @@ R2S_COUNT_CHECK(tf2_msgs__msg__TFMessage, transforms, 1, 1);
 #define R2S_BUNDLED_HASH_builtin_interfaces_Time \
   0xb1u, 0x06u, 0x23u, 0x5eu, 0x25u, 0xa4u, 0xc5u, 0xedu
 
+/* Bundle index, table and hash of geometry_msgs/msg/Point: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_geometry_msgs_Point 0u
+#define R2S_BUNDLED_TABLE_geometry_msgs_Point r2s_bundled_table_geometry_msgs_Point
+#define R2S_BUNDLED_HASH_geometry_msgs_Point \
+  0x69u, 0x63u, 0x08u, 0x48u, 0x42u, 0xa9u, 0xb0u, 0x44u
+
+/* Bundle index, table and hash of geometry_msgs/msg/Pose: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_geometry_msgs_Pose 2u
+#define R2S_BUNDLED_TABLE_geometry_msgs_Pose r2s_bundled_table_geometry_msgs_Pose
+#define R2S_BUNDLED_HASH_geometry_msgs_Pose \
+  0xd5u, 0x01u, 0x95u, 0x4eu, 0x94u, 0x76u, 0xceu, 0xa2u
+
+/* Bundle index, table and hash of geometry_msgs/msg/PoseStamped: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_geometry_msgs_PoseStamped 5u
+#define R2S_BUNDLED_TABLE_geometry_msgs_PoseStamped r2s_bundled_table_geometry_msgs_PoseStamped
+#define R2S_BUNDLED_HASH_geometry_msgs_PoseStamped \
+  0x10u, 0xf3u, 0x78u, 0x6du, 0x7du, 0x40u, 0xfdu, 0x2bu
+
 /* Bundle index, table and hash of geometry_msgs/msg/Quaternion: the sketch header maps each
  * row to these facts through its package scope maps, so an unknown type fails naming the row. */
 #define R2S_BUNDLED_INDEX_geometry_msgs_Quaternion 0u
@@ -256,6 +413,13 @@ R2S_COUNT_CHECK(tf2_msgs__msg__TFMessage, transforms, 1, 1);
 #define R2S_BUNDLED_HASH_geometry_msgs_Vector3 \
   0xccu, 0x12u, 0xfeu, 0x83u, 0xe4u, 0xc0u, 0x27u, 0x19u
 
+/* Bundle index, table and hash of sensor_msgs/msg/BatteryState: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_sensor_msgs_BatteryState 2u
+#define R2S_BUNDLED_TABLE_sensor_msgs_BatteryState r2s_bundled_table_sensor_msgs_BatteryState
+#define R2S_BUNDLED_HASH_sensor_msgs_BatteryState \
+  0x4bu, 0xeeu, 0x5du, 0xfcu, 0xe9u, 0x81u, 0xc9u, 0x8fu
+
 /* Bundle index, table and hash of sensor_msgs/msg/Imu: the sketch header maps each
  * row to these facts through its package scope maps, so an unknown type fails naming the row. */
 #define R2S_BUNDLED_INDEX_sensor_msgs_Imu 4u
@@ -277,12 +441,33 @@ R2S_COUNT_CHECK(tf2_msgs__msg__TFMessage, transforms, 1, 1);
 #define R2S_BUNDLED_HASH_sensor_msgs_Range \
   0xb4u, 0x2bu, 0x62u, 0x56u, 0x2eu, 0x93u, 0xcbu, 0xfeu
 
+/* Bundle index, table and hash of sensor_msgs/msg/Temperature: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_sensor_msgs_Temperature 2u
+#define R2S_BUNDLED_TABLE_sensor_msgs_Temperature r2s_bundled_table_sensor_msgs_Temperature
+#define R2S_BUNDLED_HASH_sensor_msgs_Temperature \
+  0x72u, 0x51u, 0x4au, 0x14u, 0x12u, 0x6au, 0xb9u, 0xf8u
+
 /* Bundle index, table and hash of std_msgs/msg/Bool: the sketch header maps each
  * row to these facts through its package scope maps, so an unknown type fails naming the row. */
 #define R2S_BUNDLED_INDEX_std_msgs_Bool 0u
 #define R2S_BUNDLED_TABLE_std_msgs_Bool r2s_bundled_table_std_msgs_Bool
 #define R2S_BUNDLED_HASH_std_msgs_Bool \
   0xfeu, 0xb9u, 0x1eu, 0x99u, 0x5fu, 0xf9u, 0xebu, 0xd0u
+
+/* Bundle index, table and hash of std_msgs/msg/ColorRGBA: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_std_msgs_ColorRGBA 0u
+#define R2S_BUNDLED_TABLE_std_msgs_ColorRGBA r2s_bundled_table_std_msgs_ColorRGBA
+#define R2S_BUNDLED_HASH_std_msgs_ColorRGBA \
+  0x77u, 0xa7u, 0xa5u, 0xb9u, 0xaeu, 0x47u, 0x73u, 0x06u
+
+/* Bundle index, table and hash of std_msgs/msg/Empty: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_std_msgs_Empty 0u
+#define R2S_BUNDLED_TABLE_std_msgs_Empty r2s_bundled_table_std_msgs_Empty
+#define R2S_BUNDLED_HASH_std_msgs_Empty \
+  0x20u, 0xb6u, 0x25u, 0x25u, 0x6fu, 0x32u, 0xd5u, 0xdbu
 
 /* Bundle index, table and hash of std_msgs/msg/Float32: the sketch header maps each
  * row to these facts through its package scope maps, so an unknown type fails naming the row. */
@@ -291,6 +476,13 @@ R2S_COUNT_CHECK(tf2_msgs__msg__TFMessage, transforms, 1, 1);
 #define R2S_BUNDLED_HASH_std_msgs_Float32 \
   0x71u, 0x70u, 0xd3u, 0xd8u, 0xf8u, 0x41u, 0xf7u, 0xbeu
 
+/* Bundle index, table and hash of std_msgs/msg/Float64: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_std_msgs_Float64 0u
+#define R2S_BUNDLED_TABLE_std_msgs_Float64 r2s_bundled_table_std_msgs_Float64
+#define R2S_BUNDLED_HASH_std_msgs_Float64 \
+  0x70u, 0x5bu, 0xa9u, 0xc3u, 0xd1u, 0xa0u, 0x9du, 0xf4u
+
 /* Bundle index, table and hash of std_msgs/msg/Header: the sketch header maps each
  * row to these facts through its package scope maps, so an unknown type fails naming the row. */
 #define R2S_BUNDLED_INDEX_std_msgs_Header 1u
@@ -298,12 +490,96 @@ R2S_COUNT_CHECK(tf2_msgs__msg__TFMessage, transforms, 1, 1);
 #define R2S_BUNDLED_HASH_std_msgs_Header \
   0xf4u, 0x9fu, 0xb3u, 0xaeu, 0x2cu, 0xf0u, 0x70u, 0xf7u
 
+/* Bundle index, table and hash of std_msgs/msg/Int16: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_std_msgs_Int16 0u
+#define R2S_BUNDLED_TABLE_std_msgs_Int16 r2s_bundled_table_std_msgs_Int16
+#define R2S_BUNDLED_HASH_std_msgs_Int16 \
+  0x1du, 0xccu, 0x34u, 0x64u, 0xe4u, 0x7cu, 0x28u, 0x8au
+
+/* Bundle index, table and hash of std_msgs/msg/Int32: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_std_msgs_Int32 0u
+#define R2S_BUNDLED_TABLE_std_msgs_Int32 r2s_bundled_table_std_msgs_Int32
+#define R2S_BUNDLED_HASH_std_msgs_Int32 \
+  0xb6u, 0x57u, 0x8du, 0xedu, 0x3cu, 0x58u, 0xc6u, 0x26u
+
+/* Bundle index, table and hash of std_msgs/msg/Int64: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_std_msgs_Int64 0u
+#define R2S_BUNDLED_TABLE_std_msgs_Int64 r2s_bundled_table_std_msgs_Int64
+#define R2S_BUNDLED_HASH_std_msgs_Int64 \
+  0x8cu, 0xd1u, 0x04u, 0x8cu, 0x2fu, 0x18u, 0x6bu, 0x6bu
+
+/* Bundle index, table and hash of std_msgs/msg/Int8: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_std_msgs_Int8 0u
+#define R2S_BUNDLED_TABLE_std_msgs_Int8 r2s_bundled_table_std_msgs_Int8
+#define R2S_BUNDLED_HASH_std_msgs_Int8 \
+  0x26u, 0x52u, 0x50u, 0x65u, 0xa4u, 0x03u, 0xd9u, 0x72u
+
 /* Bundle index, table and hash of std_msgs/msg/String: the sketch header maps each
  * row to these facts through its package scope maps, so an unknown type fails naming the row. */
 #define R2S_BUNDLED_INDEX_std_msgs_String 0u
 #define R2S_BUNDLED_TABLE_std_msgs_String r2s_bundled_table_std_msgs_String
 #define R2S_BUNDLED_HASH_std_msgs_String \
   0xdfu, 0x66u, 0x8cu, 0x74u, 0x04u, 0x82u, 0xbbu, 0xd4u
+
+/* Bundle index, table and hash of std_msgs/msg/UInt16: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_std_msgs_UInt16 0u
+#define R2S_BUNDLED_TABLE_std_msgs_UInt16 r2s_bundled_table_std_msgs_UInt16
+#define R2S_BUNDLED_HASH_std_msgs_UInt16 \
+  0x08u, 0xa4u, 0x06u, 0xe4u, 0xb0u, 0x22u, 0xbcu, 0x22u
+
+/* Bundle index, table and hash of std_msgs/msg/UInt32: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_std_msgs_UInt32 0u
+#define R2S_BUNDLED_TABLE_std_msgs_UInt32 r2s_bundled_table_std_msgs_UInt32
+#define R2S_BUNDLED_HASH_std_msgs_UInt32 \
+  0xa5u, 0xc8u, 0x74u, 0x82u, 0x9bu, 0x75u, 0x2bu, 0xc5u
+
+/* Bundle index, table and hash of std_msgs/msg/UInt64: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_std_msgs_UInt64 0u
+#define R2S_BUNDLED_TABLE_std_msgs_UInt64 r2s_bundled_table_std_msgs_UInt64
+#define R2S_BUNDLED_HASH_std_msgs_UInt64 \
+  0xfbu, 0xdcu, 0x52u, 0x01u, 0x8fu, 0xc1u, 0x37u, 0x55u
+
+/* Bundle index, table and hash of std_msgs/msg/UInt8: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_std_msgs_UInt8 0u
+#define R2S_BUNDLED_TABLE_std_msgs_UInt8 r2s_bundled_table_std_msgs_UInt8
+#define R2S_BUNDLED_HASH_std_msgs_UInt8 \
+  0x61u, 0x38u, 0xbdu, 0x83u, 0xd8u, 0xc3u, 0x56u, 0x9cu
+
+/* Bundle index, table and hash of std_srvs/srv/Empty_Request: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_std_srvs_Empty_Request 0u
+#define R2S_BUNDLED_TABLE_std_srvs_Empty_Request r2s_bundled_table_std_srvs_Empty_Request
+#define R2S_BUNDLED_HASH_std_srvs_Empty_Request \
+  0x45u, 0x8eu, 0xafu, 0x20u, 0x0au, 0x3fu, 0x63u, 0xd9u
+
+/* Bundle index, table and hash of std_srvs/srv/Empty_Response: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_std_srvs_Empty_Response 0u
+#define R2S_BUNDLED_TABLE_std_srvs_Empty_Response r2s_bundled_table_std_srvs_Empty_Response
+#define R2S_BUNDLED_HASH_std_srvs_Empty_Response \
+  0x0au, 0x28u, 0x58u, 0xb3u, 0xf6u, 0x0du, 0xf6u, 0x44u
+
+/* Bundle index, table and hash of std_srvs/srv/SetBool_Request: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_std_srvs_SetBool_Request 0u
+#define R2S_BUNDLED_TABLE_std_srvs_SetBool_Request r2s_bundled_table_std_srvs_SetBool_Request
+#define R2S_BUNDLED_HASH_std_srvs_SetBool_Request \
+  0xc6u, 0x2fu, 0xbbu, 0x99u, 0xd9u, 0x4eu, 0x1bu, 0x25u
+
+/* Bundle index, table and hash of std_srvs/srv/SetBool_Response: the sketch header maps each
+ * row to these facts through its package scope maps, so an unknown type fails naming the row. */
+#define R2S_BUNDLED_INDEX_std_srvs_SetBool_Response 0u
+#define R2S_BUNDLED_TABLE_std_srvs_SetBool_Response r2s_bundled_table_std_srvs_SetBool_Response
+#define R2S_BUNDLED_HASH_std_srvs_SetBool_Response \
+  0xd0u, 0x81u, 0x4eu, 0x7fu, 0x7bu, 0x48u, 0x80u, 0xabu
 
 /* Bundle index, table and hash of std_srvs/srv/Trigger_Request: the sketch header maps each
  * row to these facts through its package scope maps, so an unknown type fails naming the row. */

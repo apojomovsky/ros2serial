@@ -3,10 +3,12 @@
 
 /* Services posix firmware: the runtime firmware's topics and timing plus the
  * services channel, so the end-to-end suite drives r2s::Service and r2s::Client
- * against a ROS client. The firmware serves reset, and with --trigger calls
- * trigger (both std_srvs Trigger) and reports the call's outcome on log_text.
- * Publish intervals come from the monotonic clock rather than the skewed port
- * tick, so they stay true-time under --tick-skew-ppm. */
+ * against a ROS client. The firmware serves reset and set_bool, and with
+ * --trigger calls trigger (reset and trigger are std_srvs Trigger, set_bool is
+ * std_srvs SetBool) and reports the call's outcome on log_text. It also
+ * publishes a UInt16 counter beside battery, so the suite drives a bundled
+ * scalar type. Publish intervals come from the monotonic clock rather than
+ * the skewed port tick, so they stay true-time under --tick-skew-ppm. */
 
 #include <cerrno>
 #include <cstdint>
@@ -20,8 +22,10 @@
 #include <builtin_interfaces/msg/time.hpp>
 #include <std_msgs/msg/float32.hpp>
 #include <std_msgs/msg/string.hpp>
+#include <std_msgs/msg/u_int16.hpp>
 
 #include <geometry_msgs/msg/twist.hpp>
+#include <std_srvs/srv/set_bool.hpp>
 #include <std_srvs/srv/trigger.hpp>
 
 #include "r2s/r2s.h"
@@ -94,6 +98,15 @@ static void on_reset(
 {
   (void)req;
   res.success = 1u;
+  (void)snprintf(res.message, sizeof res.message, "%s", "ok");
+}
+
+/* Answers set_bool with the request's own value, so the ROS call proves the
+ * round trip carries the request data as well as MCU content. */
+static void on_set_bool(
+  const std_srvs::srv::SetBool::Request & req, std_srvs::srv::SetBool::Response & res)
+{
+  res.success = req.data;
   (void)snprintf(res.message, sizeof res.message, "%s", "ok");
 }
 
@@ -301,11 +314,16 @@ int main(int argc, char **argv)
    * their own records, so they live as long as the node spins. */
   static r2s::Node node(opts.node);
   r2s::Publisher<std_msgs::msg::Float32> *battery_pub = NULL;
+  r2s::Publisher<std_msgs::msg::UInt16> *counter_pub = NULL;
   r2s::Publisher<std_msgs::msg::String> *log_pub = NULL;
   r2s::Publisher<builtin_interfaces::msg::Time> *time_pub = NULL;
   if (opts.pub != NULL) {
     static r2s::Publisher<std_msgs::msg::Float32> pub(node, opts.pub);
     battery_pub = &pub;
+  }
+  {
+    static r2s::Publisher<std_msgs::msg::UInt16> counter16(node, "counter16");
+    counter_pub = &counter16;
   }
   if (opts.sub != NULL) {
     static r2s::Subscription<geometry_msgs::msg::Twist> sub(node, opts.sub, on_cmd_vel);
@@ -323,13 +341,14 @@ int main(int argc, char **argv)
     time_pub = &time_now;
   }
   static r2s::Service<std_srvs::srv::Trigger> reset_srv(node, "reset", on_reset);
+  static r2s::Service<std_srvs::srv::SetBool> set_bool_srv(node, "set_bool", on_set_bool);
   static r2s::Client<std_srvs::srv::Trigger> trigger_cli(node, "trigger");
   /* The first spin binds the table the objects registered: a name the
    * announce cannot hold refuses here, before the ready line, instead of
    * failing the handshake with no detail. */
   node.spin_some();
   if (node.registration_error() != 0 || reset_srv.index() == 0xFFu ||
-    trigger_cli.index() == 0xFFu)
+    set_bool_srv.index() == 0xFFu || trigger_cli.index() == 0xFFu)
   {
     fprintf(stderr, "r2s_posix: cannot configure node '%s'\n", opts.node);
     return 2;
@@ -400,10 +419,15 @@ int main(int argc, char **argv)
        * keeps the count whole when the host steals the firmware tick. */
       while ((now - last_pub) >= interval) {
         std_msgs::msg::Float32 msg;
+        std_msgs::msg::UInt16 count;
 
         msg.data = static_cast<float>(sent);
         if (battery_pub->publish(msg) != R2S_OK) {
           break;
+        }
+        count.data = static_cast<uint16_t>(sent & 0xFFFFu);
+        if (counter_pub != NULL) {
+          (void)counter_pub->publish(count);
         }
         sent++;
         last_pub += interval;

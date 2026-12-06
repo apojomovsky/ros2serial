@@ -27,12 +27,22 @@ from r2s_gen import typehash
 from r2s_gen.docs import BOUNDS_URL
 from r2s_gen.reference import messages
 from r2s_gen.version import __version__
+from support import require_checkout
+from support import require_core_tree
 from support import write_message
 
 GOLDEN = Path(__file__).parent / 'golden' / 'bundle'
-CORE = Path(__file__).resolve().parents[2] / 'core'
-CORE_INCLUDE = CORE / 'include'
-CORE_SRC = CORE / 'src'
+
+
+def core_include() -> Path:
+    """The core headers here, from the checkout or the installed share."""
+    return require_core_tree('include')
+
+
+def core_src() -> Path:
+    """The core sources here, from the checkout or the installed share."""
+    return require_core_tree('src')
+
 
 SKETCH_TOPICS = """\
 #define R2S_NODE_NAME "test_bundle"
@@ -65,23 +75,45 @@ def test_files_for_names_the_exact_bundle_set():
         'src/r2s_config.h',
         'src/r2s_bundled.c',
         'src/builtin_interfaces/msg/time.hpp',
+        'src/geometry_msgs/msg/point.hpp',
+        'src/geometry_msgs/msg/pose.hpp',
+        'src/geometry_msgs/msg/pose_stamped.hpp',
         'src/geometry_msgs/msg/quaternion.hpp',
         'src/geometry_msgs/msg/transform.hpp',
         'src/geometry_msgs/msg/transform_stamped.hpp',
         'src/geometry_msgs/msg/twist.hpp',
         'src/geometry_msgs/msg/vector3.hpp',
+        'src/sensor_msgs/msg/battery_state.hpp',
         'src/sensor_msgs/msg/imu.hpp',
         'src/sensor_msgs/msg/joint_state.hpp',
         'src/sensor_msgs/msg/range.hpp',
+        'src/sensor_msgs/msg/temperature.hpp',
         'src/std_msgs/msg/bool.hpp',
+        'src/std_msgs/msg/color_rgba.hpp',
+        'src/std_msgs/msg/empty.hpp',
         'src/std_msgs/msg/float32.hpp',
+        'src/std_msgs/msg/float64.hpp',
         'src/std_msgs/msg/header.hpp',
+        'src/std_msgs/msg/int16.hpp',
+        'src/std_msgs/msg/int32.hpp',
+        'src/std_msgs/msg/int64.hpp',
+        'src/std_msgs/msg/int8.hpp',
         'src/std_msgs/msg/string.hpp',
+        'src/std_msgs/msg/u_int16.hpp',
+        'src/std_msgs/msg/u_int32.hpp',
+        'src/std_msgs/msg/u_int64.hpp',
+        'src/std_msgs/msg/u_int8.hpp',
+        'src/std_srvs/srv/empty_request.hpp',
+        'src/std_srvs/srv/empty_response.hpp',
+        'src/std_srvs/srv/set_bool_request.hpp',
+        'src/std_srvs/srv/set_bool_response.hpp',
         'src/std_srvs/srv/trigger_request.hpp',
         'src/std_srvs/srv/trigger_response.hpp',
         'src/tf2_msgs/msg/tf_message.hpp',
         'src/builtin_interfaces/msg/duration.hpp',
         'src/tf2_msgs/msg/tf2_error.hpp',
+        'src/std_srvs/srv/empty.hpp',
+        'src/std_srvs/srv/set_bool.hpp',
         'src/std_srvs/srv/trigger.hpp',
         'src/tf2_msgs/action/lookup_transform.hpp',
     )
@@ -126,12 +158,17 @@ def test_every_bundled_type_resolves_from_the_snapshot():
 # bounds it: the bundle ships no fallback, so this list is the whole supply.
 BUNDLED_UNBOUNDED_FIELDS = {
     'geometry_msgs/msg/TransformStamped.child_frame_id': 16,
+    'sensor_msgs/msg/BatteryState.cell_voltage': 4,
+    'sensor_msgs/msg/BatteryState.cell_temperature': 4,
+    'sensor_msgs/msg/BatteryState.location': 16,
+    'sensor_msgs/msg/BatteryState.serial_number': 16,
     'sensor_msgs/msg/JointState.name': [6, 16],
     'sensor_msgs/msg/JointState.position': 6,
     'sensor_msgs/msg/JointState.velocity': 6,
     'sensor_msgs/msg/JointState.effort': 6,
     'std_msgs/msg/Header.frame_id': 16,
     'std_msgs/msg/String.data': 16,
+    'std_srvs/srv/SetBool_Response.message': 16,
     'std_srvs/srv/Trigger_Response.message': 16,
     'tf2_msgs/action/LookupTransform_Goal.fixed_frame': 16,
     'tf2_msgs/action/LookupTransform_Goal.source_frame': 16,
@@ -241,6 +278,33 @@ def test_the_config_header_turns_on_the_dispatch_the_library_ships():
     assert (
         '#ifndef R2S_WITH_CODEC\n#define R2S_WITH_CODEC 1\n#endif /* R2S_WITH_CODEC */' in config
     )
+
+
+def test_the_config_header_offers_each_channel_as_a_commented_line():
+    """The IDE passes no build property, so each channel waits as a comment."""
+    config = files()['src/r2s_config.h']
+
+    for name in ('R2S_WITH_SERVICES', 'R2S_WITH_PARAMS', 'R2S_WITH_ACTIONS', 'R2S_WITH_TIME'):
+        assert f'/* #define {name} */' in config, name
+        assert re.search(rf'^#define {name}(\s|$)', config, re.MULTILINE) is None, name
+
+
+def test_the_config_header_pairs_each_sized_channel_with_its_frame():
+    """The template pairs each sized channel with its frame."""
+    config = files()['src/r2s_config.h']
+    lines = config.splitlines()
+
+    for name, frame in (('R2S_WITH_SERVICES', '64'), ('R2S_WITH_ACTIONS', '128')):
+        at = next(index for index, line in enumerate(lines) if name in line)
+        window = '\n'.join(lines[max(0, at - 3) : at + 1])
+        assert frame in window, name
+
+
+def test_the_sketch_header_reads_the_config_before_the_bundle():
+    """A lowered frame in r2s_config.h must reach the sketch, not just the core."""
+    header = files()['src/ros2serial.h']
+
+    assert header.index('#include "r2s/r2s_arch.h"') < header.index('#include "r2s_bundled.h"')
 
 
 def test_the_sketch_header_serves_the_runtime_api_without_a_topic_list():
@@ -375,7 +439,7 @@ def compile_unit(root, source, extra=()):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             *extra,
             '-c',
             str(source),
@@ -405,7 +469,7 @@ def compile_cxx_unit(root, source):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             '-c',
             str(source),
             '-o',
@@ -766,8 +830,8 @@ def test_the_expansion_matches_the_reference_on_the_host(tmp_path):
             str(root / 'src' / 'r2s_bundled.c'),
         ],
         [
-            str(CORE_SRC / 'codec.c'),
-            str(CORE_SRC / 'varint.c'),
+            str(core_src() / 'codec.c'),
+            str(core_src() / 'varint.c'),
         ],
         extra=(
             '-DR2S_WITH_CODEC',
@@ -978,8 +1042,8 @@ def test_the_c_expansion_matches_the_reference_on_the_host(tmp_path):
             str(root / 'src' / 'r2s_bundled.c'),
         ],
         [
-            str(CORE_SRC / 'codec.c'),
-            str(CORE_SRC / 'varint.c'),
+            str(core_src() / 'codec.c'),
+            str(core_src() / 'varint.c'),
         ],
         extra=(
             '-DR2S_WITH_CODEC',
@@ -1022,7 +1086,7 @@ def compile_case(root, body):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             str(root / 'case.c'),
         ],
         capture_output=True,
@@ -1043,7 +1107,7 @@ def compile_case_cxx(root, body):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             str(root / 'case.cpp'),
         ],
         capture_output=True,
@@ -1128,7 +1192,7 @@ def test_an_empty_list_fails_in_cxx(tmp_path):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             str(root / 'case.cpp'),
         ],
         capture_output=True,
@@ -1211,7 +1275,7 @@ def compile_ch32v_c(root, source):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             '-fsyntax-only',
             str(source),
         ],
@@ -1274,7 +1338,7 @@ def compile_strict_cxx(root, body):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             '-c',
             str(root / 'case.cpp'),
             '-o',
@@ -1354,7 +1418,7 @@ def test_a_cxx_sketch_links_against_the_c_library(tmp_path):
             '-I',
             str(root / 'src'),
             '-I',
-            str(CORE_INCLUDE),
+            str(core_include()),
             '-c',
             str(root / 'case.cpp'),
             '-o',
@@ -1373,8 +1437,8 @@ def test_a_cxx_sketch_links_against_the_c_library(tmp_path):
         for name in (
             'stubs.c',
             'src/r2s_bundled.c',
-            str(CORE_SRC / 'codec.c'),
-            str(CORE_SRC / 'varint.c'),
+            str(core_src() / 'codec.c'),
+            str(core_src() / 'varint.c'),
         )
     ]
     linked = subprocess.run(
@@ -1447,9 +1511,9 @@ def test_every_action_include_resolves_to_a_shipped_file():
 
 
 def test_the_bundle_ships_every_frozen_action_nested_header():
-    root = Path(__file__).resolve().parents[2]
+    root = require_checkout('cpp')
     for type_name in bundle.ACTION_NESTED_HEADERS:
         path = f'src/{cpp.message_path(type_name)}'
         assert path in files(), path
-        frozen = root / 'cpp' / 'include' / Path(path).relative_to('src')
+        frozen = root / 'include' / Path(path).relative_to('src')
         assert files()[path] == frozen.read_text(encoding='utf-8'), path

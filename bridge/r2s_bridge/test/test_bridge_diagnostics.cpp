@@ -6,6 +6,7 @@
 // session values as key/value pairs.
 #include <gtest/gtest.h>
 
+#include <malloc.h>
 #include <pty.h>
 #include <unistd.h>
 
@@ -20,6 +21,7 @@
 #include <vector>
 
 #include <diagnostic_msgs/msg/diagnostic_array.hpp>
+#include <rclcpp/executors/events_cbg_executor/events_cbg_executor.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include "frame_helpers.hpp"
@@ -81,6 +83,13 @@ private:
   int slave_ = -1;
   std::string path_;
 };
+
+// The allocator's in-use heap bytes. A replaced timer the executor keeps
+// stays allocated, so re-arms that reuse the timer read flat here.
+std::size_t heap_in_use_bytes()
+{
+  return mallinfo2().uordblks;
+}
 
 std::map<std::string, std::string> values_of(const diagnostic_msgs::msg::DiagnosticArray & message)
 {
@@ -256,6 +265,34 @@ TEST_F(BridgeDiagnostics, NextDeadlineIsTheEarliestWork)
     EXPECT_GT(*rearmed, clock_now()) << "the poll served the due diagnostics";
     EXPECT_LE(*rearmed, clock_now() + std::chrono::seconds(1))
         << "the next wakeup is the diagnostics period, not the boot wait";
+}
+
+// Every receive re-arms the one-shot timer, tens of times per second on a
+// live link, so each re-arm must reuse the timer instead of replacing it:
+// fifty thousand re-arms collected by a spinning executor hold no more
+// heap than a short idle window does.
+TEST_F(BridgeDiagnostics, RepeatedArmsWithExecutorDoNotGrowTheHeap)
+{
+    Pty pty;
+    rclcpp::NodeOptions options;
+    options.parameter_overrides(
+    {rclcpp::Parameter("port", pty.path()), rclcpp::Parameter("boot_wait_ms", 60000)});
+    auto bridge = std::make_shared<r2s_bridge::Bridge>(options);
+    rclcpp::executors::EventsCBGExecutor executor(rclcpp::ExecutorOptions(), 1u);
+    executor.add_node(bridge);
+    for (int i = 0; i < 1000; ++i) {
+    bridge->link_waitable()->trigger();
+    executor.spin_some(std::chrono::milliseconds(0));
+    }
+    const std::size_t base = heap_in_use_bytes();
+    for (int i = 0; i < 50000; ++i) {
+    bridge->link_waitable()->trigger();
+    executor.spin_some(std::chrono::milliseconds(0));
+    }
+    const std::size_t after = heap_in_use_bytes();
+    const std::size_t growth = after > base ? after - base : 0u;
+    EXPECT_LE(growth, 1u << 20)
+      << "re-arming the timer keeps every replaced timer: heap grew " << growth << " bytes";
 }
 
 TEST_F(BridgeDiagnostics, ThrowingDiagnosticsPublishIsSurvived)

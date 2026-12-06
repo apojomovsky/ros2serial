@@ -19,6 +19,12 @@ import sys
 from pathlib import Path
 
 import pytest
+from support import checkout_tree
+
+pytestmark = pytest.mark.skipif(
+    checkout_tree('rosidl', 'r2s_rosidl') is None,
+    reason='no checkout plugin here; an isolated build skips plugin-driven tests',
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / 'gen'

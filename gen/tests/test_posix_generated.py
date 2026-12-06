@@ -11,12 +11,19 @@ pair byte for byte.
 import os
 from pathlib import Path
 
+import pytest
 from r2s_gen import actions
 from r2s_gen import bounds
 from r2s_gen import config
 from r2s_gen import msgs
 from r2s_gen import services
 from r2s_gen import topics
+from support import checkout_tree
+
+pytestmark = pytest.mark.skipif(
+    checkout_tree('ports', 'posix') is None,
+    reason='no checkout port here; an isolated build skips port-driven tests',
+)
 
 POSIX = Path(__file__).resolve().parents[2] / 'ports' / 'posix'
 SRC = POSIX / 'src'

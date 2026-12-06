@@ -124,6 +124,18 @@ bench-bridge: guard-main-clone cache-dir ## Measure the bridge's idle and 10 Hz 
 bench-latency: guard-main-clone cache-dir ## Measure host-to-MCU latency over a pty pair
 	@$(call in_image,bash benchmark/bridge/latency.sh)
 
+bench-floor: guard-main-clone cache-dir ## Measure the idle floor per RMW under an empty node
+	@$(call in_image,bash benchmark/bridge/run-floor.sh)
+
+bench-profile: guard-main-clone cache-dir ## Profile one idle minute of the bridge over a pty pair
+	@$(call in_image,bash benchmark/bridge/profile.sh)
+
+bench-executor: guard-main-clone cache-dir ## Compare single-threaded spin with the events executor
+	@$(call in_image,bash benchmark/bridge/executor_bench.sh)
+
+bench-usb: guard-main-clone cache-dir ## Measure host-to-MCU latency over a real port (PORT=...)
+	@$(call in_image,bash benchmark/bridge/usb_latency.sh)
+
 capacity-report: guard-main-clone cache-dir ## Regenerate docs/capacity.md and the measurements behind it
 	@$(call in_image,python3 tools/capacity_report.py measure --build-dir $(BUILD_DIR))
 	@echo "capacity-report: refreshed docs/capacity.md and tools/capacity_measurements.json"

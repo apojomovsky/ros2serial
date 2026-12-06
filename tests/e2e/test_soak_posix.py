@@ -44,7 +44,9 @@ COUNT_FLOOR = int(0.9 * RATE_HZ * DURATION_S)
 GAP_BUDGET_S = 300.0
 # A leak of one frame per message would grow megabytes per hour; five
 # megabytes after warm-up catches it with headroom for allocator noise.
-MEM_TOL_KB = 5120.0
+# R2S_SOAK_MEM_TOL_KB narrows it for shortened local runs, never widens it
+# on the schedule.
+MEM_TOL_KB = float(os.environ.get('R2S_SOAK_MEM_TOL_KB', '5120.0'))
 HANDSHAKE_TOPICS = ['battery', 'cmd_vel', 'echo_vel', 'log_text', 'time_now']
 TOPIC_BUDGET = 3.0
 

@@ -6,9 +6,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The bundled types, tables and limits come first, so the sketch's
- * translation unit reads the bundle's frame and nesting limits rather
- * than the core defaults below. */
+/* The staged limits come first: r2s_arch.h reads the library's
+ * r2s_config.h, so a channel or frame the sketch enables there
+ * reaches this translation unit, and the core agrees with it. A
+ * flag the build passes still wins, because every limit keeps its
+ * guard. */
+#include "r2s/r2s_arch.h"
+
+/* The bundled types, tables and default limits. An edited
+ * r2s_config.h already applied above, so these stay defaults. */
 #include "r2s_bundled.h"
 
 #include "r2s/r2s_codec.h"
@@ -25,18 +31,40 @@
 #ifdef __cplusplus
 #include <builtin_interfaces/msg/duration.hpp>
 #include <builtin_interfaces/msg/time.hpp>
+#include <geometry_msgs/msg/point.hpp>
+#include <geometry_msgs/msg/pose.hpp>
+#include <geometry_msgs/msg/pose_stamped.hpp>
 #include <geometry_msgs/msg/quaternion.hpp>
 #include <geometry_msgs/msg/transform.hpp>
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <geometry_msgs/msg/vector3.hpp>
+#include <sensor_msgs/msg/battery_state.hpp>
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <sensor_msgs/msg/range.hpp>
+#include <sensor_msgs/msg/temperature.hpp>
 #include <std_msgs/msg/bool.hpp>
+#include <std_msgs/msg/color_rgba.hpp>
+#include <std_msgs/msg/empty.hpp>
 #include <std_msgs/msg/float32.hpp>
+#include <std_msgs/msg/float64.hpp>
 #include <std_msgs/msg/header.hpp>
+#include <std_msgs/msg/int16.hpp>
+#include <std_msgs/msg/int32.hpp>
+#include <std_msgs/msg/int64.hpp>
+#include <std_msgs/msg/int8.hpp>
 #include <std_msgs/msg/string.hpp>
+#include <std_msgs/msg/u_int16.hpp>
+#include <std_msgs/msg/u_int32.hpp>
+#include <std_msgs/msg/u_int64.hpp>
+#include <std_msgs/msg/u_int8.hpp>
+#include <std_srvs/srv/empty.hpp>
+#include <std_srvs/srv/empty_request.hpp>
+#include <std_srvs/srv/empty_response.hpp>
+#include <std_srvs/srv/set_bool.hpp>
+#include <std_srvs/srv/set_bool_request.hpp>
+#include <std_srvs/srv/set_bool_response.hpp>
 #include <std_srvs/srv/trigger.hpp>
 #include <std_srvs/srv/trigger_request.hpp>
 #include <std_srvs/srv/trigger_response.hpp>
@@ -75,18 +103,38 @@
 #ifndef __cplusplus
 /* The bundled tables the passes below encode and decode with. */
 extern const r2s_codec_table_t r2s_bundled_table_builtin_interfaces_Time;
+extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_Point;
+extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_Pose;
+extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_PoseStamped;
 extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_Quaternion;
 extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_Transform;
 extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_TransformStamped;
 extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_Twist;
 extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_Vector3;
+extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_BatteryState;
 extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_Imu;
 extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_JointState;
 extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_Range;
+extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_Temperature;
 extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Bool;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_ColorRGBA;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Empty;
 extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Float32;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Float64;
 extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Header;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Int16;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Int32;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Int64;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Int8;
 extern const r2s_codec_table_t r2s_bundled_table_std_msgs_String;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_UInt16;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_UInt32;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_UInt64;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_UInt8;
+extern const r2s_codec_table_t r2s_bundled_table_std_srvs_Empty_Request;
+extern const r2s_codec_table_t r2s_bundled_table_std_srvs_Empty_Response;
+extern const r2s_codec_table_t r2s_bundled_table_std_srvs_SetBool_Request;
+extern const r2s_codec_table_t r2s_bundled_table_std_srvs_SetBool_Response;
 extern const r2s_codec_table_t r2s_bundled_table_std_srvs_Trigger_Request;
 extern const r2s_codec_table_t r2s_bundled_table_std_srvs_Trigger_Response;
 extern const r2s_codec_table_t r2s_bundled_table_tf2_msgs_LookupTransform_Feedback;
@@ -102,6 +150,25 @@ extern const r2s_codec_table_t r2s_bundled_table_tf2_msgs_TFMessage;
 #define R2S_CTYPE_TABLE_builtin_interfaces__msg__Time (&r2s_bundled_table_builtin_interfaces_Time)
 #define R2S_CTYPE_INDEX_builtin_interfaces__msg__Time 0u
 #define R2S_CTYPE_NAME_builtin_interfaces__msg__Time "builtin_interfaces/msg/Time"
+/* geometry_msgs__msg__Point: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_geometry_msgs__msg__Point \
+  0x69u, 0x63u, 0x08u, 0x48u, 0x42u, 0xa9u, 0xb0u, 0x44u
+#define R2S_CTYPE_TABLE_geometry_msgs__msg__Point (&r2s_bundled_table_geometry_msgs_Point)
+#define R2S_CTYPE_INDEX_geometry_msgs__msg__Point 0u
+#define R2S_CTYPE_NAME_geometry_msgs__msg__Point "geometry_msgs/msg/Point"
+/* geometry_msgs__msg__Pose: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_geometry_msgs__msg__Pose \
+  0xd5u, 0x01u, 0x95u, 0x4eu, 0x94u, 0x76u, 0xceu, 0xa2u
+#define R2S_CTYPE_TABLE_geometry_msgs__msg__Pose (&r2s_bundled_table_geometry_msgs_Pose)
+#define R2S_CTYPE_INDEX_geometry_msgs__msg__Pose 2u
+#define R2S_CTYPE_NAME_geometry_msgs__msg__Pose "geometry_msgs/msg/Pose"
+/* geometry_msgs__msg__PoseStamped: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_geometry_msgs__msg__PoseStamped \
+  0x10u, 0xf3u, 0x78u, 0x6du, 0x7du, 0x40u, 0xfdu, 0x2bu
+#define R2S_CTYPE_TABLE_geometry_msgs__msg__PoseStamped \
+  (&r2s_bundled_table_geometry_msgs_PoseStamped)
+#define R2S_CTYPE_INDEX_geometry_msgs__msg__PoseStamped 5u
+#define R2S_CTYPE_NAME_geometry_msgs__msg__PoseStamped "geometry_msgs/msg/PoseStamped"
 /* geometry_msgs__msg__Quaternion: hash, table, index and wire name. */
 #define R2S_CTYPE_HASH_geometry_msgs__msg__Quaternion \
   0x8au, 0x76u, 0x5fu, 0x66u, 0x77u, 0x8cu, 0x8fu, 0xf7u
@@ -133,6 +200,12 @@ extern const r2s_codec_table_t r2s_bundled_table_tf2_msgs_TFMessage;
 #define R2S_CTYPE_TABLE_geometry_msgs__msg__Vector3 (&r2s_bundled_table_geometry_msgs_Vector3)
 #define R2S_CTYPE_INDEX_geometry_msgs__msg__Vector3 0u
 #define R2S_CTYPE_NAME_geometry_msgs__msg__Vector3 "geometry_msgs/msg/Vector3"
+/* sensor_msgs__msg__BatteryState: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_sensor_msgs__msg__BatteryState \
+  0x4bu, 0xeeu, 0x5du, 0xfcu, 0xe9u, 0x81u, 0xc9u, 0x8fu
+#define R2S_CTYPE_TABLE_sensor_msgs__msg__BatteryState (&r2s_bundled_table_sensor_msgs_BatteryState)
+#define R2S_CTYPE_INDEX_sensor_msgs__msg__BatteryState 2u
+#define R2S_CTYPE_NAME_sensor_msgs__msg__BatteryState "sensor_msgs/msg/BatteryState"
 /* sensor_msgs__msg__Imu: hash, table, index and wire name. */
 #define R2S_CTYPE_HASH_sensor_msgs__msg__Imu \
   0x7du, 0x9au, 0x00u, 0xffu, 0x13u, 0x10u, 0x80u, 0x89u
@@ -151,30 +224,127 @@ extern const r2s_codec_table_t r2s_bundled_table_tf2_msgs_TFMessage;
 #define R2S_CTYPE_TABLE_sensor_msgs__msg__Range (&r2s_bundled_table_sensor_msgs_Range)
 #define R2S_CTYPE_INDEX_sensor_msgs__msg__Range 2u
 #define R2S_CTYPE_NAME_sensor_msgs__msg__Range "sensor_msgs/msg/Range"
+/* sensor_msgs__msg__Temperature: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_sensor_msgs__msg__Temperature \
+  0x72u, 0x51u, 0x4au, 0x14u, 0x12u, 0x6au, 0xb9u, 0xf8u
+#define R2S_CTYPE_TABLE_sensor_msgs__msg__Temperature (&r2s_bundled_table_sensor_msgs_Temperature)
+#define R2S_CTYPE_INDEX_sensor_msgs__msg__Temperature 2u
+#define R2S_CTYPE_NAME_sensor_msgs__msg__Temperature "sensor_msgs/msg/Temperature"
 /* std_msgs__msg__Bool: hash, table, index and wire name. */
 #define R2S_CTYPE_HASH_std_msgs__msg__Bool \
   0xfeu, 0xb9u, 0x1eu, 0x99u, 0x5fu, 0xf9u, 0xebu, 0xd0u
 #define R2S_CTYPE_TABLE_std_msgs__msg__Bool (&r2s_bundled_table_std_msgs_Bool)
 #define R2S_CTYPE_INDEX_std_msgs__msg__Bool 0u
 #define R2S_CTYPE_NAME_std_msgs__msg__Bool "std_msgs/msg/Bool"
+/* std_msgs__msg__ColorRGBA: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_std_msgs__msg__ColorRGBA \
+  0x77u, 0xa7u, 0xa5u, 0xb9u, 0xaeu, 0x47u, 0x73u, 0x06u
+#define R2S_CTYPE_TABLE_std_msgs__msg__ColorRGBA (&r2s_bundled_table_std_msgs_ColorRGBA)
+#define R2S_CTYPE_INDEX_std_msgs__msg__ColorRGBA 0u
+#define R2S_CTYPE_NAME_std_msgs__msg__ColorRGBA "std_msgs/msg/ColorRGBA"
+/* std_msgs__msg__Empty: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_std_msgs__msg__Empty \
+  0x20u, 0xb6u, 0x25u, 0x25u, 0x6fu, 0x32u, 0xd5u, 0xdbu
+#define R2S_CTYPE_TABLE_std_msgs__msg__Empty (&r2s_bundled_table_std_msgs_Empty)
+#define R2S_CTYPE_INDEX_std_msgs__msg__Empty 0u
+#define R2S_CTYPE_NAME_std_msgs__msg__Empty "std_msgs/msg/Empty"
 /* std_msgs__msg__Float32: hash, table, index and wire name. */
 #define R2S_CTYPE_HASH_std_msgs__msg__Float32 \
   0x71u, 0x70u, 0xd3u, 0xd8u, 0xf8u, 0x41u, 0xf7u, 0xbeu
 #define R2S_CTYPE_TABLE_std_msgs__msg__Float32 (&r2s_bundled_table_std_msgs_Float32)
 #define R2S_CTYPE_INDEX_std_msgs__msg__Float32 0u
 #define R2S_CTYPE_NAME_std_msgs__msg__Float32 "std_msgs/msg/Float32"
+/* std_msgs__msg__Float64: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_std_msgs__msg__Float64 \
+  0x70u, 0x5bu, 0xa9u, 0xc3u, 0xd1u, 0xa0u, 0x9du, 0xf4u
+#define R2S_CTYPE_TABLE_std_msgs__msg__Float64 (&r2s_bundled_table_std_msgs_Float64)
+#define R2S_CTYPE_INDEX_std_msgs__msg__Float64 0u
+#define R2S_CTYPE_NAME_std_msgs__msg__Float64 "std_msgs/msg/Float64"
 /* std_msgs__msg__Header: hash, table, index and wire name. */
 #define R2S_CTYPE_HASH_std_msgs__msg__Header \
   0xf4u, 0x9fu, 0xb3u, 0xaeu, 0x2cu, 0xf0u, 0x70u, 0xf7u
 #define R2S_CTYPE_TABLE_std_msgs__msg__Header (&r2s_bundled_table_std_msgs_Header)
 #define R2S_CTYPE_INDEX_std_msgs__msg__Header 1u
 #define R2S_CTYPE_NAME_std_msgs__msg__Header "std_msgs/msg/Header"
+/* std_msgs__msg__Int16: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_std_msgs__msg__Int16 \
+  0x1du, 0xccu, 0x34u, 0x64u, 0xe4u, 0x7cu, 0x28u, 0x8au
+#define R2S_CTYPE_TABLE_std_msgs__msg__Int16 (&r2s_bundled_table_std_msgs_Int16)
+#define R2S_CTYPE_INDEX_std_msgs__msg__Int16 0u
+#define R2S_CTYPE_NAME_std_msgs__msg__Int16 "std_msgs/msg/Int16"
+/* std_msgs__msg__Int32: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_std_msgs__msg__Int32 \
+  0xb6u, 0x57u, 0x8du, 0xedu, 0x3cu, 0x58u, 0xc6u, 0x26u
+#define R2S_CTYPE_TABLE_std_msgs__msg__Int32 (&r2s_bundled_table_std_msgs_Int32)
+#define R2S_CTYPE_INDEX_std_msgs__msg__Int32 0u
+#define R2S_CTYPE_NAME_std_msgs__msg__Int32 "std_msgs/msg/Int32"
+/* std_msgs__msg__Int64: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_std_msgs__msg__Int64 \
+  0x8cu, 0xd1u, 0x04u, 0x8cu, 0x2fu, 0x18u, 0x6bu, 0x6bu
+#define R2S_CTYPE_TABLE_std_msgs__msg__Int64 (&r2s_bundled_table_std_msgs_Int64)
+#define R2S_CTYPE_INDEX_std_msgs__msg__Int64 0u
+#define R2S_CTYPE_NAME_std_msgs__msg__Int64 "std_msgs/msg/Int64"
+/* std_msgs__msg__Int8: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_std_msgs__msg__Int8 \
+  0x26u, 0x52u, 0x50u, 0x65u, 0xa4u, 0x03u, 0xd9u, 0x72u
+#define R2S_CTYPE_TABLE_std_msgs__msg__Int8 (&r2s_bundled_table_std_msgs_Int8)
+#define R2S_CTYPE_INDEX_std_msgs__msg__Int8 0u
+#define R2S_CTYPE_NAME_std_msgs__msg__Int8 "std_msgs/msg/Int8"
 /* std_msgs__msg__String: hash, table, index and wire name. */
 #define R2S_CTYPE_HASH_std_msgs__msg__String \
   0xdfu, 0x66u, 0x8cu, 0x74u, 0x04u, 0x82u, 0xbbu, 0xd4u
 #define R2S_CTYPE_TABLE_std_msgs__msg__String (&r2s_bundled_table_std_msgs_String)
 #define R2S_CTYPE_INDEX_std_msgs__msg__String 0u
 #define R2S_CTYPE_NAME_std_msgs__msg__String "std_msgs/msg/String"
+/* std_msgs__msg__UInt16: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_std_msgs__msg__UInt16 \
+  0x08u, 0xa4u, 0x06u, 0xe4u, 0xb0u, 0x22u, 0xbcu, 0x22u
+#define R2S_CTYPE_TABLE_std_msgs__msg__UInt16 (&r2s_bundled_table_std_msgs_UInt16)
+#define R2S_CTYPE_INDEX_std_msgs__msg__UInt16 0u
+#define R2S_CTYPE_NAME_std_msgs__msg__UInt16 "std_msgs/msg/UInt16"
+/* std_msgs__msg__UInt32: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_std_msgs__msg__UInt32 \
+  0xa5u, 0xc8u, 0x74u, 0x82u, 0x9bu, 0x75u, 0x2bu, 0xc5u
+#define R2S_CTYPE_TABLE_std_msgs__msg__UInt32 (&r2s_bundled_table_std_msgs_UInt32)
+#define R2S_CTYPE_INDEX_std_msgs__msg__UInt32 0u
+#define R2S_CTYPE_NAME_std_msgs__msg__UInt32 "std_msgs/msg/UInt32"
+/* std_msgs__msg__UInt64: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_std_msgs__msg__UInt64 \
+  0xfbu, 0xdcu, 0x52u, 0x01u, 0x8fu, 0xc1u, 0x37u, 0x55u
+#define R2S_CTYPE_TABLE_std_msgs__msg__UInt64 (&r2s_bundled_table_std_msgs_UInt64)
+#define R2S_CTYPE_INDEX_std_msgs__msg__UInt64 0u
+#define R2S_CTYPE_NAME_std_msgs__msg__UInt64 "std_msgs/msg/UInt64"
+/* std_msgs__msg__UInt8: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_std_msgs__msg__UInt8 \
+  0x61u, 0x38u, 0xbdu, 0x83u, 0xd8u, 0xc3u, 0x56u, 0x9cu
+#define R2S_CTYPE_TABLE_std_msgs__msg__UInt8 (&r2s_bundled_table_std_msgs_UInt8)
+#define R2S_CTYPE_INDEX_std_msgs__msg__UInt8 0u
+#define R2S_CTYPE_NAME_std_msgs__msg__UInt8 "std_msgs/msg/UInt8"
+/* std_srvs__srv__Empty_Request: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_std_srvs__srv__Empty_Request \
+  0x45u, 0x8eu, 0xafu, 0x20u, 0x0au, 0x3fu, 0x63u, 0xd9u
+#define R2S_CTYPE_TABLE_std_srvs__srv__Empty_Request (&r2s_bundled_table_std_srvs_Empty_Request)
+#define R2S_CTYPE_INDEX_std_srvs__srv__Empty_Request 0u
+#define R2S_CTYPE_NAME_std_srvs__srv__Empty_Request "std_srvs/srv/Empty_Request"
+/* std_srvs__srv__Empty_Response: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_std_srvs__srv__Empty_Response \
+  0x0au, 0x28u, 0x58u, 0xb3u, 0xf6u, 0x0du, 0xf6u, 0x44u
+#define R2S_CTYPE_TABLE_std_srvs__srv__Empty_Response (&r2s_bundled_table_std_srvs_Empty_Response)
+#define R2S_CTYPE_INDEX_std_srvs__srv__Empty_Response 0u
+#define R2S_CTYPE_NAME_std_srvs__srv__Empty_Response "std_srvs/srv/Empty_Response"
+/* std_srvs__srv__SetBool_Request: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_std_srvs__srv__SetBool_Request \
+  0xc6u, 0x2fu, 0xbbu, 0x99u, 0xd9u, 0x4eu, 0x1bu, 0x25u
+#define R2S_CTYPE_TABLE_std_srvs__srv__SetBool_Request (&r2s_bundled_table_std_srvs_SetBool_Request)
+#define R2S_CTYPE_INDEX_std_srvs__srv__SetBool_Request 0u
+#define R2S_CTYPE_NAME_std_srvs__srv__SetBool_Request "std_srvs/srv/SetBool_Request"
+/* std_srvs__srv__SetBool_Response: hash, table, index and wire name. */
+#define R2S_CTYPE_HASH_std_srvs__srv__SetBool_Response \
+  0xd0u, 0x81u, 0x4eu, 0x7fu, 0x7bu, 0x48u, 0x80u, 0xabu
+#define R2S_CTYPE_TABLE_std_srvs__srv__SetBool_Response \
+  (&r2s_bundled_table_std_srvs_SetBool_Response)
+#define R2S_CTYPE_INDEX_std_srvs__srv__SetBool_Response 0u
+#define R2S_CTYPE_NAME_std_srvs__srv__SetBool_Response "std_srvs/srv/SetBool_Response"
 /* std_srvs__srv__Trigger_Request: hash, table, index and wire name. */
 #define R2S_CTYPE_HASH_std_srvs__srv__Trigger_Request \
   0xd0u, 0x10u, 0x82u, 0x53u, 0x74u, 0xceu, 0x89u, 0x18u
@@ -448,18 +618,38 @@ extern "C" {
 
 /* The bundled tables the passes below encode and decode with. */
 extern const r2s_codec_table_t r2s_bundled_table_builtin_interfaces_Time;
+extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_Point;
+extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_Pose;
+extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_PoseStamped;
 extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_Quaternion;
 extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_Transform;
 extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_TransformStamped;
 extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_Twist;
 extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_Vector3;
+extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_BatteryState;
 extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_Imu;
 extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_JointState;
 extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_Range;
+extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_Temperature;
 extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Bool;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_ColorRGBA;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Empty;
 extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Float32;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Float64;
 extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Header;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Int16;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Int32;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Int64;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Int8;
 extern const r2s_codec_table_t r2s_bundled_table_std_msgs_String;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_UInt16;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_UInt32;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_UInt64;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_UInt8;
+extern const r2s_codec_table_t r2s_bundled_table_std_srvs_Empty_Request;
+extern const r2s_codec_table_t r2s_bundled_table_std_srvs_Empty_Response;
+extern const r2s_codec_table_t r2s_bundled_table_std_srvs_SetBool_Request;
+extern const r2s_codec_table_t r2s_bundled_table_std_srvs_SetBool_Response;
 extern const r2s_codec_table_t r2s_bundled_table_std_srvs_Trigger_Request;
 extern const r2s_codec_table_t r2s_bundled_table_std_srvs_Trigger_Response;
 extern const r2s_codec_table_t r2s_bundled_table_tf2_msgs_LookupTransform_Feedback;
@@ -493,6 +683,42 @@ namespace R2S_MAP_geometry_msgs
 {
 namespace msg
 {
+/* geometry_msgs::msg::Point: hash, table, index and wire name. */
+constexpr uint8_t Point_hash_0 = 0x69u;
+constexpr uint8_t Point_hash_1 = 0x63u;
+constexpr uint8_t Point_hash_2 = 0x08u;
+constexpr uint8_t Point_hash_3 = 0x48u;
+constexpr uint8_t Point_hash_4 = 0x42u;
+constexpr uint8_t Point_hash_5 = 0xa9u;
+constexpr uint8_t Point_hash_6 = 0xb0u;
+constexpr uint8_t Point_hash_7 = 0x44u;
+constexpr const r2s_codec_table_t *Point_table = &r2s_bundled_table_geometry_msgs_Point;
+constexpr uint16_t Point_index = 0u;
+constexpr const char Point_name[] = "geometry_msgs/msg/Point";
+/* geometry_msgs::msg::Pose: hash, table, index and wire name. */
+constexpr uint8_t Pose_hash_0 = 0xd5u;
+constexpr uint8_t Pose_hash_1 = 0x01u;
+constexpr uint8_t Pose_hash_2 = 0x95u;
+constexpr uint8_t Pose_hash_3 = 0x4eu;
+constexpr uint8_t Pose_hash_4 = 0x94u;
+constexpr uint8_t Pose_hash_5 = 0x76u;
+constexpr uint8_t Pose_hash_6 = 0xceu;
+constexpr uint8_t Pose_hash_7 = 0xa2u;
+constexpr const r2s_codec_table_t *Pose_table = &r2s_bundled_table_geometry_msgs_Pose;
+constexpr uint16_t Pose_index = 2u;
+constexpr const char Pose_name[] = "geometry_msgs/msg/Pose";
+/* geometry_msgs::msg::PoseStamped: hash, table, index and wire name. */
+constexpr uint8_t PoseStamped_hash_0 = 0x10u;
+constexpr uint8_t PoseStamped_hash_1 = 0xf3u;
+constexpr uint8_t PoseStamped_hash_2 = 0x78u;
+constexpr uint8_t PoseStamped_hash_3 = 0x6du;
+constexpr uint8_t PoseStamped_hash_4 = 0x7du;
+constexpr uint8_t PoseStamped_hash_5 = 0x40u;
+constexpr uint8_t PoseStamped_hash_6 = 0xfdu;
+constexpr uint8_t PoseStamped_hash_7 = 0x2bu;
+constexpr const r2s_codec_table_t *PoseStamped_table = &r2s_bundled_table_geometry_msgs_PoseStamped;
+constexpr uint16_t PoseStamped_index = 5u;
+constexpr const char PoseStamped_name[] = "geometry_msgs/msg/PoseStamped";
 /* geometry_msgs::msg::Quaternion: hash, table, index and wire name. */
 constexpr uint8_t Quaternion_hash_0 = 0x8au;
 constexpr uint8_t Quaternion_hash_1 = 0x76u;
@@ -561,6 +787,18 @@ namespace R2S_MAP_sensor_msgs
 {
 namespace msg
 {
+/* sensor_msgs::msg::BatteryState: hash, table, index and wire name. */
+constexpr uint8_t BatteryState_hash_0 = 0x4bu;
+constexpr uint8_t BatteryState_hash_1 = 0xeeu;
+constexpr uint8_t BatteryState_hash_2 = 0x5du;
+constexpr uint8_t BatteryState_hash_3 = 0xfcu;
+constexpr uint8_t BatteryState_hash_4 = 0xe9u;
+constexpr uint8_t BatteryState_hash_5 = 0x81u;
+constexpr uint8_t BatteryState_hash_6 = 0xc9u;
+constexpr uint8_t BatteryState_hash_7 = 0x8fu;
+constexpr const r2s_codec_table_t *BatteryState_table = &r2s_bundled_table_sensor_msgs_BatteryState;
+constexpr uint16_t BatteryState_index = 2u;
+constexpr const char BatteryState_name[] = "sensor_msgs/msg/BatteryState";
 /* sensor_msgs::msg::Imu: hash, table, index and wire name. */
 constexpr uint8_t Imu_hash_0 = 0x7du;
 constexpr uint8_t Imu_hash_1 = 0x9au;
@@ -597,6 +835,18 @@ constexpr uint8_t Range_hash_7 = 0xfeu;
 constexpr const r2s_codec_table_t *Range_table = &r2s_bundled_table_sensor_msgs_Range;
 constexpr uint16_t Range_index = 2u;
 constexpr const char Range_name[] = "sensor_msgs/msg/Range";
+/* sensor_msgs::msg::Temperature: hash, table, index and wire name. */
+constexpr uint8_t Temperature_hash_0 = 0x72u;
+constexpr uint8_t Temperature_hash_1 = 0x51u;
+constexpr uint8_t Temperature_hash_2 = 0x4au;
+constexpr uint8_t Temperature_hash_3 = 0x14u;
+constexpr uint8_t Temperature_hash_4 = 0x12u;
+constexpr uint8_t Temperature_hash_5 = 0x6au;
+constexpr uint8_t Temperature_hash_6 = 0xb9u;
+constexpr uint8_t Temperature_hash_7 = 0xf8u;
+constexpr const r2s_codec_table_t *Temperature_table = &r2s_bundled_table_sensor_msgs_Temperature;
+constexpr uint16_t Temperature_index = 2u;
+constexpr const char Temperature_name[] = "sensor_msgs/msg/Temperature";
 } // namespace msg
 } // namespace R2S_MAP_sensor_msgs
 
@@ -616,6 +866,30 @@ constexpr uint8_t Bool_hash_7 = 0xd0u;
 constexpr const r2s_codec_table_t *Bool_table = &r2s_bundled_table_std_msgs_Bool;
 constexpr uint16_t Bool_index = 0u;
 constexpr const char Bool_name[] = "std_msgs/msg/Bool";
+/* std_msgs::msg::ColorRGBA: hash, table, index and wire name. */
+constexpr uint8_t ColorRGBA_hash_0 = 0x77u;
+constexpr uint8_t ColorRGBA_hash_1 = 0xa7u;
+constexpr uint8_t ColorRGBA_hash_2 = 0xa5u;
+constexpr uint8_t ColorRGBA_hash_3 = 0xb9u;
+constexpr uint8_t ColorRGBA_hash_4 = 0xaeu;
+constexpr uint8_t ColorRGBA_hash_5 = 0x47u;
+constexpr uint8_t ColorRGBA_hash_6 = 0x73u;
+constexpr uint8_t ColorRGBA_hash_7 = 0x06u;
+constexpr const r2s_codec_table_t *ColorRGBA_table = &r2s_bundled_table_std_msgs_ColorRGBA;
+constexpr uint16_t ColorRGBA_index = 0u;
+constexpr const char ColorRGBA_name[] = "std_msgs/msg/ColorRGBA";
+/* std_msgs::msg::Empty: hash, table, index and wire name. */
+constexpr uint8_t Empty_hash_0 = 0x20u;
+constexpr uint8_t Empty_hash_1 = 0xb6u;
+constexpr uint8_t Empty_hash_2 = 0x25u;
+constexpr uint8_t Empty_hash_3 = 0x25u;
+constexpr uint8_t Empty_hash_4 = 0x6fu;
+constexpr uint8_t Empty_hash_5 = 0x32u;
+constexpr uint8_t Empty_hash_6 = 0xd5u;
+constexpr uint8_t Empty_hash_7 = 0xdbu;
+constexpr const r2s_codec_table_t *Empty_table = &r2s_bundled_table_std_msgs_Empty;
+constexpr uint16_t Empty_index = 0u;
+constexpr const char Empty_name[] = "std_msgs/msg/Empty";
 /* std_msgs::msg::Float32: hash, table, index and wire name. */
 constexpr uint8_t Float32_hash_0 = 0x71u;
 constexpr uint8_t Float32_hash_1 = 0x70u;
@@ -628,6 +902,18 @@ constexpr uint8_t Float32_hash_7 = 0xbeu;
 constexpr const r2s_codec_table_t *Float32_table = &r2s_bundled_table_std_msgs_Float32;
 constexpr uint16_t Float32_index = 0u;
 constexpr const char Float32_name[] = "std_msgs/msg/Float32";
+/* std_msgs::msg::Float64: hash, table, index and wire name. */
+constexpr uint8_t Float64_hash_0 = 0x70u;
+constexpr uint8_t Float64_hash_1 = 0x5bu;
+constexpr uint8_t Float64_hash_2 = 0xa9u;
+constexpr uint8_t Float64_hash_3 = 0xc3u;
+constexpr uint8_t Float64_hash_4 = 0xd1u;
+constexpr uint8_t Float64_hash_5 = 0xa0u;
+constexpr uint8_t Float64_hash_6 = 0x9du;
+constexpr uint8_t Float64_hash_7 = 0xf4u;
+constexpr const r2s_codec_table_t *Float64_table = &r2s_bundled_table_std_msgs_Float64;
+constexpr uint16_t Float64_index = 0u;
+constexpr const char Float64_name[] = "std_msgs/msg/Float64";
 /* std_msgs::msg::Header: hash, table, index and wire name. */
 constexpr uint8_t Header_hash_0 = 0xf4u;
 constexpr uint8_t Header_hash_1 = 0x9fu;
@@ -640,6 +926,54 @@ constexpr uint8_t Header_hash_7 = 0xf7u;
 constexpr const r2s_codec_table_t *Header_table = &r2s_bundled_table_std_msgs_Header;
 constexpr uint16_t Header_index = 1u;
 constexpr const char Header_name[] = "std_msgs/msg/Header";
+/* std_msgs::msg::Int16: hash, table, index and wire name. */
+constexpr uint8_t Int16_hash_0 = 0x1du;
+constexpr uint8_t Int16_hash_1 = 0xccu;
+constexpr uint8_t Int16_hash_2 = 0x34u;
+constexpr uint8_t Int16_hash_3 = 0x64u;
+constexpr uint8_t Int16_hash_4 = 0xe4u;
+constexpr uint8_t Int16_hash_5 = 0x7cu;
+constexpr uint8_t Int16_hash_6 = 0x28u;
+constexpr uint8_t Int16_hash_7 = 0x8au;
+constexpr const r2s_codec_table_t *Int16_table = &r2s_bundled_table_std_msgs_Int16;
+constexpr uint16_t Int16_index = 0u;
+constexpr const char Int16_name[] = "std_msgs/msg/Int16";
+/* std_msgs::msg::Int32: hash, table, index and wire name. */
+constexpr uint8_t Int32_hash_0 = 0xb6u;
+constexpr uint8_t Int32_hash_1 = 0x57u;
+constexpr uint8_t Int32_hash_2 = 0x8du;
+constexpr uint8_t Int32_hash_3 = 0xedu;
+constexpr uint8_t Int32_hash_4 = 0x3cu;
+constexpr uint8_t Int32_hash_5 = 0x58u;
+constexpr uint8_t Int32_hash_6 = 0xc6u;
+constexpr uint8_t Int32_hash_7 = 0x26u;
+constexpr const r2s_codec_table_t *Int32_table = &r2s_bundled_table_std_msgs_Int32;
+constexpr uint16_t Int32_index = 0u;
+constexpr const char Int32_name[] = "std_msgs/msg/Int32";
+/* std_msgs::msg::Int64: hash, table, index and wire name. */
+constexpr uint8_t Int64_hash_0 = 0x8cu;
+constexpr uint8_t Int64_hash_1 = 0xd1u;
+constexpr uint8_t Int64_hash_2 = 0x04u;
+constexpr uint8_t Int64_hash_3 = 0x8cu;
+constexpr uint8_t Int64_hash_4 = 0x2fu;
+constexpr uint8_t Int64_hash_5 = 0x18u;
+constexpr uint8_t Int64_hash_6 = 0x6bu;
+constexpr uint8_t Int64_hash_7 = 0x6bu;
+constexpr const r2s_codec_table_t *Int64_table = &r2s_bundled_table_std_msgs_Int64;
+constexpr uint16_t Int64_index = 0u;
+constexpr const char Int64_name[] = "std_msgs/msg/Int64";
+/* std_msgs::msg::Int8: hash, table, index and wire name. */
+constexpr uint8_t Int8_hash_0 = 0x26u;
+constexpr uint8_t Int8_hash_1 = 0x52u;
+constexpr uint8_t Int8_hash_2 = 0x50u;
+constexpr uint8_t Int8_hash_3 = 0x65u;
+constexpr uint8_t Int8_hash_4 = 0xa4u;
+constexpr uint8_t Int8_hash_5 = 0x03u;
+constexpr uint8_t Int8_hash_6 = 0xd9u;
+constexpr uint8_t Int8_hash_7 = 0x72u;
+constexpr const r2s_codec_table_t *Int8_table = &r2s_bundled_table_std_msgs_Int8;
+constexpr uint16_t Int8_index = 0u;
+constexpr const char Int8_name[] = "std_msgs/msg/Int8";
 /* std_msgs::msg::String: hash, table, index and wire name. */
 constexpr uint8_t String_hash_0 = 0xdfu;
 constexpr uint8_t String_hash_1 = 0x66u;
@@ -652,6 +986,54 @@ constexpr uint8_t String_hash_7 = 0xd4u;
 constexpr const r2s_codec_table_t *String_table = &r2s_bundled_table_std_msgs_String;
 constexpr uint16_t String_index = 0u;
 constexpr const char String_name[] = "std_msgs/msg/String";
+/* std_msgs::msg::UInt16: hash, table, index and wire name. */
+constexpr uint8_t UInt16_hash_0 = 0x08u;
+constexpr uint8_t UInt16_hash_1 = 0xa4u;
+constexpr uint8_t UInt16_hash_2 = 0x06u;
+constexpr uint8_t UInt16_hash_3 = 0xe4u;
+constexpr uint8_t UInt16_hash_4 = 0xb0u;
+constexpr uint8_t UInt16_hash_5 = 0x22u;
+constexpr uint8_t UInt16_hash_6 = 0xbcu;
+constexpr uint8_t UInt16_hash_7 = 0x22u;
+constexpr const r2s_codec_table_t *UInt16_table = &r2s_bundled_table_std_msgs_UInt16;
+constexpr uint16_t UInt16_index = 0u;
+constexpr const char UInt16_name[] = "std_msgs/msg/UInt16";
+/* std_msgs::msg::UInt32: hash, table, index and wire name. */
+constexpr uint8_t UInt32_hash_0 = 0xa5u;
+constexpr uint8_t UInt32_hash_1 = 0xc8u;
+constexpr uint8_t UInt32_hash_2 = 0x74u;
+constexpr uint8_t UInt32_hash_3 = 0x82u;
+constexpr uint8_t UInt32_hash_4 = 0x9bu;
+constexpr uint8_t UInt32_hash_5 = 0x75u;
+constexpr uint8_t UInt32_hash_6 = 0x2bu;
+constexpr uint8_t UInt32_hash_7 = 0xc5u;
+constexpr const r2s_codec_table_t *UInt32_table = &r2s_bundled_table_std_msgs_UInt32;
+constexpr uint16_t UInt32_index = 0u;
+constexpr const char UInt32_name[] = "std_msgs/msg/UInt32";
+/* std_msgs::msg::UInt64: hash, table, index and wire name. */
+constexpr uint8_t UInt64_hash_0 = 0xfbu;
+constexpr uint8_t UInt64_hash_1 = 0xdcu;
+constexpr uint8_t UInt64_hash_2 = 0x52u;
+constexpr uint8_t UInt64_hash_3 = 0x01u;
+constexpr uint8_t UInt64_hash_4 = 0x8fu;
+constexpr uint8_t UInt64_hash_5 = 0xc1u;
+constexpr uint8_t UInt64_hash_6 = 0x37u;
+constexpr uint8_t UInt64_hash_7 = 0x55u;
+constexpr const r2s_codec_table_t *UInt64_table = &r2s_bundled_table_std_msgs_UInt64;
+constexpr uint16_t UInt64_index = 0u;
+constexpr const char UInt64_name[] = "std_msgs/msg/UInt64";
+/* std_msgs::msg::UInt8: hash, table, index and wire name. */
+constexpr uint8_t UInt8_hash_0 = 0x61u;
+constexpr uint8_t UInt8_hash_1 = 0x38u;
+constexpr uint8_t UInt8_hash_2 = 0xbdu;
+constexpr uint8_t UInt8_hash_3 = 0x83u;
+constexpr uint8_t UInt8_hash_4 = 0xd8u;
+constexpr uint8_t UInt8_hash_5 = 0xc3u;
+constexpr uint8_t UInt8_hash_6 = 0x56u;
+constexpr uint8_t UInt8_hash_7 = 0x9cu;
+constexpr const r2s_codec_table_t *UInt8_table = &r2s_bundled_table_std_msgs_UInt8;
+constexpr uint16_t UInt8_index = 0u;
+constexpr const char UInt8_name[] = "std_msgs/msg/UInt8";
 } // namespace msg
 } // namespace R2S_MAP_std_msgs
 
@@ -659,6 +1041,57 @@ namespace R2S_MAP_std_srvs
 {
 namespace srv
 {
+/* std_srvs::srv::Empty_Request: hash, table, index and wire name. */
+constexpr uint8_t Empty_Request_hash_0 = 0x45u;
+constexpr uint8_t Empty_Request_hash_1 = 0x8eu;
+constexpr uint8_t Empty_Request_hash_2 = 0xafu;
+constexpr uint8_t Empty_Request_hash_3 = 0x20u;
+constexpr uint8_t Empty_Request_hash_4 = 0x0au;
+constexpr uint8_t Empty_Request_hash_5 = 0x3fu;
+constexpr uint8_t Empty_Request_hash_6 = 0x63u;
+constexpr uint8_t Empty_Request_hash_7 = 0xd9u;
+constexpr const r2s_codec_table_t *Empty_Request_table = &r2s_bundled_table_std_srvs_Empty_Request;
+constexpr uint16_t Empty_Request_index = 0u;
+constexpr const char Empty_Request_name[] = "std_srvs/srv/Empty_Request";
+/* std_srvs::srv::Empty_Response: hash, table, index and wire name. */
+constexpr uint8_t Empty_Response_hash_0 = 0x0au;
+constexpr uint8_t Empty_Response_hash_1 = 0x28u;
+constexpr uint8_t Empty_Response_hash_2 = 0x58u;
+constexpr uint8_t Empty_Response_hash_3 = 0xb3u;
+constexpr uint8_t Empty_Response_hash_4 = 0xf6u;
+constexpr uint8_t Empty_Response_hash_5 = 0x0du;
+constexpr uint8_t Empty_Response_hash_6 = 0xf6u;
+constexpr uint8_t Empty_Response_hash_7 = 0x44u;
+constexpr const r2s_codec_table_t *Empty_Response_table =
+  &r2s_bundled_table_std_srvs_Empty_Response;
+constexpr uint16_t Empty_Response_index = 0u;
+constexpr const char Empty_Response_name[] = "std_srvs/srv/Empty_Response";
+/* std_srvs::srv::SetBool_Request: hash, table, index and wire name. */
+constexpr uint8_t SetBool_Request_hash_0 = 0xc6u;
+constexpr uint8_t SetBool_Request_hash_1 = 0x2fu;
+constexpr uint8_t SetBool_Request_hash_2 = 0xbbu;
+constexpr uint8_t SetBool_Request_hash_3 = 0x99u;
+constexpr uint8_t SetBool_Request_hash_4 = 0xd9u;
+constexpr uint8_t SetBool_Request_hash_5 = 0x4eu;
+constexpr uint8_t SetBool_Request_hash_6 = 0x1bu;
+constexpr uint8_t SetBool_Request_hash_7 = 0x25u;
+constexpr const r2s_codec_table_t *SetBool_Request_table =
+  &r2s_bundled_table_std_srvs_SetBool_Request;
+constexpr uint16_t SetBool_Request_index = 0u;
+constexpr const char SetBool_Request_name[] = "std_srvs/srv/SetBool_Request";
+/* std_srvs::srv::SetBool_Response: hash, table, index and wire name. */
+constexpr uint8_t SetBool_Response_hash_0 = 0xd0u;
+constexpr uint8_t SetBool_Response_hash_1 = 0x81u;
+constexpr uint8_t SetBool_Response_hash_2 = 0x4eu;
+constexpr uint8_t SetBool_Response_hash_3 = 0x7fu;
+constexpr uint8_t SetBool_Response_hash_4 = 0x7bu;
+constexpr uint8_t SetBool_Response_hash_5 = 0x48u;
+constexpr uint8_t SetBool_Response_hash_6 = 0x80u;
+constexpr uint8_t SetBool_Response_hash_7 = 0xabu;
+constexpr const r2s_codec_table_t *SetBool_Response_table =
+  &r2s_bundled_table_std_srvs_SetBool_Response;
+constexpr uint16_t SetBool_Response_index = 0u;
+constexpr const char SetBool_Response_name[] = "std_srvs/srv/SetBool_Response";
 /* std_srvs::srv::Trigger_Request: hash, table, index and wire name. */
 constexpr uint8_t Trigger_Request_hash_0 = 0xd0u;
 constexpr uint8_t Trigger_Request_hash_1 = 0x10u;
@@ -778,6 +1211,50 @@ constexpr const char TFMessage_name[] = "tf2_msgs/msg/TFMessage";
   R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_builtin_interfaces__msg__Time_name \
   R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Point_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Point_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Point_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Point_hash_3 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Point_hash_4 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Point_hash_5 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Point_hash_6 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Point_hash_7 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Point_table R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Point_index R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Point_name R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Pose_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Pose_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Pose_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Pose_hash_3 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Pose_hash_4 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Pose_hash_5 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Pose_hash_6 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Pose_hash_7 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Pose_table R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Pose_index R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__Pose_name R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__PoseStamped_hash_0 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__PoseStamped_hash_1 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__PoseStamped_hash_2 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__PoseStamped_hash_3 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__PoseStamped_hash_4 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__PoseStamped_hash_5 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__PoseStamped_hash_6 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__PoseStamped_hash_7 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__PoseStamped_table \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__PoseStamped_index \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_geometry_msgs__msg__PoseStamped_name \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_geometry_msgs__msg__Quaternion_hash_0 \
   R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_geometry_msgs__msg__Quaternion_hash_1 \
@@ -876,6 +1353,28 @@ constexpr const char TFMessage_name[] = "tf2_msgs/msg/TFMessage";
 #define R2S_MAP_geometry_msgs__msg__Vector3_index \
   R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_geometry_msgs__msg__Vector3_name R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__BatteryState_hash_0 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__BatteryState_hash_1 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__BatteryState_hash_2 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__BatteryState_hash_3 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__BatteryState_hash_4 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__BatteryState_hash_5 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__BatteryState_hash_6 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__BatteryState_hash_7 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__BatteryState_table \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__BatteryState_index \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__BatteryState_name \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_sensor_msgs__msg__Imu_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_sensor_msgs__msg__Imu_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_sensor_msgs__msg__Imu_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
@@ -920,6 +1419,28 @@ constexpr const char TFMessage_name[] = "tf2_msgs/msg/TFMessage";
 #define R2S_MAP_sensor_msgs__msg__Range_table R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_sensor_msgs__msg__Range_index R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_sensor_msgs__msg__Range_name R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__Temperature_hash_0 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__Temperature_hash_1 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__Temperature_hash_2 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__Temperature_hash_3 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__Temperature_hash_4 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__Temperature_hash_5 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__Temperature_hash_6 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__Temperature_hash_7 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__Temperature_table \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__Temperature_index \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_sensor_msgs__msg__Temperature_name \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__Bool_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__Bool_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__Bool_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
@@ -931,6 +1452,28 @@ constexpr const char TFMessage_name[] = "tf2_msgs/msg/TFMessage";
 #define R2S_MAP_std_msgs__msg__Bool_table R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__Bool_index R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__Bool_name R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__ColorRGBA_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__ColorRGBA_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__ColorRGBA_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__ColorRGBA_hash_3 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__ColorRGBA_hash_4 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__ColorRGBA_hash_5 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__ColorRGBA_hash_6 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__ColorRGBA_hash_7 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__ColorRGBA_table R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__ColorRGBA_index R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__ColorRGBA_name R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Empty_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Empty_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Empty_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Empty_hash_3 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Empty_hash_4 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Empty_hash_5 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Empty_hash_6 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Empty_hash_7 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Empty_table R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Empty_index R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Empty_name R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__Float32_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__Float32_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__Float32_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
@@ -942,6 +1485,17 @@ constexpr const char TFMessage_name[] = "tf2_msgs/msg/TFMessage";
 #define R2S_MAP_std_msgs__msg__Float32_table R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__Float32_index R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__Float32_name R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Float64_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Float64_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Float64_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Float64_hash_3 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Float64_hash_4 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Float64_hash_5 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Float64_hash_6 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Float64_hash_7 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Float64_table R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Float64_index R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Float64_name R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__Header_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__Header_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__Header_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
@@ -953,6 +1507,50 @@ constexpr const char TFMessage_name[] = "tf2_msgs/msg/TFMessage";
 #define R2S_MAP_std_msgs__msg__Header_table R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__Header_index R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__Header_name R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int16_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int16_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int16_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int16_hash_3 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int16_hash_4 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int16_hash_5 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int16_hash_6 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int16_hash_7 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int16_table R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int16_index R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int16_name R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int32_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int32_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int32_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int32_hash_3 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int32_hash_4 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int32_hash_5 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int32_hash_6 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int32_hash_7 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int32_table R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int32_index R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int32_name R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int64_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int64_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int64_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int64_hash_3 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int64_hash_4 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int64_hash_5 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int64_hash_6 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int64_hash_7 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int64_table R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int64_index R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int64_name R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int8_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int8_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int8_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int8_hash_3 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int8_hash_4 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int8_hash_5 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int8_hash_6 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int8_hash_7 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int8_table R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int8_index R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__Int8_name R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__String_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__String_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__String_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
@@ -964,6 +1562,138 @@ constexpr const char TFMessage_name[] = "tf2_msgs/msg/TFMessage";
 #define R2S_MAP_std_msgs__msg__String_table R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__String_index R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_msgs__msg__String_name R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt16_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt16_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt16_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt16_hash_3 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt16_hash_4 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt16_hash_5 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt16_hash_6 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt16_hash_7 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt16_table R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt16_index R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt16_name R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt32_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt32_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt32_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt32_hash_3 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt32_hash_4 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt32_hash_5 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt32_hash_6 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt32_hash_7 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt32_table R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt32_index R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt32_name R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt64_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt64_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt64_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt64_hash_3 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt64_hash_4 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt64_hash_5 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt64_hash_6 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt64_hash_7 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt64_table R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt64_index R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt64_name R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt8_hash_0 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt8_hash_1 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt8_hash_2 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt8_hash_3 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt8_hash_4 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt8_hash_5 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt8_hash_6 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt8_hash_7 R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt8_table R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt8_index R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_msgs__msg__UInt8_name R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Request_hash_0 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Request_hash_1 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Request_hash_2 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Request_hash_3 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Request_hash_4 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Request_hash_5 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Request_hash_6 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Request_hash_7 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Request_table \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Request_index \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Request_name \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Response_hash_0 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Response_hash_1 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Response_hash_2 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Response_hash_3 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Response_hash_4 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Response_hash_5 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Response_hash_6 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Response_hash_7 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Response_table \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Response_index \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__Empty_Response_name \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Request_hash_0 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Request_hash_1 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Request_hash_2 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Request_hash_3 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Request_hash_4 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Request_hash_5 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Request_hash_6 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Request_hash_7 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Request_table \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Request_index \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Request_name \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Response_hash_0 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Response_hash_1 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Response_hash_2 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Response_hash_3 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Response_hash_4 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Response_hash_5 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Response_hash_6 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Response_hash_7 \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Response_table \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Response_index \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
+#define R2S_MAP_std_srvs__srv__SetBool_Response_name \
+  R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_srvs__srv__Trigger_Request_hash_0 \
   R2S_error_cxx_rows_use_double_colon_not_underscores
 #define R2S_MAP_std_srvs__srv__Trigger_Request_hash_1 \

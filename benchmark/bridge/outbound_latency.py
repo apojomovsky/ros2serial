@@ -20,6 +20,11 @@ The script prints a table and, with --json, the same numbers as data. It never
 decides pass or fail: the numbers are for the write-up, and a bound judged
 here would read as a gate that a slower host could not distinguish from a
 regression.
+
+With --port instead of --firmware the bridge opens a real serial port and
+no firmware process starts: the board behind the port must run the echo
+sketch from benchmark/bridge/usb_echo. That is the hardware mode the USB
+latency run of ticket 719 uses.
 """
 
 import argparse
@@ -68,10 +73,33 @@ def percentile(sorted_rows, pct):
     return sorted_rows[rank - 1]
 
 
-def measure(bridge_bin, firmware_bin, samples, period_s, helpers):
-    """One run: start both ends, settle, then time publish-to-echo delays."""
-    relay = helpers.PtyRelay()
-    relay.start()
+def measure(
+    bridge_bin,
+    firmware_bin,
+    samples,
+    period_s,
+    helpers,
+    port=None,
+    low_latency=True,
+    boot_wait_ms=500,
+):
+    """One run: start both ends, settle, then time publish-to-echo delays.
+
+    With firmware_bin set, the run joins the bridge to the posix firmware
+    over a pty pair, as before. With port set instead, the bridge opens a
+    real serial port and no firmware process starts: the board behind the
+    port must run an echo sketch (benchmark/bridge/usb_echo). low_latency
+    sets the bridge's low_latency parameter either way.
+    """
+    relay = None
+    if firmware_bin is not None:
+        relay = helpers.PtyRelay()
+        relay.start()
+        bridge_port = relay.host_port
+    elif port is not None:
+        bridge_port = port
+    else:
+        raise SystemExit('measure needs firmware_bin or port')
     bridge = firmware = None
     node, link_states = helpers.open_probe()
     # The bridge forwards MCU traffic best effort in both directions, so the
@@ -84,32 +112,36 @@ def measure(bridge_bin, firmware_bin, samples, period_s, helpers):
         echoes.append((message.linear.x, time.monotonic()))
 
     node.create_subscription(Twist, '/echo_vel', on_echo, best_effort)
+    low_latency_flag = 'true' if low_latency else 'false'
     try:
         bridge = subprocess.Popen(
             [
                 str(bridge_bin),
                 '--ros-args',
                 '-p',
-                f'port:={relay.host_port}',
+                f'port:={bridge_port}',
                 '-p',
-                'boot_wait_ms:=500',
+                f'boot_wait_ms:={boot_wait_ms}',
+                '-p',
+                f'low_latency:={low_latency_flag}',
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             env=dict(os.environ),
         )
-        firmware = subprocess.Popen(
-            [
-                str(firmware_bin),
-                relay.mcu_port,
-                '--no-pub',
-                '--no-time-now',
-                '--no-joints',
-                '--no-log-text',
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        if firmware_bin is not None:
+            firmware = subprocess.Popen(
+                [
+                    str(firmware_bin),
+                    relay.mcu_port,
+                    '--no-pub',
+                    '--no-time-now',
+                    '--no-joints',
+                    '--no-log-text',
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         helpers.wait_for_link(node, link_states, READY_TIMEOUT_S)
         time.sleep(SETTLE_S)
         sent = {}
@@ -146,23 +178,41 @@ def measure(bridge_bin, firmware_bin, samples, period_s, helpers):
                     proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     proc.kill()
-        relay.stop()
+        if relay is not None:
+            relay.stop()
         node.destroy_node()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bridge', required=True, help='the r2s_bridge executable')
-    parser.add_argument('--firmware', required=True, help='the posix firmware executable')
+    parser.add_argument('--firmware', help='the posix firmware executable (pty mode)')
+    parser.add_argument('--port', help='real serial port (hardware mode, no firmware)')
+    parser.add_argument('--low-latency', dest='low_latency', action='store_true', default=True)
+    parser.add_argument(
+        '--no-low-latency', dest='low_latency', action='store_false', help='clear low_latency'
+    )
+    parser.add_argument('--boot-wait-ms', type=int, default=500, help='bridge boot wait')
     parser.add_argument('--samples', type=int, default=SAMPLES, help='echoes to time')
     parser.add_argument(
         '--period', type=float, default=SAMPLE_PERIOD_S, help='seconds between samples'
     )
     parser.add_argument('--json', action='store_true', help='print the row as JSON')
     args = parser.parse_args()
+    if (args.firmware is None) == (args.port is None):
+        parser.error('pass exactly one of --firmware and --port')
     helpers = load_idle_cpu()
     try:
-        row = measure(args.bridge, args.firmware, args.samples, args.period, helpers)
+        row = measure(
+            args.bridge,
+            args.firmware,
+            args.samples,
+            args.period,
+            helpers,
+            port=args.port,
+            low_latency=args.low_latency,
+            boot_wait_ms=args.boot_wait_ms,
+        )
     finally:
         rclpy.shutdown()
     if args.json:

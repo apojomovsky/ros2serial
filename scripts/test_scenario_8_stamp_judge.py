@@ -75,13 +75,23 @@ class FakeQoS:
 
 
 class FakeNode:
-    """A probe node whose every spin reports a settled, connected link."""
+    """A probe node whose every spin reports a settled, connected link.
+
+    Stamps carry the world's per-window shift: the shift in force is the
+    entry for the current judging window, so a test scripts a bad first
+    window and a clean retry by handing the world [shift, 0].
+    """
 
     def __init__(self, events, clock, topics):
         self._events = events
         self._subs = {}
         self._clock = clock
         self._topics = topics
+
+    def _shift_ns(self):
+        judged = sum(1 for event in self._events if event[0] == 'judge')
+        shifts = _current.shifts
+        return shifts[min(judged, len(shifts) - 1)]
 
     def create_subscription(self, msg_type, topic, callback, qos):
         self._events.append(('sub', topic))
@@ -107,8 +117,9 @@ class FakeNode:
         ]
         self.deliver('/diagnostics', FakeDiagnostics('connected', values))
         host_ns = int(self._clock.now * 1_000_000_000)
+        shifted_ns = host_ns + self._shift_ns()
         stamp = types.SimpleNamespace(
-            sec=host_ns // 1_000_000_000, nanosec=host_ns % 1_000_000_000
+            sec=shifted_ns // 1_000_000_000, nanosec=shifted_ns % 1_000_000_000
         )
         for _ in range(3):
             self.deliver('time_now', stamp)
@@ -237,12 +248,13 @@ def _install_stubs():
 class World:
     """One driven scenario run with its recorded event log."""
 
-    def __init__(self, topics):
+    def __init__(self, topics, shifts=(0,)):
         global _current
         self.events = []
         self.nodes = []
         self.clock = FakeClock()
         self.topics = topics
+        self.shifts = list(shifts)
         _current = self
 
     def load(self, name, path):
@@ -294,3 +306,66 @@ def test_scenario_8_judges_through_the_least_delayed_helper(monkeypatch):
     assert all(isinstance(stamp, tuple) and len(stamp) == 2 for stamp in stamps)
     assert all(stamp_ns == host_ns for stamp_ns, host_ns in stamps)
     assert all(rtt == 1_000_000 for rtt in rtts)
+
+
+def _drive_with_shifts(monkeypatch, shifts):
+    """Drive the scenario with scripted per-window stamp shifts.
+
+    Returns the world, the loaded module and the failure message, or
+    None for the message when the run passed. Each entry of shifts
+    moves every stamp of one judging window ahead by that many
+    nanoseconds; entries past the last one repeat it. The bound is the
+    nightly strict 1 ms, so a 2 ms shift fails a window.
+    """
+    monkeypatch.setenv('R2S_SYNC_BOUND_NS', '1000000')
+    saved = {name: sys.modules.get(name) for name in _STUB_NAMES}
+    try:
+        _install_stubs()
+        world = World(['battery', 'cmd_vel', 'echo_vel', 'log_text', 'time_now'], shifts=shifts)
+        module = world.load('s8_stamp_judge_retry_probe', POSIX_8)
+        assert module.HANDSHAKE_TOPICS == world.topics
+        module._FIRMWARE = 'fake-firmware'
+        module._RELAY = types.SimpleNamespace(mcu_port='/dev/fake', stop=lambda: None)
+        assert module.JUDGE_STAMPS == 10
+        assert module.MAX_WINDOWS == 3
+        try:
+            world.drive(module)
+        except AssertionError as err:
+            return world, module, str(err)
+        return world, module, None
+    finally:
+        for name, stub in saved.items():
+            if stub is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = stub
+
+
+def _judges(world):
+    return [event for event in world.events if event[0] == 'judge']
+
+
+def test_scenario_8_passes_when_a_retry_window_recovers(monkeypatch):
+    """A bad first window does not fail the run when the retry lands clean."""
+    world, module, error = _drive_with_shifts(monkeypatch, [2_000_000, 0])
+    assert error is None, f'a clean retry should pass, got: {error}'
+    judges = _judges(world)
+    assert len(judges) == 2, f'expected a failed window plus its retry, got {judges!r}'
+    assert [keep for _, _, _, keep in judges] == [module.JUDGE_STAMPS] * 2
+    # Round trips accumulate across the windows while each window's
+    # stamps start over, so the one-way estimate on a retry only gains
+    # faster samples instead of relearning the link from one window.
+    (_, _, first_rtts, _), (_, retry_stamps, retry_rtts, _) = judges
+    assert len(retry_stamps) >= module.MIN_STAMPS
+    assert len(retry_rtts) > len(first_rtts)
+    assert retry_rtts[: len(first_rtts)] == first_rtts
+
+
+def test_scenario_8_fails_when_every_window_carries_a_2ms_skew(monkeypatch):
+    """A genuine 2 ms skew fails every window, so the retry cannot hide it."""
+    world, module, error = _drive_with_shifts(monkeypatch, [2_000_000] * 3)
+    judges = _judges(world)
+    assert len(judges) == 3, f'expected all three windows judged, got {judges!r}'
+    assert error is not None, 'a 2 ms skew in every window should fail'
+    assert 'all 3 windows' in error, error
+    assert str(module.BOUND_NS) in error, error

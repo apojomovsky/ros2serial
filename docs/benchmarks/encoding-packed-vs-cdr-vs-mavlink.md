@@ -65,6 +65,31 @@ Method:
 | `tf2_msgs/action/LookupTransform_Feedback` | wide | 0 | 4 | 8 | 12 |
 | `std_srvs/srv/Trigger_Request` | wide | 0 | 4 | 8 | 12 |
 | `std_srvs/srv/Trigger_Response` | wide | 4 | 15 | 25 | 29 |
+| `std_msgs/msg/Float64` | wide | 8 | 12 | 16 | 20 |
+| `std_msgs/msg/Float64` | narrow | 4 | 12 | 12 | 16 |
+| `std_msgs/msg/Int8` | wide | 1 | 5 | 9 | 13 |
+| `std_msgs/msg/Int16` | wide | 2 | 6 | 10 | 14 |
+| `std_msgs/msg/Int32` | wide | 4 | 8 | 12 | 16 |
+| `std_msgs/msg/Int64` | wide | 8 | 12 | 16 | 20 |
+| `std_msgs/msg/UInt8` | wide | 1 | 5 | 9 | 13 |
+| `std_msgs/msg/UInt16` | wide | 2 | 6 | 10 | 14 |
+| `std_msgs/msg/UInt32` | wide | 4 | 8 | 12 | 16 |
+| `std_msgs/msg/UInt64` | wide | 8 | 12 | 16 | 17 |
+| `std_msgs/msg/Empty` | wide | 0 | 4 | 8 | 12 |
+| `std_msgs/msg/ColorRGBA` | wide | 16 | 20 | 24 | 28 |
+| `geometry_msgs/msg/Point` | wide | 24 | 28 | 32 | 36 |
+| `geometry_msgs/msg/Point` | narrow | 12 | 28 | 20 | 24 |
+| `geometry_msgs/msg/Pose` | wide | 56 | 60 | 64 | 68 |
+| `geometry_msgs/msg/Pose` | narrow | 28 | 60 | 36 | 40 |
+| `geometry_msgs/msg/PoseStamped` | wide | 69 | 84 | 88 | 89 |
+| `geometry_msgs/msg/PoseStamped` | narrow | 41 | 84 | 60 | 64 |
+| `sensor_msgs/msg/Temperature` | wide | 30 | 44 | 48 | 49 |
+| `sensor_msgs/msg/Temperature` | narrow | 22 | 44 | 40 | 40 |
+| `sensor_msgs/msg/BatteryState` | wide | 71 | 98 | 128 | 132 |
+| `std_srvs/srv/SetBool_Request` | wide | 1 | 5 | 9 | 13 |
+| `std_srvs/srv/SetBool_Response` | wide | 4 | 15 | 25 | 29 |
+| `std_srvs/srv/Empty_Request` | wide | 0 | 4 | 8 | 12 |
+| `std_srvs/srv/Empty_Response` | wide | 0 | 4 | 8 | 12 |
 
 MAVLink figures are a model, not a real dialect: fields reordered
 largest first with the bundle's bounds, in a v1 or v2 envelope.
