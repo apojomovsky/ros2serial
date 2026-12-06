@@ -140,6 +140,27 @@ def test_more_services_than_the_core_tracks_is_an_error(tmp_path):
     )
 
 
+def test_colliding_service_names_are_an_error(tmp_path):
+    loaded = Config(
+        node='base_controller',
+        topics=(),
+        services=(
+            Service(name='arm/reset', type_name='demo_srvs/srv/Spin', role='server'),
+            Service(name='arm_reset', type_name='demo_srvs/srv/Spin', role='client'),
+        ),
+        distro='jazzy',
+    )
+    repository = msgs.MessageRepository(msg_paths=[tmp_path])
+
+    with pytest.raises(msgs.MessageError) as caught:
+        services.build(loaded, {}, repository)
+
+    assert str(caught.value) == (
+        "r2s.yaml: services[1].name: service name 'arm_reset' collides with 'arm/reset' "
+        "as C identifier 'arm_reset'; rename one of the services"
+    )
+
+
 def test_generate_returns_the_emitted_fragments(tmp_path):
     loaded, resolved, repository = load_services(tmp_path)
     table = build_loaded(loaded, resolved, repository)

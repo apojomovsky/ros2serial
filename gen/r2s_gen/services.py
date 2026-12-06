@@ -60,6 +60,12 @@ def build(
     source: str = 'r2s.yaml',
 ) -> ServiceTable:
     """Build the service table for `config`: IDs, roles, hashes and descriptor indices."""
+    topics.check_collisions(
+        [service.name for service in loaded.services],
+        source,
+        section='services',
+        kind='service',
+    )
     if len(loaded.services) > MAX_SERVICES:
         raise MessageError(
             f'{source}: services',
