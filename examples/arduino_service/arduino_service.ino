@@ -9,7 +9,7 @@
  * Builds with R2S_WITH_SERVICES, capped at 64-byte frames: the service
  * channel shares one scratch buffer between its servers and the pump, and
  * a bigger frame fails the AVR frame guard instead of crashing the Uno
- * handshake. RAM cost: 1248 bytes on Uno. */
+ * handshake. RAM cost: 1246 bytes on Uno. */
 
 #include <stdio.h>
 
