@@ -190,12 +190,13 @@ static void send_bytes(const uint8_t *payload, uint16_t len)
 
 /* One reliable payload from its bytes, with the next frame seq (REL-4). A
  * frame that finds no space stays outstanding and due at once, without
- * counting a retry the link never carried. */
-static void send_reliable_now(const uint8_t *payload, uint16_t len, uint32_t now)
+ * counting a retry the link never carried. Reports whether the frame went
+ * on the wire, so the timer spends retries only on it. */
+static r2s_status_t send_reliable_now(const uint8_t *payload, uint16_t len, uint32_t now)
 {
   if (r2s_tx_begin(8u, act.tx_seq_act, len) != R2S_OK) {
     act.rel_out_deadline = now - ((uint32_t)R2S_TICK_HZ * (uint32_t)REL_RETRY_MS / 1000u);
-    return;
+    return R2S_ERR_TX_BUSY;
   }
   send_bytes(payload, len);
   /* The begin reserved the frame and the loop feeds exactly its length,
@@ -203,6 +204,7 @@ static void send_reliable_now(const uint8_t *payload, uint16_t len, uint32_t now
   (void)r2s_tx_end();
   act.tx_seq_act++;
   act.rel_out_deadline = now;
+  return R2S_OK;
 }
 
 /* The pending reliable payload becomes outstanding and goes out at once,
@@ -222,7 +224,7 @@ static void promote_pending(uint32_t now)
     act.rel_out_payload[i] = act.rel_pending_payload[i];
   }
   act.rel_pending_active = 0u;
-  send_reliable_now(act.rel_out_payload, act.rel_out_len, now);
+  (void)send_reliable_now(act.rel_out_payload, act.rel_out_len, now);
 }
 
 /* Whether these payload bytes fit the channel: the frame bound (FRM-11)
@@ -273,7 +275,7 @@ static void queue_response(
     slot[4u + i] = body[i];
   }
   if (slot == act.rel_out_payload) {
-    send_reliable_now(act.rel_out_payload, len, now);
+    (void)send_reliable_now(act.rel_out_payload, len, now);
   }
 }
 
@@ -618,7 +620,8 @@ void r2s_actions_on_ack(uint8_t rel_seq, uint32_t now)
 
 /* The 500 ms timer: resends the outstanding reliable payload, or drops and
  * counts it after 3 retries (REL-2). A pending response moves up either
- * way, so no answer is left unreported. */
+ * way, so no answer is left unreported. A busy transmitter spends no
+ * retry: the payload stays due past the failed attempt. */
 void r2s_actions_poll(uint32_t now)
 {
   if (act.rel_out_active == 0u ||
@@ -632,8 +635,10 @@ void r2s_actions_poll(uint32_t now)
     promote_pending(now);
     return;
   }
+  if (send_reliable_now(act.rel_out_payload, act.rel_out_len, now) != R2S_OK) {
+    return;
+  }
   act.rel_out_retries++;
-  send_reliable_now(act.rel_out_payload, act.rel_out_len, now);
 }
 
 void r2s_actions_note_reset(void)
