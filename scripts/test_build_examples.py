@@ -5,7 +5,9 @@
 
 Each inline extractor in build-examples.sh reports a bad header as an
 r2s-gen error instead of a traceback, so a non-UTF-8 header fails the
-build with a precise line.
+build with a precise line. A known-broken sketch skips by name with its
+ticket from ci/examples-known-gaps.txt, so the matrix stays blocking
+while the gap is open (#785).
 """
 
 import os
@@ -16,6 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / 'scripts' / 'build-examples.sh'
+SKIP_HELPER = ROOT / 'scripts' / 'build-examples-skip.sh'
+GAPS = ROOT / 'ci' / 'examples-known-gaps.txt'
 
 
 def extractors():
@@ -57,3 +61,78 @@ def test_the_extractors_report_a_non_utf8_header_as_an_r2s_gen_error(tmp_path):
 
         assert completed.returncode == 1
         assert 'r2s-gen: error:' in completed.stderr
+
+
+def run_skip(func, *func_args, gaps_text=None, missing=False, tmp_path=None):
+    """One helper call under set -u, the way build-examples.sh sources it."""
+    env = dict(os.environ)
+    if missing:
+        env['R2S_EXAMPLES_KNOWN_GAPS'] = str(tmp_path / 'no-such-gaps.txt')
+    elif gaps_text is not None:
+        fixture = tmp_path / 'gaps.txt'
+        fixture.write_text(gaps_text, encoding='utf-8')
+        env['R2S_EXAMPLES_KNOWN_GAPS'] = str(fixture)
+    else:
+        env.pop('R2S_EXAMPLES_KNOWN_GAPS', None)
+    return subprocess.run(
+        [
+            'bash',
+            '-c',
+            'set -u; . scripts/build-examples-skip.sh; "$@"',
+            'skip-test',
+            func,
+            *func_args,
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+
+
+def test_the_checked_in_registry_validates(tmp_path):
+    assert GAPS.is_file(), 'ci/examples-known-gaps.txt is missing'
+    assert SKIP_HELPER.is_file(), 'scripts/build-examples-skip.sh is missing'
+    completed = run_skip('check_examples_gaps', tmp_path=tmp_path)
+    assert completed.returncode == 0, completed.stderr
+
+
+def test_the_build_sources_the_skip_helper_and_validates_first():
+    text = SCRIPT.read_text(encoding='utf-8')
+    assert 'build-examples-skip.sh' in text, 'the build never sources the skip helper'
+    assert 'check_examples_gaps' in text, 'the build never validates the registry'
+
+
+def test_an_unlisted_sketch_builds(tmp_path):
+    completed = run_skip('skip_example', 'arduino_hello', gaps_text='', tmp_path=tmp_path)
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+
+
+def test_a_listed_sketch_skips_with_its_ticket(tmp_path):
+    gaps = 'arduino_blink #785: timer clash on Uno\n'
+    completed = run_skip('skip_example', 'arduino_blink', gaps_text=gaps, tmp_path=tmp_path)
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip() == 'skip arduino_blink until #785: timer clash on Uno'
+    listed = run_skip('skip_example', 'arduino_hello', gaps_text=gaps, tmp_path=tmp_path)
+    assert listed.returncode == 1, listed.stdout + listed.stderr
+
+
+def test_a_malformed_gaps_line_fails_the_check(tmp_path):
+    for bad in ('arduino_blink\n', 'arduino_blink #x: reason\n', 'arduino_blink #785:\n'):
+        completed = run_skip('check_examples_gaps', gaps_text=bad, tmp_path=tmp_path)
+        assert completed.returncode != 0, bad
+        assert 'bad gaps line' in completed.stderr, completed.stderr
+
+
+def test_an_unknown_sketch_fails_the_check(tmp_path):
+    completed = run_skip(
+        'check_examples_gaps', gaps_text='no_such_sketch #785: reason\n', tmp_path=tmp_path
+    )
+    assert completed.returncode != 0, completed.stdout + completed.stderr
+    assert 'unknown example' in completed.stderr, completed.stderr
+
+
+def test_a_missing_gaps_file_fails_the_check(tmp_path):
+    completed = run_skip('check_examples_gaps', missing=True, tmp_path=tmp_path)
+    assert completed.returncode != 0, completed.stdout + completed.stderr
+    assert 'not found' in completed.stderr, completed.stderr
