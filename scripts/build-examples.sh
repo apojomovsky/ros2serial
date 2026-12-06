@@ -172,6 +172,12 @@ if ! skip_example cmake_minimal; then
   cmake --build "$build/cmake_minimal" || status=1
   if [ "$status" -eq 0 ]; then
     avr-size "$build/cmake_minimal/hello_cmake" || status=1
+    # The receive path runs through the RX-complete interrupt into the core
+    # ring: without R2S_WITH_RX_RING the core compiles no r2s_rx_push.
+    if ! elf_has_symbol "$build/cmake_minimal/hello_cmake" r2s_rx_push; then
+      echo "cmake_minimal: the firmware links no receive ring (want R2S_WITH_RX_RING)" >&2
+      status=1
+    fi
   fi
 fi
 
@@ -192,6 +198,12 @@ if ! skip_example custom_interfaces; then
   cmake --build "$build/custom_interfaces" || status=1
   if [ "$status" -eq 0 ]; then
     avr-size "$build/custom_interfaces/custom_firmware.elf" || status=1
+    # The receive path runs through the RX-complete interrupt into the core
+    # ring: without R2S_WITH_RX_RING the core compiles no r2s_rx_push.
+    if ! elf_has_symbol "$build/custom_interfaces/custom_firmware.elf" r2s_rx_push; then
+      echo "custom_firmware: the firmware links no receive ring (want R2S_WITH_RX_RING)" >&2
+      status=1
+    fi
   fi
 fi
 
@@ -719,6 +731,14 @@ if [ -z "${R2S_STACK_BUILD:-}" ] && [ -z "${R2S_EXAMPLES_NO_SIMAVR:-}" ]; then
   if [ "$action_built" = 1 ]; then
     R2S_SIMAVR_BIN="$sim_harness/r2s_simavr" R2S_SIMAVR_FW="$sim_fw" \
       python3 -m pytest "$root/examples/tests/test_examples_simavr_action.py" -q || status=1
+  fi
+  # The cmake firmware proves the interrupt-fed ring: host frames arrive
+  # while its publishes busy-wait on the transmitter, so a polled reader
+  # would lose bytes and the heartbeat counters would fail the test.
+  if ! skip_example cmake_minimal; then
+    cp "$build/cmake_minimal/hello_cmake" "$sim_fw/cmake-atmega328p.elf" || status=1
+    R2S_SIMAVR_BIN="$sim_harness/r2s_simavr" R2S_SIMAVR_FW="$sim_fw" \
+      python3 -m pytest "$root/examples/tests/test_cmake_rx_ring_simavr.py" -q || status=1
   fi
   rm -rf "$sim_fw" || status=1
 fi
