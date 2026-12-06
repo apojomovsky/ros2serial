@@ -74,19 +74,29 @@ _examples_split_line() {
 }
 
 # Fail when the registry itself is wiring, not a gap: missing, unreadable,
-# or carrying a bad line. Runs once before any firmware builds.
+# carrying a bad line, or naming one sketch twice, where first-wins would
+# hide a stale entry. Runs once before any firmware builds.
 check_examples_gaps() {
-  local gaps line
+  local gaps line seen parts name
   gaps=$(_examples_gaps_file)
   if [ ! -f "$gaps" ]; then
     echo "build-examples-skip: gaps file not found: $gaps" >&2
     return 1
   fi
+  seen=''
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in
     '' | '#'*) continue ;;
     esac
-    _examples_split_line "$line" >/dev/null || return 1
+    parts=$(_examples_split_line "$line") || return 1
+    name=${parts%%$'\n'*}
+    case " $seen " in
+    *" $name "*)
+      echo "build-examples-skip: duplicate gaps entry for $name" >&2
+      return 1
+      ;;
+    esac
+    seen="$seen $name"
   done <"$gaps"
 }
 

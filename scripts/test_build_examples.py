@@ -117,6 +117,16 @@ def test_a_listed_sketch_skips_with_its_ticket(tmp_path):
     assert listed.returncode == 1, listed.stdout + listed.stderr
 
 
+def test_a_duplicate_gaps_entry_fails_the_check(tmp_path):
+    completed = run_skip(
+        'check_examples_gaps',
+        gaps_text='arduino_blink #785: timer clash on Uno\narduino_blink #786: still broken\n',
+        tmp_path=tmp_path,
+    )
+    assert completed.returncode != 0, completed.stdout + completed.stderr
+    assert 'duplicate' in completed.stderr, completed.stderr
+
+
 def test_a_malformed_gaps_line_fails_the_check(tmp_path):
     for bad in ('arduino_blink\n', 'arduino_blink #x: reason\n', 'arduino_blink #785:\n'):
         completed = run_skip('check_examples_gaps', gaps_text=bad, tmp_path=tmp_path)
@@ -175,3 +185,25 @@ def test_a_missing_gaps_file_fails_the_check(tmp_path):
     completed = run_skip('check_examples_gaps', missing=True, tmp_path=tmp_path)
     assert completed.returncode != 0, completed.stdout + completed.stderr
     assert 'not found' in completed.stderr, completed.stderr
+
+
+def simavr_cases():
+    text = (ROOT / 'examples' / 'tests' / 'test_examples_simavr.py').read_text(encoding='utf-8')
+    return re.findall(r'^def (test_\w+)\(', text, re.MULTILINE)
+
+
+def test_the_simavr_selection_covers_every_simavr_case():
+    """A gap for one image must not silence the other (#889)."""
+    text = SCRIPT.read_text(encoding='utf-8')
+    cases = simavr_cases()
+    assert cases, 'test_examples_simavr.py names no test case'
+    for case in cases:
+        assert f'test_examples_simavr.py::{case}' in text, f'{case} is never selected'
+
+
+def test_no_simavr_image_gates_on_another():
+    """Hello and blink prove their link independently (#889)."""
+    text = SCRIPT.read_text(encoding='utf-8')
+    for line in text.splitlines():
+        flags = set(re.findall(r'[a-z]+_built', line))
+        assert len(flags) < 2, f'one image gates on another: {line.strip()}'

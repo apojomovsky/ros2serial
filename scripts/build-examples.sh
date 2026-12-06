@@ -686,29 +686,33 @@ if [ -z "${R2S_STACK_BUILD:-}" ] && [ -z "${R2S_EXAMPLES_NO_SIMAVR:-}" ]; then
   bash "$root/tests/harness/simavr/run.sh" --build-only || status=1
   sim_harness=$(dirname "$build")/harness/simavr
   sim_fw=$(mktemp -d "${TMPDIR:-/tmp}/r2s-examples-simavr.XXXXXX") || status=1
-  # A skipped sketch leaves no firmware: its behavior leg skips too, while
-  # the legs that built still prove their link.
-  hello_built=1
-  blink_built=1
-  action_built=1
-  if skip_example arduino_hello; then
-    hello_built=0
-  else
+  # A skipped sketch leaves no firmware: only the images that built prove
+  # their link, selected per image so a gap for one never silences the
+  # other. The node ids name each case, so a renamed test fails the run
+  # instead of selecting nothing.
+  sim_tests=()
+  if ! skip_example arduino_hello; then
     cp "$build/arduino_hello/uno/arduino_hello.ino.elf" "$sim_fw/hello-atmega328p.elf" || status=1
+    sim_tests+=(
+      "$root/examples/tests/test_examples_simavr.py::test_hello_announces_its_chatter_topic"
+      "$root/examples/tests/test_examples_simavr.py::test_hello_publishes_strings_within_its_bound"
+    )
   fi
-  if skip_example arduino_blink; then
-    blink_built=0
-  else
+  if ! skip_example arduino_blink; then
     cp "$build/arduino_blink/uno/arduino_blink.ino.elf" "$sim_fw/blink-atmega328p.elf" || status=1
+    sim_tests+=(
+      "$root/examples/tests/test_examples_simavr.py::test_blink_answers_bool_without_an_error"
+    )
   fi
+  action_built=1
   if skip_example arduino_action; then
     action_built=0
   else
     cp "$build/arduino_action/uno/arduino_action.ino.elf" "$sim_fw/action-atmega328p.elf" || status=1
   fi
-  if [ "$hello_built" = 1 ] && [ "$blink_built" = 1 ]; then
+  if [ "${#sim_tests[@]}" -gt 0 ]; then
     R2S_SIMAVR_BIN="$sim_harness/r2s_simavr" R2S_SIMAVR_FW="$sim_fw" \
-      python3 -m pytest "$root/examples/tests/test_examples_simavr.py" -q || status=1
+      python3 -m pytest "${sim_tests[@]}" -q || status=1
   fi
   if [ "$action_built" = 1 ]; then
     R2S_SIMAVR_BIN="$sim_harness/r2s_simavr" R2S_SIMAVR_FW="$sim_fw" \
