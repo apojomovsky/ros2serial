@@ -3,7 +3,7 @@
 
 // The installed type support answers one announced topic: accepted, unknown,
 // or hash mismatch (spec/protocol.md, section 8.2).
-// covers: SES-16, CTL-12, CTL-13
+// covers: SES-16, SES-38, CTL-12, CTL-13
 #include <gtest/gtest.h>
 
 #include <array>
@@ -168,6 +168,87 @@ TEST(ActionInfo, InequalityNamesEachField)
     changed = base;
     changed.status = kActionStatusUnknownType;
     EXPECT_TRUE(base != changed);
+}
+
+TEST(TypeVerdictCache, LoadsEachTopicTypeOnce)
+{
+    TypeVerdictCache cache;
+    int loads = 0;
+    const auto loader = [&loads](const TopicInfo &) {
+        ++loads;
+        return kTopicStatusOk;
+      };
+    const TopicInfo info = announced("std_msgs/msg/Float32", kFloat32Hash);
+    for (int i = 0; i < 10; ++i) {
+      EXPECT_EQ(cache.resolve_topic(info, loader), kTopicStatusOk);
+    }
+    EXPECT_EQ(loads, 1) << "ten resolves of one type load it once";
+}
+
+TEST(TypeVerdictCache, TellsHashesAndNamesApart)
+{
+    TypeVerdictCache cache;
+    int loads = 0;
+    const auto loader = [&loads](const TopicInfo &) {
+        ++loads;
+        return kTopicStatusOk;
+      };
+    const TopicInfo info = announced("std_msgs/msg/Float32", kFloat32Hash);
+    EXPECT_EQ(cache.resolve_topic(info, loader), kTopicStatusOk);
+    auto changed = kFloat32Hash;
+    changed[0] ^= 0x01u;
+    EXPECT_EQ(cache.resolve_topic(announced("std_msgs/msg/Float32", changed), loader),
+      kTopicStatusOk);
+    EXPECT_EQ(cache.resolve_topic(announced("std_msgs/msg/Int32", kFloat32Hash), loader),
+      kTopicStatusOk);
+    EXPECT_EQ(loads, 3) << "a new hash or a new name loads again";
+    EXPECT_EQ(cache.resolve_topic(info, loader), kTopicStatusOk);
+    EXPECT_EQ(loads, 3) << "the first entry still answers from the cache";
+}
+
+TEST(TypeVerdictCache, CachesRefusalsToo)
+{
+    TypeVerdictCache cache;
+    int loads = 0;
+    const auto loader = [&loads](const TopicInfo &) {
+        ++loads;
+        return kTopicStatusUnknownType;
+      };
+    const TopicInfo info = announced("no_such_pkg/msg/Nope", kFloat32Hash);
+    EXPECT_EQ(cache.resolve_topic(info, loader), kTopicStatusUnknownType);
+    EXPECT_EQ(cache.resolve_topic(info, loader), kTopicStatusUnknownType);
+    EXPECT_EQ(loads, 1) << "a refusal is a verdict like any other";
+}
+
+TEST(TypeVerdictCache, CachesServiceAndActionVerdicts)
+{
+    TypeVerdictCache cache;
+    int service_loads = 0;
+    int action_loads = 0;
+    ServiceInfo service;
+    service.type_name = "std_srvs/srv/Trigger";
+    service.type_hash = {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u};
+    ActionInfo action;
+    action.type_name = "tf2_msgs/action/LookupTransform";
+    action.type_hash = {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u};
+    for (int i = 0; i < 10; ++i) {
+      EXPECT_EQ(
+        cache.resolve_service(service,
+          [&service_loads](const ServiceInfo &) {
+            ++service_loads;
+            return kServiceStatusOk;
+          }),
+        kServiceStatusOk);
+      EXPECT_EQ(
+        cache.resolve_action(action,
+          [&action_loads](const ActionInfo &) {
+            ++action_loads;
+            return kActionStatusOk;
+          }),
+        kActionStatusOk);
+    }
+    EXPECT_EQ(service_loads, 1);
+    EXPECT_EQ(action_loads, 1);
 }
 
 }  // namespace r2s_bridge

@@ -4,7 +4,7 @@
 // The router between the MCU's topics and the ROS graph: remapping,
 // QoS depth, paced host-to-MCU traffic and converted payloads both ways,
 // through a real node with a scripted link and real type support.
-// covers: SES-16, SES-18, SES-20, SES-27, SES-31, SES-36, FRM-11
+// covers: SES-16, SES-18, SES-20, SES-27, SES-31, SES-36, SES-38, SES-39, FRM-11
 // covers: LOG-1, LOG-2
 #include <gtest/gtest.h>
 
@@ -1158,6 +1158,50 @@ TEST_F(RouterNode, IdenticalRehandshakeKeepsRoutes)
     rclcpp::spin_some(fixture.node());
     ASSERT_EQ(received.size(), 1u) << "traffic flows again after the re-handshake";
     EXPECT_FLOAT_EQ(received[0], 1.5F);
+}
+
+TEST_F(RouterNode, AlternatingTablesBoundEndpointCreations)
+{
+    SessionConfig storm;
+    storm.max_resets_per_minute = 100000;
+    RouterFixture fixture("alternating", remapped(), RouterParams{}, 512u, true, storm);
+    const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
+    const std::array<std::uint8_t, 8> twist_hash = installed_hash("geometry_msgs/msg/Twist");
+    const auto handshake_table = [&](bool second) {
+        const std::string tag = second ? "b" : "a";
+        fixture.deliver_frame(kHelperControl, 0u, helper_hello(0u, 2u));
+        fixture.expect_topic_req(0u);
+        fixture.deliver_frame(
+          kHelperControl, 1u,
+          helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32",
+            "battery_" + tag));
+        fixture.expect_topic_req(1u);
+        fixture.deliver_frame(
+          kHelperControl, 2u,
+          helper_topic(1u, kCmdVel, 0x01u, twist_hash.data(), "geometry_msgs/msg/Twist",
+            "cmd_vel_" + tag));
+        fixture.drain();
+      };
+    handshake_table(false);
+    EXPECT_EQ(fixture.router().diagnostics().endpoint_creations, 2u)
+        << "the first handshake is exempt from the budget";
+    for (int i = 0; i < 40; ++i) {
+      handshake_table(i % 2 == 0);
+    }
+    const Router::Diagnostics bounded = fixture.router().diagnostics();
+    EXPECT_LE(bounded.endpoint_creations, 62u)
+        << "forty alternating re-handshakes stay within the per-minute budget";
+    EXPECT_TRUE(
+      std::any_of(bounded.topics.begin(), bounded.topics.end(),
+        [](const Router::TopicDiagnostics & topic) {return topic.route_missing;}))
+        << "the excess topics wait without a route";
+    fixture.advance(61000u);
+    fixture.router().poll();
+    const Router::Diagnostics healed = fixture.router().diagnostics();
+    EXPECT_FALSE(
+      std::any_of(healed.topics.begin(), healed.topics.end(),
+        [](const Router::TopicDiagnostics & topic) {return topic.route_missing;}))
+        << "the budget refills and the missing routes heal";
 }
 
 TEST_F(RouterNode, RateOverrideKeysOnTheAnnouncedName)
