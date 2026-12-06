@@ -104,6 +104,16 @@ diagnostic_msgs::msg::DiagnosticArray diagnostics_message(
   add_value(status, "mcu node name", mcu_node_name);
   add_value(status, "session token", std::to_string(snapshot.session_token));
   add_value(status, "resets", std::to_string(snapshot.resets));
+  // The entry time is steady-clock nanoseconds on the bridge's host; the
+  // handshake wait judges it against its own monotonic start on that same
+  // host (Linux CLOCK_MONOTONIC on both ends, 2026-12-06). Off the link
+  // the key stays put with no value, so a stale time never reads fresh.
+  if (snapshot.link_state == "connected") {
+    add_value(status, "connected at", std::to_string(snapshot.connected_at_ns));
+  } else {
+    add_value(status, "connected at", "not available");
+  }
+  add_value(status, "boot wait expired", snapshot.boot_wait_expired ? "true" : "false");
   add_value(status, "control coalesced", std::to_string(snapshot.control_coalesced));
   add_value(status, "protocol version", std::to_string(snapshot.protocol_version));
   if (!snapshot.handshake_refused.empty()) {

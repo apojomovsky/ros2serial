@@ -266,6 +266,32 @@ TEST_F(DiagnosticsNode, ReportsConnectedWithSessionTokenAfterHandshake)
     EXPECT_FALSE(cmd_vel->device_to_host);
 }
 
+TEST_F(DiagnosticsNode, ReportsConnectTimeAndNoExpiryForAnUnsolicitedHello)
+{
+    DiagnosticsFixture fixture("time", RouterParams{});
+    fixture.advance(100u);
+    fixture.handshake();
+    const Diagnostics diagnostics = fixture.snapshot();
+    EXPECT_EQ(diagnostics.link_state, "connected");
+    EXPECT_EQ(diagnostics.connected_at_ns, 100000000LL)
+        << "the transition time is the manual clock at the handshake's end";
+    EXPECT_FALSE(diagnostics.boot_wait_expired)
+        << "the HELLO arrived before the boot wait ran out";
+}
+
+TEST_F(DiagnosticsNode, ReportsExpiryWhenTheBootWaitRunsOutFirst)
+{
+    DiagnosticsFixture fixture("expired", RouterParams{});
+    fixture.advance(2500u);
+    fixture.handshake();
+    const Diagnostics diagnostics = fixture.snapshot();
+    EXPECT_EQ(diagnostics.link_state, "connected");
+    EXPECT_TRUE(diagnostics.boot_wait_expired)
+        << "the boot wait elapsed before the HELLO arrived";
+    EXPECT_EQ(diagnostics.connected_at_ns, 2500000000LL)
+        << "the transition time is the manual clock at the handshake's end";
+}
+
 TEST_F(DiagnosticsNode, ReportsMcuNodeNameInConnectLogAndDiagnostics)
 {
     DiagnosticsFixture fixture("mcu_name", RouterParams{});

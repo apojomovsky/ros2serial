@@ -358,6 +358,47 @@ class TestWaitForHandshake(unittest.TestCase):
     def test_spin_quantum_stays_short(self):
         self.assertLessEqual(checks.HANDSHAKE_SPIN, 0.05)
 
+    def test_carried_transition_time_is_judged(self):
+        since = 1000.0
+        at_ns = int((since + 0.25) * 1_000_000_000)
+        received = [
+            FakeDiagnostics(
+                'connected',
+                [
+                    ('topic 16 battery status', 'ok'),
+                    ('topic 17 cmd_vel status', 'ok'),
+                    ('connected at', str(at_ns)),
+                ],
+            )
+        ]
+        took = checks.wait_for_handshake(
+            received, self.WANTED, since, 3.0, 'handshake', lambda: None
+        )
+        self.assertAlmostEqual(took, 0.25)
+
+    def test_not_available_transition_time_falls_back_to_arrival(self):
+        received = [
+            FakeDiagnostics(
+                'connected',
+                [
+                    ('topic 16 battery status', 'ok'),
+                    ('topic 17 cmd_vel status', 'ok'),
+                    ('connected at', 'not available'),
+                ],
+            )
+        ]
+        spins = []
+        took = checks.wait_for_handshake(
+            received,
+            self.WANTED,
+            time.monotonic(),
+            3.0,
+            'handshake',
+            lambda: spins.append(1),
+        )
+        self.assertEqual(spins, [])
+        self.assertLess(took, 1.0)
+
     def test_took_comes_from_the_passed_clock(self):
         now = [1000000.0]
         received = [FakeDiagnostics('handshaking', [])]

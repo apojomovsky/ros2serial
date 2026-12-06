@@ -176,6 +176,12 @@ typedef struct tf2_msgs__action__LookupTransform_Result
 #ifndef R2S_MAX_FRAME
 #define R2S_MAX_FRAME 279u
 #endif
+/* A stray build flag below the configuration need fails here naming
+ * R2S_FRAME_NEED, instead of silently dropping what does not fit. */
+#define R2S_FRAME_NEED 279u
+#if R2S_MAX_FRAME < R2S_FRAME_NEED
+#error R2S_MAX_FRAME is below R2S_FRAME_NEED
+#endif
 
 #include "r2s/r2s_codec.h"
 #include "r2s/r2s_port.h"
