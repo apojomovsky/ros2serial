@@ -87,6 +87,56 @@ static int check_write_goes_to_serial(void)
   return 0;
 }
 
+/* A short Stream::write drops the frame's tail, delimiter included, so the
+ * next write starts with a delimiter: the cut frame ends where it was cut
+ * instead of gluing to the next frame. */
+static int check_short_write_inserts_delimiter_before_next_write(void)
+{
+  const uint8_t first[] = {'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'};
+  const uint8_t second[] = {'x', 'y'};
+  uint8_t buf[8];
+  uint16_t got;
+
+  reset_all();
+  Serial.write_limit = 3u;
+  r2s_port_write(first, sizeof first);
+  Serial.write_limit = 256u;
+  r2s_port_write(second, sizeof second);
+  got = r2s_port_read(buf, sizeof buf);
+  CHECK(got == 6u);
+  CHECK(buf[0] == (uint8_t)'a' && buf[1] == (uint8_t)'b' &&
+    buf[2] == (uint8_t)'c');
+  CHECK(buf[3] == 0u);
+  CHECK(buf[4] == (uint8_t)'x' && buf[5] == (uint8_t)'y');
+  return 0;
+}
+
+/* A delimiter that cannot land keeps the flag: the next write retries it,
+ * so the cut frame still ends before later bytes run onto the line. The
+ * dropped tail itself is gone; only the framing of what follows is saved. */
+static int check_delimiter_retries_until_it_lands(void)
+{
+  const uint8_t first[] = {'a', 'b', 'c', 'd'};
+  const uint8_t second[] = {'x', 'y'};
+  const uint8_t third[] = {'z'};
+  uint8_t buf[8];
+  uint16_t got;
+
+  reset_all();
+  Serial.write_limit = 2u;
+  r2s_port_write(first, sizeof first);
+  Serial.write_limit = 0u;
+  r2s_port_write(second, sizeof second);
+  Serial.write_limit = 256u;
+  r2s_port_write(third, sizeof third);
+  got = r2s_port_read(buf, sizeof buf);
+  CHECK(got == 4u);
+  CHECK(buf[0] == (uint8_t)'a' && buf[1] == (uint8_t)'b');
+  CHECK(buf[2] == 0u);
+  CHECK(buf[3] == (uint8_t)'z');
+  return 0;
+}
+
 /* Serial.write blocks for space, so the glue reports 0xFFFF even when the
  * ring is nearly full: a whole-frame reservation must never refuse. */
 static int check_tx_free_reports_blocking(void)
@@ -377,6 +427,8 @@ int main(void)
   CHECK(check_default_port_is_serial() == 0);
   CHECK(check_read_stops_at_empty() == 0);
   CHECK(check_write_goes_to_serial() == 0);
+  CHECK(check_short_write_inserts_delimiter_before_next_write() == 0);
+  CHECK(check_delimiter_retries_until_it_lands() == 0);
   CHECK(check_tx_free_reports_blocking() == 0);
   CHECK(check_tick_is_the_millis_counter() == 0);
   CHECK(check_tick_wraps_at_2_32() == 0);

@@ -23,12 +23,16 @@ if [ "${1:-}" = --build-only ]; then build_only=1; shift; fi
 [ "$#" -eq 0 ] || { echo "usage: ports/ch32v/run.sh [--build-only]" >&2; exit 2; }
 
 cc=${CC:-gcc}
+# The port feeds the core's receive ring from its USART1 interrupt, so the
+# host test builds the core's ring with the same switch the firmware build
+# carries, plus R2S_TESTING for the ring reset.
 "$cc" -std=c99 -Werror -Wall -Wextra -Wconversion -Wshadow \
   -Wstrict-prototypes -Wmissing-prototypes -Wundef \
-  -DR2S_CH32V_HOST_TEST \
+  -DR2S_CH32V_HOST_TEST -DR2S_WITH_RX_RING -DR2S_TESTING \
   -I"$root/ports/ch32v" \
   -I"$root/core/include" \
   "$root/ports/ch32v/r2s_ch32v_port.c" \
+  "$root/core/src/rx.c" \
   "$root/ports/ch32v/tests/test_ch32v_port.c" \
   -o "$build/test_ch32v_port" || exit 1
 [ "$build_only" = 1 ] && exit 0

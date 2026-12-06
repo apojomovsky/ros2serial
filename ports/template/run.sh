@@ -30,12 +30,16 @@ if [ "${1:-}" = --build-only ]; then build_only=1; shift; fi
 [ "$#" -eq 0 ] || { echo "usage: $self [--build-only]" >&2; exit 2; }
 
 cc=${CC:-gcc}
+# The port feeds the core's receive ring from its RX interrupt, so the
+# host test builds the core's ring with the same switch the firmware
+# build carries, plus R2S_TESTING for the ring reset.
 "$cc" -std=c99 -Werror -Wall -Wextra -Wconversion -Wshadow \
   -Wstrict-prototypes -Wmissing-prototypes -Wundef \
-  "-DR2S_${port_upper}_HOST_TEST" \
+  "-DR2S_${port_upper}_HOST_TEST" -DR2S_WITH_RX_RING -DR2S_TESTING \
   -I"$port_dir" \
   -I"$root/core/include" \
   "$port_dir/r2s_${port}_port.c" \
+  "$root/core/src/rx.c" \
   "$port_dir/tests/test_${port}_port.c" \
   -o "$build/test_${port}_port" || exit 1
 [ "$build_only" = 1 ] && exit 0

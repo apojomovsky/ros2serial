@@ -9,6 +9,7 @@
 #include <stdio.h>
 
 #include "r2s/r2s_port.h"
+#include "r2s/r2s_rx.h"
 #include "r2s_ch32v_port.h"
 #include "r2s_ch32v_regs.h"
 
@@ -23,6 +24,16 @@
 static void reset_all(void)
 {
   r2s_ch32v_test_regs_reset();
+  r2s_rx_test_reset();
+}
+
+/* Delivers one byte the way hardware does: the byte waits in DATAR with
+ * RXNE set, then the USART1 interrupt moves it to the ring. */
+static void deliver_byte(uint8_t byte)
+{
+  R2S_CH32V_TEST_usart1.DATAR = (uint32_t)byte;
+  R2S_CH32V_TEST_usart1.STATR |= R2S_CH32V_USART_RXNE;
+  USART1_IRQHandler();
 }
 
 static int check_brr_truncates(void)
@@ -70,6 +81,10 @@ static int check_init_enables_clocks_and_usart(void)
   CHECK((R2S_CH32V_TEST_usart1.CTLR1 & (R2S_CH32V_USART_M | R2S_CH32V_USART_PCE)) == 0u);
   CHECK(R2S_CH32V_TEST_usart1.CTLR2 == 0u);
   CHECK(R2S_CH32V_TEST_usart1.CTLR3 == 0u);
+  /* The USART1 interrupt feeds the ring, so the init enables it at both
+   * ends: RXNEIE in the peripheral and the PFIC line for interrupt 32. */
+  CHECK((R2S_CH32V_TEST_usart1.CTLR1 & R2S_CH32V_USART_RXNEIE) != 0u);
+  CHECK((R2S_CH32V_TEST_pfic.IENR[1] & 0x1u) != 0u);
   /* The SysTick runs free without its interrupt, which the port never uses. */
   CHECK(R2S_CH32V_TEST_stk.CTLR == 1u);
   return 0;
@@ -103,13 +118,36 @@ static int check_read_stops_at_empty(void)
   uint8_t buf[8];
 
   reset_all();
-  R2S_CH32V_TEST_usart1.DATAR = (uint32_t)'a';
-  R2S_CH32V_TEST_usart1.STATR = R2S_CH32V_USART_RXNE;
+  deliver_byte('a');
   CHECK(r2s_port_read(buf, sizeof buf) == 1u);
   CHECK(buf[0] == (uint8_t)'a');
-  R2S_CH32V_TEST_usart1.STATR = 0u;
   CHECK(r2s_port_read(buf, sizeof buf) == 0u);
   CHECK(r2s_port_read(buf, 0u) == 0u);
+  return 0;
+}
+
+/* Bytes arriving while the transmitter is busy still reach the core:
+ * the USART1 interrupt rings each one, so the blocking write loses none. */
+static int check_rx_while_tx_busy_loses_nothing(void)
+{
+  const uint8_t out[] = {'o', 'k'};
+  uint8_t buf[8];
+
+  reset_all();
+  /* The transmitter is busy: TXE stays clear, so a write would block. */
+  R2S_CH32V_TEST_usart1.STATR = 0u;
+  deliver_byte('a');
+  deliver_byte('b');
+  deliver_byte('c');
+  /* The line frees and the write leaves; all three bytes are still here. */
+  R2S_CH32V_TEST_usart1.STATR = R2S_CH32V_USART_TXE;
+  r2s_port_write(out, sizeof out);
+  CHECK(R2S_CH32V_TEST_tx_count == 2u);
+  CHECK(r2s_port_read(buf, sizeof buf) == 3u);
+  CHECK(buf[0] == (uint8_t)'a');
+  CHECK(buf[1] == (uint8_t)'b');
+  CHECK(buf[2] == (uint8_t)'c');
+  CHECK(r2s_port_read(buf, sizeof buf) == 0u);
   return 0;
 }
 
@@ -185,6 +223,7 @@ int main(void)
   failures += check_init_maps_pd5_pd6();
   failures += check_write_sends_bytes_in_order();
   failures += check_read_stops_at_empty();
+  failures += check_rx_while_tx_busy_loses_nothing();
   failures += check_tick_counts_from_boot();
   failures += check_tick_carries_fractions();
   failures += check_tick_survives_the_systick_wrap();
