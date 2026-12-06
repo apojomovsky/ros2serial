@@ -10,6 +10,17 @@
 # R2S_EXAMPLES_KNOWN_GAPS points at a fixture instead in tests.
 _skip_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
+# Every firmware unit build-examples.sh can skip: the bare-AVR layouts plus
+# each sketch the Uno and Mega legs compile. A name outside this set passes
+# the format but skips nothing, so membership fails the run instead.
+SKIPPABLE=(
+  cmake_minimal custom_interfaces
+  arduino_minimal arduino_action arduino_service arduino_range
+  arduino_hello arduino_blink arduino_button arduino_button_led
+  arduino_servo arduino_xmacro arduino_static arduino_xmacro_c
+  arduino_xmacro_custom
+)
+
 # The gaps registry this run reads: the fixture override wins in tests.
 _examples_gaps_file() {
   if [ -n "${R2S_EXAMPLES_KNOWN_GAPS:-}" ]; then
@@ -20,8 +31,8 @@ _examples_gaps_file() {
 }
 
 # Split one registry line into name, ticket and reason, one per line. A line
-# outside `<sketch> #<ticket>: <reason>` fails, as does a name no example
-# carries or an empty reason, so a typo never silences a build.
+# outside `<sketch> #<ticket>: <reason>` fails, as does a name outside
+# SKIPPABLE or an empty reason, so a typo never silences a build.
 _examples_split_line() {
   local line=$1 name rest ticket reason
   case "$line" in
@@ -52,10 +63,13 @@ _examples_split_line() {
     echo "build-examples-skip: bad gaps line (want '<sketch> #<ticket>: <reason>'): $line" >&2
     return 1
   fi
-  if [ ! -d "$_skip_root/examples/$name" ]; then
-    echo "build-examples-skip: unknown example in gaps file: $name" >&2
+  case " ${SKIPPABLE[*]} " in
+  *" $name "*) ;;
+  *)
+    echo "build-examples-skip: $name skips nothing: not a unit build-examples.sh guards" >&2
     return 1
-  fi
+    ;;
+  esac
   printf '%s\n%s\n%s\n' "$name" "$ticket" "$reason"
 }
 

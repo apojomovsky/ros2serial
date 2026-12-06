@@ -129,7 +129,46 @@ def test_an_unknown_sketch_fails_the_check(tmp_path):
         'check_examples_gaps', gaps_text='no_such_sketch #785: reason\n', tmp_path=tmp_path
     )
     assert completed.returncode != 0, completed.stdout + completed.stderr
-    assert 'unknown example' in completed.stderr, completed.stderr
+    assert 'skips nothing' in completed.stderr, completed.stderr
+
+
+def test_a_covered_but_unguarded_sketch_fails_the_check(tmp_path):
+    # pio_hello lives under examples/ but builds in the platformio job, so a
+    # registry entry for it would pass the format yet skip nothing.
+    completed = run_skip(
+        'check_examples_gaps', gaps_text='pio_hello #785: reason\n', tmp_path=tmp_path
+    )
+    assert completed.returncode != 0, completed.stdout + completed.stderr
+    assert 'skips nothing' in completed.stderr, completed.stderr
+
+
+def test_several_entries_skip_independently(tmp_path):
+    gaps = 'arduino_blink #785: timer clash on Uno\narduino_range #786: stamp clash\n'
+    for sketch in ('arduino_blink', 'arduino_range'):
+        completed = run_skip('skip_example', sketch, gaps_text=gaps, tmp_path=tmp_path)
+        assert completed.returncode == 0, completed.stderr
+        assert f'skip {sketch} until #' in completed.stdout, completed.stdout
+    listed = run_skip('skip_example', 'arduino_hello', gaps_text=gaps, tmp_path=tmp_path)
+    assert listed.returncode == 1, listed.stdout + listed.stderr
+
+
+def skippable_units():
+    block = re.search(r'SKIPPABLE=\((.*?)\)', SKIP_HELPER.read_text(), re.DOTALL).group(1)
+    return set(block.split())
+
+
+def guarded_units():
+    text = SCRIPT.read_text(encoding='utf-8')
+    names = set(re.findall(r'skip_example ([a-z0-9_]+)', text))
+    loops = re.findall(r'for sketch in ([^;]+); do\n\s*skip_example "\$sketch"', text)
+    for loop in loops:
+        names.update(token for token in loop.split() if token != '\\')
+    return names
+
+
+def test_the_registry_covers_exactly_the_guarded_units():
+    """A gaps entry for an unguarded unit would skip nothing: P2 on #785."""
+    assert skippable_units() == guarded_units()
 
 
 def test_a_missing_gaps_file_fails_the_check(tmp_path):
