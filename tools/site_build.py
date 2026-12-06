@@ -209,6 +209,12 @@ PAGES = (
     Page(
         'AGENTS.md', 'rules.html', 'Contributor rules', 'The conventions agents and humans follow.'
     ),
+    Page(
+        'SECURITY.md',
+        'security.html',
+        'Security policy',
+        'Report a vulnerability privately.',
+    ),
     Page('LICENSE', 'license.html', 'License', 'The MIT terms.'),
 )
 

@@ -80,5 +80,7 @@ The claim stays at Level 4, with this exception, until that changes.
 
 REP-2004 sets no security requirements for Level 4.
 
-There is no separate vulnerability disclosure policy yet; reporters use
-the GitHub issue tracker until the release pipeline lands one.
+Report vulnerabilities privately following [SECURITY.md](SECURITY.md);
+do not file a public issue for them. The policy names the private
+route, the supported versions, the expected response time, and that
+there is no bounty.
