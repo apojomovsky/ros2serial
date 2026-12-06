@@ -1095,3 +1095,47 @@ void test_services_request_for_an_unknown_index_is_refused(void)
   /* Refused before its ack: nothing answers. */
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
+
+/* covers: REL-2 */
+void test_services_busy_port_spends_no_retries(void)
+{
+  const uint8_t request[] = {0x04u, 0x00u, 0x07u, 0x00u};
+  const uint8_t response[] = {0x05u, 0x00u, 0x07u, 0x00u, 0x01u};
+  const uint8_t empty[1] = {0u};
+  const uint8_t answer[] = {0x01u};
+  uint8_t index = 0xFFu;
+  uint8_t req_id = 0xFFu;
+  uint8_t payload[8];
+  uint16_t len = 0xFFFFu;
+  uint16_t dropped_before;
+
+  configure();
+  connect();
+  fake_port_tx_clear();
+  feed_host(7, 0, request, sizeof request);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+    r2s_service_take_request(&index, &req_id, payload, sizeof payload, &len));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_send_response(7, R2S_SVC_OK, answer, sizeof answer));
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  dropped_before = r2s_framer_counters()->dropped_frames;
+  fake_port_set_tx_free(0u);
+  for (uint8_t spin = 0u; spin < 5u; spin++) {
+    fake_port_advance(500);
+    feed_host(4, spin, empty, 0);
+  }
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_take_overruns());
+  TEST_ASSERT_EQUAL_UINT16(dropped_before, r2s_framer_counters()->dropped_frames);
+  fake_port_set_tx_free(0xFFFFu);
+  for (uint16_t retry = 1u; retry <= 3u; retry++) {
+    fake_port_advance(500);
+    feed_host(4, (uint8_t)(5u + retry - 1u), empty, 0);
+    TEST_ASSERT_EQUAL_UINT16((uint16_t)(2u + 2u * retry), fake_port_tx_frame_count());
+    assert_tx((uint16_t)(2u * retry), 7, (uint8_t)retry, response, sizeof response);
+  }
+  TEST_ASSERT_EQUAL_UINT16(dropped_before, r2s_framer_counters()->dropped_frames);
+  fake_port_advance(500);
+  feed_host(4, 8, empty, 0);
+  TEST_ASSERT_EQUAL_UINT16(9, fake_port_tx_frame_count());
+  TEST_ASSERT_EQUAL_UINT16((uint16_t)(dropped_before + 1u), r2s_framer_counters()->dropped_frames);
+}
