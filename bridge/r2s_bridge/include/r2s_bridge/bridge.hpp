@@ -50,7 +50,8 @@ public:
   /// The poll entry the wall timer calls.
   /**
    * Polls the router and emits one /diagnostics message when the period
-   * elapses. Public so tests drive it without waiting on the timer.
+   * elapses, or when the link enters or leaves CONNECTED. Public so
+   * tests drive it without waiting on the timer.
    */
   void poll();
 
@@ -128,6 +129,9 @@ private:
   rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diagnostics_pub_;
   std::string diagnostics_hardware_id_;
   std::chrono::nanoseconds last_diagnostics_{0};
+  // Whether the last poll saw the link connected: a flip publishes one
+  // /diagnostics at once, in addition to the period above.
+  bool last_connected_ = false;
 };
 
 }  // namespace r2s_bridge

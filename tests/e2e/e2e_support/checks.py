@@ -19,8 +19,15 @@ DISCOVERY_TIMEOUT = 20.0
 
 # The probe's pause between /diagnostics reads: the reading lands within
 # one short spin of the report's arrival instead of a 0.5 s poll quantum.
-# The remaining bias of up to one diagnostics period is accepted by decision.
+# The bridge publishes within one poll of entering CONNECTED and carries
+# that entry time, so the judged time below carries no arrival bias at all.
 HANDSHAKE_SPIN = 0.05
+
+# The diagnostics key carrying the steady-clock nanoseconds at which the
+# link entered CONNECTED. The bridge and the probe share one host and one
+# CLOCK_MONOTONIC (Linux, 2026-12-06), so the wait below judges the carried
+# time against its own monotonic start directly.
+CONNECTED_AT_KEY = 'connected at'
 
 
 def check_float_sequence(values, expected_count, loss_budget, what):
@@ -110,7 +117,11 @@ def wait_for_handshake(received, wanted, since, budget, what, spin, clock=time.m
     """Block until the latest /diagnostics report shows the handshake done.
 
     The latest report is read before spinning, so the time kept is the
-    arrival of the completing report, never a spin quantum later. spin is
+    arrival of the completing report, never a spin quantum later. A report
+    carrying CONNECTED_AT_KEY judges that entry time instead of the
+    arrival: the bridge publishes within one poll of entering CONNECTED,
+    so the judged time carries no reporting delay. A report without the
+    key, or with no value yet, falls back to the arrival time. spin is
     a zero-argument callable that runs the node's callbacks once, pausing
     HANDSHAKE_SPIN between reads. clock reads the clock since came from,
     so callers pass their own time.monotonic and driven tests with a
@@ -118,10 +129,14 @@ def wait_for_handshake(received, wanted, since, budget, what, spin, clock=time.m
     """
     while True:
         missing = handshake_missing(received[-1], wanted) if received else ['link silent']
-        took = clock() - since
+        observed = clock() - since
         if not missing:
-            return took
-        assert took < budget, f'{what} still missing {missing} after {took:.1f} s'
+            values = {value.key: value.value for value in received[-1].status[0].values}
+            carried = values.get(CONNECTED_AT_KEY)
+            if carried in (None, 'not available'):
+                return observed
+            return int(carried) / 1e9 - since
+        assert observed < budget, f'{what} still missing {missing} after {observed:.1f} s'
         spin()
 
 
