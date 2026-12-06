@@ -30,6 +30,13 @@
 #include "r2s/r2s_framer.h"
 #include "r2s/runtime.hpp"
 
+/* An AVR board cannot carry the bundle's frames beside the channel's own
+ * buffers: the action sketch caps the frame at 128, and a bigger frame
+ * fails here instead of leaving the Uno no room beside them. */
+#if defined(__AVR__) && R2S_MAX_FRAME > 128u
+#error "R2S_MAX_FRAME above 128 does not fit an AVR board with actions: lower it to 128 or less"
+#endif
+
 /// Set when the build's double is 32 bits, so every action travels narrow.
 /**
  * A build whose double is 32 bits encodes float64 fields as binary32.
@@ -120,6 +127,14 @@ uint8_t register_server(
   void *record,
   void (*dispatch_goal)(void *, uint8_t, uint8_t, const uint8_t *, uint16_t),
   void (*dispatch_cancel)(void *, uint8_t, uint8_t));
+/// One frame-sized scratch buffer shared by every server of the channel.
+/**
+ * Feedback and results encode here, so the channel carries one
+ * frame-sized buffer no matter how many servers the firmware serves.
+ *
+ * \return The channel's scratch buffer, R2S_MAX_FRAME bytes.
+ */
+uint8_t * scratch_buffer(void);
 } // namespace detail
 
 template<typename T>
@@ -154,7 +169,8 @@ public:
 
   /// Sends this feedback for the running goal best effort.
   /**
-   * Fails while the goal is not running, sending nothing.
+   * Encodes into the channel's shared scratch buffer. Fails while the
+   * goal is not running, sending nothing.
    *
    * \param[in] msg the feedback to send.
    * \return R2S_OK, or R2S_ERR_BOUNDS when the message does not encode,
@@ -162,7 +178,8 @@ public:
    */
   r2s_status_t publish_feedback(const typename T::Feedback & msg)
   {
-    r2s_codec_out_t out = {m_encode, R2S_MAX_FRAME, 0u, 0u};
+    uint8_t *scratch = detail::scratch_buffer();
+    r2s_codec_out_t out = {scratch, R2S_MAX_FRAME, 0u, 0u};
     uint8_t field = 0xFFu;
 
     if (r2s_codec_encode(msg_traits<typename T::Feedback>::table(),
@@ -172,7 +189,7 @@ public:
     {
       return R2S_ERR_BOUNDS;
     }
-    return r2s_actions_feedback(m_index, m_seq, m_encode, out.len);
+    return r2s_actions_feedback(m_index, m_seq, scratch, out.len);
   }
 
   /// True once an accepted cancel arrived for the running goal.
@@ -225,13 +242,14 @@ private:
   friend class Server<T>;
 
   ServerGoalHandle()
-  : m_goal(NULL), m_encode(NULL), m_index(0xFFu), m_seq(0u), m_canceling(false)
+  : m_goal(NULL), m_index(0xFFu), m_seq(0u), m_canceling(false)
   {
   }
 
   r2s_status_t send_result(const typename T::Result & msg, uint8_t outcome)
   {
-    r2s_codec_out_t out = {m_encode, R2S_MAX_FRAME, 0u, 0u};
+    uint8_t *scratch = detail::scratch_buffer();
+    r2s_codec_out_t out = {scratch, R2S_MAX_FRAME, 0u, 0u};
     uint8_t field = 0xFFu;
 
     if (r2s_codec_encode(msg_traits<typename T::Result>::table(),
@@ -241,11 +259,10 @@ private:
     {
       return R2S_ERR_BOUNDS;
     }
-    return r2s_actions_result(m_index, m_seq, outcome, m_encode, out.len);
+    return r2s_actions_result(m_index, m_seq, outcome, scratch, out.len);
   }
 
   const typename T::Goal *m_goal;
-  uint8_t *m_encode;
   uint8_t m_index;
   uint8_t m_seq;
   bool m_canceling;
@@ -258,12 +275,13 @@ template<typename T>
  * against the core table; the handle_goal callback answers each new goal,
  * handle_cancel answers each cancel, and handle_accepted receives the
  * running goal. Capture-less lambdas convert to the function pointers the
- * callbacks take. Keep the server alive while the node spins: the registry
- * keeps the address of its record. The callbacks must not spin the node
- * or make a blocking call: the dispatch releases the frame only after the
- * handler returns, so a nested spin would redeliver the same goal, and a
- * blocking call never returns. A spin_some from inside one returns at
- * once, and a blocking service call refuses.
+ * callbacks take. Every server shares the channel's one scratch buffer,
+ * which feedback and results encode into. Keep the server alive while the
+ * node spins: the registry keeps the address of its record. The callbacks
+ * must not spin the node or make a blocking call: the dispatch releases
+ * the frame only after the handler returns, so a nested spin would
+ * redeliver the same goal, and a blocking call never returns. A spin_some
+ * from inside one returns at once, and a blocking service call refuses.
  *
  * \tparam T the action type this server serves.
  */
@@ -287,7 +305,6 @@ public:
           this,
                                           &dispatch_goal, &dispatch_cancel);
     m_handle.m_goal = &m_goal;
-    m_handle.m_encode = m_encode;
     m_handle.m_index = m_index;
   }
 
@@ -379,7 +396,6 @@ private:
   void (*m_accepted_cb)(ServerGoalHandle<T> & handle);
   typename T::Goal m_goal;
   ServerGoalHandle<T> m_handle;
-  uint8_t m_encode[R2S_MAX_FRAME];
 };
 
 namespace detail

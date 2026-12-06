@@ -29,6 +29,13 @@
 #include "r2s/r2s_services.h"
 #include "r2s/runtime.hpp"
 
+/* An AVR board cannot carry the bundle's frames beside the channel's own
+ * buffers: the service sketch caps the frame at 64, and a bigger frame
+ * fails here instead of crashing the Uno on its first QUERY. */
+#if defined(__AVR__) && R2S_MAX_FRAME > 64u
+#error "R2S_MAX_FRAME above 64 does not fit an AVR board with services: lower it to 64 or less"
+#endif
+
 /// Set when the build's double is 32 bits, so every service travels narrow.
 /**
  * A build whose double is 32 bits encodes float64 fields as binary32.
@@ -122,6 +129,15 @@ uint8_t register_client(
  * \return Whether a registration failed.
  */
 bool registration_error(void);
+/// One frame-sized scratch buffer shared by every server and the pump.
+/**
+ * The pending answer is kept as its value type and encoded into this
+ * buffer at flush time, so the channel carries one frame-sized buffer no
+ * matter how many servers the firmware serves.
+ *
+ * \return The channel's scratch buffer, R2S_MAX_FRAME bytes.
+ */
+uint8_t * scratch_buffer(void);
 /// Closes the table with the first spin, as the topic table does.
 /**
  * A registration after this is refused instead of announced.
@@ -150,12 +166,13 @@ template<typename Svc>
  * Mirrors rclcpp::Service. The constructor registers the service against
  * the core table; the callback answers each request the pump takes.
  * Capture-less lambdas convert to the function pointer the callback takes.
- * Keep the server alive while the node spins: the registry keeps the
- * address of its record. The callback must not spin the node or make a
- * blocking call: the pump runs inside the node's spin, so a nested spin
- * would take the same request again, and a blocking call never returns.
- * A spin_some from inside one returns at once, and a blocking service
- * call refuses.
+ * Every server shares the channel's one scratch buffer: the pending
+ * answer is kept as its value and encoded at flush time. Keep the server
+ * alive while the node spins: the registry keeps the address of its
+ * record. The callback must not spin the node or make a blocking call:
+ * the pump runs inside the node's spin, so a nested spin would take the
+ * same request again, and a blocking call never returns. A spin_some
+ * from inside one returns at once, and a blocking service call refuses.
  *
  * \tparam Svc the service type this server serves.
  */
@@ -177,8 +194,8 @@ public:
    * \param[in] cb the callback answering each request.
    */
   Service(Node & owner, const char *name, void (*cb)(const Request &, Response &))
-  : m_callback(cb), m_index(0xFFu), m_encode_len(0u), m_pending(false),
-    m_pending_status(R2S_SVC_OK), m_pending_req(0xFFu)
+  : m_callback(cb), m_index(0xFFu), m_pending(false), m_pending_status(R2S_SVC_OK),
+    m_pending_req(0xFFu)
   {
     (void)owner;
     m_index = service::detail::register_server(name, srv_traits<Svc>::service_name(),
@@ -226,19 +243,6 @@ private:
       r2s::detail::dispatch_guard guard;
       self->m_callback(self->m_req, self->m_res);
     }
-    {
-      r2s_codec_out_t out = {self->m_encode, R2S_MAX_FRAME, 0u, 0u};
-      uint8_t out_field = 0xFFu;
-
-      if (r2s_codec_encode(msg_traits<Response>::table(), msg_traits<Response>::type_index(),
-          &self->m_res, R2S_SERVICE_NARROW, &out, &out_field) != R2S_OK)
-      {
-        r2s_error_note(R2S_ERROR_BOUND, 7u, index, 1u);
-        self->stage_answer(req_id, R2S_SVC_BAD_PAYLOAD);
-        return;
-      }
-      self->m_encode_len = out.len;
-    }
     self->stage_answer(req_id, R2S_SVC_OK);
   }
 
@@ -257,8 +261,9 @@ private:
 
   void try_flush()
   {
-    const uint8_t *payload;
-    uint16_t len;
+    const uint8_t *payload = NULL;
+    uint16_t len = 0u;
+    uint8_t status;
     r2s_status_t rc;
 
     if (!m_pending) {
@@ -268,14 +273,29 @@ private:
       m_pending = false;
       return;
     }
-    if (m_pending_status == R2S_SVC_OK) {
-      payload = m_encode;
-      len = m_encode_len;
-    } else {
+    /* The pending answer stayed a value, so it encodes here, into the
+     * shared buffer the send below copies from before it returns. */
+    status = m_pending_status;
+    if (status == R2S_SVC_OK) {
+      uint8_t *scratch = service::detail::scratch_buffer();
+      r2s_codec_out_t out = {scratch, R2S_MAX_FRAME, 0u, 0u};
+      uint8_t out_field = 0xFFu;
+
+      if (r2s_codec_encode(msg_traits<Response>::table(), msg_traits<Response>::type_index(),
+          &m_res, R2S_SERVICE_NARROW, &out, &out_field) != R2S_OK)
+      {
+        r2s_error_note(R2S_ERROR_BOUND, 7u, m_index, 1u);
+        status = R2S_SVC_BAD_PAYLOAD;
+      } else {
+        payload = scratch;
+        len = out.len;
+      }
+    }
+    if (status != R2S_SVC_OK) {
       payload = NULL;
       len = 0u;
     }
-    rc = r2s_service_send_response(m_pending_req, m_pending_status, payload, len);
+    rc = r2s_service_send_response(m_pending_req, status, payload, len);
     if (rc == R2S_OK || rc == R2S_ERR_NOT_CONNECTED || rc == R2S_ERR_BOUNDS) {
       m_pending = false;
     }
@@ -285,8 +305,6 @@ private:
   uint8_t m_index;
   Request m_req;
   Response m_res;
-  uint8_t m_encode[R2S_MAX_FRAME];
-  uint16_t m_encode_len;
   bool m_pending;
   uint8_t m_pending_status;
   uint8_t m_pending_req;
