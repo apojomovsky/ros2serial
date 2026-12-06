@@ -66,6 +66,15 @@ public:
     return path_;
   }
 
+  // Hangs the slave side up, the way an unplugged link reads.
+  void close_master()
+  {
+    if (master_ >= 0) {
+      ::close(master_);
+      master_ = -1;
+    }
+  }
+
   void write_all(const std::vector<std::uint8_t> & bytes)
   {
     std::size_t offset = 0;
@@ -158,6 +167,58 @@ TEST_F(BridgeDiagnostics, PublishesBootWaitThenHandshaking)
           "7") << "the MCU echo is reported until READY assigns one";
     EXPECT_EQ(values.at("resets"), "0");
     EXPECT_EQ(received.back().status[0].hardware_id, pty.path());
+}
+
+// One poll publishes the entry into and the exit from CONNECTED, in
+// addition to the period: a HELLO with no topics connects the link on the
+// next poll, and hanging the port up disconnects it on the one after.
+TEST_F(BridgeDiagnostics, PublishesWithinOnePollOfEnteringAndLeavingConnected)
+{
+    Pty pty;
+    rclcpp::NodeOptions options;
+    options.parameter_overrides(
+    {rclcpp::Parameter("port", pty.path()), rclcpp::Parameter("boot_wait_ms", 60000)});
+    auto bridge = std::make_shared<r2s_bridge::Bridge>(options);
+    auto probe = std::make_shared<rclcpp::Node>("diag_transition_probe");
+    std::vector<diagnostic_msgs::msg::DiagnosticArray> received;
+    auto sub = probe->create_subscription<diagnostic_msgs::msg::DiagnosticArray>(
+        "/diagnostics", 10,
+    [&received](diagnostic_msgs::msg::DiagnosticArray msg) {received.push_back(std::move(msg));});
+    const auto pump_probe_until = [&probe, &received](std::size_t count) {
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+      while (received.size() < count && std::chrono::steady_clock::now() < deadline) {
+      rclcpp::spin_some(probe);
+      }
+    };
+    // The first poll opens the port and publishes the wait, so the polls
+    // below start from a published baseline instead of the due period.
+    bridge->poll();
+    pump_probe_until(1u);
+    ASSERT_FALSE(received.empty()) << "the bridge publishes /diagnostics on its first poll";
+    EXPECT_EQ(received.back().status[0].message, "boot_wait");
+
+    std::vector<std::uint8_t> decoded{kHelperControl, 0u};
+    const std::vector<std::uint8_t> hello = helper_hello(0u, 0u);
+    decoded.insert(decoded.end(), hello.begin(), hello.end());
+    pty.write_all(helper_wire_of(helper_with_check(decoded)));
+    const std::size_t before = received.size();
+    bridge->poll();
+    pump_probe_until(before + 1u);
+    ASSERT_GT(received.size(), before) << "one poll publishes the entry into connected";
+    EXPECT_EQ(received.back().status[0].message, "connected");
+    const std::map<std::string, std::string> entered = values_of(received.back());
+    EXPECT_NE(entered.at("connected at"), "not available");
+    EXPECT_GT(std::stoll(entered.at("connected at")), 0);
+    EXPECT_EQ(entered.at("boot wait expired"), "false")
+        << "the HELLO arrived during the 60 s boot wait";
+
+    pty.close_master();
+    const std::size_t parted = received.size();
+    bridge->poll();
+    pump_probe_until(parted + 1u);
+    ASSERT_GT(received.size(), parted) << "one poll publishes the exit from connected";
+    EXPECT_EQ(received.back().status[0].message, "disconnected");
+    EXPECT_EQ(values_of(received.back()).at("connected at"), "not available");
 }
 
 // The receive path is woken by the port, not by the timer: a HELLO written

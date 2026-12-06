@@ -242,6 +242,19 @@ public:
   struct Diagnostics
   {
     std::string link_state;  ///< The session state name.
+    /// Whether the boot wait ran out with no HELLO on this open.
+    /**
+     * Per open, cleared on every open and set when the wait's deadline
+     * passes, so it reports whether the completed handshake started
+     * through the wait's expiry.
+     */
+    bool boot_wait_expired = false;
+    /// When the link last entered connected, in steady-clock nanoseconds.
+    /**
+     * Zero before the first handshake. The bridge renders it only while
+     * connected, so a stale time never reads as a fresh transition.
+     */
+    std::int64_t connected_at_ns = 0;
     std::string mcu_node_name;  ///< The MCU node name the HELLO carried.
     std::uint32_t session_token = 0;  ///< The session token [SES-19].
     std::uint32_t resets = 0;  ///< HELLOs accepted while connected.

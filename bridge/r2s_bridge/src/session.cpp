@@ -2356,6 +2356,8 @@ struct Session::Impl
   SessionState state = SessionState::kDisconnected;
   std::int64_t next_open_ms = 0;
   std::int64_t boot_wait_deadline_ms = 0;
+  bool boot_wait_expired_ = false;
+  std::int64_t connected_ns_ = 0;
   std::int64_t next_hello_req_ms = 0;
   std::int64_t topic_deadline_ms = 0;
   std::int64_t next_heartbeat_ms = 0;
@@ -2615,6 +2617,16 @@ std::uint32_t Session::seq_gaps(std::uint8_t topic_id) const
 std::uint32_t Session::resets() const
 {
   return impl_->resets;
+}
+
+bool Session::boot_wait_expired() const
+{
+  return impl_->boot_wait_expired_;
+}
+
+std::int64_t Session::connected_at_ns() const
+{
+  return impl_->connected_ns_;
 }
 
 bool Session::time_available() const
