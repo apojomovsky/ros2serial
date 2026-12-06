@@ -28,6 +28,10 @@
 #include "r2s/r2s_session.h"
 #include "r2s/r2s_topics.h"
 
+/* The dispatch flag the handlers run under; apart so a channel header
+ * reaches it without the message helpers below. */
+#include "r2s/dispatch.hpp"
+
 #ifdef ARDUINO
 #include "r2s_arduino_port.h"
 #endif
@@ -112,32 +116,6 @@ struct msg_traits;
 
 namespace detail
 {
-/// True while a user callback runs on this link.
-/**
- * The dispatch sets it around every handler it calls, so a spin or a
- * blocking call from inside a callback refuses instead of re-entering
- * the core.
- *
- * \return True inside a subscription, service or action handler.
- */
-bool in_dispatch(void);
-/// Holds the dispatch flag for one handler call.
-/**
- * The constructor sets it, the destructor clears it, so an early return
- * still leaves the depth exact.
- */
-class dispatch_guard
-{
-public:
-  /// Sets the flag for the handler call starting here.
-  dispatch_guard();
-  /// Clears the flag the constructor set.
-  ~dispatch_guard();
-
-private:
-  dispatch_guard(const dispatch_guard &);
-  dispatch_guard & operator=(const dispatch_guard &);
-};
 template<typename T>
 /// One subscriber's storage and callback, typed by the message it carries.
 /**

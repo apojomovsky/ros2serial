@@ -28,7 +28,7 @@
 #include "r2s/r2s_codec.h"
 #include "r2s/r2s_error.h"
 #include "r2s/r2s_framer.h"
-#include "r2s/runtime.hpp"
+#include "r2s/dispatch.hpp"
 
 /* An AVR board cannot carry the bundle's frames beside the channel's own
  * buffers: the action sketch caps the frame at 128, and a bigger frame
