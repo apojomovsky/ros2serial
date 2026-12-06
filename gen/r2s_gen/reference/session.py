@@ -614,7 +614,7 @@ class McuSession:
 
     def _on_params(self, payload: bytes) -> None:
         """
-        Handle one channel 3 frame (PAR-7, PAR-8, PAR-10, REL-1 to REL-4).
+        Handle one channel 3 frame (PAR-7, PAR-8, PAR-10, REL-1 to REL-4, REL-8).
 
         A plain REQ answer in ANNOUNCING (PAR-10), a reliable SET exchange
         while connected (PAR-8, REL-1 to REL-4). A SET in ANNOUNCING is
@@ -635,18 +635,19 @@ class McuSession:
         if len(payload) >= 3 and payload[0] == OP_PARAM_SET:
             rel, index = payload[1], payload[2]
             if index >= len(self.params):
+                code = PARAM_UNKNOWN_INDEX
+            else:
+                code = self._check_value(self.params[index], payload[3:])
+                if code is None:
+                    self._refuse()
+                    return
+            if rel != self.rx_rel_expected:
                 self._send_ack(PARAM_CHANNEL, rel)
-                if rel == self.rx_rel_expected:
-                    self.rx_rel_expected = (self.rx_rel_expected + 1) & MASK_8
-                    self._queue_status(index, PARAM_UNKNOWN_INDEX)
                 return
-            code = self._check_value(self.params[index], payload[3:])
-            if code is None:
-                self._refuse()
+            if self.rel_outstanding is not None and self.rel_pending is not None:
+                self._note_error(ERR_TX_BUSY, PARAM_CHANNEL, index, 1)
                 return
             self._send_ack(PARAM_CHANNEL, rel)
-            if rel != self.rx_rel_expected:
-                return
             self.rx_rel_expected = (self.rx_rel_expected + 1) & MASK_8
             if code == PARAM_APPLIED:
                 self._store(index, payload[3:])

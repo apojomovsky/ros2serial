@@ -485,10 +485,10 @@ r2s_status_t r2s_service_take_response(
   return R2S_SVC_EMPTY;
 }
 
-/* Every reliable frame is acked by the session, duplicates included: the
- * payload applies at most once, so only the expected rel_seq applies and
- * advances the counter (REL-3). A second REQUEST while the slot is full is
- * refused after its ack, since a conforming peer never sends one. */
+/* Duplicates are acked and not applied: only the expected rel_seq applies
+ * and advances the counter (REL-3). A REQUEST with the expected rel_seq
+ * that arrives while the slot is full is held, not applied: it stays
+ * unacked and the host's retry brings it back to a free slot (REL-8). */
 int r2s_services_apply_request(
   uint8_t rel_seq, uint8_t index, uint8_t req_id, const uint8_t *payload,
   uint16_t len)
@@ -498,10 +498,10 @@ int r2s_services_apply_request(
   if (rel_seq != services.rx_expected) {
     return 0;
   }
-  services.rx_expected++;
   if (services.req_active != 0u) {
     return -1;
   }
+  services.rx_expected++;
   services.req_active = 1u;
   services.req_index = index;
   services.req_id = req_id;

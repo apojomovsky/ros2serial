@@ -544,7 +544,7 @@ static void promote_status(uint32_t now)
  * is outstanding per direction (REL-2). The STATUS carries the next rel_seq
  * of this direction's own stream (REL-3), which moves in lockstep with the
  * host's under stop-and-wait. A second applied SET waits behind the first;
- * a conforming host never fills that slot. */
+ * a third stays unacked until a slot frees (REL-8). */
 static void queue_status(uint8_t index, uint8_t status, uint32_t now)
 {
   uint8_t payload[REL_STATUS_LEN];
@@ -751,13 +751,20 @@ static void on_params(const uint8_t *payload, uint16_t len, uint32_t now)
       return;
     }
   }
-  /* Every reliable frame is acked, duplicates included, and the payload
-   * applied at most once: only the expected rel_seq applies and advances
-   * the counter (REL-3). */
-  send_ack(3u, rel_seq);
+  /* A duplicate is acked and not applied: only the expected rel_seq
+   * applies and advances the counter (REL-3). */
   if (rel_seq != session.rx_rel_expected) {
+    send_ack(3u, rel_seq);
     return;
   }
+  /* Both STATUS slots are full, so no verdict can go out: the frame stays
+   * unacked and the host's retry brings it back to a free slot (REL-8).
+   * A held frame is not a refused one: only the TX_BUSY note reports it. */
+  if (session.rel_out_active != 0u && session.rel_pending_active != 0u) {
+    r2s_error_note(R2S_ERROR_TX_BUSY, 3u, index, 1u);
+    return;
+  }
+  send_ack(3u, rel_seq);
   session.rx_rel_expected++;
   if (code == R2S_PARAM_APPLIED) {
     r2s_params_store(index, payload + 3u, (uint16_t)(len - 3u));
@@ -835,9 +842,10 @@ static void on_service_ack(const uint8_t *payload, uint16_t len, uint32_t now)
   r2s_services_note_ack(payload[1]);
 }
 
-/* The services channel (SVR-7, SVR-9, SVR-4 to SVR-6, REL-3). Walk answers
- * go out in ANNOUNCING; REQUEST and RESPONSE frames ride the reliable
- * channel while connected, acked every time and applied at most once. */
+/* The services channel (SVR-7, SVR-9, SVR-4 to SVR-6, REL-3, REL-8). Walk
+ * answers go out in ANNOUNCING; REQUEST and RESPONSE frames ride the
+ * reliable channel while connected, acked and applied at most once, unless
+ * the full request slot holds the REQUEST for the retry. */
 static void on_services(const uint8_t *payload, uint16_t len, uint32_t now)
 {
   /* In ANNOUNCING a QUERY is answered the way SES-2 answers a TOPIC_REQ,
@@ -874,14 +882,17 @@ static void on_services(const uint8_t *payload, uint16_t len, uint32_t now)
           refuse();
           return;
         }
-        send_ack(7u, payload[1]);
-        /* The frame was acked above; a full slot is refused and counted
-         * after it, since a conforming peer never sends one. */
+        /* The slot still holds a REQUEST, so no answer can go out: the
+         * frame stays unacked and the host's retry brings it back to a
+         * free slot (REL-8). A held frame is not a refused one: only the
+         * TX_BUSY note reports it. */
         if (r2s_services_apply_request(payload[1], payload[3], payload[2], payload + 4u,
           (uint16_t)(len - 4u)) < 0)
         {
-          refuse();
+          r2s_error_note(R2S_ERROR_TX_BUSY, 7u, payload[3], 1u);
+          return;
         }
+        send_ack(7u, payload[1]);
         return;
       }
     case R2S_SVC_OP_RESPONSE:

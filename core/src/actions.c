@@ -542,7 +542,7 @@ static void on_exchange(const uint8_t *payload, uint16_t len, uint32_t now)
     }
     /* The answer rides the same reliable stream: when both slots are
      * full no answer can go out, so the frame stays unacked and the
-     * host's retry brings it back to a free slot (REL-2). Acking it
+     * host's retry brings it back to a free slot (REL-8). Acking it
      * first would consume the retry while the answer is lost. A held
      * frame is not a refused one: only the TX_BUSY note reports it. */
     if (response_slot_free() == 0u) {
