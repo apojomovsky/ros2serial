@@ -741,6 +741,31 @@ TEST(SessionBootWait, LeavesBootWaitOnAnUnsolicitedHello)
     EXPECT_EQ(fixture.session().token(), 1u) << "the completed handshake assigns token 1";
 }
 
+TEST(SessionBootWait, ReportsNoExpiryWhenHelloArrivesFirst)
+{
+    Fixture fixture;
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+    EXPECT_FALSE(fixture.session().boot_wait_expired())
+        << "an unsolicited HELLO starts the handshake before the wait runs out";
+    EXPECT_EQ(fixture.session().connected_at_ns(), 100000000LL)
+        << "the transition time is the steady clock at the handshake's end";
+}
+
+TEST(SessionBootWait, ReportsExpiryWhenHelloFollowsHelloReq)
+{
+    Fixture fixture;
+    fixture.advance_to(2500);
+    EXPECT_EQ(fixture.session().state(), SessionState::kHandshaking);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+    EXPECT_TRUE(fixture.session().boot_wait_expired())
+        << "the handshake started through the wait's expiry";
+    EXPECT_EQ(fixture.session().connected_at_ns(), 2500000000LL)
+        << "the transition time is the steady clock at the handshake's end";
+}
+
 TEST(SessionHandshake, RepeatsHelloReqEvery500msUntilAHelloArrives)
 {
     Fixture fixture;
