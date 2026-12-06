@@ -1152,7 +1152,7 @@ Generator errors are precise and actionable: file, key or field path, what is wr
 
 ### Outputs
 
-- `r2s_generated.h` and `r2s_generated.c`: types, descriptors, topic table, publish functions, dispatch, `R2S_MAX_FRAME`, `R2S_MAX_NEST` and `R2S_TOPIC_COUNT`. No feature macro and no protocol version is emitted.
+- `r2s_generated.h` and `r2s_generated.c`: types, descriptors, topic table, publish functions, dispatch, `R2S_MAX_FRAME` with its `R2S_FRAME_NEED` floor, `R2S_MAX_NEST` and `R2S_TOPIC_COUNT`. A build flag sizing `R2S_MAX_FRAME` below the floor fails naming `R2S_FRAME_NEED`. No feature macro and no protocol version is emitted.
 - A `layout`-specific wrapper (`library.properties`, `library.json` or `CMakeLists.txt`); the Arduino and PlatformIO layouts place the generated pair under `src/`, the cmake layout at the output root.
 - Neither `--cpp` nor the compact-mode `r2s_node_map.yaml` is emitted yet: both fail with the fix to apply, and `handshake: full` is the working mode.
 - Every output file starts with a header naming the generator version and config hash. Output is deterministic: same inputs, byte-identical files.
