@@ -1163,6 +1163,20 @@ def test_action_names_differing_only_by_case_collide(tmp_path):
     )
 
 
+def test_the_same_name_in_each_section_is_valid(tmp_path):
+    loaded = load_text(
+        tmp_path,
+        'node: base_controller\ntopics:\n  - name: reset\n    type: std_msgs/msg/Float32\n'
+        '    direction: pub\nservices:\n  - name: reset\n    type: std_srvs/srv/Trigger\n'
+        '    role: server\nactions:\n  - name: reset\n'
+        '    type: tf2_msgs/action/LookupTransform\n',
+    )
+
+    assert [topic.name for topic in loaded.topics] == ['reset']
+    assert [service.name for service in loaded.services] == ['reset']
+    assert [action.name for action in loaded.actions] == ['reset']
+
+
 def test_check_rejects_colliding_service_names(capsys, tmp_path):
     path = write(
         tmp_path / 'r2s.yaml',
