@@ -26,6 +26,7 @@ fuzz_targets:
   rcobs_decode:
     - core/src/rcobs.c
   session:
+    - core/src/actions.c
     - core/src/codec.c
     - core/src/crc.c
     - core/src/error.c
