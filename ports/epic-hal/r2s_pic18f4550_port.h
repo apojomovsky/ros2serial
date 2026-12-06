@@ -34,6 +34,15 @@ void r2s_pic18f4550_init(uint32_t clk_hz, uint32_t baud);
  */
 uint8_t r2s_pic18f4550_spbrg(uint32_t clk_hz, uint32_t baud);
 
+/// Counts one Timer1 overflow for the tick.
+/**
+ * The Timer1 overflow interrupt runs this, so the tick keeps every wrap
+ * even when a long blocking write lets several pass between its reads.
+ * On the part the high-priority vector calls it; a host test calls it
+ * through r2s_pic18f4550_test_timer_advance() or directly.
+ */
+void r2s_pic18f4550_timer1_isr(void);
+
 /// Counts Timer1 ticks in one tick of the core's clock.
 /**
  * Timer1 counts the instruction clock (clk_hz / 4) at 1:1, so one tick of

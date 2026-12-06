@@ -144,16 +144,72 @@ static int check_write_queues_in_order(void)
   return 0;
 }
 
-static int check_tx_free_reports_the_register(void)
+static int check_tx_free_reports_blocking(void)
 {
   r2s_pic18f4550_test_regs_reset();
   r2s_pic18f4550_init(20000000u, 115200u);
-  /* One byte fits the transmit register, so the core may write one
-   * byte now. */
-  R2S_PIC18F4550_TEST_regs.tx_busy = 0u;
-  CHECK(r2s_port_tx_free() == 1u);
+  /* The write polls the transmit register for space, so the port never
+   * refuses a byte: it reports 0xFFFF and the core reserves whole
+   * frames, whatever the register holds. */
   R2S_PIC18F4550_TEST_regs.tx_busy = 1u;
-  CHECK(r2s_port_tx_free() == 0u);
+  CHECK(r2s_port_tx_free() == 0xFFFFu);
+  R2S_PIC18F4550_TEST_regs.tx_busy = 0u;
+  CHECK(r2s_port_tx_free() == 0xFFFFu);
+  return 0;
+}
+
+static int check_init_enables_tick_interrupt(void)
+{
+  r2s_pic18f4550_test_regs_reset();
+  r2s_pic18f4550_init(20000000u, 115200u);
+  /* The overflow flag starts clear, its interrupt reaches the CPU, and
+   * the CPU lets peripheral interrupts through. */
+  CHECK((R2S_PIC18F4550_TEST_regs.PIR1 &
+    R2S_PIC18F4550_PIR1_TMR1IF) == 0u);
+  CHECK((R2S_PIC18F4550_TEST_regs.PIE1 &
+    R2S_PIC18F4550_PIE1_TMR1IE) != 0u);
+  CHECK((R2S_PIC18F4550_TEST_regs.INTCON &
+    R2S_PIC18F4550_INTCON_PEIE) != 0u);
+  CHECK((R2S_PIC18F4550_TEST_regs.INTCON &
+    R2S_PIC18F4550_INTCON_GIE) != 0u);
+  return 0;
+}
+
+static int check_tick_survives_many_wraps_between_reads(void)
+{
+  uint32_t before;
+  uint32_t after;
+  uint32_t span = 3u * 65536u + 3392u;
+  uint32_t want = span / TICK_COUNTS;
+
+  r2s_pic18f4550_test_regs_reset();
+  r2s_pic18f4550_init(20000000u, 115200u);
+  before = r2s_port_tick();
+  /* Three whole Timer1 wraps pass with no read, as a long blocking
+   * write lets pass: the interrupt counts each wrap, so the tick keeps
+   * all of them instead of only the remainder the timer still shows. */
+  r2s_pic18f4550_test_timer_advance(span);
+  after = r2s_port_tick();
+  CHECK((uint32_t)(after - before) == want);
+  return 0;
+}
+
+static int check_tick_read_restores_the_interrupt_switch(void)
+{
+  r2s_pic18f4550_test_regs_reset();
+  r2s_pic18f4550_init(20000000u, 115200u);
+  /* The read masks the CPU switch while it pairs the overflow count
+   * with the timer, then puts the switch back as it found it. */
+  CHECK((R2S_PIC18F4550_TEST_regs.INTCON &
+    R2S_PIC18F4550_INTCON_GIE) != 0u);
+  (void)r2s_port_tick();
+  CHECK((R2S_PIC18F4550_TEST_regs.INTCON &
+    R2S_PIC18F4550_INTCON_GIE) != 0u);
+  R2S_PIC18F4550_TEST_regs.INTCON = (uint8_t)(R2S_PIC18F4550_TEST_regs.INTCON &
+    (uint8_t) ~R2S_PIC18F4550_INTCON_GIE);
+  (void)r2s_port_tick();
+  CHECK((R2S_PIC18F4550_TEST_regs.INTCON &
+    R2S_PIC18F4550_INTCON_GIE) == 0u);
   return 0;
 }
 
@@ -224,7 +280,10 @@ int main(void)
   rc |= check_read_respects_max();
   rc |= check_read_clears_an_overrun();
   rc |= check_write_queues_in_order();
-  rc |= check_tx_free_reports_the_register();
+  rc |= check_tx_free_reports_blocking();
+  rc |= check_init_enables_tick_interrupt();
+  rc |= check_tick_survives_many_wraps_between_reads();
+  rc |= check_tick_read_restores_the_interrupt_switch();
   rc |= check_tick_converts_the_count();
   rc |= check_tick_accumulates_the_hardware_wrap();
   rc |= check_tick_keeps_counting_past_a_second();

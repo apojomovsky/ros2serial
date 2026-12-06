@@ -21,6 +21,11 @@
 /* The 8-bit SPBRG with BRGH high and BRG16 low divides the clock by 16. */
 #define R2S_PIC18F4550_SPBRG_DIVISOR 16u
 
+/* Timer1 overflow generations the interrupt has counted since init.
+ * The tick pairs this with the timer, so wraps that pass between two
+ * reads still move the tick instead of vanishing with the hardware. */
+static volatile uint16_t s_overflow;
+
 #ifdef R2S_PIC18F4550_HOST_TEST
 r2s_pic18f4550_regs_t R2S_PIC18F4550_TEST_regs;
 
@@ -29,6 +34,7 @@ void r2s_pic18f4550_test_regs_reset(void)
   r2s_pic18f4550_regs_t regs = {0};
 
   R2S_PIC18F4550_TEST_regs = regs;
+  s_overflow = 0u;
 }
 
 void r2s_pic18f4550_test_rx_queue(const uint8_t *bytes, uint16_t count)
@@ -41,7 +47,47 @@ void r2s_pic18f4550_test_rx_queue(const uint8_t *bytes, uint16_t count)
     R2S_PIC18F4550_TEST_regs.rx[i] = bytes[i];
   }
 }
+
+void r2s_pic18f4550_test_timer_advance(uint32_t counts)
+{
+  while (counts > 0u) {
+    uint32_t room = (uint32_t)0xFFFFu -
+      (uint32_t)r2s_pic18f4550_tmr1_read();
+
+    if (counts <= room) {
+      r2s_pic18f4550_tmr1_write((uint16_t)(
+          (uint32_t)r2s_pic18f4550_tmr1_read() + counts));
+      break;
+    }
+    counts -= room + 1u;
+    r2s_pic18f4550_tmr1_write(0u);
+    r2s_pic18f4550_pir1_write((uint8_t)(r2s_pic18f4550_pir1_read() |
+      R2S_PIC18F4550_PIR1_TMR1IF));
+    /* The hardware runs the handler only when the whole chain lets
+     * the interrupt through. */
+    if (((r2s_pic18f4550_pie1_read() &
+      R2S_PIC18F4550_PIE1_TMR1IE) != 0u) &&
+      ((r2s_pic18f4550_intcon_read() &
+      R2S_PIC18F4550_INTCON_PEIE) != 0u) &&
+      ((r2s_pic18f4550_intcon_read() &
+      R2S_PIC18F4550_INTCON_GIE) != 0u))
+    {
+      r2s_pic18f4550_timer1_isr();
+    }
+  }
+}
 #endif
+
+void r2s_pic18f4550_timer1_isr(void)
+{
+  /* A latched overflow is one generation the tick has not seen yet;
+   * clearing the flag keeps the next wrap visible. */
+  if ((r2s_pic18f4550_pir1_read() & R2S_PIC18F4550_PIR1_TMR1IF) != 0u) {
+    s_overflow++;
+    r2s_pic18f4550_pir1_write((uint8_t)(r2s_pic18f4550_pir1_read() &
+      (uint8_t) ~R2S_PIC18F4550_PIR1_TMR1IF));
+  }
+}
 
 /* The tick the core reads, kept here because Timer1 is 16 bits: the
  * hardware wraps every 65536 counts, and a tick count would start over
