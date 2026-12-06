@@ -56,6 +56,10 @@ AVR, `pio_hello` uses PlatformIO, and `ch32v_minimal` demonstrates the CH32V por
 See [Custom interfaces](../docs/custom-interfaces.md) for generation and
 [Without hardware](../docs/without-hardware.md) for host simulation.
 
+Both CMake firmwares receive through the RX-complete interrupt into the core
+ring (`R2S_WITH_RX_RING`); see [the porting guide](../docs/04-porting.md#mapping-the-contract-onto-a-device)
+for when polled receive is acceptable.
+
 `custom_interfaces` is the custom-type walkthrough: a ROS interface package
 with one message, one service and one action, and a firmware that uses all
 three through the generated static API. It builds with CMake for the
