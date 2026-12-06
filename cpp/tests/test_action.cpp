@@ -428,6 +428,148 @@ void test_action_feedback_and_succeed(void)
   assert_tx(1, 8, 3, result_want, (uint16_t)(4u + len));
 }
 
+/* Feedback and results share the channel's one scratch buffer, so a server
+ * whose object holds no frame-sized array still answers. */
+void test_action_server_holds_no_frame_sized_encode_buffer(void)
+{
+  TEST_ASSERT_TRUE_MESSAGE(
+    sizeof(r2s::action::Server<Spin>) < (size_t)R2S_MAX_FRAME,
+    "action Server must not hold a per-instance R2S_MAX_FRAME array");
+}
+
+/* covers: ACT-3, ACT-8 */
+void test_action_two_servers_share_one_scratch_buffer(void)
+{
+  const uint8_t query0[] = {0x01u, 0x00u};
+  const uint8_t query1[] = {0x01u, 0x01u};
+  const uint8_t verdict0[] = {0x03u, 0x00u, 0x00u, 0x00u};
+  const uint8_t verdict1[] = {0x03u, 0x00u, 0x01u, 0x00u};
+  const uint8_t ready[] = {0x06u, 0x01u, 0x00u, 0x00u, 0x00u};
+  const uint8_t goal_ack[] = {0x08u, 0x00u};
+  const uint8_t goal_ack1[] = {0x08u, 0x01u};
+  const uint8_t result_ack0[] = {0x08u, 0x02u};
+  uint8_t goal_payload[R2S_MAX_FRAME];
+  uint8_t goal0[4 + R2S_MAX_FRAME];
+  uint8_t goal1[4 + R2S_MAX_FRAME];
+  uint8_t feedback_payload[R2S_MAX_FRAME];
+  uint8_t feedback0_want[3 + R2S_MAX_FRAME];
+  uint8_t feedback1_want[3 + R2S_MAX_FRAME];
+  uint8_t result_payload[R2S_MAX_FRAME];
+  uint8_t result0_want[4 + R2S_MAX_FRAME];
+  uint8_t result1_want[4 + R2S_MAX_FRAME];
+  /* GOAL_RESP rel 0, goal 0, accepted. */
+  const uint8_t accepted0[] = {0x05u, 0x00u, 0x00u, 0x00u};
+  /* GOAL_RESP rel 1, goal 1, accepted. */
+  const uint8_t accepted1[] = {0x05u, 0x01u, 0x01u, 0x00u};
+  uint16_t len;
+  uint16_t feedback0_len;
+  uint16_t feedback1_len;
+  uint16_t result0_len;
+  uint16_t result1_len;
+  uint16_t i;
+  r2s::Node node("base_controller");
+  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib2("spin2", on_goal, on_cancel, on_accepted);
+  r2s::action::ServerGoalHandle<Spin> *handle0 = NULL;
+  r2s::action::ServerGoalHandle<Spin> *handle1 = NULL;
+  Float32 feedback;
+  Float32 result;
+
+  reset_calls();
+  node.spin_some();
+  feed_host(8, 0, query0, sizeof query0);
+  feed_host(8, 1, query1, sizeof query1);
+  feed_host(8, 2, verdict0, sizeof verdict0);
+  feed_host(8, 3, verdict1, sizeof verdict1);
+  feed_host(0, 0, ready, sizeof ready);
+  TEST_ASSERT_TRUE(node.connected());
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_STATUS_OK, r2s_actions_status(0));
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_STATUS_OK, r2s_actions_status(1));
+  TEST_ASSERT_EQUAL_UINT8(2, r2s_actions_count());
+  fake_port_tx_clear();
+  /* One goal per server, both running at once: the goals live in the
+   * servers, while every feedback and result passes the shared buffer. */
+  len = pack_float(5.0f, goal_payload);
+  goal0[0] = 0x04u;
+  goal0[1] = 0x00u;
+  goal0[2] = 0x00u;
+  goal0[3] = 0x00u;
+  for (i = 0u; i < len; i++) {
+    goal0[4u + i] = goal_payload[i];
+  }
+  feed_host(8, 2, goal0, (uint16_t)(4u + len));
+  feed_host(6, 0, goal_ack, sizeof goal_ack);
+  TEST_ASSERT_NOT_NULL(s_handle);
+  handle0 = s_handle;
+  TEST_ASSERT_TRUE(handle0->get_goal().data == 5.0f);
+  len = pack_float(7.0f, goal_payload);
+  goal1[0] = 0x04u;
+  goal1[1] = 0x01u;
+  goal1[2] = 0x01u;
+  goal1[3] = 0x01u;
+  for (i = 0u; i < len; i++) {
+    goal1[4u + i] = goal_payload[i];
+  }
+  feed_host(8, 3, goal1, (uint16_t)(4u + len));
+  feed_host(6, 1, goal_ack1, sizeof goal_ack1);
+  TEST_ASSERT_NOT_NULL(s_handle);
+  handle1 = s_handle;
+  TEST_ASSERT_TRUE(handle1->get_goal().data == 7.0f);
+  TEST_ASSERT_EQUAL_UINT8(2, s_accepted_calls);
+  feedback.data = 2.0f;
+  feedback0_len = pack_float(2.0f, feedback_payload);
+  feedback0_want[0] = 0x08u;
+  feedback0_want[1] = 0x00u;
+  feedback0_want[2] = 0x00u;
+  for (i = 0u; i < feedback0_len; i++) {
+    feedback0_want[3u + i] = feedback_payload[i];
+  }
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, handle0->publish_feedback(feedback));
+  feedback.data = 3.0f;
+  feedback1_len = pack_float(3.0f, feedback_payload);
+  feedback1_want[0] = 0x08u;
+  feedback1_want[1] = 0x01u;
+  feedback1_want[2] = 0x01u;
+  for (i = 0u; i < feedback1_len; i++) {
+    feedback1_want[3u + i] = feedback_payload[i];
+  }
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, handle1->publish_feedback(feedback));
+  result.data = 15.0f;
+  result0_len = pack_float(15.0f, result_payload);
+  result0_want[0] = 0x09u;
+  result0_want[1] = 0x02u;
+  result0_want[2] = 0x00u;
+  result0_want[3] = 0x04u;
+  for (i = 0u; i < result0_len; i++) {
+    result0_want[4u + i] = result_payload[i];
+  }
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, handle0->succeed(result));
+  /* The first RESULT still rides the reliable slot, so the second one
+   * waits in the pending slot until this ack frees it. */
+  feed_host(6, 2, result_ack0, sizeof result_ack0);
+  result.data = 16.0f;
+  result1_len = pack_float(16.0f, result_payload);
+  result1_want[0] = 0x09u;
+  result1_want[1] = 0x03u;
+  result1_want[2] = 0x01u;
+  result1_want[3] = 0x04u;
+  for (i = 0u; i < result1_len; i++) {
+    result1_want[4u + i] = result_payload[i];
+  }
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, handle1->succeed(result));
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(0));
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(1));
+  TEST_ASSERT_EQUAL_UINT16(8, fake_port_tx_frame_count());
+  assert_tx(0, 6, 0, goal_ack, sizeof goal_ack);
+  assert_tx(1, 8, 2, accepted0, sizeof accepted0);
+  assert_tx(2, 6, 1, goal_ack1, sizeof goal_ack1);
+  assert_tx(3, 8, 3, accepted1, sizeof accepted1);
+  assert_tx(4, 8, 4, feedback0_want, (uint16_t)(3u + feedback0_len));
+  assert_tx(5, 8, 5, feedback1_want, (uint16_t)(3u + feedback1_len));
+  assert_tx(6, 8, 6, result0_want, (uint16_t)(4u + result0_len));
+  assert_tx(7, 8, 7, result1_want, (uint16_t)(4u + result1_len));
+}
+
 /* covers: ACT-6, ACT-8 */
 void test_action_abort_reports_aborted(void)
 {

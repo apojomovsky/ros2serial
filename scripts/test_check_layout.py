@@ -16,6 +16,10 @@ def make_skeleton(root: Path) -> None:
     (root / 'LICENSE').write_text('MIT License\n')
     (root / 'AGENTS.md').write_text('See docs/00-design.md\n')
     (root / 'CONTRIBUTING.md').write_text('AGENTS.md is the rulebook\n')
+    (root / 'README.md').write_text('See [SECURITY.md](SECURITY.md)\n')
+    (root / 'QUALITY_DECLARATION.md').write_text(
+        'Report vulnerabilities privately per [SECURITY.md](SECURITY.md).\n'
+    )
     (root / '.gitignore').write_text('scratch/\n.worktrees/\n')
     # The alias is a link, so the rulebook it points at cannot drift.
     (root / 'CLAUDE.md').unlink(missing_ok=True)
@@ -62,6 +66,35 @@ def test_rulebook_links_are_required(tmp_path):
     assert check_layout.check(tmp_path) == [
         'AGENTS.md does not link docs/00-design.md',
         'CONTRIBUTING.md does not defer to AGENTS.md',
+    ]
+
+
+def test_security_policy_is_required(tmp_path):
+    make_skeleton(tmp_path)
+    (tmp_path / 'SECURITY.md').unlink()
+    assert check_layout.check(tmp_path) == ['missing file: SECURITY.md']
+
+
+def test_readme_must_link_the_security_policy(tmp_path):
+    make_skeleton(tmp_path)
+    (tmp_path / 'README.md').write_text('no link\n')
+    assert check_layout.check(tmp_path) == ['README.md does not link SECURITY.md']
+
+
+def test_quality_declaration_must_point_at_the_security_policy(tmp_path):
+    make_skeleton(tmp_path)
+    (tmp_path / 'QUALITY_DECLARATION.md').write_text('no pointer\n')
+    assert check_layout.check(tmp_path) == ['QUALITY_DECLARATION.md does not point at SECURITY.md']
+
+
+def test_quality_declaration_must_not_send_reporters_to_the_issue_tracker(tmp_path):
+    """The private route replaces the public tracker for vulnerabilities."""
+    make_skeleton(tmp_path)
+    (tmp_path / 'QUALITY_DECLARATION.md').write_text(
+        'Report privately per [SECURITY.md](SECURITY.md), not the GitHub issue tracker.\n'
+    )
+    assert check_layout.check(tmp_path) == [
+        'QUALITY_DECLARATION.md still sends reporters to the issue tracker'
     ]
 
 
