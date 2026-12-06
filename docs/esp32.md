@@ -72,6 +72,17 @@ but the bridge talks to the silent port and no topics appear; see
 `115200` sets no line speed there, while the same value is the real
 baud rate on UART0.
 
+## Buffered serial reads
+
+The core pulls inbound bytes one at a time, and on the ESP32 every
+`available()` and `read()` takes the UART driver lock. The Arduino port
+therefore reads ahead in chunks with one `readBytes()` call and serves
+the one-byte reads from that buffer. Each refill asks only for the
+count `available()` just reported, so the read never waits out the
+`readBytes()` timeout. `R2S_ARDUINO_RX_CHUNK` sets the chunk size (64
+by default, 1 to 255). This path is ESP32 only; AVR builds keep the
+single-byte path with no extra RAM.
+
 ## Tell the ports apart on the host
 
 Run `lsusb` with the board plugged in. A vendor of `303a` is the
