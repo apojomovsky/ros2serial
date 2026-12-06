@@ -58,6 +58,9 @@ def build(
     source: str = 'r2s.yaml',
 ) -> ActionTable:
     """Build the action table for `config`: IDs, hashes and descriptor indices."""
+    topics.check_collisions(
+        [action.name for action in loaded.actions], source, section='actions', kind='action'
+    )
     if len(loaded.actions) > MAX_ACTIONS:
         raise MessageError(
             f'{source}: actions',

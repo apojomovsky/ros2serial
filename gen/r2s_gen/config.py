@@ -481,6 +481,12 @@ def _model(path: str | Path, data: dict) -> Config:
     bounds = dict(data.get('bounds', {}))
     check_non_empty([topic.name for topic in topics], str(path))
     check_collisions([topic.name for topic in topics], str(path))
+    check_collisions(
+        [service.name for service in services], str(path), section='services', kind='service'
+    )
+    check_collisions(
+        [action.name for action in actions], str(path), section='actions', kind='action'
+    )
     return Config(
         node=data['node'],
         topics=tuple(topics),
