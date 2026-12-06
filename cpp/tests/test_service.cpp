@@ -316,3 +316,57 @@ void test_service_client_call_refuses_while_disconnected(void)
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   assert_tx(0, 5u, 0u, report, sizeof report);
 }
+
+static r2s::Client<std_srvs::srv::Trigger> *s_nested_client;
+static uint8_t s_nested_calls;
+static bool s_nested_result;
+
+static void on_float_for_call(const std_msgs::msg::Float32 & msg)
+{
+  std_srvs::srv::Trigger::Request req;
+  std_srvs::srv::Trigger::Response res;
+
+  (void)msg;
+  s_nested_calls++;
+  memset(&req, 0, sizeof req);
+  memset(&res, 0, sizeof res);
+  s_nested_result = s_nested_client->call(req, res);
+}
+
+/* A blocking call from inside a callback refuses without sending: it would
+ * spin on the frame being dispatched, redelivering it. The refusal is
+ * reported, so the host sees why the client stayed silent. */
+void test_service_client_call_from_a_callback_refuses_without_sending(void)
+{
+  r2s::Node node("svc");
+  r2s::Subscription<std_msgs::msg::Float32> float_sub(node, "float", &on_float_for_call);
+  r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
+  std_msgs::msg::Float32 sent;
+  static uint8_t payload[R2S_MAX_FRAME];
+  r2s_codec_out_t sink = {payload, (uint16_t)sizeof payload, 0u, 0u};
+  uint8_t field = 0xFFu;
+  /* code 6, services, one occurrence, client 0. */
+  const uint8_t report[] = {0x06u, 0x07u, 0x01u, 0x00u, 0x00u};
+
+  sent.data = 1.5f;
+  s_nested_calls = 0u;
+  s_nested_result = true;
+  s_nested_client = &trigger;
+  node.spin_some();
+  handshake(1u);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(r2s::msg_traits<std_msgs::msg::Float32>::table(),
+                                                     r2s::msg_traits<std_msgs::msg::Float32>::
+    type_index(),
+                                                     &sent, 0u, &sink, &field));
+  fake_port_tx_clear();
+  feed_host(16u, 0u, payload, sink.len);
+  TEST_ASSERT_EQUAL_UINT8(1, s_nested_calls);
+  TEST_ASSERT_FALSE(s_nested_result);
+  /* The busy report waits out its once-per-second limit, so a second of
+   * link time releases it on the next spin, ahead of the heartbeat the
+   * same spin releases. */
+  fake_port_advance(1000u);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 5u, 0u, report, sizeof report);
+}
