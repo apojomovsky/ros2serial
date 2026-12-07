@@ -187,7 +187,7 @@ class TestSoak(unittest.TestCase):
             while not received:
                 rclpy.spin_once(node, timeout_sec=0.5)
                 self.assertLess(time.monotonic(), deadline, 'no /diagnostics flow from the bridge')
-            _SPAWNED = firmware.spawn(_PROXY.mcu_port, ('--rate', str(RATE_HZ)))
+            _SPAWNED = firmware.spawn(_FIRMWARE, _PROXY.mcu_port, ('--rate', str(RATE_HZ)))
             seen = len(received)
             while True:
                 _fresh_values(node, received, seen)
