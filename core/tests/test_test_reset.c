@@ -69,3 +69,14 @@ void test_test_reset_clears_the_transmitter(void)
   sent = fake_port_tx(&len);
   R2S_ASSERT_BYTES(expected, expected_len, sent, len, "frame after the reset");
 }
+
+void test_test_reset_clears_the_dispatch_depth(void)
+{
+  /* An entered dispatch must not survive the reset: the next spin serves. */
+  r2s_dispatch_enter();
+  TEST_ASSERT_TRUE(r2s_in_dispatch() != 0u);
+
+  r2s_test_reset();
+
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_in_dispatch());
+}

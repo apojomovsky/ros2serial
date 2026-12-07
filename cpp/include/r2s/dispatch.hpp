@@ -33,15 +33,16 @@ inline uint8_t & dispatch_depth(void)
 }
 /// True while a user callback runs on this link.
 /**
- * The dispatch sets it around every handler it calls, so a spin or a
- * blocking call from inside a callback refuses instead of re-entering
- * the core.
+ * Either layer's dispatch sets it: the C++ flag covers the runtime
+ * callbacks, the core depth the static ones. A spin or a blocking call
+ * from inside any callback refuses instead of re-entering the core.
  *
- * \return True inside a subscription, service or action handler.
+ * \return True inside a subscription, service, action or lost-goal
+ * handler, or inside a static dispatch.
  */
 inline bool in_dispatch(void)
 {
-  return dispatch_depth() != 0u;
+  return (dispatch_depth() != 0u) || (r2s_in_dispatch() != 0u);
 }
 /// Holds the dispatch flag for one handler call.
 /**
