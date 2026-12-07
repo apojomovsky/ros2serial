@@ -199,7 +199,7 @@ cp core/include/r2s/*.h "$stage/src/r2s/" || status=1
 cp core/src/*.c "$stage/src/" || status=1
 rm -f "$stage/src/test_reset.c"
 cp ports/arduino/r2s_arduino_port.cpp ports/arduino/r2s_arduino_port.h "$stage/src/" || status=1
-cp cpp/include/r2s/runtime.hpp "$stage/src/r2s/" || status=1
+cp cpp/include/r2s/runtime.hpp cpp/include/r2s/dispatch.hpp "$stage/src/r2s/" || status=1
 cp cpp/src/runtime.cpp "$stage/src/" || status=1
 # The action registry joins the runtime library: without the actions flag
 # the source stays an empty translation unit, so the task sketches link

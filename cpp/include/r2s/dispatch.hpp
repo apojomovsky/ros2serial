@@ -1,17 +1,34 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-/* dispatch: the flag the dispatch sets around every user callback, so a
- * spin or a blocking call from inside one refuses instead of re-entering
- * the core. It stands alone, so a channel header reaches it without the
- * runtime header's message helpers. */
+/* dispatch: the dispatch flag the dispatch sets around every user
+ * callback, so a spin or a blocking call from inside one refuses instead
+ * of re-entering the core. Header-only, so a channel registry links it
+ * without the runtime registry: a static slice links the action registry
+ * alone. */
 #ifndef R2S_DISPATCH_HPP
 #define R2S_DISPATCH_HPP
+
+#include <stdint.h>
 
 namespace r2s
 {
 namespace detail
 {
+/// The depth of user callbacks running on this link.
+/**
+ * Function-local so every translation unit shares one counter without
+ * linking the runtime registry. A static slice links the action
+ * registry alone, and the runtime registry links it the same way.
+ *
+ * \return The dispatch depth, nonzero inside a handler.
+ */
+inline uint8_t & dispatch_depth(void)
+{
+  static uint8_t depth = 0u;
+
+  return depth;
+}
 /// True while a user callback runs on this link.
 /**
  * The dispatch sets it around every handler it calls, so a spin or a
@@ -20,7 +37,10 @@ namespace detail
  *
  * \return True inside a subscription, service or action handler.
  */
-bool in_dispatch(void);
+inline bool in_dispatch(void)
+{
+  return dispatch_depth() != 0u;
+}
 /// Holds the dispatch flag for one handler call.
 /**
  * The constructor sets it, the destructor clears it, so an early return
@@ -30,14 +50,28 @@ class dispatch_guard
 {
 public:
   /// Sets the flag for the handler call starting here.
-  dispatch_guard();
+  dispatch_guard()
+  {
+    dispatch_depth()++;
+  }
   /// Clears the flag the constructor set.
-  ~dispatch_guard();
+  ~dispatch_guard()
+  {
+    dispatch_depth()--;
+  }
 
 private:
   dispatch_guard(const dispatch_guard &);
   dispatch_guard & operator=(const dispatch_guard &);
 };
+#ifdef R2S_TESTING
+/// Host test builds only: empties the depth, so one binary runs many
+/// tests from the same power-up state.
+inline void dispatch_test_reset(void)
+{
+  dispatch_depth() = 0u;
+}
+#endif
 } // namespace detail
 } // namespace r2s
 

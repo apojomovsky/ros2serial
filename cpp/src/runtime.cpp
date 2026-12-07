@@ -59,7 +59,6 @@ struct registry
   uint8_t node_claimed;
   uint8_t bound;
   const char *node_name;
-  uint8_t dispatch_depth;
 };
 
 registry reg;
@@ -224,25 +223,10 @@ void spin(void)
 {
   /* A spin from inside a callback returns at once: the framer still holds
    * the frame being dispatched, so a nested poll would redeliver it. */
-  if (reg.dispatch_depth != 0u) {
+  if (in_dispatch()) {
     return;
   }
   r2s_spin_some();
-}
-
-bool in_dispatch(void)
-{
-  return reg.dispatch_depth != 0u;
-}
-
-dispatch_guard::dispatch_guard()
-{
-  reg.dispatch_depth++;
-}
-
-dispatch_guard::~dispatch_guard()
-{
-  reg.dispatch_depth--;
 }
 
 bool registration_error(void)
@@ -269,7 +253,7 @@ void Node::spin_some()
 {
   /* A spin from inside a callback returns at once, and skips the service
    * pump with it: both would re-enter the dispatch in progress. */
-  if (reg.dispatch_depth != 0u) {
+  if (detail::in_dispatch()) {
     return;
   }
   if (m_owned && reg.bound == 0u) {
@@ -421,6 +405,6 @@ extern "C" void r2s_runtime_test_reset(void)
   reg.node_claimed = 0u;
   reg.bound = 0u;
   reg.node_name = nullptr;
-  reg.dispatch_depth = 0u;
+  r2s::detail::dispatch_test_reset();
 }
 #endif
