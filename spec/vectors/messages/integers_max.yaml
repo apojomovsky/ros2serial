@@ -2,8 +2,8 @@
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 # Every integer width at its maximum, little-endian two's complement
-# (ENC-2). The fields run widest first, so the packed bytes, the C struct
-# and the CDR carry them in the same order with no padding between them.
+# (ENC-2). The fields run widest first, so the packed bytes and the CDR
+# carry them in the same order with no padding between them.
 name: integers_max
 covers: [ENC-1, ENC-2]
 type: vec_msgs/msg/Integers
