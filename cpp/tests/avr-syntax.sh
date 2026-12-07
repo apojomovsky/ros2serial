@@ -206,7 +206,7 @@ cat >"$build/check_migrated_arduino.cpp" <<'EOF'
 #include <tf2_msgs/msg/tf_message.hpp>
 r2s::Node node("migrated");
 r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
-r2s::Publisher<tf2_msgs::msg::TFMessage> tf_pub(node, "/tf");
+r2s::Publisher<tf2_msgs::msg::TFMessage> tf_pub(node, "tf");
 void on_cmd_vel(const geometry_msgs::msg::Twist &msg)
 {
     (void)msg;

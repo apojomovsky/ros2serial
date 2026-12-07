@@ -45,6 +45,7 @@ TEST_F(BridgeParameters, DeclaresEverySpecifiedParameterWithItsDefault)
     rclcpp::Parameter("tx_budget_pct", 50),
     rclcpp::Parameter("qos_depth", 10),
     rclcpp::Parameter("qos.overrides", std::vector<std::string>{}),
+    rclcpp::Parameter("names.allow", std::vector<std::string>{}),
     };
 
     for (const auto & want : expected) {
@@ -67,5 +68,14 @@ TEST_F(BridgeParameters, UnknownQosOptionThrowsAtConstruction)
     rclcpp::NodeOptions options;
     options.append_parameter_override(
       "qos.overrides", std::vector<std::string>{"battery=reliable,latched"});
+    EXPECT_THROW(std::make_shared<r2s_bridge::Bridge>(options), std::invalid_argument);
+}
+
+// covers: SES-42
+TEST_F(BridgeParameters, MalformedNamesAllowThrowsAtConstruction)
+{
+    rclcpp::NodeOptions options;
+    options.append_parameter_override(
+      "names.allow", std::vector<std::string>{"pub:battery"});
     EXPECT_THROW(std::make_shared<r2s_bridge::Bridge>(options), std::invalid_argument);
 }

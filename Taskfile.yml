@@ -122,6 +122,8 @@ tasks:
       - scripts/with-build-lock.sh
       - scripts/e2e-lease.sh
       - scripts/core-test.sh
+      # The project's Python interpreter, which every core configure names.
+      - scripts/r2s-python.sh
       # The host library builds the core for the generator model tests.
       - scripts/build-host-lib.sh
       - core/**
@@ -256,6 +258,8 @@ tasks:
       - scripts/with-build-lock.sh
       - scripts/e2e-lease.sh
       - scripts/cpp-test.sh
+      # The project's Python interpreter, which the configure step names.
+      - scripts/r2s-python.sh
       - cpp/**
       # The host tests build the core sources in.
       - core/**
@@ -629,6 +633,7 @@ tasks:
       - scripts/e2e-lease.sh
       - scripts/fuzz.sh
       - scripts/fuzz-bridge.sh
+      - scripts/r2s-python.sh
       - tools/fuzz_corpus.py
       - tools/fuzz_coverage.py
       # Every target parses the core; the bridge targets parse the bridge
@@ -830,6 +835,7 @@ tasks:
       - docker/bigendian/**
       - scripts/run-bigendian.sh
       - scripts/bigendian-suite.sh
+      - scripts/r2s-python.sh
       - scripts/build-host-lib.sh
       - tools/vectors_check.py
       - tools/unity_runner.py
