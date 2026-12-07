@@ -283,6 +283,10 @@ def test_the_push_e2e_jobs_run_once_and_upload_their_flakes():
         ]
         assert len(uploads) == 1, f'{name} should upload one flakes record: {uploads!r}'
         assert 'flakes.txt' in str(uploads[0].get('with', {}).get('path', ''))
+        condition = str(uploads[0].get('if', ''))
+        assert 'always()' in condition, f'{name} loses its flakes record on a red job'
+        if 'R2S_SELECTED' in str(job.get('env', '')):
+            assert 'R2S_SELECTED' in condition, f'{name} uploads flakes for unselected legs'
 
 
 def pass_vars():

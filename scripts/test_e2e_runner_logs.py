@@ -85,7 +85,7 @@ def test_every_launch_goes_through_the_rerun_helper():
         launches = [
             line
             for line in runner.read_text().splitlines()
-            if 'launch_test' in line and 'timeout' in line
+            if 'timeout' in line and ('launch_test' in line or '-m pytest' in line)
         ]
         assert launches, f'{runner.name} launches nothing'
         for line in launches:
@@ -95,7 +95,7 @@ def test_every_launch_goes_through_the_rerun_helper():
 def test_the_helper_logs_every_attempt():
     body = HELPER.read_text()
     assert '| tee "$log"' in body, 'first attempt leaves no log'
-    assert '| tee -a "$log"' in body, 'rerun overwrites the first attempt log'
+    assert '| tee -a "$log"' in body, 'rerun appends instead of replacing the first attempt'
 
 
 def test_runners_create_the_log_directory():
@@ -124,7 +124,7 @@ def test_failing_launch_names_its_file_and_keeps_its_log(tmp_path, runner, varia
     assert 'e2e-failure:' in out
     log = tmp_path / 'scenario-logs' / log_name
     assert log.is_file(), 'failing launch left no log file'
-    assert 'LAUNCH' in log.read_text()
+    assert log.read_text().count('LAUNCH') == 2, 'a double failure runs the scenario twice'
     assert 'LAUNCH' in out, 'failing launch tail missing from the report'
 
 
@@ -147,27 +147,45 @@ def test_passing_launch_stays_quiet_but_keeps_its_log(tmp_path, runner, variable
     variables = dict(variables, build=str(tmp_path))
     out = run_fragment(runner, variables, stub_code=0)
     assert 'e2e-failure:' not in out
-    assert (tmp_path / 'scenario-logs' / log_name).is_file()
+    log = tmp_path / 'scenario-logs' / log_name
+    assert log.is_file()
+    assert log.read_text().count('LAUNCH') == 1, 'a first-attempt pass never reruns'
 
 
 @pytest.mark.parametrize(
-    ('runner', 'variables', 'flake'),
+    ('runner', 'variables', 'log_name', 'flake', 'occurrence'),
     [
         (
             RUN_SH,
             {'leg': 'static', 'rmw': 'rmw_fastrtps_cpp', 'test_file': 'test_scenario_2_posix'},
+            'static.rmw_fastrtps_cpp.test_scenario_2_posix.log',
             'e2e-flake: test_scenario_2_posix leg=static rmw=rmw_fastrtps_cpp',
+            0,
         ),
         (
             RUN_AVR_SH,
             {'board': 'uno', 'rmw': 'rmw_fastrtps_cpp', 'scenario': '2'},
+            'uno.rmw_fastrtps_cpp.test_scenario_2_avr.log',
             'e2e-flake: test_scenario_2_avr board=uno rmw=rmw_fastrtps_cpp',
+            0,
+        ),
+        (
+            RUN_AVR_SH,
+            {'board': 'mega', 'rmw': 'rmw_zenoh_cpp', 'baud': '500000'},
+            'mega.rmw_zenoh_cpp.test_baud_matrix_avr@500000.log',
+            'e2e-flake: test_baud_matrix_avr board=mega baud=500000 rmw=rmw_zenoh_cpp',
+            1,
         ),
     ],
 )
-def test_scenario_failing_once_warns_and_records_the_flake(tmp_path, runner, variables, flake):
+def test_scenario_failing_once_warns_and_records_the_flake(
+    tmp_path, runner, variables, log_name, flake, occurrence
+):
     variables = dict(variables, build=str(tmp_path))
-    out = run_flaky_fragment(runner, variables)
+    out = run_flaky_fragment(runner, variables, occurrence)
     assert f'::warning::{flake}' in out
     assert flake in (tmp_path / 'flakes.txt').read_text().splitlines()
     assert 'e2e-failure:' not in out
+    log = tmp_path / 'scenario-logs' / log_name
+    assert log.is_file(), 'recovered flake left no log file'
+    assert log.read_text().count('LAUNCH') == 2, 'a recovery runs the scenario twice'

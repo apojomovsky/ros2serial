@@ -28,8 +28,10 @@ for logs in "$cache"/build-*/e2e/*/scenario-logs; do
 done
 for flakes in "$cache"/build-*/e2e/*/flakes.txt; do
   [ -f "$flakes" ] || continue
-  # Namespaced by build dir, so the two pair sections keep both.
+  # Namespaced by build dir and leg, so the two pair sections keep both
+  # and one tree's posix and avr records never overwrite each other.
   build=$(basename "$(dirname "$(dirname "$(dirname "$flakes")")")")
-  cp "$flakes" "$dest/$build-flakes.txt" || exit 1
+  leg=$(basename "$(dirname "$flakes")")
+  cp "$flakes" "$dest/$build-$leg-flakes.txt" || exit 1
 done
 exit 0

@@ -66,9 +66,23 @@ def test_flakes_records_land_namespaced_by_build_dir(tmp_path):
     flakes.write_text('e2e-flake: test_scenario_2_posix leg=static rmw=rmw_fastrtps_cpp\n')
     dest = tmp_path / 'out'
     collect(cache, dest)
-    copied = dest / 'build-tree-a-iso-a-flakes.txt'
+    copied = dest / 'build-tree-a-iso-a-posix-flakes.txt'
     assert copied.is_file()
     assert 'e2e-flake:' in copied.read_text()
+
+
+def test_posix_and_avr_flakes_keep_both_records(tmp_path):
+    cache = tmp_path / 'cache'
+    for leg in ('posix', 'avr'):
+        flakes = cache / 'build-tree' / 'e2e' / leg / 'flakes.txt'
+        flakes.parent.mkdir(parents=True)
+        flakes.write_text(f'e2e-flake: a {leg} recovery\n')
+    dest = tmp_path / 'out'
+    collect(cache, dest)
+    for leg in ('posix', 'avr'):
+        copied = dest / f'build-tree-{leg}-flakes.txt'
+        assert copied.is_file()
+        assert leg in copied.read_text()
 
 
 def test_section_logs_land_at_the_top(tmp_path):
