@@ -184,6 +184,23 @@ def test_declare_and_set_cover_float_and_writable_int():
     assert session.snapshot()['params'] == [(model.PARAM_F64, 2.5), (model.PARAM_I64, 8)]
 
 
+# covers: REL-8, PAR-8
+def test_duplicate_set_to_unknown_index_queues_one_status():
+    session = fresh()
+    connect(session)
+    session.feed(wire(3, 0, bytes((model.OP_PARAM_SET, 5, 0, 0))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 0, bytes((model.PARAM_CHANNEL, 5))),
+        model.encode_frame(3, 0, bytes((model.OP_PARAM_STATUS, 0, 0, model.PARAM_UNKNOWN_INDEX))),
+    ]
+    session.feed(wire(3, 1, bytes((model.OP_PARAM_SET, 5, 0, 0))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 1, bytes((model.PARAM_CHANNEL, 5))),
+    ]
+
+
 # covers: SES-5
 def test_hello_repeats_after_one_silent_second():
     session = fresh()
