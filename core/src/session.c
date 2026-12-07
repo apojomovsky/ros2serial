@@ -137,13 +137,14 @@ static struct
   uint32_t last_nack_tick;
   uint8_t heard;
 #ifdef R2S_WITH_PARAMS
-  /* The reliable channel (REL-1 to REL-5): the frame seq of the parameter
-   * channel, the next expected SET rel_seq and the next STATUS one, and
-   * the outstanding STATUS with its timer and retries. A second applied
-   * SET waits in the pending slot while the first is outstanding; a
-   * conforming host never fills it. */
+  /* The reliable channel (REL-1, REL-2, REL-4, REL-5, REL-8): the frame
+   * seq of the parameter channel, the last applied SET rel_seq and the
+   * next STATUS one, and the outstanding STATUS with its timer and
+   * retries. A second applied SET waits in the pending slot while the
+   * first is outstanding; a conforming host never fills it. */
   uint8_t tx_seq_param;
-  uint8_t rx_rel_expected;
+  uint8_t rx_rel_last;
+  uint8_t rx_rel_valid;
   uint8_t tx_rel_next;
   uint8_t rel_out_active;
   uint8_t rel_out_rel;
@@ -279,7 +280,8 @@ uint16_t r2s_session_rx_lost(uint8_t index)
 static void drop_reliable(void)
 {
   session.tx_seq_param = 0u;
-  session.rx_rel_expected = 0u;
+  session.rx_rel_last = 0u;
+  session.rx_rel_valid = 0u;
   session.tx_rel_next = 0u;
   session.rel_out_active = 0u;
   session.rel_out_retries = 0u;
@@ -563,7 +565,7 @@ static void promote_status(uint32_t now)
 
 /* Holds the STATUS for the retransmit timer: at most one reliable payload
  * is outstanding per direction (REL-2). The STATUS carries the next rel_seq
- * of this direction's own stream (REL-3), which moves in lockstep with the
+ * of this direction's own stream (REL-8), which moves in lockstep with the
  * host's under stop-and-wait. A second applied SET waits behind the first;
  * a conforming host never fills that slot. */
 static void queue_status(uint8_t index, uint8_t status, uint32_t now)
@@ -773,13 +775,14 @@ static void on_params(const uint8_t *payload, uint16_t len, uint32_t now)
     }
   }
   /* Every reliable frame is acked, duplicates included, and the payload
-   * applied at most once: only the expected rel_seq applies and advances
-   * the counter (REL-3). */
+   * applied at most once: only a rel_seq past the last applied one applies
+   * (REL-8). */
   send_ack(3u, rel_seq);
-  if (rel_seq != session.rx_rel_expected) {
+  if (session.rx_rel_valid != 0u && rel_seq == session.rx_rel_last) {
     return;
   }
-  session.rx_rel_expected++;
+  session.rx_rel_last = rel_seq;
+  session.rx_rel_valid = 1u;
   if (code == R2S_PARAM_APPLIED) {
     r2s_params_store(index, payload + 3u, (uint16_t)(len - 3u));
   }
@@ -859,7 +862,7 @@ static void on_service_ack(const uint8_t *payload, uint16_t len, uint32_t now)
   r2s_services_note_ack(payload[1]);
 }
 
-/* The services channel (SVR-7, SVR-9, SVR-4 to SVR-6, REL-3). Walk answers
+/* The services channel (SVR-7, SVR-9, SVR-4 to SVR-6, REL-8). Walk answers
  * go out in ANNOUNCING; REQUEST and RESPONSE frames ride the reliable
  * channel while connected, acked every time and applied at most once. */
 static void on_services(const uint8_t *payload, uint16_t len, uint32_t now)
