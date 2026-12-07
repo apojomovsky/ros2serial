@@ -138,7 +138,10 @@ jobs:
   # The only job with a write scope: it downloads what the build uploaded
   # and attaches it to the release, running no repository script, so branch
   # code never runs beside the token that can publish. It binds to a
-  # version tag with a green build, and a dry run never reaches it.
+  # version tag with a green build, and a dry run never reaches it. Its
+  # first step refuses a tag off the release commit, before anything builds
+  # the release: the tag must sit on master and be the commit that last
+  # changed VERSION with the release subject.
   publish:
     needs: [build]
     if: startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run == false)
@@ -150,6 +153,32 @@ jobs:
       - uses: actions/checkout@v4.2.2
         with:
           persist-credentials: false
+          # The guard reads ancestry and the VERSION history, so it needs
+          # the full history, not a shallow tag.
+          fetch-depth: 0
+      # Inline on purpose: a repository script here would run branch code
+      # beside the write token.
+      - name: Refuse a tag off the release commit
+        run: |
+          tagged=$(git rev-parse "$GITHUB_REF_NAME^{commit}")
+          git merge-base --is-ancestor "$tagged" origin/master || {
+            echo "tag $GITHUB_REF_NAME points off master: only the release commit publishes"
+            exit 1
+          }
+          last=$(git log -1 --format=%H "$tagged" -- VERSION)
+          [ "$tagged" = "$last" ] || {
+            echo "tag $GITHUB_REF_NAME is not the commit that last changed VERSION: only the release commit publishes"
+            exit 1
+          }
+          version=${GITHUB_REF_NAME#v}
+          subject=$(git log -1 --format=%s "$tagged" -- VERSION)
+          case $subject in
+            "chore(release): v$version" | "chore(release): v$version "*) ;;
+            *)
+              echo "VERSION last changed by \"$subject\", not by a release commit: only the release commit publishes"
+              exit 1
+              ;;
+          esac
       - name: Download the built artifacts
         uses: actions/download-artifact@v4
         with:
