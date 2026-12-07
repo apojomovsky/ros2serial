@@ -482,7 +482,7 @@ def test_cmake_build_is_steady_without_changes(tmp_path):
 
     second = run(['cmake', '--build', str(build)], cwd=package)
     assert second.returncode == 0, second.stdout + second.stderr
-    for output, stamp in zip(outputs, before):
+    for output, stamp in zip(outputs, before, strict=True):
         assert output.stat().st_mtime == stamp
 
     old = 1_000_000_000
