@@ -43,6 +43,7 @@ from pathlib import Path
 
 import rclpy
 from diagnostic_msgs.msg import DiagnosticArray
+from rclpy.qos import qos_profile_sensor_data
 from std_msgs.msg import Float32
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -168,7 +169,11 @@ def measure(bridge_bin, firmware_bin, publish_hz, window_s, probe, flood=False):
     routed = []
     counter = None
     if flood:
-        counter = node.create_subscription(Float32, 'battery', lambda msg: routed.append(1), 10)
+        # Sensor data like the bridge republishes it: best effort, so the
+        # counter sees what the route carries instead of nothing at all.
+        counter = node.create_subscription(
+            Float32, 'battery', lambda msg: routed.append(1), qos_profile_sensor_data
+        )
     spinner = None
     spin_stop = threading.Event()
 
