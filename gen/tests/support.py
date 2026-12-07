@@ -188,9 +188,14 @@ def accept_vectors(vectors_dir: Path | None = None) -> list:
 
 
 def reject_vectors(*rules: str, vectors_dir: Path | None = None) -> list:
-    """Every message vector whose rejects names one of rules, as pytest parameters."""
+    """Every message vector whose rejects names one of rules, as pytest parameters.
+
+    With no rules, every message vector with rejects.
+    """
     docs = [
-        (stem, doc) for stem, doc in message_vectors(vectors_dir) if doc.get('rejects') in rules
+        (stem, doc)
+        for stem, doc in message_vectors(vectors_dir)
+        if (not rules and 'rejects' in doc) or doc.get('rejects') in rules
     ]
     if not docs:
         return _no_vector_params()

@@ -385,8 +385,10 @@ def test_a_decode_error_inside_an_array_names_its_position(tmp_path):
 
 
 # covers: ENC-6, ENC-14, ENC-17, ENC-18
-@pytest.mark.parametrize('vector', reject_vectors('ENC-6', 'ENC-14', 'ENC-17', 'ENC-18'))
+@pytest.mark.parametrize('vector', reject_vectors())
 def test_the_reference_rejects_every_reject_vector(tmp_path, vector):
+    if vector['rejects'] == 'ENC-16':
+        pytest.skip('over-bound payloads still decode on the host; covered below')
     repo = definitions_repository(tmp_path, vector.get('definitions') or {})
     narrow = vector['profile']['narrow_float64']
 
