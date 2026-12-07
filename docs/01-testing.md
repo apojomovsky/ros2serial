@@ -258,6 +258,7 @@ The core's host tests run on Unity, vendored unchanged at `core/tests/vendor/uni
 - **One ctest entry per test function.** A generated runner runs one named test when given its name, and CMake registers each test function separately, so `ctest --schedule-random` runs every test alone, in a fresh process, in a random order. Vector runners stay one entry per kind: their checks hold no state.
 - **Reset by convention.** A stateful core module keeps its state in one static struct and defines `r2s_<module>_test_reset()` under `R2S_TESTING`; `r2s_test_reset()` calls each, and Unity's `setUp` calls it with `fake_port_reset()` before every test.
 - **Configurations as builds.** One CMake project, configured once per CI configuration by `scripts/core-test.sh`: gcc and clang optimized, gcc `-m32`, clang with ASan and UBSan, and gcc with coverage held to the floors of section 6.
+- **One pinned interpreter.** Every core configure passes `-DPython3_EXECUTABLE` with the path `scripts/r2s-python.sh` prints: `R2S_PYTHON_EXECUTABLE` when set, else the first `python3` on `PATH` that imports the project's modules (in the dev image that is the venv, which is first on `PATH`). CMake would otherwise pick the newest interpreter it finds, so a newer user install without those modules would shadow the build. To build with another interpreter, export `R2S_PYTHON_EXECUTABLE` to its path.
 
 ### 5.7 Oracles
 
