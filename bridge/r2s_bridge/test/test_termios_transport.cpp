@@ -819,8 +819,8 @@ TEST(TermiosReadBuffering, Serves4KBytesInAboutTenReads)
     for (int i = 0; i < 300; ++i) {
     std::vector<std::uint8_t> decoded{0x04u, static_cast<std::uint8_t>(i)};
     decoded.insert(decoded.end(), 8u, 0x00u);
-    const std::uint16_t crc =
-      r2s_crc16_update_buf(R2S_CRC16_INIT, decoded.data(), static_cast<std::uint16_t>(decoded.size()));
+    const std::uint16_t crc = r2s_crc16_update_buf(
+      R2S_CRC16_INIT, decoded.data(), static_cast<std::uint16_t>(decoded.size()));
     decoded.push_back(static_cast<std::uint8_t>(crc & 0xFFu));
     decoded.push_back(static_cast<std::uint8_t>(crc >> 8u));
     r2s_rcobs_encoder_t encoder{};

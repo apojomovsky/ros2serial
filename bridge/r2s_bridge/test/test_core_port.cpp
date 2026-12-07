@@ -275,6 +275,57 @@ TEST(CorePortBuffering, ServesManySmallReadsFromOneTransportRead)
     detach_core_port(link);
 }
 
+// A read bigger than the stash chunk bypasses it: the seam hands the
+// caller's buffer straight to the transport instead of copying a large
+// frame through the stash.
+TEST(CorePortBuffering, ServesALargeReadWithoutTheStash)
+{
+    FakeTransport inner;
+    CountingTransport transport(inner);
+    ManualClock clock;
+    const std::uint8_t link = attach_core_port(transport, clock);
+    std::vector<std::uint8_t> bytes(5000u, 0u);
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+    bytes[i] = static_cast<std::uint8_t>(i & 0xFFu);
+    }
+    inner.script_read(bytes);
+
+    std::vector<std::uint8_t> buffer(5000u, 0xAAu);
+    EXPECT_EQ(r2s_port_read_link(link, buffer.data(), 5000u), 5000u);
+    EXPECT_EQ(buffer, bytes) << "the bypass copies every byte in order";
+    EXPECT_EQ(transport.reads_, 1u) << "one transport read serves the whole call";
+
+    detach_core_port(link);
+}
+
+// A large read reports the link fault the same way a small one does: a
+// hung-up or failing port marks only its own slot, and an empty one stays
+// quiet without a fault.
+TEST(CorePortBuffering, FaultsALargeReadLikeASmallOne)
+{
+    FakeTransport hung_up;
+    FakeTransport failing;
+    FakeTransport quiet;
+    ManualClock clock;
+    const std::uint8_t hung_link = attach_core_port(hung_up, clock);
+    const std::uint8_t failing_link = attach_core_port(failing, clock);
+    const std::uint8_t quiet_link = attach_core_port(quiet, clock);
+    hung_up.close();
+    failing.script_read(IoStatus::kError);
+    std::uint8_t buffer[5000]{};
+
+    EXPECT_EQ(r2s_port_read_link(hung_link, buffer, sizeof buffer), 0u);
+    EXPECT_TRUE(link_faulted(hung_link)) << "a hung-up link faults";
+    EXPECT_EQ(r2s_port_read_link(failing_link, buffer, sizeof buffer), 0u);
+    EXPECT_TRUE(link_faulted(failing_link)) << "a failing link faults";
+    EXPECT_EQ(r2s_port_read_link(quiet_link, buffer, sizeof buffer), 0u);
+    EXPECT_FALSE(link_faulted(quiet_link)) << "an empty link stays quiet";
+
+    detach_core_port(hung_link);
+    detach_core_port(failing_link);
+    detach_core_port(quiet_link);
+}
+
 }  // namespace
 }  // namespace test
 }  // namespace r2s_bridge
