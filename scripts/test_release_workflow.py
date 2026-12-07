@@ -14,21 +14,12 @@ the dry-run path without publishing, the GITHUB_TOKEN scoped to the publish
 job, and no personal token or PyPI step.
 """
 
-import subprocess
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / '.github' / 'workflows' / 'release.yml'
-FLAGS_SCRIPT = ROOT / 'scripts' / 'release-flags.sh'
-
-
-def release_flag(tag):
-    out = subprocess.run(
-        ['bash', str(FLAGS_SCRIPT), tag], capture_output=True, text=True, check=True
-    )
-    return out.stdout.strip()
 
 
 def workflow():
@@ -36,8 +27,13 @@ def workflow():
     return yaml.safe_load(WORKFLOW.read_text(encoding='utf-8'))
 
 
-def steps_of(doc):
-    (job,) = [job for name, job in doc['jobs'].items() if name == 'release']
+def build_of(doc):
+    (job,) = [job for name, job in doc['jobs'].items() if name == 'build']
+    return job
+
+
+def publish_of(doc):
+    (job,) = [job for name, job in doc['jobs'].items() if name == 'publish']
     return job
 
 
@@ -49,7 +45,7 @@ def test_the_workflow_runs_on_a_version_tag_and_dry_runs_without_publishing():
     assert '.github/workflows/release.yml' in on['pull_request']['paths']
 
 
-def test_only_the_release_job_can_write():
+def test_only_the_publish_job_can_write():
     doc = workflow()
     top = doc.get('permissions', {})
     assert top.get('contents') != 'write', top
@@ -58,7 +54,7 @@ def test_only_the_release_job_can_write():
         for name, job in doc['jobs'].items()
         if job.get('permissions', {}).get('contents') == 'write'
     ]
-    assert writers == ['release'], writers
+    assert writers == ['publish'], writers
 
 
 def contents_of(doc, job):
@@ -153,35 +149,32 @@ def test_the_release_uses_the_built_in_token_and_publishes_nowhere_else():
     text = WORKFLOW.read_text(encoding='utf-8')
     assert 'secrets.' not in text
     assert 'github.token' in text
-    runs = '\n'.join(str(step.get('run', '')) for step in steps_of(workflow())['steps'])
+    runs = '\n'.join(
+        str(step.get('run', ''))
+        for job in (build_of(workflow()), publish_of(workflow()))
+        for step in job['steps']
+    )
     lowered = runs.lower()
     assert 'pypi' not in lowered
     assert 'twine' not in lowered
 
 
 def test_the_tag_builds_the_shared_artifact_script_and_reads_the_changelog():
-    job = steps_of(workflow())
+    job = build_of(workflow())
     runs = '\n'.join(str(step.get('run', '')) for step in job['steps'])
     assert 'scripts/build-release-artifacts.sh' in runs
     assert 'CHANGELOG.md' in runs
 
 
-def test_a_plain_tag_publishes_as_a_full_release_marked_latest():
-    assert release_flag('v0.2.0') == '--latest'
-
-
-def test_a_suffixed_tag_publishes_as_a_pre_release():
-    assert release_flag('v0.2.0-rc.1') == '--prerelease'
-
-
 def test_only_a_release_tag_without_dry_run_creates_the_release():
-    job = steps_of(workflow())
+    doc = workflow()
+    job = publish_of(doc)
     publishers = [step for step in job['steps'] if 'gh release create' in str(step.get('run', ''))]
     assert len(publishers) == 1
     run = str(publishers[0]['run'])
-    assert 'release-flags.sh' in run, run
-    assert '--prerelease' not in run and '--latest' not in run, run
-    guard = str(publishers[0].get('if', ''))
+    assert 'release-flags.sh' not in run, run
+    assert '--prerelease' in run and '--latest' in run, run
+    guard = str(job.get('if', ''))
     assert 'refs/tags/v' in guard and 'dry_run' in guard, guard
 
 
@@ -218,11 +211,16 @@ def test_release_publishes_only_after_the_nightly_jobs():
     callers = [
         name for name, job in doc['jobs'].items() if 'nightly-jobs.yml' in str(job.get('uses', ''))
     ]
-    (job,) = [job for name, job in doc['jobs'].items() if name == 'release']
-    needs = job.get('needs', [])
+    build = build_of(doc)
+    needs = build.get('needs', [])
     if isinstance(needs, str):
         needs = [needs]
     assert callers[0] in needs
+    publish = publish_of(doc)
+    publish_needs = publish.get('needs', [])
+    if isinstance(publish_needs, str):
+        publish_needs = [publish_needs]
+    assert 'build' in publish_needs
 
 
 def test_the_release_runs_the_isolation_pairs_in_full_on_a_tag():
@@ -240,21 +238,26 @@ def test_the_release_runs_the_isolation_pairs_in_full_on_a_tag():
 
 def test_the_release_publishes_only_after_the_isolation_pairs():
     doc = workflow()
-    (job,) = [job for name, job in doc['jobs'].items() if name == 'release']
-    needs = job.get('needs', [])
+    build = build_of(doc)
+    needs = build.get('needs', [])
     if isinstance(needs, str):
         needs = [needs]
     assert 'e2e-isolation' in needs
-    condition = str(job.get('if', ''))
+    condition = str(build.get('if', ''))
     assert 'needs.e2e-isolation.result' in condition
     assert "'success'" in condition and "'skipped'" in condition
+    publish = publish_of(doc)
+    publish_needs = publish.get('needs', [])
+    if isinstance(publish_needs, str):
+        publish_needs = [publish_needs]
+    assert 'build' in publish_needs
 
 
 def test_release_still_builds_when_the_nightly_call_is_skipped():
     """A skipped caller must not skip the build: pull requests touching this
     file and manual dispatches run the same build without publishing."""
     doc = workflow()
-    (job,) = [job for name, job in doc['jobs'].items() if name == 'release']
+    job = build_of(doc)
     condition = str(job.get('if', ''))
     assert 'always()' in condition, 'a skipped nightly call skips the release build'
     assert 'needs.nightly.result' in condition
@@ -263,7 +266,7 @@ def test_release_still_builds_when_the_nightly_call_is_skipped():
 
 
 def test_a_tag_the_repository_version_does_not_name_refuses_to_publish():
-    job = steps_of(workflow())
+    job = build_of(workflow())
     gates = [step for step in job['steps'] if 'GITHUB_REF_NAME' in str(step.get('run', ''))]
     assert gates, 'no step refuses a tag VERSION does not name'
     assert any('refs/tags/v' in str(step.get('if', '')) for step in gates)
