@@ -210,7 +210,7 @@ def _message_table(
         repository = _message_repository(_message_definitions(docs))
         roots = [doc['type'] for _, doc in docs]
         resolved: dict[str, _bounds.ResolvedMessage] = {}
-        for (where, _), root in zip(docs, roots):
+        for (where, _), root in zip(docs, roots, strict=True):
             try:
                 resolved.update(_bounds.resolve(repository, [root], _MESSAGE_BOUNDS))
             except _msgs.MessageError as e:
