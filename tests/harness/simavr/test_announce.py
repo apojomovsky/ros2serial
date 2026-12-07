@@ -22,7 +22,7 @@ from r2s_gen.reference import frames
 from test_echo import Harness
 
 NODE_NAME = 'announce'
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 # The frame limit the harness firmware compiles at (run.sh, -DR2S_MAX_FRAME).
 # The handshake carries it (FRM-9) and the receive capacity follows it (CTL-7),
 # so this pins that the image announces the limit it was built with.
