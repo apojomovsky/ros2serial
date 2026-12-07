@@ -819,7 +819,7 @@ TEST(SessionHandshake, RefusesAHelloOfAnotherProtocolVersion)
     ASSERT_EQ(logged.size(), 1u);
     EXPECT_NE(logged[0].find("MCU protocol version is 1"), std::string::npos)
         << "the error names the MCU version";
-    EXPECT_NE(logged[0].find("host protocol version is 4"), std::string::npos)
+    EXPECT_NE(logged[0].find("host protocol version is 5"), std::string::npos)
         << "the error names the host version";
 }
 
@@ -5026,7 +5026,7 @@ TEST(ActionExchange, RefusesAReservedCancelDecision)
   EXPECT_EQ(calls, 0);
 }
 
-// covers: ACT-1, ACT-4, ACT-5, ACT-6
+// covers: ACT-1, ACT-4, ACT-5, ACT-6, REL-8
 TEST(ActionExchange, IgnoresStaleActionFrames)
 {
   int goal_calls = 0;
@@ -5076,10 +5076,13 @@ TEST(ActionExchange, IgnoresStaleActionFrames)
   // A GOAL_RESP for an untracked seq applies nothing either.
   fixture.deliver_frame(kHelperActions, 9u, {kHelperActGoalResp, 0x03u, 0x07u, 0x00u});
   EXPECT_EQ(goal_calls, 1) << "the earlier accept stands; the stray applies nothing";
-  // A RESULT with a stale rel and a stray ack are ignored too.
-  fixture.deliver_frame(kHelperActions, 10u, {kHelperActResult, 0x00u, 0x00u, 0x04u, 0x07u});
+  // A RESULT repeating the last applied rel is a duplicate: acked, not applied.
+  // A RESULT past it applies, even though rel 0x00 to 0x02 never arrived.
+  fixture.deliver_frame(kHelperActions, 10u, {kHelperActResult, 0x03u, 0x00u, 0x04u, 0x07u});
+  EXPECT_EQ(result_calls, 0) << "the duplicate applies nothing";
+  fixture.deliver_frame(kHelperActions, 11u, {kHelperActResult, 0x04u, 0x00u, 0x04u, 0x07u});
+  EXPECT_EQ(result_calls, 1) << "a rel past the last applied resynchronises";
   fixture.deliver_frame(kAck, 1u, {kHelperActions, 0x09u});
-  EXPECT_EQ(result_calls, 0);
   EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
 }
 
@@ -5987,8 +5990,8 @@ TEST(ServiceExchange, IgnoresAnEmptyServiceFrame)
   EXPECT_TRUE(drain_decoded(fixture).empty());
 }
 
-// covers: SVR-4
-TEST(ServiceExchange, DropsARequestWithAWrongRelSeq)
+// covers: SVR-4, REL-8
+TEST(ServiceExchange, AppliesARequestPastAGiveupAndDropsItsDuplicate)
 {
   SessionConfig config = quiet_config();
   config.time_sync_enabled = false;
@@ -6003,12 +6006,26 @@ TEST(ServiceExchange, DropsARequestWithAWrongRelSeq)
     [](const ServiceInfo &) {return kServiceStatusOk;}};
   handshake_with_services(fixture);
   drain_decoded(fixture);
-  // Rel 5 ahead of the expected rel 0: acked, never applied.
+  // The first frame since the handshake applies whatever its rel is.
   fixture.deliver_frame(kHelperServices, 3u, {kHelperSvcRequest, 0x05u, 0x07u, 0x00u});
-  EXPECT_TRUE(requests.empty());
-  const auto units = drain_decoded(fixture);
-  ASSERT_EQ(units.size(), 1u);
-  EXPECT_EQ(units[0], with_check({kAck, 0u, kHelperServices, 0x05u}));
+  ASSERT_EQ(requests.size(), 1u);
+  EXPECT_EQ(std::get<1>(requests[0]), 0x07u);
+  EXPECT_EQ(drain_decoded(fixture), std::vector<std::vector<std::uint8_t>>({
+    with_check({kAck, 0u, kHelperServices, 0x05u})}));
+  // Answer it so the next REQUEST has a free slot, then check the duplicate.
+  EXPECT_TRUE(fixture.session().send_service_response(0x07u, 0u, {}));
+  drain_decoded(fixture);
+  // A duplicate of the last applied frame is acked again, not applied.
+  fixture.deliver_frame(kHelperServices, 4u, {kHelperSvcRequest, 0x05u, 0x07u, 0x00u});
+  EXPECT_EQ(requests.size(), 1u);
+  EXPECT_EQ(drain_decoded(fixture), std::vector<std::vector<std::uint8_t>>({
+    with_check({kAck, 1u, kHelperServices, 0x05u})}));
+  // Rel 7 past the last applied rel 5 applies: rel 6 was given up.
+  fixture.deliver_frame(kHelperServices, 5u, {kHelperSvcRequest, 0x07u, 0x08u, 0x00u});
+  ASSERT_EQ(requests.size(), 2u);
+  EXPECT_EQ(std::get<1>(requests[1]), 0x08u);
+  EXPECT_EQ(drain_decoded(fixture), std::vector<std::vector<std::uint8_t>>({
+    with_check({kAck, 2u, kHelperServices, 0x07u})}));
 }
 
 // covers: SVR-4
