@@ -13,7 +13,7 @@ parameter round-trip every PARAM_EVERY_S proves the reliable channel
 never wedges under faults. The seed prints at startup and
 R2S_SOAK_FAULT_SEED replays it locally. Run through
 tests/e2e/run-soak.sh, which builds every binary and sets the window
-and the seed.
+and the seed; a direct launch_test run without the driver uses seed 846.
 """
 
 import os
