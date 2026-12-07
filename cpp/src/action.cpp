@@ -38,10 +38,12 @@ action_record r2s_action_servers[R2S_ACTION_MAX_COUNT];
 
 namespace
 {
-/* The registry: the count, and the flag the firmware asks about. */
+/* The registry: the count, whether the first spin closed it, and the
+ * flag the firmware asks about. */
 struct registry
 {
   uint8_t count;
+  uint8_t bound;
   uint8_t error;
 };
 
@@ -67,7 +69,7 @@ uint8_t register_server(
   uint8_t i;
   r2s_action_t entry;
 
-  if (reg.count >= R2S_ACTION_MAX_COUNT) {
+  if (reg.bound != 0u || reg.count >= R2S_ACTION_MAX_COUNT) {
     reg.error = 1u;
     return 0xFFu;
   }
@@ -93,6 +95,24 @@ uint8_t register_server(
   return reg.count++;
 }
 
+void unregister_server(uint8_t index)
+{
+  if (index >= reg.count) {
+    return;
+  }
+  r2s_action_servers[index].server = nullptr;
+  r2s_action_servers[index].dispatch_goal = nullptr;
+  r2s_action_servers[index].dispatch_cancel = nullptr;
+  if (reg.bound != 0u) {
+    reg.error = 1u;
+  }
+}
+
+void note_bound(void)
+{
+  reg.bound = 1u;
+}
+
 bool registration_error(void)
 {
   return reg.error != 0u;
@@ -113,7 +133,10 @@ extern "C" void r2s_action_on_goal(
   uint8_t index, uint8_t goal_seq, const uint8_t *payload,
   uint16_t len)
 {
-  if (index >= reg.count) {
+  if (index >= reg.count || r2s_action_servers[index].dispatch_goal == nullptr) {
+    /* A goal for an unknown registration is refused instead of
+     * running none, and so is one for a server that died: its
+     * destructor cleared the slot. */
     (void)r2s_actions_answer_goal(index, goal_seq, R2S_ACT_REJECTED);
     return;
   }
@@ -123,7 +146,7 @@ extern "C" void r2s_action_on_goal(
 
 extern "C" void r2s_action_on_cancel(uint8_t index, uint8_t goal_seq)
 {
-  if (index >= reg.count) {
+  if (index >= reg.count || r2s_action_servers[index].dispatch_cancel == nullptr) {
     (void)r2s_actions_answer_cancel(index, goal_seq, R2S_ACT_CANCEL_REJECTED);
     return;
   }
@@ -144,6 +167,7 @@ extern "C" void r2s_action_test_reset(void)
     r2s_action_servers[i].dispatch_cancel = nullptr;
   }
   reg.count = 0u;
+  reg.bound = 0u;
   reg.error = 0u;
 }
 #endif
