@@ -41,8 +41,8 @@ base in the job summary.
 
 | firmware | flash | flash budget | RAM | RAM budget | stack | stack budget |
 | --- | --- | --- | --- | --- | --- | --- |
-| arduino_action/mega/arduino_action.ino.elf | 14892 | 18000 | 1507 | 1700 | 173 | 210 |
-| arduino_action/uno/arduino_action.ino.elf | 14528 | 17500 | 1507 | 1700 | 165 | 200 |
+| arduino_action/mega/arduino_action.ino.elf | 15284 | 18000 | 1533 | 1700 | 173 | 210 |
+| arduino_action/uno/arduino_action.ino.elf | 14912 | 17500 | 1533 | 1700 | 165 | 200 |
 | arduino_blink/esp32/arduino_blink.ino.elf | 278096 | 333400 | 75949 | 91100 | n/a | n/a |
 | arduino_blink/mega/arduino_blink.ino.elf | 9186 | 10800 | 1082 | 1300 | 16 | 32 |
 | arduino_blink/uno/arduino_blink.ino.elf | 8450 | 9900 | 1082 | 1300 | 13 | 32 |
