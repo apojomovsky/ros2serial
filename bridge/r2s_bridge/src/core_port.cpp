@@ -95,11 +95,9 @@ extern "C" uint16_t r2s_port_read_link(uint8_t link, uint8_t *buf, uint16_t max)
   if (slot.transport == nullptr) {
     return 0u;
   }
-  if (max == 0u) {
-    return 0u;
-  }
   // Serve from the stash first: one transport read fills it, and the
-  // framer's single-byte reads cost no syscall until it runs dry.
+  // framer's single-byte reads cost no syscall until it runs dry. The
+  // framer always asks for at least one byte, so max is never 0 here.
   uint16_t served = 0u;
   while (slot.staged_pos < slot.staged.size() && served < max) {
     buf[served++] = slot.staged[slot.staged_pos++];
@@ -133,9 +131,8 @@ extern "C" uint16_t r2s_port_read_link(uint8_t link, uint8_t *buf, uint16_t max)
     }
     return served;
   }
-  if (got.bytes == 0u) {
-    return served;
-  }
+  // kOk moves at least one byte by the Transport contract, so got.bytes
+  // is never 0 here.
   const std::size_t take = std::min(want, got.bytes);
   for (std::size_t i = 0; i < take; i++) {
     buf[served++] = chunk[i];
