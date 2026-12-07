@@ -15,9 +15,7 @@ void r2s_dispatch_enter(void)
 
 void r2s_dispatch_exit(void)
 {
-  if (depth != 0u) {
-    depth--;
-  }
+  depth--;
 }
 
 uint8_t r2s_in_dispatch(void)

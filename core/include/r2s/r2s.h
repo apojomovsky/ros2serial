@@ -63,8 +63,8 @@ void r2s_dispatch_enter(void);
 /// Leaves a user callback.
 /**
  * Clears one level of the depth r2s_dispatch_enter() set, so the next
- * spin serves again. An exit with no enter is ignored, so a missed
- * enter cannot wedge the link.
+ * spin serves again. Calls nest with their enters, like the RAII guard
+ * the C++ layer builds on these two calls.
  */
 void r2s_dispatch_exit(void);
 
