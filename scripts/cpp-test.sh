@@ -3,14 +3,16 @@
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 # Build and test the C++ layer on the host in each configuration CI checks:
-# gcc and clang, and clang with the sanitizers. Builds go under
-# R2S_BUILD_DIR. Usage: cpp-test.sh [--build-only] [CONFIG...]
+# gcc at -O0 and -Os under C++11 and C++17, clang optimized, and clang with
+# the sanitizers. The -O0 legs use the Debug build type and the -Os legs the
+# MinSizeRel one, so the names name the optimization the suite runs at.
+# Builds go under R2S_BUILD_DIR. Usage: cpp-test.sh [--build-only] [CONFIG...]
 #   (default: every config)
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root" || exit 2
 build=${R2S_BUILD_DIR:-$HOME/.cache/ros2serial/build$(echo "$root" | tr / -)}/cpp
-all=(gcc clang sanitize)
+all=(gcc11-O0 gcc11-Os gcc17-O0 gcc17-Os clang sanitize)
 
 # One lock for the whole cpp build directory, held for the entire run.
 if [ -z "${R2S_CPP_LOCKED:-}" ]; then
@@ -26,7 +28,10 @@ configs=("$@")
 
 flags() {
   case $1 in
-    gcc) echo "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=MinSizeRel" ;;
+    gcc11-O0) echo "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Debug -DR2S_CXX_STANDARD=11" ;;
+    gcc11-Os) echo "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=MinSizeRel -DR2S_CXX_STANDARD=11" ;;
+    gcc17-O0) echo "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Debug -DR2S_CXX_STANDARD=17" ;;
+    gcc17-Os) echo "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=MinSizeRel -DR2S_CXX_STANDARD=17" ;;
     clang) echo "-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release" ;;
     sanitize) echo "-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DR2S_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug" ;;
     *) return 1 ;;

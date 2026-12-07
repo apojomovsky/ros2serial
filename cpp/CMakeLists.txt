@@ -9,7 +9,10 @@ project(r2s_cpp LANGUAGES C CXX)
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
-set(CMAKE_CXX_STANDARD 11)
+# The host suite runs at C++11 and C++17, so the layer stays clean under
+# both standards the hosts use. The board toolchain keeps its own default.
+set(R2S_CXX_STANDARD "11" CACHE STRING "C++ standard for the host tests")
+set(CMAKE_CXX_STANDARD "${R2S_CXX_STANDARD}")
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
