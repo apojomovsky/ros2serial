@@ -129,7 +129,9 @@ static struct
    * send (REL-4). */
   uint8_t tx_seq_ack;
 #endif
+#ifdef R2S_WITH_TIME
   uint8_t tx_seq_time;
+#endif
   uint32_t token;
   uint32_t last_host_tick;
   uint32_t last_hello_tick;
