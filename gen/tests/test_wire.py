@@ -13,12 +13,14 @@ bounds allow, and the four framing bytes around both.
 
 from pathlib import Path
 
+import pytest
 from r2s_gen import actions
 from r2s_gen import bounds
 from r2s_gen import config
 from r2s_gen import msgs
 from r2s_gen import services
 from r2s_gen import topics
+from r2s_gen.msgs import MessageError
 
 TOPIC_TEXT = """\
 node: wire_check
@@ -161,6 +163,32 @@ def test_an_action_result_sizes_the_frame(tmp_path):
     # The result carries 1 length byte and 100 text bytes; the result frame
     # adds its 4 header bytes and the frame its 4 framing bytes.
     assert table.max_frame == 101 + 4 + 4
+
+
+def test_a_need_above_the_protocol_limit_is_an_error(tmp_path):
+    # covers: FRM-9
+    from support import write_service
+
+    loaded = load(
+        tmp_path,
+        'services:\n'
+        '  - name: big\n'
+        '    type: demo_srvs/srv/Big\n'
+        '    role: server\n'
+        'bounds:\n'
+        '  demo_srvs/srv/Big_Request.text: 70000\n',
+        lambda root: write_service(root, 'demo_srvs/srv/Big', 'string text\n---\nint32 code\n'),
+    )
+
+    with pytest.raises(MessageError) as caught:
+        build_loaded(loaded, tmp_path)
+
+    # The request carries 3 length bytes and 70000 text bytes; the call adds
+    # its 4 header bytes and the frame its 4 framing bytes, past the limit.
+    assert str(caught.value) == (
+        'r2s.yaml: topics: the configuration needs a max_frame of 70011, '
+        'past the protocol limit of 65277; shrink a bound or split the topics'
+    )
 
 
 def test_an_action_feedback_sizes_the_frame(tmp_path):
