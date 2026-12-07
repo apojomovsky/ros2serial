@@ -59,12 +59,22 @@ struct QosOverride
   bool transient_local = false;  ///< True for transient local durability.
 };
 
+/// One names.allow entry: the announced endpoint it permits.
+struct NameAllowEntry
+{
+  std::string direction;  ///< pub, sub, srv, cli or act.
+  std::string name;  ///< The announced name, as announced.
+  std::string type;  ///< The announced type name.
+};
+
 /// The bridge parameters behind the pacing (docs/00-design.md, E4).
 struct RouterParams
 {
   double rate_default_hz = 0.0;  ///< The default send rate, 0 for none.
   std::map<std::string, double> rate_limits;  ///< Per-topic send rates.
   std::map<std::string, QosOverride> qos_overrides;  ///< Per-topic QoS.
+  /// Announced endpoints the bridge serves; empty allows all.
+  std::vector<NameAllowEntry> names_allow;
   int tx_budget_pct = 50;  ///< The link share for host-to-MCU traffic.
   std::size_t qos_depth = 10;  ///< The endpoint queue depth.
   int baud = 115200;  ///< Bits per second.
