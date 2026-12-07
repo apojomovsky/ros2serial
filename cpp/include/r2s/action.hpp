@@ -322,9 +322,13 @@ public:
     m_handle.m_index = m_index;
   }
 
+  /// No copies: one server answers one action.
   Server(const Server &) = delete;
+  /// No copies: one server answers one action.
   Server & operator=(const Server &) = delete;
+  /// No moves: one server answers one action.
   Server(Server &&) = delete;
+  /// No moves: one server answers one action.
   Server & operator=(Server &&) = delete;
 
   /// Clears the server's registry record.

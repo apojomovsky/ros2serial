@@ -453,9 +453,13 @@ public:
     m_topic_id = id;
   }
 
+  /// No copies: one publisher announces one topic.
   Publisher(const Publisher &) = delete;
+  /// No copies: one publisher announces one topic.
   Publisher & operator=(const Publisher &) = delete;
+  /// No moves: one publisher announces one topic.
   Publisher(Publisher &&) = delete;
+  /// No moves: one publisher announces one topic.
   Publisher & operator=(Publisher &&) = delete;
 
   /// Clears the publisher's registry record.
@@ -539,9 +543,13 @@ public:
     m_topic_id = id;
   }
 
+  /// No copies: one subscription owns one dispatch slot.
   Subscription(const Subscription &) = delete;
+  /// No copies: one subscription owns one dispatch slot.
   Subscription & operator=(const Subscription &) = delete;
+  /// No moves: one subscription owns one dispatch slot.
   Subscription(Subscription &&) = delete;
+  /// No moves: one subscription owns one dispatch slot.
   Subscription & operator=(Subscription &&) = delete;
 
   /// Clears the subscription's dispatch slot.

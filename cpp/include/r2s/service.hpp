@@ -210,9 +210,13 @@ public:
         srv_traits<Svc>::type_hash(), this, &dispatch_request, &dispatch_flush);
   }
 
+  /// No copies: one server answers one service.
   Service(const Service &) = delete;
+  /// No copies: one server answers one service.
   Service & operator=(const Service &) = delete;
+  /// No moves: one server answers one service.
   Service(Service &&) = delete;
+  /// No moves: one server answers one service.
   Service & operator=(Service &&) = delete;
 
   /// Clears the server's registry record.
@@ -362,9 +366,13 @@ public:
         srv_traits<Svc>::type_hash());
   }
 
+  /// No copies: one client owns one registry entry.
   Client(const Client &) = delete;
+  /// No copies: one client owns one registry entry.
   Client & operator=(const Client &) = delete;
+  /// No moves: one client owns one registry entry.
   Client(Client &&) = delete;
+  /// No moves: one client owns one registry entry.
   Client & operator=(Client &&) = delete;
 
   /// The registry index of this client, or 0xFF when registration failed.

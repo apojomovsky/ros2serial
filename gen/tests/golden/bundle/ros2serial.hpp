@@ -79,6 +79,11 @@ static inline r2s_status_t publish_one(
 }
 } // namespace detail
 
+/* The static classes live in their own inline namespace: the Arduino
+ * library compiles runtime.cpp beside every sketch, so the two Nodes keep
+ * distinct mangled names and link side by side. */
+inline namespace static_api
+{
 /* The firmware's node: it names the session and owns the topics the list
  * declares. One node per firmware, since the core has one session. */
 class Node
@@ -160,9 +165,13 @@ public:
   {
   }
 
+  /// No copies: one object owns its topic id.
   Publisher(const Publisher &) = delete;
+  /// No copies: one object owns its topic id.
   Publisher & operator=(const Publisher &) = delete;
+  /// No moves: one object owns its topic id.
   Publisher(Publisher &&) = delete;
+  /// No moves: one object owns its topic id.
   Publisher & operator=(Publisher &&) = delete;
 
   /* Sends the message on the wire. Fails with the not-connected error
@@ -192,11 +201,16 @@ public:
   {
   }
 
+  /// No copies: one object marks one row.
   Subscription(const Subscription &) = delete;
+  /// No copies: one object marks one row.
   Subscription & operator=(const Subscription &) = delete;
+  /// No moves: one object marks one row.
   Subscription(Subscription &&) = delete;
+  /// No moves: one object marks one row.
   Subscription & operator=(Subscription &&) = delete;
 };
+} // namespace static_api
 } // namespace r2s
 
 #endif

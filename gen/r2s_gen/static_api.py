@@ -181,9 +181,13 @@ public:
   {
   }
 
+  /// No copies: one object owns its topic id.
   Publisher(const Publisher &) = delete;
+  /// No copies: one object owns its topic id.
   Publisher & operator=(const Publisher &) = delete;
+  /// No moves: one object owns its topic id.
   Publisher(Publisher &&) = delete;
+  /// No moves: one object owns its topic id.
   Publisher & operator=(Publisher &&) = delete;
 
   /* Sends the message on the wire. Fails with the not-connected error
@@ -213,9 +217,13 @@ public:
   {
   }
 
+  /// No copies: one object marks one row.
   Subscription(const Subscription &) = delete;
+  /// No copies: one object marks one row.
   Subscription & operator=(const Subscription &) = delete;
+  /// No moves: one object marks one row.
   Subscription(Subscription &&) = delete;
+  /// No moves: one object marks one row.
   Subscription & operator=(Subscription &&) = delete;
 };
 } // namespace static_api
