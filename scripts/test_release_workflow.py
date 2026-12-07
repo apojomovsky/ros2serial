@@ -14,6 +14,8 @@ the dry-run path without publishing, the GITHUB_TOKEN scoped to the publish
 job, and no personal token or PyPI step.
 """
 
+import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -35,6 +37,29 @@ def build_of(doc):
 def publish_of(doc):
     (job,) = [job for name, job in doc['jobs'].items() if name == 'publish']
     return job
+
+
+def create_run(doc):
+    """The shell of the publish step that creates the release."""
+    (step,) = [
+        step
+        for step in publish_of(doc)['steps']
+        if 'gh release create' in str(step.get('run', ''))
+    ]
+    return str(step['run'])
+
+
+def publish_flag(tag):
+    """The flag the workflow's own inline case selects for one tag."""
+    case = re.search(r'case "\$GITHUB_REF_NAME".*?esac', create_run(workflow()), re.DOTALL)
+    assert case, 'the publish step lost its inline flag'
+    out = subprocess.run(
+        ['bash', '-c', f'GITHUB_REF_NAME={tag}\n' + case.group(0) + '\necho "$flag"'],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return out.stdout.strip()
 
 
 def test_the_workflow_runs_on_a_version_tag_and_dry_runs_without_publishing():
@@ -176,6 +201,33 @@ def test_only_a_release_tag_without_dry_run_creates_the_release():
     assert '--prerelease' in run and '--latest' in run, run
     guard = str(job.get('if', ''))
     assert 'refs/tags/v' in guard and 'dry_run' in guard, guard
+
+
+def test_a_plain_tag_publishes_as_a_full_release_marked_latest():
+    assert publish_flag('v0.2.0') == '--latest'
+
+
+def test_a_suffixed_tag_publishes_as_a_pre_release():
+    assert publish_flag('v0.2.0-rc.1') == '--prerelease'
+
+
+def test_the_publish_downloads_what_the_build_uploads():
+    """The handoff names one artifact and one layout: a rename on either
+    side breaks the tag release, so the names and paths must match."""
+    doc = workflow()
+    (upload,) = [
+        step for step in build_of(doc)['steps'] if 'upload-artifact' in str(step.get('uses', ''))
+    ]
+    (download,) = [
+        step
+        for step in publish_of(doc)['steps']
+        if 'download-artifact' in str(step.get('uses', ''))
+    ]
+    assert upload['with']['name'] == download['with']['name'] == 'release-artifacts'
+    assert 'dist' in str(upload['with']['path']) and 'notes.md' in str(upload['with']['path'])
+    assert download['with']['path'] == '.'
+    run = create_run(doc)
+    assert '--notes-file notes.md' in run and 'dist/*' in run
 
 
 def test_release_calls_the_nightly_jobs_on_a_tag_only():
