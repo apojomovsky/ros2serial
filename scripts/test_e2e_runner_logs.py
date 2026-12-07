@@ -189,3 +189,37 @@ def test_scenario_failing_once_warns_and_records_the_flake(
     log = tmp_path / 'scenario-logs' / log_name
     assert log.is_file(), 'recovered flake left no log file'
     assert log.read_text().count('LAUNCH') == 2, 'a recovery runs the scenario twice'
+
+
+def test_two_recoveries_in_one_run_keep_both_flake_lines(tmp_path):
+    """Two recovered scenarios leave two flake lines: one append per recovery."""
+    build = str(tmp_path)
+    fragment = log_fragment(RUN_SH)
+    script = (
+        f'source {shlex.quote(str(HELPER))}\n'
+        'timeout() { shift; "$@"; }\n'
+        'launch_test() { echo "LAUNCH $*";'
+        ' count=$(cat "$build/count" 2>/dev/null || echo 0);'
+        ' echo $((count + 1)) >"$build/count";'
+        ' [ $((count % 2)) -eq 1 ]; }\n'
+        'status=0\nfailures=""\n'
+        f'build={shlex.quote(build)}\n'
+        'leg=static\nrmw=rmw_fastrtps_cpp\n'
+        'mkdir -p "$build/scenario-logs"\n'
+        'flakes_log="$build/flakes.txt"\n: > "$flakes_log"\n'
+        'test_file=test_scenario_2_posix\n' + fragment + '\n'
+        'test_file=test_scenario_3_posix\n' + fragment + '\n'
+    )
+    proc = subprocess.run(
+        ['bash', '-c', script],
+        capture_output=True,
+        text=True,
+        cwd=build,
+    )
+    assert proc.returncode == 0, proc.stderr
+    first = 'e2e-flake: test_scenario_2_posix leg=static rmw=rmw_fastrtps_cpp'
+    second = 'e2e-flake: test_scenario_3_posix leg=static rmw=rmw_fastrtps_cpp'
+    assert f'::warning::{first}' in proc.stdout
+    assert f'::warning::{second}' in proc.stdout
+    assert 'e2e-failure:' not in proc.stdout
+    assert (tmp_path / 'flakes.txt').read_text().splitlines() == [first, second]
