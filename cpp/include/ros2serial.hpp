@@ -79,6 +79,11 @@ static inline r2s_status_t publish_one(
 }
 } // namespace detail
 
+/* The static classes live in their own inline namespace: the Arduino
+ * library compiles runtime.cpp beside every sketch, so the two Nodes keep
+ * distinct mangled names and link side by side. */
+inline namespace static_api
+{
 /* The firmware's node: it names the session and owns the topics the list
  * declares. One node per firmware, since the core has one session. */
 class Node
@@ -192,6 +197,7 @@ private:
   Subscription(const Subscription &);
   Subscription & operator=(const Subscription &);
 };
+} // namespace static_api
 } // namespace r2s
 
 #endif
