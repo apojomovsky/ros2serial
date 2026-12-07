@@ -11,8 +11,13 @@ if(NOT CMAKE_CXX_STANDARD_REQUIRED)
   set(CMAKE_CXX_STANDARD_REQUIRED ON)
 endif()
 
-option(R2S_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
-if(R2S_SANITIZE)
+option(R2S_SANITIZE "Build with sanitizers: ON for AddressSanitizer and UndefinedBehaviorSanitizer, thread for ThreadSanitizer" OFF)
+if(R2S_SANITIZE STREQUAL "thread")
+  # ThreadSanitizer shares no runtime with the address build, so the TSan
+  # bridge leg configures this tree separately (scripts/bridge-test.sh).
+  add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=thread)
+elseif(R2S_SANITIZE)
   add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
   add_link_options(-fsanitize=address,undefined)
 endif()
