@@ -353,10 +353,12 @@ void test_codec_announced_flags_carry_narrow_on_32_bit_doubles(void)
   TEST_ASSERT_EQUAL_UINT8((uint8_t)(DBL_MANT_DIG == FLT_MANT_DIG), R2S_HANDWRITTEN_NARROW != 0u);
   index = r2s_session_find_topic(R2S_HANDWRITTEN_BATTERY_ID);
   TEST_ASSERT_NOT_EQUAL_UINT8(0xFFu, index);
-  TEST_ASSERT_EQUAL_UINT8(R2S_HANDWRITTEN_NARROW, r2s_session_topic_flags(index) & 0x02u);
+  TEST_ASSERT_EQUAL_UINT8(
+    R2S_HANDWRITTEN_NARROW, r2s_session_topic_flags(index) & R2S_TOPIC_FLAG_NARROW);
   index = r2s_session_find_topic(R2S_HANDWRITTEN_CMD_VEL_ID);
   TEST_ASSERT_NOT_EQUAL_UINT8(0xFFu, index);
-  TEST_ASSERT_EQUAL_UINT8(R2S_HANDWRITTEN_NARROW, r2s_session_topic_flags(index) & 0x02u);
+  TEST_ASSERT_EQUAL_UINT8(
+    R2S_HANDWRITTEN_NARROW, r2s_session_topic_flags(index) & R2S_TOPIC_FLAG_NARROW);
 }
 
 void test_codec_subscribe_dispatches_to_the_handler(void)

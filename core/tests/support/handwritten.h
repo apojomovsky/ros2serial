@@ -155,11 +155,7 @@ typedef struct
 
 /* The narrow flag every topic carries on a build whose double is 32 bits,
  * where the flag is the truth for the wire ([ENC-12], [CTL-5]). */
-#if DBL_MANT_DIG == FLT_MANT_DIG
-#define R2S_HANDWRITTEN_NARROW 0x02u
-#else
-#define R2S_HANDWRITTEN_NARROW 0x00u
-#endif
+#define R2S_HANDWRITTEN_NARROW R2S_TOPIC_NARROW_BUILD
 
 /* The handwritten descriptor tables, as [DSC-2] and [DSC-3] lay them out. */
 extern const r2s_codec_table_t R2S_HANDWRITTEN_TABLE;

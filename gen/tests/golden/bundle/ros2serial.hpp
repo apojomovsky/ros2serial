@@ -35,50 +35,6 @@ namespace r2s
 template<typename T>
 struct msg_traits;
 
-namespace detail
-{
-/* One publish path: measures the payload, reserves its wire form, then
- * streams it, so a failed publish writes nothing. */
-static inline r2s_status_t publish_one(
-  uint8_t topic_id, const void *msg, const r2s_codec_table_t *table,
-  uint16_t type)
-{
-  r2s_codec_out_t out = {NULL, 0u, 0u, 0u};
-  uint8_t index = r2s_session_find_topic(topic_id);
-  uint8_t narrow;
-  uint8_t field = 0xFFu;
-  uint8_t seq;
-  int8_t rc;
-
-  if (r2s_connected() == 0u) {
-    r2s_error_note(R2S_ERROR_NOT_CONNECTED, topic_id, 0xFFu, 1u);
-    return R2S_ERR_NOT_CONNECTED;
-  }
-  if (index == 0xFFu || r2s_session_topic_status(index) != 0u) {
-    return R2S_ERR_TOPIC_REJECTED;
-  }
-  narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);
-  rc = r2s_codec_encode(table, type, msg, narrow, &out, &field);
-  if (rc != R2S_OK) {
-    return rc;
-  }
-  seq = r2s_session_tx_seq(index);
-  rc = r2s_tx_begin(topic_id, seq, out.len);
-  if (rc != R2S_OK) {
-    if (rc == R2S_ERR_TX_BUSY) {
-      r2s_error_note(R2S_ERROR_TX_BUSY, topic_id, 0xFFu, 1u);
-    }
-    return rc;
-  }
-  r2s_session_advance_tx_seq(index);
-  out.to_tx = 1u;
-  out.len = 0u;
-  (void)r2s_codec_encode(table, type, msg, narrow, &out, &field);
-  (void)r2s_tx_end();
-  return R2S_OK;
-}
-} // namespace detail
-
 /* The static classes live in their own inline namespace: the Arduino
  * library compiles runtime.cpp beside every sketch, so the two Nodes keep
  * distinct mangled names and link side by side. */
@@ -180,8 +136,8 @@ public:
    * message does not fit; each failure sends nothing. */
   r2s_status_t publish(const T & msg)
   {
-    return detail::publish_one(m_topic_id, &msg, msg_traits<T>::table(),
-        msg_traits<T>::type_index());
+    return r2s_publish_msg(m_topic_id, msg_traits<T>::table(), msg_traits<T>::type_index(),
+        &msg);
   }
 
 private:

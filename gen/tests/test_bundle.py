@@ -620,8 +620,8 @@ int main(void)
     CHECK(R2S_MAX_NEST == EXPECTED_NEST);
     CHECK(r2s_topics[0].topic_id == 16u);
     CHECK(r2s_topics[3].topic_id == 19u);
-    CHECK(r2s_topics[0].flags == (uint8_t)(0x00u | R2S_NARROW_FLAG));
-    CHECK(r2s_topics[2].flags == (uint8_t)(0x01u | R2S_NARROW_FLAG));
+    CHECK(r2s_topics[0].flags == (uint8_t)(0x00u | R2S_TOPIC_NARROW_BUILD));
+    CHECK(r2s_topics[2].flags == (uint8_t)(0x01u | R2S_TOPIC_NARROW_BUILD));
     CHECK(strcmp(r2s_topics[1].type_name, "std_msgs/msg/String") == 0);
     CHECK(strcmp(r2s_topics[3].topic_name, "joints") == 0);
     CHECK(memcmp(r2s_topics[0].type_hash, float_hash, 8) == 0);
@@ -925,8 +925,8 @@ int main(void)
     CHECK(R2S_MAX_NEST == EXPECTED_NEST);
     CHECK(r2s_topics[0].topic_id == 16u);
     CHECK(r2s_topics[3].topic_id == 19u);
-    CHECK(r2s_topics[0].flags == (uint8_t)(0x00u | R2S_NARROW_FLAG));
-    CHECK(r2s_topics[2].flags == (uint8_t)(0x01u | R2S_NARROW_FLAG));
+    CHECK(r2s_topics[0].flags == (uint8_t)(0x00u | R2S_TOPIC_NARROW_BUILD));
+    CHECK(r2s_topics[2].flags == (uint8_t)(0x01u | R2S_TOPIC_NARROW_BUILD));
     CHECK(strcmp(r2s_topics[1].type_name, "std_msgs/msg/String") == 0);
     CHECK(strcmp(r2s_topics[3].topic_name, "joints") == 0);
     CHECK(memcmp(r2s_topics[0].type_hash, float_hash, 8) == 0);

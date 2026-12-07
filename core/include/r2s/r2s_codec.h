@@ -155,6 +155,51 @@ int8_t r2s_codec_decode(
  */
 void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, uint16_t len);
 
+/// Publishes one message on an announced topic.
+/**
+ * Measures the payload, reserves its wire form, then streams it, so a failed
+ * publish writes nothing. The stream and end statuses come back to the
+ * caller, and the topic seq advances only on success ([FRM-4]). The message
+ * must not change during the call: a message that grows, shrinks or breaks
+ * its bound between the passes fails with the bounds error and holds its
+ * seq, and the cut frame is dropped by the receiver.
+ *
+ * \param[in] topic_id the user topic ID to send on.
+ * \param[in] table the descriptor tables to encode with.
+ * \param[in] type which record of the table msg has.
+ * \param[in] msg the message to send.
+ * \return R2S_OK with the frame sent, R2S_ERR_NOT_CONNECTED while the
+ * session announces, R2S_ERR_TOPIC_REJECTED for an unknown or refused
+ * topic, R2S_ERR_TX_BUSY with nothing written, or the encode error.
+ * \pre The table is valid ([DSC-41]), type is one of its records, and msg
+ * stays unchanged until the call returns.
+ */
+r2s_status_t r2s_publish_msg(
+  uint8_t topic_id, const r2s_codec_table_t *table, uint16_t type, const void *msg);
+
+/// Dispatches one user-topic frame through the core checks.
+/**
+ * Finds the topic, refuses unknown or refused ones, reads the announced
+ * narrow flag, counts the gap ([FRM-15]) and decodes into the caller's
+ * buffer. The caller runs its handler on success. A frame for an unknown
+ * topic is refused without a report here; the caller names it.
+ *
+ * \param[in] topic_id the user topic the frame arrived on.
+ * \param[in] seq the frame's sequence number.
+ * \param[in] payload the frame's payload bytes.
+ * \param[in] len how many bytes payload holds.
+ * \param[in] table the descriptor tables to decode with.
+ * \param[in] type which record of the table msg has.
+ * \param[out] msg where to write the decoded message.
+ * \return R2S_OK, R2S_ERR_TOPIC_REJECTED for an unknown or refused topic,
+ * R2S_ERR_BOUNDS for a bound the message exceeds ([ENC-16]), or
+ * R2S_ERR_DECODE for a payload that breaks an encoding rule.
+ * \pre The table is valid ([DSC-41]) and type is one of its records.
+ */
+r2s_status_t r2s_dispatch_msg(
+  uint8_t topic_id, uint8_t seq, const uint8_t *payload, uint16_t len,
+  const r2s_codec_table_t *table, uint16_t type, void *msg);
+
 #ifdef __cplusplus
 }
 #endif

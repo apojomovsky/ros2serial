@@ -496,7 +496,7 @@ def test_a_subscribe_only_config_compiles_without_a_publish_path(tmp_path):
     repository, resolved = resolve_for(loaded)
     header, source = topics.generate(loaded, resolved, repository)
 
-    assert 'r2s_publish_one' not in source
+    assert 'r2s_publish_msg' not in source
     assert 'r2s_on_cmd_vel' in header
     compile_pair(tmp_path, header, source)
 

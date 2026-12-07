@@ -20,7 +20,6 @@
 #endif
 
 #include "r2s/r2s_error.h"
-#include "r2s/r2s_tx.h"
 
 /* The RAM the runtime costs, named so a size report can find it: the topic
  * table the core announces, and the records beside it. */
@@ -40,7 +39,7 @@ struct publisher_record
 struct subscriber_record
 {
   void *record;
-  void (*dispatch)(void *, const uint8_t *, uint16_t, uint8_t, uint8_t);
+  void (*dispatch)(void *, uint8_t, uint8_t, const uint8_t *, uint16_t);
   uint8_t topic_id;
 };
 
@@ -119,7 +118,7 @@ r2s_status_t add_topic(
   }
   entry = &r2s_runtime_topics[reg.topic_count];
   entry->topic_id = (uint8_t)(R2S_RUNTIME_FIRST_TOPIC_ID + reg.topic_count);
-  entry->flags = (uint8_t)(direction | R2S_RUNTIME_NARROW_FLAG | qos);
+  entry->flags = (uint8_t)(direction | R2S_TOPIC_NARROW_BUILD | qos);
   for (i = 0u; i < 8u; i++) {
     entry->type_hash[i] = type_hash[i];
   }
@@ -156,7 +155,7 @@ r2s_status_t register_publisher(
 r2s_status_t register_subscriber(
   const char *topic, const char *type_name, const uint8_t *type_hash,
   void *record,
-  void (*dispatch)(void *, const uint8_t *, uint16_t, uint8_t, uint8_t),
+  void (*dispatch)(void *, uint8_t, uint8_t, const uint8_t *, uint16_t),
   uint8_t *topic_id, QoS qos)
 {
   uint8_t id = 0xFFu;
@@ -208,51 +207,15 @@ void unregister_subscriber(uint8_t topic_id)
 r2s_status_t publish(uint8_t topic_id, const void *msg)
 {
   uint8_t index = find_publisher(topic_id);
-  uint8_t table_index;
-  uint8_t narrow;
-  uint8_t seq;
-  uint8_t field = 0xFFu;
-  r2s_codec_out_t out = {nullptr, 0u, 0u, 0u};
-  int8_t rc;
 
+  /* A destroyed publisher keeps no record: its id refuses without reaching
+   * the core. */
   if (index == 0xFFu) {
     return R2S_ERR_TOPIC_REJECTED;
   }
-  if (r2s_connected() == 0u) {
-    r2s_error_note(R2S_ERROR_NOT_CONNECTED, topic_id, 0xFFu, 1u);
-    return R2S_ERR_NOT_CONNECTED;
-  }
-  table_index = r2s_session_find_topic(topic_id);
-  if (table_index == 0xFFu || r2s_session_topic_status(table_index) != 0u) {
-    return R2S_ERR_TOPIC_REJECTED;
-  }
-  /* The announced flags are the truth for the wire, so the narrow bit
-   * comes from them and not from the build (CTL-5). */
-  narrow = (uint8_t)(r2s_session_topic_flags(table_index) & 0x02u);
-  /* The payload is measured first, so a message that does not fit fails
-   * before anything is written (DSC-35). */
-  rc = r2s_codec_encode(r2s_runtime_publishers[index].table,
-        r2s_runtime_publishers[index].type_index, msg,
-                          narrow, &out, &field);
-  if (rc != R2S_OK) {
-    return rc;
-  }
-  seq = r2s_session_tx_seq(table_index);
-  rc = r2s_tx_begin(topic_id, seq, out.len);
-  if (rc != R2S_OK) {
-    if (rc == R2S_ERR_TX_BUSY) {
-      r2s_error_note(R2S_ERROR_TX_BUSY, topic_id, 0xFFu, 1u);
-    }
-    return rc;
-  }
-  r2s_session_advance_tx_seq(table_index);
-  out.to_tx = 1u;
-  out.len = 0u;
-  (void)r2s_codec_encode(r2s_runtime_publishers[index].table,
-        r2s_runtime_publishers[index].type_index, msg,
-                           narrow, &out, &field);
-  (void)r2s_tx_end();
-  return R2S_OK;
+  return r2s_publish_msg(
+    topic_id, r2s_runtime_publishers[index].table, r2s_runtime_publishers[index].type_index,
+    msg);
 }
 
 void spin(void)
@@ -368,7 +331,7 @@ r2s_status_t Node::register_publisher(
 r2s_status_t Node::register_subscriber(
   const char *topic, const char *type_name, const uint8_t *type_hash,
   void *record,
-  void (*dispatch)(void *, const uint8_t *, uint16_t, uint8_t, uint8_t),
+  void (*dispatch)(void *, uint8_t, uint8_t, const uint8_t *, uint16_t),
   uint8_t *topic_id, QoS qos)
 {
   if (!m_owned) {
@@ -381,14 +344,13 @@ r2s_status_t Node::register_subscriber(
 } // namespace r2s
 
 /* The hook the core calls for a user frame. It is weak, so a sketch that
- * links the static API keeps its own generated dispatch. */
+ * links the static API keeps its own generated dispatch. The stored typed
+ * dispatch runs the core checks and the decode, so this hook only routes. */
 extern "C" __attribute__((weak)) void r2s_codec_dispatch(
   uint8_t topic_id, uint8_t seq,
   const uint8_t *payload, uint16_t len)
 {
   uint8_t index = find_subscriber(topic_id);
-  uint8_t table_index;
-  uint8_t narrow;
 
   if (index == 0xFFu) {
     /* A frame for no registered topic names an unknown id; one for a
@@ -406,16 +368,8 @@ extern "C" __attribute__((weak)) void r2s_codec_dispatch(
     r2s_framer_count_refused();
     return;
   }
-  table_index = r2s_session_find_topic(topic_id);
-  if (table_index == 0xFFu || r2s_session_topic_status(table_index) != 0u) {
-    r2s_framer_count_refused();
-    return;
-  }
-  narrow = (uint8_t)(r2s_session_topic_flags(table_index) & 0x02u);
-  (void)r2s_session_note_rx_seq(table_index, seq);
-  r2s_runtime_subscribers[index].dispatch(r2s_runtime_subscribers[index].record, payload, len,
-    narrow,
-                                            topic_id);
+  r2s_runtime_subscribers[index].dispatch(
+    r2s_runtime_subscribers[index].record, topic_id, seq, payload, len);
 }
 
 #ifdef R2S_TESTING

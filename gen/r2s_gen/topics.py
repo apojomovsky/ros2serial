@@ -425,20 +425,6 @@ def _call_lines(first: str, args: list, last: str, limit: int = 100, cont=None) 
     return [first, *_fill(cont, cont, args, last, limit)]
 
 
-def _switch_call_lines(first: str, args: list, limit: int = 100) -> list:
-    """
-    Wrap a switch on a call the way uncrustify wraps one.
-
-    A single line when it fits, else the call packed like _call_lines with
-    its closes hugging the last argument and the brace on its own line.
-    """
-    single = first + ', '.join(_arg_text(arg) for arg in args) + ')) {'
-    if len(single) <= limit:
-        return [single]
-    cont = _cont_for(first)
-    return [first, *_fill(cont, cont, args, '))', limit), _indent_of(first) + '{']
-
-
 def _decl_lines(ret: str, name: str, params: str, last: str, limit: int = 100) -> list:
     """
     Wrap a declaration the way uncrustify wraps one.
@@ -455,18 +441,6 @@ def _decl_lines(ret: str, name: str, params: str, last: str, limit: int = 100) -
     if len(f'{name}(') <= limit:
         return [ret, f'{name}(', f'  {params}){last}']
     return [ret, name, f'  ({params}){last}']
-
-
-def _assign_lines(indent: str, lhs: str, head: str, arg: str, last: str, limit: int = 100) -> list:
-    """
-    Wrap an assignment the way uncrustify wraps one.
-
-    Unbroken, then after the equals sign, then after the call paren.
-    """
-    if len(f'{indent}{lhs} = {head}{arg}{last}') <= limit:
-        return [f'{indent}{lhs} = {head}{arg}{last}']
-    cont = indent + '  '
-    return [f'{indent}{lhs} =', *_call_lines(f'{cont}{head}', [arg], last, limit, cont)]
 
 
 def _member_lines(indent: str, kind: str, name: str, last: str = ';', limit: int = 100) -> list:
@@ -663,29 +637,19 @@ def emit_c(table: TopicTable) -> str:
     """Emit the topic section of the generated source: the tables, the wrappers and dispatch."""
     lines = [
         '',
-        '#include <float.h>',
-        '',
         '#include "r2s/r2s_error.h"',
         '#include "r2s/r2s_framer.h"',
         '#include "r2s/r2s_session.h"',
-        '#include "r2s/r2s_tx.h"',
-        '',
-        '/* A build whose double is 32 bits travels narrow on every topic (ENC-12). */',
-        '#if DBL_MANT_DIG == FLT_MANT_DIG',
-        '#define R2S_NARROW_FLAG 0x02u',
-        '#else',
-        '#define R2S_NARROW_FLAG 0x00u',
-        '#endif',
         '',
         '/* The announced topics (CTL-4, CTL-12): the hashes are the first 8 bytes',
-        " * of each type's RIHS01 hash, and R2S_NARROW_FLAG carries ENC-12. */",
+        " * of each type's RIHS01 hash, and R2S_TOPIC_NARROW_BUILD carries ENC-12. */",
         'const r2s_topic_t R2S_FLASH r2s_topics[R2S_TOPIC_COUNT] = {',
     ]
     for entry in table.entries:
         digest = ', '.join(f'0x{byte:02x}u' for byte in entry.type_hash)
         head = f'  {{R2S_TOPIC_{entry.c_name.upper()}_ID,'
         body = [
-            f'    (uint8_t)(0x{entry.flags:02x}u | R2S_NARROW_FLAG),',
+            f'    (uint8_t)(0x{entry.flags:02x}u | R2S_TOPIC_NARROW_BUILD),',
             f'    {{{digest}}},',
             *_string_row('    ', entry.type_name, ','),
         ]
@@ -713,44 +677,7 @@ def emit_c(table: TopicTable) -> str:
         lines.extend(
             [
                 '',
-                '/* One publish path for every wrapper: measures the payload, reserves',
-                ' * its wire form, then streams it, so a failed publish writes nothing. */',
-                'static r2s_status_t r2s_publish_one(uint8_t topic_id, uint8_t '
-                'index, uint16_t type, const void *msg)',
-                '{',
-                '  r2s_codec_out_t out = {NULL, 0u, 0u, 0u};',
-                '  uint8_t narrow;',
-                '  uint8_t field = 0xFFu;',
-                '  uint8_t seq;',
-                '  int8_t rc;',
-                '',
-                '  if (r2s_connected() == 0u) {',
-                '    r2s_error_note(R2S_ERROR_NOT_CONNECTED, topic_id, 0xFFu, 1u);',
-                '    return R2S_ERR_NOT_CONNECTED;',
-                '  }',
-                '  if (index == 0xFFu || r2s_session_topic_status(index) != 0u) {',
-                '    return R2S_ERR_TOPIC_REJECTED;',
-                '  }',
-                '  narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);',
-                '  rc = r2s_codec_encode(&r2s_generated_table, type, msg, narrow, &out, &field);',
-                '  if (rc != R2S_OK) {',
-                '    return rc;',
-                '  }',
-                '  seq = r2s_session_tx_seq(index);',
-                '  rc = r2s_tx_begin(topic_id, seq, out.len);',
-                '  if (rc != R2S_OK) {',
-                '    if (rc == R2S_ERR_TX_BUSY) {',
-                '      r2s_error_note(R2S_ERROR_TX_BUSY, topic_id, 0xFFu, 1u);',
-                '    }',
-                '    return rc;',
-                '  }',
-                '  r2s_session_advance_tx_seq(index);',
-                '  out.to_tx = 1u;',
-                '  out.len = 0u;',
-                '  (void)r2s_codec_encode(&r2s_generated_table, type, msg, narrow, &out, &field);',
-                '  (void)r2s_tx_end();',
-                '  return R2S_OK;',
-                '}',
+                '/* The typed wrappers call the core publish with their table and type. */',
             ]
         )
     for entry in table.entries:
@@ -766,14 +693,10 @@ def emit_c(table: TopicTable) -> str:
                     ),
                     '{',
                     *_call_lines(
-                        '  return r2s_publish_one(',
+                        '  return r2s_publish_msg(',
                         [
                             f'R2S_TOPIC_{entry.c_name.upper()}_ID',
-                            (
-                                'r2s_session_find_topic',
-                                [f'R2S_TOPIC_{entry.c_name.upper()}_ID'],
-                                '',
-                            ),
+                            '&r2s_generated_table',
                             f'R2S_TOPIC_{entry.c_name.upper()}_TYPE',
                             'msg',
                         ],
@@ -805,10 +728,6 @@ def emit_c(table: TopicTable) -> str:
                 'void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t '
                 '*payload, uint16_t len)',
                 '{',
-                '  uint8_t index;',
-                '  uint8_t narrow;',
-                '  uint8_t field = 0xFFu;',
-                '',
                 '  switch (topic_id) {',
             ]
         )
@@ -823,46 +742,26 @@ def emit_c(table: TopicTable) -> str:
             lines.extend(
                 [
                     *case_lines,
-                    *_assign_lines(
-                        '        ',
-                        'index',
-                        'r2s_session_find_topic(',
-                        f'R2S_TOPIC_{macro}_ID',
-                        ');',
-                    ),
-                    '        if (index == 0xFFu || r2s_session_topic_status(index) != 0u) {',
-                    '          r2s_framer_count_refused();',
-                    '          return;',
-                    '        }',
-                    '        narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);',
-                    '        (void)r2s_session_note_rx_seq(index, seq);',
-                    *_switch_call_lines(
-                        '        switch (r2s_codec_decode(',
+                    *_call_lines(
+                        '        if (r2s_dispatch_msg(',
                         [
-                            '&r2s_generated_table',
-                            f'R2S_TOPIC_{macro}_TYPE',
+                            'topic_id',
+                            'seq',
                             'payload',
                             'len',
-                            'narrow',
+                            '&r2s_generated_table',
+                            f'R2S_TOPIC_{macro}_TYPE',
                             f'&r2s_rx_buf.{entry.c_name}',
-                            '&field',
                         ],
+                        ') == R2S_OK)',
                     ),
-                    '          case R2S_OK:',
-                    '            break;',
-                    '          case R2S_ERR_BOUNDS:',
-                    '            r2s_error_note(R2S_ERROR_BOUND, topic_id, field, 1u);',
-                    '            r2s_framer_count_refused();',
-                    '            return;',
-                    '          default:',
-                    '            r2s_framer_count_refused();',
-                    '            return;',
-                    '        }',
+                    '        {',
                     *_call_lines(
-                        f'        r2s_on_{entry.c_name}(',
+                        f'          r2s_on_{entry.c_name}(',
                         [f'&r2s_rx_buf.{entry.c_name}'],
                         ');',
                     ),
+                    '        }',
                     '        return;',
                     '      }',
                 ]

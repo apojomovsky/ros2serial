@@ -152,25 +152,15 @@ R2S_FIELD_CHECK(custom_interfaces__action__Run_Feedback, progress, progress);
 R2S_FIELD_CHECK(custom_interfaces__action__Run_Result, value, value);
 R2S_FIELD_CHECK(custom_interfaces__action__Run_Result, note, note);
 
-#include <float.h>
-
 #include "r2s/r2s_error.h"
 #include "r2s/r2s_framer.h"
 #include "r2s/r2s_session.h"
-#include "r2s/r2s_tx.h"
-
-/* A build whose double is 32 bits travels narrow on every topic (ENC-12). */
-#if DBL_MANT_DIG == FLT_MANT_DIG
-#define R2S_NARROW_FLAG 0x02u
-#else
-#define R2S_NARROW_FLAG 0x00u
-#endif
 
 /* The announced topics (CTL-4, CTL-12): the hashes are the first 8 bytes
- * of each type's RIHS01 hash, and R2S_NARROW_FLAG carries ENC-12. */
+ * of each type's RIHS01 hash, and R2S_TOPIC_NARROW_BUILD carries ENC-12. */
 const r2s_topic_t R2S_FLASH r2s_topics[R2S_TOPIC_COUNT] = {
   {R2S_TOPIC_READING_ID,
-    (uint8_t)(0x00u | R2S_NARROW_FLAG),
+    (uint8_t)(0x00u | R2S_TOPIC_NARROW_BUILD),
     {0x24u, 0x5du, 0x01u, 0xd2u, 0x78u, 0x07u, 0x98u, 0x6bu},
     "custom_interfaces/msg/SensorReading",
     "reading"},
@@ -183,49 +173,11 @@ const r2s_codec_table_t r2s_generated_table = {
   R2S_FIELD_COUNT,
 };
 
-/* One publish path for every wrapper: measures the payload, reserves
- * its wire form, then streams it, so a failed publish writes nothing. */
-static r2s_status_t r2s_publish_one(uint8_t topic_id, uint8_t index, uint16_t type, const void *msg)
-{
-  r2s_codec_out_t out = {NULL, 0u, 0u, 0u};
-  uint8_t narrow;
-  uint8_t field = 0xFFu;
-  uint8_t seq;
-  int8_t rc;
-
-  if (r2s_connected() == 0u) {
-    r2s_error_note(R2S_ERROR_NOT_CONNECTED, topic_id, 0xFFu, 1u);
-    return R2S_ERR_NOT_CONNECTED;
-  }
-  if (index == 0xFFu || r2s_session_topic_status(index) != 0u) {
-    return R2S_ERR_TOPIC_REJECTED;
-  }
-  narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);
-  rc = r2s_codec_encode(&r2s_generated_table, type, msg, narrow, &out, &field);
-  if (rc != R2S_OK) {
-    return rc;
-  }
-  seq = r2s_session_tx_seq(index);
-  rc = r2s_tx_begin(topic_id, seq, out.len);
-  if (rc != R2S_OK) {
-    if (rc == R2S_ERR_TX_BUSY) {
-      r2s_error_note(R2S_ERROR_TX_BUSY, topic_id, 0xFFu, 1u);
-    }
-    return rc;
-  }
-  r2s_session_advance_tx_seq(index);
-  out.to_tx = 1u;
-  out.len = 0u;
-  (void)r2s_codec_encode(&r2s_generated_table, type, msg, narrow, &out, &field);
-  (void)r2s_tx_end();
-  return R2S_OK;
-}
+/* The typed wrappers call the core publish with their table and type. */
 
 r2s_status_t r2s_publish_reading(const custom_interfaces__msg__SensorReading *msg)
 {
-  return r2s_publish_one(
-    R2S_TOPIC_READING_ID, r2s_session_find_topic(R2S_TOPIC_READING_ID), R2S_TOPIC_READING_TYPE,
-    msg);
+  return r2s_publish_msg(R2S_TOPIC_READING_ID, &r2s_generated_table, R2S_TOPIC_READING_TYPE, msg);
 }
 
 /* No subscriptions: every user frame is refused and counted, and a frame

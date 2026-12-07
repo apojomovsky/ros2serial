@@ -15,6 +15,8 @@
 #include <string>
 #include <vector>
 
+#include "r2s/r2s_topics.h"
+
 #include "r2s_bridge/clock.hpp"
 #include "r2s_bridge/transport.hpp"
 
@@ -93,7 +95,7 @@ struct TopicInfo
    */
   bool narrow() const
   {
-    return (flags & 0x02u) != 0u;
+    return (flags & R2S_TOPIC_FLAG_NARROW) != 0u;
   }
 
   /// True when the topic keeps only the newest payload.
