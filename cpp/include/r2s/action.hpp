@@ -401,12 +401,12 @@ public:
 
   /// No copies: one server answers one action.
   Server(const Server &) = delete;
-  Server(Server &&) = delete;
   /// No copies: one server answers one action.
   Server & operator=(const Server &) = delete;
+  /// No moves: one server answers one action.
+  Server(Server &&) = delete;
+  /// No moves: one server answers one action.
   Server & operator=(Server &&) = delete;
-  /// No moves: one server answers one action.
-  /// No moves: one server answers one action.
 
   /// Clears the server's registry record.
   /**
