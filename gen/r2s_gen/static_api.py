@@ -163,7 +163,8 @@ private:
 
 /* Publishes messages of one type on one topic. The row expands to the
  * object with its topic id, so the sketch names the type and the object
- * and never the table. */
+ * and never the table. One object owns its topic id, so copies and
+ * moves would share it: both are deleted. */
 template<typename T>
 class Publisher
 {
@@ -174,6 +175,11 @@ public:
   : m_topic_id(topic_id)
   {
   }
+
+  Publisher(const Publisher &) = delete;
+  Publisher & operator=(const Publisher &) = delete;
+  Publisher(Publisher &&) = delete;
+  Publisher & operator=(Publisher &&) = delete;
 
   /* Sends the message on the wire. Fails with the not-connected error
    * while the session announces, with the rejected error when the host
@@ -186,16 +192,14 @@ public:
   }
 
 private:
-  Publisher(const Publisher &);
-  Publisher & operator=(const Publisher &);
-
   uint8_t m_topic_id;
 };
 
 /* Receives messages of one type on one topic. The object marks the
  * subscription the row declares: the generated dispatch decodes into the
  * shared receive buffer and calls the row's callback directly, so the
- * object holds no storage and no handler. */
+ * object holds no storage and no handler. It still owns its row, so
+ * copies and moves would share it: both are deleted. */
 template<typename T>
 class Subscription
 {
@@ -204,9 +208,10 @@ public:
   {
   }
 
-private:
-  Subscription(const Subscription &);
-  Subscription & operator=(const Subscription &);
+  Subscription(const Subscription &) = delete;
+  Subscription & operator=(const Subscription &) = delete;
+  Subscription(Subscription &&) = delete;
+  Subscription & operator=(Subscription &&) = delete;
 };
 } // namespace r2s
 
