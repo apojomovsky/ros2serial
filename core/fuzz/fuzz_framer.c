@@ -32,10 +32,33 @@ uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
   return (uint16_t)n;
 }
 
+/* The shared flags set R2S_MAX_LINKS above 1, so the framer reaches the
+ * port through these instead: the harness drives one link, so any other
+ * id aborts instead of feeding a second stream. */
+#if R2S_MAX_LINKS > 1
+uint16_t r2s_port_read_link(uint8_t link, uint8_t *buf, uint16_t max)
+{
+  if (link != 0u) {
+    abort();
+  }
+  return r2s_port_read(buf, max);
+}
+#endif
+
 uint32_t r2s_port_tick(void)
 {
   return 0u;
 }
+
+#if R2S_MAX_LINKS > 1
+uint32_t r2s_port_tick_link(uint8_t link)
+{
+  if (link != 0u) {
+    abort();
+  }
+  return r2s_port_tick();
+}
+#endif
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {

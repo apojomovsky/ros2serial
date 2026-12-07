@@ -25,6 +25,7 @@ from diagnostic_msgs.msg import DiagnosticArray
 from e2e_support import bridge as bridge_support
 from e2e_support import checks
 from e2e_support import firmware
+from e2e_support import soak as soak_gate
 from e2e_support import teardown
 from e2e_support.fault_proxy import FaultProxy
 from rclpy.qos import QoSProfile
@@ -111,13 +112,7 @@ def _connected_values(message):
 
 def _user_gaps(values):
     """Seq gaps summed over device-to-host topics, whatever is announced."""
-    total = 0
-    for key, value in values.items():
-        if key.startswith('topic ') and key.endswith(' seq gaps'):
-            middle = key[len('topic ') : -len(' seq gaps')]
-            if values.get('topic ' + middle + ' direction') == 'device to host':
-                total += int(value)
-    return total
+    return soak_gate.device_to_host_gaps(values)
 
 
 def _wait_link_ready(node, received, seen, since):

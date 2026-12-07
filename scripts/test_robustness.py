@@ -7,10 +7,13 @@ tools/robustness.yaml is the single source for the nightly mutation
 floors and the fuzz target map; docs/robustness.md publishes the method
 and the current thresholds beside the budgets page. These tests pin that
 contract: the yaml carries the section 6 floors, every target maps to a
-real seed corpus the fuzz script runs, and the docs page repeats every
-floor and every target instead of drifting from the file.
+real seed corpus the fuzz script runs, every mapped source compiles to
+code under the fuzz flags, and the docs page repeats every floor and
+every target instead of drifting from the file.
 """
 
+import shutil
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -43,6 +46,71 @@ def test_every_mapped_source_file_exists():
     for target, sources in robustness()['fuzz_targets'].items():
         for source in sources:
             assert (ROOT / source).is_file(), f'{target} maps a missing file: {source}'
+
+
+def _fuzz_defines():
+    """The feature macros the fuzz build compiles the core with.
+
+    Read from core/features.env, the file scripts/fuzz.sh and the host
+    build share, so the check follows the real fuzz flags.
+    """
+    defines = []
+    for line in (ROOT / 'core' / 'features.env').read_text(encoding='utf-8').splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        name, _, value = line.partition('=')
+        assert name.startswith('R2S_') and value, f'core/features.env: bad line {line!r}'
+        defines.append('-D' + name if value == '1' else f'-D{name}={value}')
+    assert defines, 'core/features.env defines no R2S feature macro'
+    return defines
+
+
+def _defined_functions(obj):
+    out = subprocess.run(
+        ['nm', '--defined-only', str(obj)], capture_output=True, text=True, check=True
+    )
+    names = []
+    for line in out.stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[1] == 'T':
+            names.append(parts[2])
+    return names
+
+
+# Mapped sources that stay stubs under the fuzz flags by design, so the
+# check below does not apply to them: test_reset.c aggregates the resets,
+# and rx.c's ring provides r2s_port_read, which the session harness defines
+# itself, so the fuzz build can never enable R2S_WITH_RX_RING.
+_FUZZ_STUB_BY_DESIGN = frozenset({'core/src/rx.c', 'core/src/test_reset.c'})
+
+
+def test_every_mapped_source_compiles_to_code_under_the_fuzz_flags(tmp_path):
+    """Every mapped source compiles to code under the fuzz flags.
+
+    A whole-file ifdef source compiled without its macro leaves only its
+    test reset, so the fuzzer would never reach that channel. This fails
+    while the fuzz build omits a macro a mapped source needs.
+    """
+    clang = shutil.which('clang')
+    assert clang is not None, 'clang not found: run it in the dev image'
+    assert shutil.which('nm') is not None, 'nm not found: run it in the dev image'
+    defines = _fuzz_defines()
+    seen = set()
+    for target, sources in robustness()['fuzz_targets'].items():
+        for source in sources:
+            if source in seen or source in _FUZZ_STUB_BY_DESIGN:
+                continue
+            seen.add(source)
+            obj = tmp_path / (Path(source).stem + '.o')
+            cmd = [clang, '-std=c99', '-c', *defines, '-I', 'core/include', source, '-o', str(obj)]
+            compiled = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
+            assert compiled.returncode == 0, (
+                f'{target}: {source} does not compile: {compiled.stderr}'
+            )
+            symbols = _defined_functions(obj)
+            names = [name for name in symbols if not name.endswith('_test_reset')]
+            assert names, f'{target}: {source} compiles to no functions beyond *_test_reset'
 
 
 def test_the_docs_page_exists_and_repeats_every_floor():
