@@ -905,7 +905,8 @@ struct Router::Impl
   // Refills the endpoint creation budget to this poll's time ([SES-39]).
   void refill_creation_budget(std::chrono::nanoseconds now)
   {
-    if (last_budget_refill_ == std::chrono::nanoseconds{0}) {
+    if (!budget_anchored_) {
+      budget_anchored_ = true;
       last_budget_refill_ = now;
       return;
     }
@@ -2781,6 +2782,7 @@ struct Router::Impl
   // lifetime total the diagnostics snapshot reports.
   double creation_budget_ = static_cast<double>(kMaxEndpointCreationsPerMinute);
   std::chrono::nanoseconds last_budget_refill_{0};
+  bool budget_anchored_ = false;
   bool ever_handshook_ = false;
   std::uint64_t endpoint_creations_ = 0;
   RclClock rcl_clock_;
