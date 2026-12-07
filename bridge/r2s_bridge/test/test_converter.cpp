@@ -2346,7 +2346,7 @@ template<typename S, typename F, F S::*M>
 void * vec_field_get(void * memory, std::size_t index)
 {
   (void)index;
-  return &(static_cast<S *>(memory)->*M);
+  return &((static_cast<S *>(memory)->*M));
 }
 
 void * vec_small_get(void * memory, std::size_t index)
