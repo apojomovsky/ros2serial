@@ -216,6 +216,65 @@ TEST(CorePort, ConcurrentAttachHandsOutDistinctSlots)
     }
 }
 
+// A transport that counts the reads the seam serves, so the buffering test
+// below tells one transport read from one framer byte.
+class CountingTransport final : public Transport
+{
+public:
+  explicit CountingTransport(FakeTransport & inner)
+  : inner_(inner)
+  {
+  }
+  IoResult read(std::uint8_t *buffer, std::size_t capacity) override
+  {
+    ++reads_;
+    return inner_.read(buffer, capacity);
+  }
+  IoResult write(const std::uint8_t *data, std::size_t size) override
+  {
+    return inner_.write(data, size);
+  }
+  void close() override
+  {
+    inner_.close();
+  }
+  int native_handle() const override
+  {
+    return inner_.native_handle();
+  }
+  std::size_t reads_ = 0;
+
+private:
+  FakeTransport & inner_;
+};
+
+// The framer asks for one byte at a time, so an unbuffered seam pays one
+// transport read per byte. The seam buffers one transport read into many
+// framer bytes instead: 4 KB of line noise costs about ten reads, not four
+// thousand, and every byte still reaches the framer in order.
+TEST(CorePortBuffering, ServesManySmallReadsFromOneTransportRead)
+{
+    FakeTransport inner;
+    CountingTransport transport(inner);
+    ManualClock clock;
+    const std::uint8_t link = attach_core_port(transport, clock);
+    inner.script_read(std::vector<std::uint8_t>(4096u, 0x11u));
+
+    std::uint8_t byte = 0;
+    std::size_t bytes = 0;
+    for (std::size_t i = 0; i < 4096u; ++i) {
+    if (r2s_port_read_link(link, &byte, 1u) != 1u) {
+      break;
+    }
+    EXPECT_EQ(byte, 0x11u) << "byte " << i << " keeps the line order";
+    ++bytes;
+    }
+    EXPECT_EQ(bytes, 4096u) << "every scripted byte is served";
+    EXPECT_LE(transport.reads_, 10u) << "4 KB costs about ten reads, not one per byte";
+
+    detach_core_port(link);
+}
+
 }  // namespace
 }  // namespace test
 }  // namespace r2s_bridge

@@ -22,7 +22,14 @@
 #include <utility>
 #include <vector>
 
+#include "manual_clock.hpp"
+#include "r2s_bridge/framing.hpp"
 #include "r2s_bridge/termios_transport.hpp"
+
+extern "C" {
+#include "r2s/r2s_crc.h"
+#include "r2s/r2s_rcobs.h"
+}
 
 namespace r2s_bridge
 {
@@ -783,6 +790,65 @@ TEST(TermiosTransport, ReleasesTheGuardWhenTheTransportDiesUnclosed)
     EXPECT_EQ(syscalls.clear_count, 1);
     TermiosTransport reopened(OptionsFor(pty));
     EXPECT_GE(reopened.native_handle(), 0) << "the port opens again after the destructor ran";
+}
+
+// A seam that counts the read syscalls, so the buffering test tells one
+// read(2) from one framer byte.
+class CountingSyscalls : public TermiosSyscalls
+{
+public:
+  mutable int read_bytes_calls = 0;
+  ssize_t read_bytes(int fd, void *buffer, std::size_t capacity) const noexcept override
+  {
+    ++read_bytes_calls;
+    return TermiosSyscalls::read_bytes(fd, buffer, capacity);
+  }
+};
+
+// The MCU framer asks for one byte at a time, so every byte cost a read(2).
+// The seam buffers one syscall into many framer bytes instead: 4 KB of
+// valid heartbeat frames costs about ten reads, not four thousand.
+TEST(TermiosReadBuffering, Serves4KBytesInAboutTenReads)
+{
+    Pty pty;
+    CountingSyscalls syscalls;
+    TermiosTransport transport(OptionsFor(pty), syscalls);
+    ManualClock clock;
+    FrameReader reader(transport, clock);
+    std::vector<std::uint8_t> flood;
+    for (int i = 0; i < 290; ++i) {
+    std::vector<std::uint8_t> decoded{0x04u, static_cast<std::uint8_t>(i)};
+    decoded.insert(decoded.end(), 8u, 0x00u);
+    const std::uint16_t crc =
+      r2s_crc16_update_buf(R2S_CRC16_INIT, decoded.data(), static_cast<std::uint16_t>(decoded.size()));
+    decoded.push_back(static_cast<std::uint8_t>(crc & 0xFFu));
+    decoded.push_back(static_cast<std::uint8_t>(crc >> 8u));
+    r2s_rcobs_encoder_t encoder{};
+    r2s_rcobs_encoder_init(&encoder);
+    std::uint8_t chunk[R2S_RCOBS_MAX_EMIT]{};
+    for (const std::uint8_t byte : decoded) {
+      const std::uint8_t produced = r2s_rcobs_encode_byte(&encoder, byte, chunk);
+      flood.insert(flood.end(), chunk, chunk + produced);
+    }
+    flood.insert(flood.end(), chunk, chunk + r2s_rcobs_encode_end(&encoder, chunk));
+    flood.push_back(0x00u);
+    }
+    ASSERT_GE(flood.size(), 4096u) << "the flood covers 4 KB of wire";
+    std::size_t offset = 0;
+    while (offset < flood.size()) {
+    const ssize_t done =
+      ::write(pty.master(), flood.data() + offset, flood.size() - offset);
+    ASSERT_GT(done, 0) << "the pty takes the flood";
+    offset += static_cast<std::size_t>(done);
+    }
+    Frame frame;
+    int frames = 0;
+    while (reader.poll(frame)) {
+    ++frames;
+    reader.release();
+    }
+    EXPECT_EQ(frames, 290);
+    EXPECT_LE(syscalls.read_bytes_calls, 10) << "4 KB costs about ten reads, not one per byte";
 }
 
 }  // namespace

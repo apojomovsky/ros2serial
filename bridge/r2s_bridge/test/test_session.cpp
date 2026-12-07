@@ -6556,6 +6556,35 @@ TEST(SessionTypeCache, LoadsEachTypeOnceAcrossRehandshakes)
     EXPECT_EQ(loads, 1) << "ten re-handshakes of one type load it once";
 }
 
+// One receive pass does bounded work: a flooded link must not hold the
+// executor past its frames, bytes or time budget. The pass reports the
+// remainder, so the bridge re-arms instead of dropping it.
+TEST(SessionReceive, BoundsOnePassAndReportsMorePending)
+{
+    SessionEvents events;
+    std::size_t user_frames = 0;
+    events.user_frame = [&](std::uint8_t, const std::vector<std::uint8_t> &) {++user_frames;};
+    SessionConfig config = quiet_config();
+    config.time_sync_enabled = false;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config, events};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 1u));
+    fixture.deliver_frame(kControl, 0u, topic_payload(0u, 0x10u, "battery"));
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    constexpr int kFlood = 200;
+    for (int i = 0; i < kFlood; ++i) {
+    fixture.script_frame(0x10u, static_cast<std::uint8_t>(i), {0x01u, 0x02u});
+    }
+    EXPECT_TRUE(fixture.session().receive());
+    EXPECT_LT(user_frames, static_cast<std::size_t>(kFlood)) << "one pass is bounded";
+    EXPECT_TRUE(fixture.session().receive_pending()) << "the bound remainder is reported";
+    while (fixture.session().receive_pending()) {
+    fixture.session().receive();
+    }
+    EXPECT_EQ(user_frames, static_cast<std::size_t>(kFlood)) << "repeated passes drain all";
+    EXPECT_FALSE(fixture.session().receive_pending()) << "a drained link reports no remainder";
+}
+
 }  // namespace
 }  // namespace test
 }  // namespace r2s_bridge
