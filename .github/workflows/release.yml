@@ -140,8 +140,8 @@ jobs:
   # code never runs beside the token that can publish. It binds to a
   # version tag with a green build, and a dry run never reaches it. Its
   # first step refuses a tag off the release commit, before anything builds
-  # the release: the tag must sit on master and be the commit that last
-  # changed VERSION with the release subject.
+  # the release: the tag must name the release commit, an ancestor of
+  # origin/master that last changed VERSION with the release subject.
   publish:
     needs: [build]
     if: startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run == false)
