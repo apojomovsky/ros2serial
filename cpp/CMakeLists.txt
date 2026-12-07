@@ -135,3 +135,31 @@ target_link_libraries(r2s_bundled PUBLIC r2s_core)
 # The static test resets the action registry through the shared hooks, so it
 # links the runtime library for the reset beside the bundled tables.
 r2s_cpp_unit_test(tests/test_static.cpp r2s_bundled r2s_runtime)
+
+# The static/runtime link probe: a static sketch translation unit with the
+# runtime sources as objects, built once at -O0 and once at -Og. The
+# inliner leaves the static inline members for the linker at those levels,
+# which is where the runtime's strong symbols used to replace them. Each
+# binary spins a static node and asserts the session bound the static list,
+# so the boot HELLO announces its count.
+execute_process(
+  COMMAND "${Python3_EXECUTABLE}" "${R2S_RUNNER_TOOL}" names "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_static_link.cpp"
+  OUTPUT_VARIABLE R2S_STATIC_LINK_TESTS OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+string(REPLACE "\n" ";" R2S_STATIC_LINK_TESTS "${R2S_STATIC_LINK_TESTS}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_static_link.cpp")
+foreach(opt O0 Og)
+  set(link_target test_static_link_${opt})
+  set(link_runner "${CMAKE_CURRENT_BINARY_DIR}/${link_target}_runner.cpp")
+  add_custom_command(
+    OUTPUT "${link_runner}"
+    COMMAND Python3::Interpreter "${R2S_RUNNER_TOOL}" tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_static_link.cpp" "${link_runner}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_static_link.cpp" "${R2S_RUNNER_TOOL}"
+    VERBATIM)
+  add_executable(${link_target} tests/test_static_link.cpp "${link_runner}" src/runtime.cpp src/action.cpp src/service.cpp)
+  target_compile_options(${link_target} PRIVATE ${R2S_WARNINGS} -${opt})
+  target_include_directories(${link_target} PRIVATE include)
+  target_link_libraries(${link_target} PRIVATE r2s_cpp_test_support r2s_bundled)
+  foreach(fn ${R2S_STATIC_LINK_TESTS})
+    add_test(NAME ${link_target}.${fn} COMMAND ${link_target} ${fn})
+  endforeach()
+endforeach()
