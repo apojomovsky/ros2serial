@@ -602,6 +602,34 @@ void test_runtime_destroyed_subscription_leaves_its_sibling_alive(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
+void test_runtime_destroyed_publisher_leaves_its_sibling_publishing(void)
+{
+  r2s::Node node("base_controller");
+  {
+    r2s::Publisher<Float32> dead_pub(node, "dead");
+  }
+  r2s::Publisher<Float32> battery_pub(node, "battery");
+  Float32 battery = {1.5f};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+
+  TEST_ASSERT_FALSE(node.registration_error());
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(2, r2s_topic_count());
+  handshake(2u);
+  fake_port_tx_clear();
+  {
+    r2s_codec_out_t sink = {payload, (uint16_t)sizeof payload, 0u, 0u};
+    uint8_t field = 0xFFu;
+
+    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32,
+                                                        &battery, 0u, &sink, &field));
+    len = sink.len;
+  }
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, battery_pub.publish(battery));
+  assert_tx(0, (uint8_t)(FIRST_TOPIC_ID + 1u), 0u, payload, len);
+}
+
 void test_runtime_destroyed_subscription_after_spin_sets_the_error(void)
 {
   r2s::Node node("base_controller");
