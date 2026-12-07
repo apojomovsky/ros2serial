@@ -541,9 +541,10 @@ TEST(NamesAllow, ParsesDirectionNameAndType)
 TEST(NamesAllow, MalformedEntriesThrowNamingTheEntry)
 {
     for (const std::string & entry :
-    {"battery", "pub:battery", "pub:battery:std_msgs/msg/Float32:extra", ":battery:std_msgs/msg/Float32",
-      "pub::std_msgs/msg/Float32", "pub:battery:", "fly:battery:std_msgs/msg/Float32",
-      "pub:/battery:std_msgs/msg/Float32", "pub:rosout:std_msgs/msg/String"}) {
+    {"battery", "pub:battery", "pub:battery:std_msgs/msg/Float32:extra",
+      ":battery:std_msgs/msg/Float32", "pub::std_msgs/msg/Float32", "pub:battery:",
+      "fly:battery:std_msgs/msg/Float32", "pub:/battery:std_msgs/msg/Float32",
+      "pub:rosout:std_msgs/msg/String"}) {
     try {
       parse_names_allow({entry});
       FAIL() << "entry should throw: " << entry;
@@ -1143,6 +1144,30 @@ TEST_F(RouterNode, AbsoluteTopicNamesAreRefused)
 }
 
 // covers: CTL-13, SES-40
+TEST_F(RouterNode, EmptyTopicNameIsRefused)
+{
+    RouterFixture fixture("emptytopic", remapped(), RouterParams{});
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(7u, 1u, 512u));
+    fixture.expect_topic_req(0u);
+    const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
+    fixture.deliver_frame(
+        kHelperControl, 1u,
+        helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", ""));
+    bool refused = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 5u && decoded[0] == kHelperControl && decoded[2] == 0x05u &&
+        decoded[3] == kBattery && decoded[4] == 0x03u)
+      {
+        refused = true;
+      }
+    }
+    EXPECT_TRUE(refused) << "an empty name gets TOPIC_STATUS 3";
+    EXPECT_EQ(fixture.router().publisher_count(), 0u);
+    EXPECT_TRUE(logged_has(fixture.logged(), "announce a relative name"));
+}
+
+// covers: CTL-13, SES-40
 TEST_F(RouterNode, TildeTopicNameStaysAllowed)
 {
     RouterFixture fixture("tildetopic", remapped(), RouterParams{});
@@ -1264,7 +1289,8 @@ TEST_F(RouterNode, DenylistedServiceNameIsRefused)
     fixture.deliver_frame(kParamsTopic, 0u, std::vector<std::uint8_t>{0x04u, 0x00u, 0x00u, 0x01u});
     const std::array<std::uint8_t, 8> hash = installed_service_hash("std_srvs/srv/Trigger");
     fixture.deliver_frame(kServicesTopic, 0u,
-      helper_service_declare(0u, 0x00u, hash.data(), "std_srvs/srv/Trigger", "describe_parameters"));
+      helper_service_declare(
+        0u, 0x00u, hash.data(), "std_srvs/srv/Trigger", "describe_parameters"));
     fixture.deliver_frame(kServicesTopic, 1u,
       std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x01u, 0x01u});
     bool refused = false;
@@ -1284,7 +1310,8 @@ TEST_F(RouterNode, DenylistedServiceNameIsRefused)
 TEST_F(RouterNode, AllowlistRefusesUnlistedServices)
 {
     RouterParams params;
-    params.names_allow = {{"srv", "reset", "std_srvs/srv/Trigger"}};
+    params.names_allow = {{"srv", "reset", "std_srvs/srv/Trigger"},
+      {"cli", "trigger", "std_srvs/srv/Trigger"}};
     RouterFixture fixture("allowsvc", remapped(), params);
     fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0x4Cu));
     fixture.deliver_frame(kHelperControl, 1u,
@@ -1294,20 +1321,32 @@ TEST_F(RouterNode, AllowlistRefusesUnlistedServices)
     const std::array<std::uint8_t, 8> hash = installed_service_hash("std_srvs/srv/Trigger");
     fixture.deliver_frame(kServicesTopic, 0u,
       helper_service_declare(0u, 0x00u, hash.data(), "std_srvs/srv/Trigger", "reset"));
+    const std::array<std::uint8_t, 8> cam_hash =
+      installed_service_hash("sensor_msgs/srv/SetCameraInfo");
     fixture.deliver_frame(kServicesTopic, 1u,
-      helper_service_declare(1u, 0x01u, hash.data(), "std_srvs/srv/Trigger", "trigger"));
+      helper_service_declare(
+        1u, 0x01u, cam_hash.data(), "sensor_msgs/srv/SetCameraInfo", "trigger"));
     fixture.deliver_frame(kServicesTopic, 2u,
-      std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x02u, 0x01u});
-    bool refused = false;
+      helper_service_declare(2u, 0x01u, hash.data(), "std_srvs/srv/Trigger", "call"));
+    fixture.deliver_frame(kServicesTopic, 3u,
+      std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x03u, 0x01u});
+    bool refused_type = false;
+    bool refused_name = false;
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
-        decoded[2] == kHelperSvcStatus && decoded[4] == 0x01u && decoded[5] == 0x03u)
+        decoded[2] == kHelperSvcStatus && decoded[5] == 0x03u)
       {
-        refused = true;
+        if (decoded[4] == 0x01u) {
+          refused_type = true;
+        }
+        if (decoded[4] == 0x02u) {
+          refused_name = true;
+        }
       }
     }
-    EXPECT_TRUE(refused) << "an unlisted service gets SVC_STATUS 3";
+    EXPECT_TRUE(refused_type) << "a type outside names.allow gets SVC_STATUS 3";
+    EXPECT_TRUE(refused_name) << "a name outside names.allow gets SVC_STATUS 3";
     EXPECT_TRUE(logged_has(fixture.logged(), "names.allow"));
     auto reset = fixture.node()->create_client<std_srvs::srv::Trigger>("reset");
     EXPECT_TRUE(reset->wait_for_service(std::chrono::seconds(10)))

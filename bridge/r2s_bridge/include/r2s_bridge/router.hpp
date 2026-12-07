@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <rclcpp/rclcpp.hpp>
@@ -62,6 +63,17 @@ struct QosOverride
 /// One names.allow entry: the announced endpoint it permits.
 struct NameAllowEntry
 {
+  /// Builds the entry the parser keeps.
+  /**
+   * Takes each field by value and moves it in, so the vector holds the
+   * entry without copying it again.
+   *
+   * \param[in] in_direction pub, sub, srv, cli or act.
+   * \param[in] in_name the announced name, as announced.
+   * \param[in] in_type the announced type name.
+   */
+  NameAllowEntry(std::string in_direction, std::string in_name, std::string in_type)
+  : direction(std::move(in_direction)), name(std::move(in_name)), type(std::move(in_type)) {}
   std::string direction;  ///< pub, sub, srv, cli or act.
   std::string name;  ///< The announced name, as announced.
   std::string type;  ///< The announced type name.

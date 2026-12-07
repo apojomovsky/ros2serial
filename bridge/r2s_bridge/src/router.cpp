@@ -350,7 +350,7 @@ namespace
 bool is_reserved_name(const std::string & name)
 {
   std::string rest = name;
-  if (rest.size() > 2u && rest[0] == '~' && rest[1] == '/') {
+  if (rest.rfind("~/", 0u) == 0u) {
     rest = rest.substr(2u);
   }
   const std::string::size_type slash = rest.find('/');
@@ -400,7 +400,7 @@ std::vector<NameAllowEntry> parse_names_allow(
       throw std::invalid_argument(
               why_prefix + "the name is reserved for the ROS graph, got '" + parts[1] + "'");
     }
-    out.push_back(NameAllowEntry{parts[0], parts[1], parts[2]});
+    out.emplace_back(parts[0], parts[1], parts[2]);
   }
   return out;
 }
