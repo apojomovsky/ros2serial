@@ -160,6 +160,7 @@ void LinkWaitable::run()
     // again at once: that needs the descriptor closed without unwatch(),
     // which the contract forbids, and the timer backstops the receive.
     (void)::poll(fds, 2u, -1);
+    ++polls_;
     lock.lock();
     in_poll_ = false;
     idle_.notify_all();
@@ -279,6 +280,11 @@ int LinkWaitable::watched() const
 {
   std::lock_guard<std::mutex> guard(mutex_);
   return fd_;
+}
+
+std::uint64_t LinkWaitable::poll_count() const
+{
+  return polls_.load();
 }
 
 std::size_t LinkWaitable::get_number_of_ready_guard_conditions()
