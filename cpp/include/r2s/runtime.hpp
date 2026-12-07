@@ -222,6 +222,25 @@ r2s_status_t register_subscriber(
  * announces, R2S_ERR_TX_BUSY with no free frame, or the encode error.
  */
 r2s_status_t publish(uint8_t topic_id, const void *msg);
+/// Clears one publisher record.
+/**
+ * Runs from the publisher's destructor, so a destroyed publisher never
+ * leaves a stale record behind. Always clears the record; sets the
+ * registration error when the table already closed with the first spin.
+ *
+ * \param[in] topic_id the announced id to clear.
+ */
+void unregister_publisher(uint8_t topic_id);
+/// Clears one subscriber record.
+/**
+ * Runs from the subscription's destructor, so a destroyed subscription
+ * never leaves a stale dispatch behind. Always clears the record, and
+ * later frames for the topic are refused; sets the registration error
+ * when the table already closed with the first spin.
+ *
+ * \param[in] topic_id the announced id to clear.
+ */
+void unregister_subscriber(uint8_t topic_id);
 /// Serves the link once.
 /**
  * Returns at once while a user callback runs: the frame being dispatched
@@ -418,6 +437,10 @@ private:
 template<typename T>
 /// Publishes messages of one type on one topic.
 /**
+ * One object announces one topic, so copies and moves would share its
+ * announced id: both are deleted. Destroying it clears its registry
+ * record; after the first spin that also sets the registration error.
+ *
  * \tparam T the message type this publisher sends.
  */
 class Publisher
@@ -446,6 +469,28 @@ public:
     m_topic_id = id;
   }
 
+  /// No copies: one publisher announces one topic.
+  Publisher(const Publisher &) = delete;
+  /// No copies: one publisher announces one topic.
+  Publisher & operator=(const Publisher &) = delete;
+  /// No moves: one publisher announces one topic.
+  Publisher(Publisher &&) = delete;
+  /// No moves: one publisher announces one topic.
+  Publisher & operator=(Publisher &&) = delete;
+
+  /// Clears the publisher's registry record.
+  /**
+   * The record always clears, so no stale entry survives; destroying
+   * after the first spin also sets the registration error, since the
+   * announced topic outlives its publisher.
+   */
+  ~Publisher()
+  {
+    if (m_topic_id != 0xFFu) {
+      detail::unregister_publisher(m_topic_id);
+    }
+  }
+
   /// Sends the message on the wire.
   /**
    * Fails with the not-connected error while the session announces,
@@ -472,18 +517,20 @@ private:
 template<typename T>
 /// Receives messages of one type on one topic.
 /**
- * Calls the handler with the message it decoded. Keep it alive while
- * the node spins: the registry keeps the address of its record, which
- * carries the storage and the handler, so destroying it first leaves a
- * dangling record. Sketches declare it at file scope, next to the node.
- * The handler must not spin the node or make a blocking call: the
- * dispatch releases the frame only after the handler returns, so a
- * nested spin would redeliver the same message and a blocking call
- * never returns. A spin_some from inside one returns at once, and a
- * blocking service call refuses.
+ * Calls the handler with the message it decoded. One object owns one
+ * dispatch slot, so copies and moves would share its record: both are
+ * deleted. Destroying it clears its dispatch slot, and later frames
+ * for the topic are refused instead of reaching a dead record;
+ * destroying it after the first spin also sets the registration
+ * error, since the announced topic outlives its handler. Sketches
+ * declare it at file scope, next to the node. The handler must not
+ * spin the node or make a blocking call: the dispatch releases the
+ * frame only after the handler returns, so a nested spin would
+ * redeliver the same message and a blocking call never returns. A
+ * spin_some from inside one returns at once, and a blocking service
+ * call refuses.
  *
  * \tparam T the message type this subscription receives.
- * \pre The subscription outlives the spinning node.
  */
 class Subscription
 {
@@ -515,6 +562,28 @@ public:
     (void)owner.register_subscriber(topic, msg_traits<T>::type_name(), msg_traits<T>::type_hash(),
                                         &m_subscriber, &detail::dispatch_subscriber<T>, &id, qos);
     m_topic_id = id;
+  }
+
+  /// No copies: one subscription owns one dispatch slot.
+  Subscription(const Subscription &) = delete;
+  /// No copies: one subscription owns one dispatch slot.
+  Subscription & operator=(const Subscription &) = delete;
+  /// No moves: one subscription owns one dispatch slot.
+  Subscription(Subscription &&) = delete;
+  /// No moves: one subscription owns one dispatch slot.
+  Subscription & operator=(Subscription &&) = delete;
+
+  /// Clears the subscription's dispatch slot.
+  /**
+   * The slot always clears, so no frame reaches the dead record;
+   * destroying after the first spin also sets the registration error,
+   * since the announced topic outlives its handler.
+   */
+  ~Subscription()
+  {
+    if (m_topic_id != 0xFFu) {
+      detail::unregister_subscriber(m_topic_id);
+    }
   }
 
 private:

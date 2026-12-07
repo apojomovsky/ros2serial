@@ -357,6 +357,9 @@ so unit and integration tests cover them and no vector does.
 - [SES-34] The host answers an MCU service call by mapping the wire `req_id` to the ROS service sequence number, with its own timeout and prune path so unanswered calls cannot leak entries. A service type the host cannot load throws a precise error naming the package and type, and never produces wrong bytes.
 - [SES-35] The host is the ROS 2 action server for every MCU action: it generates the goal UUID on accept and maps it to the wire (action index, `goal_seq`) pair, publishes the goal status array, stores results until taken, expires terminal goals, and rejects a second ROS goal while one is EXECUTING or CANCELING. On a link timeout, a disconnect or an MCU reset it aborts every active goal.
 - [SES-36] [host] Outside CONNECTED the host drops host-to-MCU user frames and counts them.
+- [SES-37] [host] The host counts HELLOs that arrive while CONNECTED in a rolling 60 s window. Past `max_resets_per_minute` it holds the re-handshake with exponential backoff: the first held reset waits 1 s, each further one doubles the wait up to 30 s. A HELLO that arrives while held replaces the stored announcement and waits with it, without restarting the walk or extending the hold. The hold and its remaining time are reported in /diagnostics.
+- [SES-38] [host] The host caches each topic, service and action verdict by type name and announced hash for the life of the bridge, and reuses it on every later handshake without reloading the type support.
+- [SES-39] [host] The host creates at most 60 ROS endpoints per rolling 60 s window past the first handshake, which is exempt so a large initial table comes up at once. A handshake that needs more leaves the excess topics, services and actions without a route, reports them as missing, and creates them on later polls as the budget refills. The lifetime total is reported in /diagnostics.
 
 ## 9. Codec descriptors (local)
 

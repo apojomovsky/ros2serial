@@ -5,7 +5,7 @@
 // deadlines, retries and reset rules that a transcript cannot pin to a
 // millisecond. Time is the manual clock's alone.
 // covers: SES-12, SES-13, SES-14, SES-15, SES-16, SES-17, SES-18, SES-19, SES-20, SES-21, CTL-3
-// covers: CTL-9, CTL-13, SES-32, SES-33
+// covers: CTL-9, CTL-13, SES-32, SES-33, SES-37, SES-38
 // covers: LOG-1, LOG-2, LOG-3, LOG-4, ENC-14
 // covers: ERR-1, ERR-2, ERR-5, ERR-6
 #include <gtest/gtest.h>
@@ -30,6 +30,7 @@
 #include "frame_helpers.hpp"
 #include "manual_clock.hpp"
 #include "r2s_bridge/session.hpp"
+#include "r2s_bridge/type_support.hpp"
 
 extern "C" {
 #include "r2s/r2s_crc.h"
@@ -6443,6 +6444,116 @@ TEST(SessionDeadline, CorrectionFloorReportsFiveSeconds)
     fixture.advance_to(5452);
     EXPECT_EQ(drain_time(fixture, 0x03u).size(), 1u)
         << "the correction resends on its floor, not on the ceiling";
+}
+
+TEST(SessionResetStorm, HoldsTheHandshakeWithBackoff)
+{
+    Fixture fixture;
+    fixture.advance_to(100);
+    connect_empty(fixture);
+    fixture.drain_units();
+    bool held = false;
+    std::uint32_t readies = 0;
+    for (int i = 0; i < 100; ++i) {
+      fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+      held = held || fixture.session().reset_hold();
+      for (const auto & unit : fixture.drain_units()) {
+        const std::vector<std::uint8_t> decoded = decoded_unit(unit);
+        if (decoded.size() >= 3u && decoded[0] == kControl && decoded[2] == 0x06u) {
+          ++readies;
+        }
+      }
+      fixture.advance_to(static_cast<std::uint32_t>(200 + i * 100));
+    }
+    EXPECT_TRUE(held) << "a 10 s storm past 10 resets per minute holds the handshake";
+    EXPECT_LT(readies, 100u) << "held resets send no READY of their own";
+    EXPECT_GT(fixture.session().resets(), 10u) << "the storm still counts its resets";
+    EXPECT_LT(fixture.session().resets(), 100u) << "held HELLOs count no new reset";
+    fixture.advance_to(80000);
+    EXPECT_FALSE(fixture.session().reset_hold()) << "the window drains and the hold lifts";
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    EXPECT_EQ(fixture.session().state(), SessionState::kConnected)
+        << "one HELLO past the window handshakes at once";
+    EXPECT_FALSE(fixture.session().reset_hold());
+}
+
+TEST(SessionResetStorm, DeadlineFollowsTheHold)
+{
+  Fixture fixture;
+  fixture.advance_to(100);
+  connect_empty(fixture);
+  fixture.drain_units();
+  for (int i = 0; i < 11; ++i) {
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    fixture.advance_to(static_cast<std::uint32_t>(200 + i * 100));
+  }
+  EXPECT_TRUE(fixture.session().reset_hold())
+    << "eleven HELLOs in 10 s hold past ten per minute";
+  const auto deadline = fixture.session().next_deadline();
+  ASSERT_TRUE(deadline.has_value()) << "the hold sets the handshake deadline";
+  EXPECT_EQ(deadline->count(),
+    (fixture.now_ms() + fixture.session().reset_hold_remaining_ms()) * 1000000LL)
+    << "the deadline is the hold expiry on the steady clock";
+}
+
+TEST(SessionResetStorm, BackoffDoublesToTheThirtySecondCap)
+{
+  SessionConfig config;
+  config.max_resets_per_minute = 1;
+  Fixture fixture([](const TopicInfo &) {return kTopicStatusOk;}, config);
+  fixture.advance_to(100);
+  connect_empty(fixture);
+  fixture.drain_units();
+  // The first reset walks at once; each further one holds twice as long.
+  fixture.deliver_frame(kControl, 0u, hello_payload(0u, 1u, 4u, 0x01u));
+  EXPECT_FALSE(fixture.session().reset_hold());
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+  const std::int64_t expected_ms[] = {1000, 2000, 4000, 8000, 16000, 30000};
+  for (int cycle = 0; cycle < 6; ++cycle) {
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 1u, 4u, 0x01u));
+    ASSERT_TRUE(fixture.session().reset_hold()) << "cycle " << cycle;
+    EXPECT_EQ(fixture.session().reset_hold_remaining_ms(), expected_ms[cycle])
+      << "cycle " << cycle << " holds twice the last, up to the cap";
+    fixture.advance_to(fixture.now_ms() + static_cast<std::uint32_t>(expected_ms[cycle] + 1));
+    EXPECT_FALSE(fixture.session().reset_hold());
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 1u, 4u, 0x01u));
+    fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected) << "cycle " << cycle;
+  }
+}
+
+TEST(SessionResetStorm, RejectsANonPositiveMaxResetsPerMinute)
+{
+    SessionConfig config;
+    config.max_resets_per_minute = 0;
+    EXPECT_THROW(
+      Fixture([](const TopicInfo &) {return std::uint8_t{0};}, config), std::invalid_argument);
+    config.max_resets_per_minute = -1;
+    EXPECT_THROW(
+      Fixture([](const TopicInfo &) {return std::uint8_t{0};}, config), std::invalid_argument);
+}
+
+TEST(SessionTypeCache, LoadsEachTypeOnceAcrossRehandshakes)
+{
+    int loads = 0;
+    TypeVerdictCache cache;
+    TopicResolver resolve = [&cache, &loads](const TopicInfo & info) {
+        return cache.resolve_topic(info, [&loads](const TopicInfo &) {
+            ++loads;
+            return kTopicStatusOk;
+          });
+      };
+    Fixture fixture(resolve);
+    fixture.advance_to(100);
+    for (int i = 0; i < 10; ++i) {
+      fixture.deliver_frame(kControl, 0u, hello_payload(0u, 1u, 4u, 0x01u));
+      fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+      ASSERT_EQ(fixture.session().state(), SessionState::kConnected)
+          << "handshake " << i << " completes";
+      fixture.advance_to(static_cast<std::uint32_t>(1100 + i * 1000));
+    }
+    EXPECT_EQ(loads, 1) << "ten re-handshakes of one type load it once";
 }
 
 }  // namespace
