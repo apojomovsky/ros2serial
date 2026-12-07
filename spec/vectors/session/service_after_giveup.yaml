@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+name: service_after_giveup
+covers: [REL-2, REL-8, SVR-4, SVR-5, SVR-6]
+steps:
+  - from: host
+    frame: "07 00 04 00 00 00 4d 66"
+    at_ms: 0
+    note: "ROS call: REQUEST rel 0, req 0, index 0"
+  - from: mcu
+    frame: "06 00 07 00 b3 05"
+    at_ms: 5
+  - from: mcu
+    frame: "07 00 05 00 00 00 01 02 6f 6b 58 5d"
+    at_ms: 10
+    note: "RESPONSE rel 0, req 0, ok, the packed Trigger response"
+  - from: host
+    frame: "06 00 07 00 b3 05"
+    at_ms: 10
+  - from: mcu
+    frame: "07 01 04 01 05 00 6d 49"
+    at_ms: 20
+    note: "MCU call: REQUEST rel 1, req 5, index 0"
+  - from: host
+    frame: "06 01 07 01 e6 4e"
+    at_ms: 20
+  - from: host
+    frame: "07 01 05 01 05 00 01 02 6f 6b f7 9b"
+    at_ms: 25
+    note: "ROS answer: RESPONSE rel 1, req 5, ok"
+  - from: mcu
+    frame: "06 01 07 01 e6 4e"
+    at_ms: 30
+  - from: mcu
+    frame: "07 02 04 03 07 00 a9 d2"
+    at_ms: 2040
+    note: "MCU call: REQUEST rel 3, req 7; REQUEST rel 2 and its 3 retries never arrived, so the MCU gave it up and this one applies"
+  - from: host
+    frame: "06 02 07 03 90 82"
+    at_ms: 2040
+  - from: host
+    frame: "07 02 05 02 07 00 01 02 6f 6b c8 ed"
+    at_ms: 2045
+    note: "ROS answer: RESPONSE rel 2, req 7, ok"
+  - from: mcu
+    frame: "06 02 07 02 19 93"
+    at_ms: 2050
+  - from: mcu
+    frame: "07 03 04 03 07 00 ed d9"
+    at_ms: 2550
+    note: "the ack was lost, so the MCU repeats REQUEST rel 3"
+  - from: host
+    frame: "06 03 07 03 4c d8"
+    at_ms: 2550
+    note: "the duplicate is acked again, not applied"

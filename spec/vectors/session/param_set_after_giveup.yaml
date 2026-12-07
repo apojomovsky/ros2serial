@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+name: param_set_after_giveup
+covers: [REL-2, REL-8, PAR-8]
+steps:
+  - from: host
+    frame: "03 00 03 00 00 00 c0 21"
+    at_ms: 0
+    note: "SET rel 0, index 0, false"
+  - from: mcu
+    frame: "06 00 03 00 d3 62"
+    at_ms: 5
+  - from: mcu
+    frame: "03 00 04 00 00 00 e1 76"
+    at_ms: 6
+    note: "STATUS rel 0 answers the first applied SET"
+  - from: host
+    frame: "06 00 03 00 d3 62"
+    at_ms: 6
+  - from: host
+    frame: "03 01 03 01 00 01 d1 61"
+    at_ms: 10
+    note: "SET rel 1, index 0, true"
+  - from: mcu
+    frame: "06 01 03 01 86 29"
+    at_ms: 15
+  - from: host
+    frame: "03 02 03 02 00 00 f0 82"
+    at_ms: 20
+    note: "SET rel 2, index 0, false"
+  - from: mcu
+    frame: "06 02 03 02 79 f4"
+    at_ms: 25
+  - from: mcu
+    frame: "03 01 04 02 00 00 1d c8"
+    at_ms: 2030
+    note: "STATUS rel 2: STATUS rel 1 and its 3 retries never arrived, so the MCU gave it up and this one applies"
+  - from: host
+    frame: "06 01 03 02 1d 1b"
+    at_ms: 2030
+  - from: mcu
+    frame: "03 02 04 02 00 00 d1 d5"
+    at_ms: 2530
+    note: "the ack was lost, so the MCU repeats STATUS rel 2"
+  - from: host
+    frame: "06 02 03 02 79 f4"
+    at_ms: 2530
+    note: "the duplicate is acked again, not applied"

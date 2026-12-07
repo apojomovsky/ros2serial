@@ -255,7 +255,7 @@ void test_services_request_in_announcing_answers_hello_and_ignores(void)
   TEST_ASSERT_EQUAL_UINT8(0, r2s_connected());
 }
 
-/* covers: SVR-4, SVR-5, REL-1, REL-3 */
+/* covers: SVR-4, SVR-5, REL-1, REL-8 */
 void test_services_server_request_applies_once_and_answers(void)
 {
   /* REQUEST rel 0, req 7, index 0, empty Trigger request. */
@@ -586,7 +586,7 @@ void test_services_response_retransmits_then_gives_up_counted(void)
   }
 }
 
-/* covers: REL-3 */
+/* covers: REL-8 */
 void test_services_channels_keep_their_own_rel_seq(void)
 {
   /* SET rel 0, index 0, false: the parameter STATUS stays outstanding. */
@@ -912,7 +912,7 @@ void test_services_take_response_before_any_answer_is_empty(void)
     &len));
 }
 
-/* covers: SVR-4, SVR-5, REL-3 */
+/* covers: SVR-4, SVR-5, REL-8 */
 void test_services_second_request_waits_for_the_take(void)
 {
   /* Two REQUESTs on rel 0 and 1, req 7 then 8, index 0. */
@@ -943,10 +943,43 @@ void test_services_second_request_waits_for_the_take(void)
     &len));
 }
 
-/* covers: SVR-5, REL-3 */
-void test_services_response_with_a_wrong_rel_seq_is_dropped(void)
+/* covers: REL-2, REL-8, SVR-4, SVR-5 */
+void test_services_request_after_a_giveup_applies(void)
 {
-  /* RESPONSE rel 5, req 0, ok: ahead of the expected rel 0. */
+  /* REQUEST rel 0, req 7, index 0, then REQUEST rel 2, req 8: rel 1 never
+   * arrived, so the sender gave it up. */
+  const uint8_t first[] = {0x04u, 0x00u, 0x07u, 0x00u};
+  const uint8_t next[] = {0x04u, 0x02u, 0x08u, 0x00u};
+  const uint8_t ack_first[] = {0x07u, 0x00u};
+  const uint8_t ack_next[] = {0x07u, 0x02u};
+  uint8_t index = 0xFFu;
+  uint8_t req_id = 0xFFu;
+  uint8_t payload[8];
+  uint16_t len = 0xFFFFu;
+
+  configure();
+  connect();
+  fake_port_tx_clear();
+  feed_host(7, 0, first, sizeof first);
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_tx(0, 6, 0, ack_first, sizeof ack_first);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+    r2s_service_take_request(&index, &req_id, payload, sizeof payload, &len));
+  TEST_ASSERT_EQUAL_UINT8(7, req_id);
+  /* The skipped REQUEST applies: acked on its own rel seq, then taken. */
+  feed_host(7, 1, next, sizeof next);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(1, 6, 1, ack_next, sizeof ack_next);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+    r2s_service_take_request(&index, &req_id, payload, sizeof payload, &len));
+  TEST_ASSERT_EQUAL_UINT8(8, req_id);
+}
+
+/* covers: REL-2, REL-8, SVR-4, SVR-5 */
+void test_services_response_after_a_giveup_applies(void)
+{
+  /* RESPONSE rel 5, req 0, ok: rel 0 to 4 never arrived, so the sender
+   * gave them up. */
   const uint8_t response[] = {0x05u, 0x05u, 0x00u, 0x00u};
   const uint8_t ack[] = {0x07u, 0x05u};
   uint8_t req_id = 0xFFu;
@@ -959,12 +992,14 @@ void test_services_response_with_a_wrong_rel_seq_is_dropped(void)
   fake_port_tx_clear();
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_call(1, NULL, 0, &req_id));
   feed_host(7, 1, response, sizeof response);
-  /* Acked on its own rel seq, but never applied. */
+  /* Acked on its own rel seq, and applied. */
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   assert_tx(1, 6, 0, ack, sizeof ack);
-  TEST_ASSERT_EQUAL_UINT8(R2S_SVC_EMPTY,
-                            r2s_service_take_response(&req_id, &status, payload, sizeof payload,
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+                           r2s_service_take_response(&req_id, &status, payload, sizeof payload,
     &len));
+  TEST_ASSERT_EQUAL_UINT8(0, req_id);
+  TEST_ASSERT_EQUAL_UINT8(R2S_SVC_OK, status);
 }
 
 /* covers: SVR-5 */
