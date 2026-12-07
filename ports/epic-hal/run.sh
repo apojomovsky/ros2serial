@@ -3,7 +3,8 @@
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 # Build and run the PIC18F4550 glue's host test: the port contract against
-# fake SFRs, compiled with the host C compiler. Builds go under
+# fake SFRs, plus the shared handshake conformance through the core,
+# compiled with the host C compiler. Builds go under
 # R2S_BUILD_DIR, so the tree stays clean. Usage: run.sh [--build-only]
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -27,13 +28,24 @@ warn="-std=c99 -Werror -Wall -Wextra -Wconversion -Wshadow -Wstrict-prototypes -
 # The suite builds the glue at the default tick rate, and the simulator
 # compiles it at 1 MHz to match its vector, so both are built and run here:
 # a rate the tests never compile is a rate nothing checks.
+# The core the handshake conformance in the contract test runs through,
+# without its host test reset: the binary runs the handshake once, so no
+# reset is needed.
+cores=()
+for src in "$root"/core/src/*.c; do
+  case "$src" in */test_reset.c) continue ;; esac
+  cores+=("$src")
+done
 for rate in 1000 1000000; do
   # shellcheck disable=SC2086
   "$cc" $warn \
     -DR2S_PIC18F4550_HOST_TEST -DR2S_TICK_HZ="$rate" \
+    -DR2S_MAX_FRAME=512 -DR2S_TESTING \
     -I"$root/ports/epic-hal" \
     -I"$root/core/include" \
+    -I"$root/ports/common/tests" \
     "$root/ports/epic-hal/r2s_pic18f4550_port.c" \
+    "${cores[@]}" \
     "$root/ports/epic-hal/tests/test_pic18f4550_port.c" \
     -o "$build/test_pic18f4550_port_$rate" || exit 1
   # The transmit path through the core's encoder: a frame the tx module
