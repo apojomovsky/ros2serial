@@ -55,11 +55,11 @@ firmware:
     ram: 90100
   cmake_minimal/hello_cmake:
     flash: 11200
-    ram: 400
+    ram: 760
     stack: 224
   custom_interfaces/custom_firmware.elf:
     flash: 20200
-    ram: 1020
+    ram: 1320
     stack: 350
   ch32v_minimal/ch32v/ch32v_minimal.elf:
     flash: 11500

@@ -63,8 +63,14 @@ static void hardware_init(void)
 /* The UART holds two bytes and a publish busy-waits on the transmitter,
  * so bytes arriving mid-publish would overrun a polled reader. The
  * interrupt pushes each byte into the core ring, which r2s_spin_some()
- * drains, so no transmit window loses a receive byte. */
+ * drains, so no transmit window loses a receive byte. Parts with several
+ * USARTs number their vectors, so the name follows the part and the same
+ * source builds for the Uno and the Mega. */
+#ifdef USART0_RX_vect
+ISR(USART0_RX_vect)
+#else
 ISR(USART_RX_vect)
+#endif
 {
   r2s_rx_push(UDR0);
 }
