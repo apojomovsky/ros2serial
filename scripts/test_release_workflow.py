@@ -6,9 +6,12 @@
 A plain version tag becomes a full release marked Latest, while a tag with a
 SemVer pre-release suffix (as in v0.2.0-rc.1) becomes a pre-release. The
 release attaches the Arduino library zip and the Python sdist and wheel and
-publishes nowhere else. This test pins that contract: the tag trigger, the
-dry-run path without publishing, the GITHUB_TOKEN scoped to the release job,
-and no personal token or PyPI step.
+publishes nowhere else. Only publishing needs write access, and only for a
+version tag: the build job stays read-only so dry runs on pull requests and
+dispatches build and upload without a write scope, and the publish job only
+downloads the built artifact. This test pins that contract: the tag trigger,
+the dry-run path without publishing, the GITHUB_TOKEN scoped to the publish
+job, and no personal token or PyPI step.
 """
 
 import subprocess
@@ -56,6 +59,94 @@ def test_only_the_release_job_can_write():
         if job.get('permissions', {}).get('contents') == 'write'
     ]
     assert writers == ['release'], writers
+
+
+def contents_of(doc, job):
+    """The contents scope one job runs with, falling back to the top."""
+    return (job.get('permissions') or {}).get(
+        'contents', (doc.get('permissions') or {}).get('contents')
+    )
+
+
+def test_every_job_a_pull_request_runs_is_read_only():
+    """Only publishing needs write, and only for a version tag: every job
+    a pull request or a dispatch can reach runs with contents read."""
+    doc = workflow()
+    assert (doc.get('permissions') or {}).get('contents') == 'read'
+    running = {
+        name: job
+        for name, job in doc['jobs'].items()
+        if 'refs/tags/' not in str(job.get('if', ''))
+    }
+    assert running, 'no job runs on a pull request: the dry run builds nothing'
+    bad = sorted(name for name, job in running.items() if contents_of(doc, job) != 'read')
+    assert not bad, 'a pull request reaches past read: ' + ', '.join(bad)
+
+
+def test_the_publish_job_runs_only_for_a_version_tag_after_the_build():
+    """The publish job adds nothing: it waits for the read-only build and
+    runs for a version tag alone, never for a dry run."""
+    doc = workflow()
+    assert 'publish' in doc['jobs'], 'release.yml has no publish job'
+    assert 'build' in doc['jobs'], 'release.yml has no build job'
+    job = doc['jobs']['publish']
+    needs = job.get('needs', [])
+    if isinstance(needs, str):
+        needs = [needs]
+    assert 'build' in needs, 'the publish job does not wait for the build'
+    condition = str(job.get('if', ''))
+    assert 'refs/tags/v' in condition, 'the publish job is not bound to a version tag'
+    assert 'needs.build.result' in condition and "'success'" in condition, (
+        'a red build still publishes: ' + condition
+    )
+    assert 'dry_run' in condition, 'a dry run still reaches the write scope: ' + condition
+
+
+def test_the_publish_job_downloads_the_built_artifact_and_runs_no_repository_script():
+    """The publish job carries no build tooling: branch code it never runs
+    cannot reach the write scope through a repository script."""
+    doc = workflow()
+    assert 'publish' in doc['jobs'], 'release.yml has no publish job'
+    job = doc['jobs']['publish']
+    uses = ' '.join(str(step.get('uses', '')) for step in job.get('steps', []))
+    assert 'download-artifact' in uses, 'the publish job rebuilds instead of downloading'
+    runs = '\n'.join(str(step.get('run', '')) for step in job.get('steps', []))
+    assert 'gh release create' in runs, 'the publish job creates no release'
+    assert '--prerelease' in runs and '--latest' in runs, 'one tag shape loses its flag'
+    bad = [marker for marker in ('scripts/', 'tools/', 'make ', 'task ') if marker in runs]
+    assert not bad, 'the publish job runs a repository script: ' + ', '.join(bad)
+
+
+def test_every_checkout_disables_credential_persistence():
+    """A checkout that keeps its credentials hands the token to every later
+    step, so each one in this workflow drops them."""
+    doc = workflow()
+    checkouts = [
+        (name, step)
+        for name, job in doc['jobs'].items()
+        for step in job.get('steps', [])
+        if 'checkout' in str(step.get('uses', ''))
+    ]
+    assert checkouts, 'release.yml checks out nothing'
+    bad = sorted(
+        name
+        for name, step in checkouts
+        if (step.get('with') or {}).get('persist-credentials') is not False
+    )
+    assert not bad, 'checkouts keeping credentials: ' + ', '.join(bad)
+
+
+def test_a_pull_request_dry_run_still_builds_and_uploads_the_artifacts():
+    """The dry run stays useful without a write scope: the build job runs
+    outside tags, builds the shared script and uploads what it built."""
+    doc = workflow()
+    assert 'build' in doc['jobs'], 'release.yml has no build job'
+    job = doc['jobs']['build']
+    assert 'refs/tags/' not in str(job.get('if', '')), 'the build skips the dry run'
+    runs = '\n'.join(str(step.get('run', '')) for step in job.get('steps', []))
+    assert 'scripts/build-release-artifacts.sh' in runs, 'the build skips the shared script'
+    uses = ' '.join(str(step.get('uses', '')) for step in job.get('steps', []))
+    assert 'upload-artifact' in uses, 'the dry run builds but uploads nothing'
 
 
 def test_the_release_uses_the_built_in_token_and_publishes_nowhere_else():
