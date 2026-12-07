@@ -132,6 +132,15 @@ constexpr std::uint8_t kSvcBusy = 0x03u;
 constexpr std::int64_t kSvcTimeoutMs = 200;
 constexpr int kSvcRetries = 3;
 
+// One receive pass moves at most this many frames, this many decoded bytes
+// or this long, then reports the remainder for the next pass. The MCU
+// bounds its own spin_some the same way (R2S_SPIN_MAX_FRAMES per call); the
+// host's numbers are bigger, since one executor thread interleaves the
+// timers between passes instead of a bare loop.
+constexpr std::size_t kMaxFramesPerReceive = 32;
+constexpr std::size_t kMaxBytesPerReceive = 16384;
+constexpr std::int64_t kMaxReceiveNs = 2000000;
+
 // The actions channel id and its opcodes (spec/protocol.md, 7.9).
 constexpr std::uint8_t kActionsTopic = 8u;
 constexpr std::uint8_t kActQuery = 0x01u;
@@ -2371,20 +2380,41 @@ struct Session::Impl
   }
 
   // The receive half both entrants run: bytes in, frames handled, the
-  // queue flushed, a dead link closed. Returns whether anything moved.
+  // queue flushed, a dead link closed. One pass moves at most the bounded
+  // frames, bytes or time above, then reports the remainder, so a flooded
+  // link never holds the executor past its timers. Returns whether anything
+  // moved.
   bool drain()
   {
     bool worked = false;
+    more_pending_ = false;
     flush();
     if (reader) {
+      const std::int64_t start_ns = now_ns();
+      std::size_t frames = 0;
+      std::size_t bytes = 0;
       Frame frame;
-      while (reader && reader->poll(frame)) {
+      for (;;) {
+        if (frames >= kMaxFramesPerReceive || bytes >= kMaxBytesPerReceive ||
+          now_ns() - start_ns >= kMaxReceiveNs)
+        {
+          more_pending_ = true;
+          break;
+        }
+        if (!reader->poll(frame)) {
+          break;
+        }
         worked = true;
+        ++frames;
+        bytes += frame.size;
         on_frame(frame);
         reader->release();
         flush();
+        // A close inside the loop already dropped the reader.
+        if (!reader) {
+          break;
+        }
       }
-      // A close inside the loop already dropped the reader.
       if (reader && reader->link_faulted()) {
         close_link();
         return true;
@@ -2418,6 +2448,9 @@ struct Session::Impl
 
   std::unique_ptr<Transport> transport;
   std::unique_ptr<FrameReader> reader;
+  // Whether the last receive pass stopped on its bound with work left.
+  // receive_pending() reports it until the next pass runs.
+  bool more_pending_ = false;
     // The frames the link has not taken yet, oldest first, with their total
     // encoded size. The front frame may be partially written.
   std::deque<QueuedFrame> queue_;
@@ -2987,6 +3020,11 @@ void Session::poll()
 bool Session::receive()
 {
   return impl_->receive();
+}
+
+bool Session::receive_pending() const
+{
+  return impl_->more_pending_;
 }
 
 }  // namespace r2s_bridge

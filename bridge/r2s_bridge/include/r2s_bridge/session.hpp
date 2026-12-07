@@ -821,13 +821,25 @@ public:
   /// Drains what arrived and runs no timer.
   /**
    * The readiness wakeup's entry: bytes cost their frames and nothing else,
-   * so a byte on a quiet line never pays for a timer pass. A hung-up link is
-   * closed here the same way poll() closes it.
+   * so a byte on a quiet line never pays for a timer pass. One pass moves
+   * at most a bounded number of frames, bytes and time, then reports the
+   * remainder below, so a flooded link never holds the executor past its
+   * other work. A hung-up link is closed here the same way poll() closes it.
    *
    * \return True when the link produced bytes, a frame landed, or the link
    * closed; false when the port had nothing and the caller may sleep again.
    */
   bool receive();
+
+  /// Whether the last receive pass stopped on its bound with work left.
+  /**
+   * True until the next receive() or poll() runs. The bridge re-arms its
+   * wakeup while this holds, so the remainder is picked up without waiting
+   * for new bytes; a drained link reports false.
+   *
+   * \return True when another receive pass is owed.
+   */
+  bool receive_pending() const;
 
 private:
   struct Impl;
