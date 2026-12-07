@@ -565,8 +565,11 @@ def test_colcon_build_regenerates_after_the_generator_changes(tmp_path):
     rebuilt = colcon_build(workspace, 'fw_fixture')
 
     assert rebuilt.returncode == 0, rebuilt.stdout + rebuilt.stderr
-    for output in outputs:
-        assert output.stat().st_mtime > now
+    states = {str(output): output.stat().st_mtime for output in outputs}
+    assert all(mtime > now for mtime in states.values()), (
+        f'r2s-gen resolved to {program} (mtime {program.stat().st_mtime}); '
+        f'outputs stamped at {now}: {states}\n' + rebuilt.stdout[-4000:]
+    )
 
 
 @pytest.mark.skipif(needs_ros() is not None, reason=needs_ros() or 'no ROS underlay')
