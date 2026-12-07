@@ -543,7 +543,7 @@ TEST(NamesAllow, MalformedEntriesThrowNamingTheEntry)
     for (const std::string & entry :
     {"battery", "pub:battery", "pub:battery:std_msgs/msg/Float32:extra", ":battery:std_msgs/msg/Float32",
       "pub::std_msgs/msg/Float32", "pub:battery:", "fly:battery:std_msgs/msg/Float32",
-      "pub:/battery:std_msgs/msg/Float32"}) {
+      "pub:/battery:std_msgs/msg/Float32", "pub:rosout:std_msgs/msg/String"}) {
     try {
       parse_names_allow({entry});
       FAIL() << "entry should throw: " << entry;
@@ -1346,6 +1346,44 @@ TEST_F(RouterNode, AbsoluteActionNameIsRefused)
     auto spin =
       rclcpp_action::create_client<tf2_msgs::action::LookupTransform>(fixture.node(), "/spin");
     EXPECT_FALSE(spin->wait_for_action_server(std::chrono::milliseconds(200)));
+}
+
+// covers: ACT-7, SES-42
+TEST_F(RouterNode, AllowlistRefusesUnlistedActions)
+{
+    RouterParams params;
+    params.names_allow = {{"act", "spin", "tf2_msgs/action/LookupTransform"}};
+    RouterFixture fixture("allowact", remapped(), params);
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0xCCu));
+    fixture.deliver_frame(kHelperControl, 1u,
+      helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
+        "std_msgs/msg/Float32", "battery"));
+    fixture.deliver_frame(kParamsTopic, 0u, std::vector<std::uint8_t>{0x04u, 0x00u, 0x00u, 0x01u});
+    fixture.deliver_frame(kServicesTopic, 0u,
+      std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x00u, 0x01u});
+    const std::array<std::uint8_t, 8> hash =
+      installed_action_hash("tf2_msgs/action/LookupTransform");
+    fixture.deliver_frame(kHelperActions, 0u,
+      helper_action_declare(0u, hash.data(), "tf2_msgs/action/LookupTransform", "spin"));
+    fixture.deliver_frame(kHelperActions, 1u,
+      helper_action_declare(1u, hash.data(), "tf2_msgs/action/LookupTransform", "spin2"));
+    fixture.deliver_frame(kHelperActions, 2u,
+      std::vector<std::uint8_t>{kHelperActStatus, 0x00u, 0x02u, 0x01u});
+    bool refused = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 6u && decoded[0] == kHelperActions &&
+        decoded[2] == kHelperActStatus && decoded[4] == 0x01u && decoded[5] == 0x03u)
+      {
+        refused = true;
+      }
+    }
+    EXPECT_TRUE(refused) << "an unlisted action gets ACT_STATUS 3";
+    EXPECT_TRUE(logged_has(fixture.logged(), "names.allow"));
+    auto spin =
+      rclcpp_action::create_client<tf2_msgs::action::LookupTransform>(fixture.node(), "spin");
+    EXPECT_TRUE(spin->wait_for_action_server(std::chrono::seconds(10)))
+      << "a listed action still routes";
 }
 
 // covers: ACT-7, SES-41

@@ -340,6 +340,33 @@ std::map<std::string, QosOverride> parse_qos_overrides(
   return out;
 }
 
+// The graph names no announced endpoint may claim ([SES-41]): the node's
+// own log topic, the bridge's own diagnostics topic, the per-node
+// parameter event topic, and the node's parameter and logging services.
+// Matched on the first segment past an optional "~/", so nested names
+// under them are refused too.
+namespace
+{
+bool is_reserved_name(const std::string & name)
+{
+  std::string rest = name;
+  if (rest.size() > 2u && rest[0] == '~' && rest[1] == '/') {
+    rest = rest.substr(2u);
+  }
+  const std::string::size_type slash = rest.find('/');
+  const std::string head = rest.substr(0u, slash);
+  static constexpr const char *kDenied[] = {"rosout", "diagnostics", "parameter_events",
+    "describe_parameters", "get_parameter_types", "get_parameters", "list_parameters",
+    "set_parameters", "set_parameters_atomically", "get_loggers", "set_logger_levels"};
+  for (const char * denied : kDenied) {
+    if (head == denied) {
+      return true;
+    }
+  }
+  return false;
+}
+}  // namespace
+
 std::vector<NameAllowEntry> parse_names_allow(
   const std::vector<std::string> & entries)
 {
@@ -369,37 +396,14 @@ std::vector<NameAllowEntry> parse_names_allow(
       throw std::invalid_argument(why_prefix + "the name must be relative, got '" + parts[1] +
         "'");
     }
+    if (is_reserved_name(parts[1])) {
+      throw std::invalid_argument(
+              why_prefix + "the name is reserved for the ROS graph, got '" + parts[1] + "'");
+    }
     out.push_back(NameAllowEntry{parts[0], parts[1], parts[2]});
   }
   return out;
 }
-
-// The graph names no announced endpoint may claim ([SES-41]): the node's
-// own log topic, the bridge's own diagnostics topic, the per-node
-// parameter event topic, and the node's parameter and logging services.
-// Matched on the first segment past an optional "~/", so nested names
-// under them are refused too.
-namespace
-{
-bool is_reserved_name(const std::string & name)
-{
-  std::string rest = name;
-  if (rest.size() > 2u && rest[0] == '~' && rest[1] == '/') {
-    rest = rest.substr(2u);
-  }
-  const std::string::size_type slash = rest.find('/');
-  const std::string head = rest.substr(0u, slash);
-  static constexpr const char *kDenied[] = {"rosout", "diagnostics", "parameter_events",
-    "describe_parameters", "get_parameter_types", "get_parameters", "list_parameters",
-    "set_parameters", "set_parameters_atomically", "get_loggers", "set_logger_levels"};
-  for (const char * denied : kDenied) {
-    if (head == denied) {
-      return true;
-    }
-  }
-  return false;
-}
-}  // namespace
 
 struct Router::Impl
 {
