@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-/* The PIC18F4550 glue's host test: the port contract against fake SFRs.
- * Fails unless the glue computes the baud divisor, accumulates the 16-bit
- * timer into the millisecond tick, enables both directions on init, and
- * moves bytes both ways through the faked EUSART. */
+/* The PIC18F4550 glue's host test: the port contract against fake SFRs,
+ * plus the shared handshake conformance through the core. Fails unless the
+ * glue computes the baud divisor, accumulates the 16-bit timer into the
+ * millisecond tick, enables both directions on init, moves bytes both ways
+ * through the faked EUSART, and carries a full handshake. */
 #include <stdint.h>
 #include <stdio.h>
 
 #include "r2s/r2s_port.h"
 #include "r2s_pic18f4550_port.h"
 #include "r2s_pic18f4550_regs.h"
+#include "r2s_handshake_conformance.h"
 
 /* The counts one tick spans at the rate this build compiles for, so the
  * checks hold at the default 1 kHz and at the simulator's 1 MHz. */
@@ -274,6 +276,54 @@ static int check_tick_keeps_counting_past_a_second(void)
   return 0;
 }
 
+void r2s_conformance_hw_reset(void)
+{
+  r2s_pic18f4550_test_regs_reset();
+  r2s_pic18f4550_init(20000000u, 115200u);
+}
+
+void r2s_conformance_rx_push(uint8_t byte)
+{
+  r2s_pic18f4550_test_rx_queue(&byte, 1u);
+}
+
+uint16_t r2s_conformance_tx_drain(uint8_t *out, uint16_t max)
+{
+  uint16_t count = R2S_PIC18F4550_TEST_regs.tx_count;
+  uint16_t i;
+
+  if (count > max) {
+    count = max;
+  }
+  for (i = 0u; i < count; i++) {
+    out[i] = R2S_PIC18F4550_TEST_regs.tx[i];
+  }
+  R2S_PIC18F4550_TEST_regs.tx_count = 0u;
+  return count;
+}
+
+void r2s_conformance_tick_advance(uint32_t ms)
+{
+  uint32_t ticks = ms * (R2S_TICK_HZ / 1000u);
+
+  /* The tick is not always a millisecond: scale the advance to ticks, so
+   * the simulator's megahertz build crosses the same intervals. */
+  r2s_pic18f4550_test_timer_advance(
+    ticks * (uint32_t)r2s_pic18f4550_cycles_per_tick(20000000u));
+}
+
+void r2s_conformance_tick_near_wrap(void)
+{
+  /* A second and a half of Timer1 wraps, so the advance after this crosses
+   * many more; the re-announce below proves the tick kept every one. */
+  r2s_conformance_tick_advance(1500u);
+}
+
+static int check_handshake_through_the_core(void)
+{
+  return r2s_conformance_run_handshake();
+}
+
 int main(void)
 {
   int rc = 0;
@@ -293,5 +343,6 @@ int main(void)
   rc |= check_tick_converts_the_count();
   rc |= check_tick_accumulates_the_hardware_wrap();
   rc |= check_tick_keeps_counting_past_a_second();
+  rc |= check_handshake_through_the_core();
   return rc;
 }

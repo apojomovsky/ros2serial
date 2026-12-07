@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-/* The Arduino glue's host test: the port contract against stub streams.
- * Fails unless the glue reads the selected stream, writes to it, reports
- * blocking TX space and ticks from millis. */
+/* The Arduino glue's host test: the port contract against stub streams,
+ * plus the shared handshake conformance through the core. Fails unless the
+ * glue reads the selected stream, writes to it, reports blocking TX space,
+ * ticks from millis and carries a full handshake. */
 #include <stdint.h>
 #include <stdio.h>
 
 #include "Arduino.h"
 #include "r2s/r2s_port.h"
 #include "r2s_arduino_port.h"
+#include "r2s_handshake_conformance.h"
 
 #ifdef R2S_TEST_TX_CAP
 // Test-only saturation knob, declared here so the shipped port header
@@ -350,6 +352,38 @@ static int check_stream_switch_drops_buffered_bytes(void)
   return 0;
 }
 
+void r2s_conformance_hw_reset(void)
+{
+  reset_all();
+}
+
+void r2s_conformance_rx_push(uint8_t value)
+{
+  Serial.push(&value, 1u);
+}
+
+uint16_t r2s_conformance_tx_drain(uint8_t *out, uint16_t max)
+{
+  /* The stub loops TX back into RX, so draining the port reads back what
+   * the core sent and clears the line for the next host frame. */
+  return r2s_port_read(out, max);
+}
+
+void r2s_conformance_tick_advance(uint32_t ms)
+{
+  set_stub_millis(millis() + ms);
+}
+
+void r2s_conformance_tick_near_wrap(void)
+{
+  set_stub_millis(0xFFFFFF00UL);
+}
+
+static int check_handshake_through_the_core(void)
+{
+  return r2s_conformance_run_handshake();
+}
+
 /* A refill that returns 0 ends the read at once with no bytes lost: the
  * stream still holds them for the next call. Buffered builds only, since
  * the byte path never calls readBytes(). */
@@ -389,6 +423,7 @@ int main(void)
   CHECK(check_zero_length_read_makes_no_call() == 0);
   CHECK(check_small_max_served_from_buffer() == 0);
   CHECK(check_stream_switch_drops_buffered_bytes() == 0);
+  CHECK(check_handshake_through_the_core() == 0);
 #ifdef R2S_ARDUINO_RX_BUFFERED
   CHECK(check_failed_refill_returns_zero_keeps_bytes() == 0);
 #endif
