@@ -351,7 +351,7 @@ def decode_tree(root: Path, files: dict[str, str]) -> Path:
     return root
 
 
-def test_shared_vectors_prove_every_implementation(tmp_path):
+def test_shared_vectors_prove_the_implementations_that_consume_them(tmp_path):
     root = decode_tree(
         tmp_path,
         {
@@ -362,8 +362,10 @@ def test_shared_vectors_prove_every_implementation(tmp_path):
     covered = spec_coverage.impl_coverage(spec_coverage.check(root))
     assert set(covered['ENC-6']) == {'core', 'python', 'bridge'}
     assert all(covered['ENC-6'][impl] for impl in covered['ENC-6'])
-    assert set(covered['VAR-2']) == {'core', 'python', 'bridge'}
-    assert all(covered['VAR-2'][impl] for impl in covered['VAR-2'])
+    assert [impl for impl, wheres in covered['VAR-2'].items() if wheres] == [
+        'core',
+        'python',
+    ]
 
 
 def test_each_implementation_proves_its_own_tests(tmp_path):

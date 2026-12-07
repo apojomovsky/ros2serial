@@ -53,8 +53,7 @@ PENDING = 'tools/spec_pending.txt'
 
 #: Rules a decoder enforces by dropping the payload. Every decoder runner
 #: (the C core, the Python reference and the bridge converter) proves each
-#: one, through its own tests and through the shared message and varint
-#: vectors they all consume.
+#: one, through its own tests and through the shared vectors it consumes.
 DECODE_RULES = ('VAR-2', 'VAR-3', 'VAR-4', 'ENC-6', 'ENC-14', 'ENC-16', 'ENC-17', 'ENC-18')
 
 #: Test roots that prove an implementation, by implementation name.
@@ -64,8 +63,14 @@ IMPL_TEST_ROOTS = {
     'bridge': ('bridge/r2s_bridge/test/', 'bridge/r2s_bridge_tests/'),
 }
 
-#: Vector kinds every decoder runner consumes, so each proves every one of them.
-IMPL_SHARED_KINDS = ('spec/vectors/messages/', 'spec/vectors/varint/')
+#: Vector kinds each decoder runner consumes. The C and Python runners read
+#: the message and varint vectors; the bridge reads the message vectors and
+#: proves the varint rules through its own tests instead.
+IMPL_SHARED_KINDS = {
+    'core': ('spec/vectors/messages/', 'spec/vectors/varint/'),
+    'python': ('spec/vectors/messages/', 'spec/vectors/varint/'),
+    'bridge': ('spec/vectors/messages/',),
+}
 
 
 @dataclass
@@ -87,9 +92,9 @@ def impl_coverage(report: Report) -> dict[str, dict[str, list[str]]]:
     """Where each decode rule is proven, per implementation.
 
     A rule counts for an implementation when that implementation's own tests
-    claim it, or when a shared message or varint vector claims it, since the
-    C, Python and bridge runners all consume those vectors. Only rules the
-    spec defines are reported; retired rules need no implementation.
+    claim it, or when a shared vector of a kind that implementation consumes
+    claims it. Only rules the spec defines are reported; retired rules need
+    no implementation.
     """
     out = {
         rule: {impl: [] for impl in IMPL_TEST_ROOTS}
@@ -101,8 +106,8 @@ def impl_coverage(report: Report) -> dict[str, dict[str, list[str]]]:
             for impl, roots in IMPL_TEST_ROOTS.items():
                 if where.startswith(roots):
                     impls[impl].append(where)
-            if where.startswith(IMPL_SHARED_KINDS):
-                for impl in impls:
+            for impl, kinds in IMPL_SHARED_KINDS.items():
+                if where.startswith(kinds):
                     impls[impl].append(where)
     return out
 

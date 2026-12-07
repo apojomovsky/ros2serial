@@ -264,7 +264,7 @@ cases:
 - Changing a frozen vector is a breaking wire change: it needs a protocol version decision recorded in the ticket.
 - `tools/vectors_check.py` validates every file against its schema.
 - The C message runner builds its descriptor tables from r2s-gen: the generated structs and tables are emitted into the runner itself, each record carries its type's index, and the check decodes the payload and encodes it back, or expects the rejecting status. No struct image is transcribed by hand, so every target decodes with its own sizes, offsets and byte order.
-- `tools/spec_coverage.py` prints per-implementation decode coverage: each of VAR-2, VAR-3, VAR-4, ENC-6, ENC-14, ENC-16, ENC-17 and ENC-18 is proven by the C core, the Python reference and the bridge converter, through their own tests and through the shared message and varint vectors they all consume.
+- `tools/spec_coverage.py` prints per-implementation decode coverage: each of VAR-2, VAR-3, VAR-4, ENC-6, ENC-14, ENC-16, ENC-17 and ENC-18 is proven by the C core, the Python reference and the bridge converter, through their own tests and through the shared vectors each consumes. The C and Python runners read the message and varint vectors; the bridge reads the message vectors and proves the varint rules through its own tests.
 
 ### 5.6 The core's host test harness
 
