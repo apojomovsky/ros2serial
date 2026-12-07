@@ -247,13 +247,10 @@ def test_the_baseline_lists_each_known_gap(tmp_path):
         for line in BASELINE.read_text(encoding='utf-8').splitlines()
         if line.strip() and not line.strip().startswith('#')
     ]
-    # epic-cc 0.8.0 builds the PIC18F4550 in full; the compact PIC16F1938
-    # build is the one open gap, once per label.
-    gap = (
-        'const-window repair hit a backward .org to 0x2000 from 0x200A: '
-        'pads only move forward, so this layout is unrepairable'
-    )
-    expected = sorted(f'p16f1938 | {label} | {gap}' for label in LABELS)
+    # Both canary targets build in full on this tree: the compact
+    # PIC16F1938 gaps the baseline recorded no longer reproduce, so no
+    # open gap remains and the baseline keeps only its header.
+    expected: list[str] = []
     assert sorted(entries) == expected, entries
 
 
