@@ -154,6 +154,7 @@ R2S_FIELD_CHECK(custom_interfaces__action__Run_Result, note, note);
 
 #include <float.h>
 
+#include "r2s/r2s.h"
 #include "r2s/r2s_error.h"
 #include "r2s/r2s_framer.h"
 #include "r2s/r2s_session.h"

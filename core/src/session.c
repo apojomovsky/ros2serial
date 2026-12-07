@@ -1176,6 +1176,11 @@ void r2s_spin_some(void)
   uint16_t too_large = 0u;
   uint8_t too_large_topic = 0xFFu;
 
+  /* A spin from inside a callback returns at once: the framer still holds
+   * the frame being dispatched, so a nested poll would redeliver it. */
+  if (r2s_in_dispatch() != 0u) {
+    return;
+  }
   while (n < R2S_SPIN_MAX_FRAMES && r2s_framer_poll(&frame) != 0u) {
     on_frame(&frame);
     r2s_framer_release();

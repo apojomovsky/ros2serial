@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-/* dispatch: the dispatch flag the dispatch sets around every user
- * callback, so a spin or a blocking call from inside one refuses instead
- * of re-entering the core. Header-only, so a channel registry links it
- * without the runtime registry: a static slice links the action registry
- * alone. */
+/* dispatch: the flag the dispatch sets around every user callback, so a
+ * spin or a blocking call from inside one refuses instead of re-entering
+ * the core. Header-only, so a channel registry links it without the
+ * runtime registry. The guard also sets the core depth, so a raw
+ * r2s_spin_some from inside a callback refuses too. */
 #ifndef R2S_DISPATCH_HPP
 #define R2S_DISPATCH_HPP
 
 #include <stdint.h>
+
+#include "r2s/r2s.h"
 
 namespace r2s
 {
@@ -53,16 +55,18 @@ public:
   dispatch_guard()
   {
     dispatch_depth()++;
+    r2s_dispatch_enter();
   }
   /// Clears the flag the constructor set.
   ~dispatch_guard()
   {
+    r2s_dispatch_exit();
     dispatch_depth()--;
   }
 
 private:
-  dispatch_guard(const dispatch_guard &);
-  dispatch_guard & operator=(const dispatch_guard &);
+  dispatch_guard(const dispatch_guard &) = delete;
+  dispatch_guard & operator=(const dispatch_guard &) = delete;
 };
 #ifdef R2S_TESTING
 /// Host test builds only: empties the depth, so one binary runs many

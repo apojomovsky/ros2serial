@@ -665,6 +665,7 @@ def emit_c(table: TopicTable) -> str:
         '',
         '#include <float.h>',
         '',
+        '#include "r2s/r2s.h"',
         '#include "r2s/r2s_error.h"',
         '#include "r2s/r2s_framer.h"',
         '#include "r2s/r2s_session.h"',
@@ -858,11 +859,13 @@ def emit_c(table: TopicTable) -> str:
                     '            r2s_framer_count_refused();',
                     '            return;',
                     '        }',
+                    '        r2s_dispatch_enter();',
                     *_call_lines(
                         f'        r2s_on_{entry.c_name}(',
                         [f'&r2s_rx_buf.{entry.c_name}'],
                         ');',
                     ),
+                    '        r2s_dispatch_exit();',
                     '        return;',
                     '      }',
                 ]
