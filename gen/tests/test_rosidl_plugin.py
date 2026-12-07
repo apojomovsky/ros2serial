@@ -414,6 +414,87 @@ def installed_generator(workspace: Path) -> Path:
     return workspace / 'install' / 'r2s_gen' / 'lib' / 'r2s_gen' / 'r2s-gen'
 
 
+def cmake_build_tool() -> str | None:
+    """Return a build tool cmake can drive here, or None when there is none."""
+    for tool in ('ninja', 'make'):
+        if shutil.which(tool) is not None:
+            return tool
+    return None
+
+
+def needs_cmake() -> str | None:
+    """Return why a plain cmake build cannot run here, or None when it can."""
+    if shutil.which('cmake') is None:
+        return 'cmake is not installed'
+    if cmake_build_tool() is None:
+        return 'neither ninja nor make is installed'
+    return None
+
+
+@pytest.mark.skipif(needs_cmake() is not None, reason=needs_cmake() or 'no cmake here')
+def test_cmake_build_is_steady_without_changes(tmp_path):
+    package = tmp_path / 'fw_steady'
+    package.mkdir()
+    (package / 'r2s.yaml').write_text(STD_CONFIG, encoding='utf-8')
+    wrapper = package / 'r2s_gen_wrapper.py'
+    wrapper.write_text(
+        'import sys\n'
+        f'sys.path.insert(0, {str(PACKAGE)!r})\n'
+        'from r2s_gen import cli\n'
+        'sys.exit(cli.main())\n',
+        encoding='utf-8',
+    )
+    (package / 'CMakeLists.txt').write_text(
+        'cmake_minimum_required(VERSION 3.22)\n'
+        'project(fw_steady)\n'
+        f'include({PLUGIN}/cmake/r2s_generate_firmware.cmake)\n'
+        'r2s_generate_firmware(CONFIG r2s.yaml)\n',
+        encoding='utf-8',
+    )
+
+    build = package / 'build'
+    generator = {'ninja': 'Ninja', 'make': 'Unix Makefiles'}[cmake_build_tool()]
+    configured = run(
+        [
+            'cmake',
+            '-S',
+            str(package),
+            '-B',
+            str(build),
+            '-G',
+            generator,
+            f'-DR2S_GEN_EXECUTABLE={wrapper}',
+            f'-DPython3_EXECUTABLE={sys.executable}',
+        ],
+        cwd=package,
+    )
+    assert configured.returncode == 0, configured.stdout + configured.stderr
+    assert (build / 'r2s_generated.d').is_file() is False
+
+    first = run(['cmake', '--build', str(build)], cwd=package)
+    assert first.returncode == 0, first.stdout + first.stderr
+    outputs = [
+        build / 'r2s_generated' / name
+        for name in ('r2s_generated.h', 'r2s_generated.c', 'CMakeLists.txt')
+    ]
+    assert (build / 'r2s_generated.d').is_file()
+    before = [output.stat().st_mtime for output in outputs]
+
+    second = run(['cmake', '--build', str(build)], cwd=package)
+    assert second.returncode == 0, second.stdout + second.stderr
+    for output, stamp in zip(outputs, before):
+        assert output.stat().st_mtime == stamp
+
+    old = 1_000_000_000
+    for output in outputs:
+        os.utime(output, (old, old))
+    (package / 'r2s.yaml').write_text(STD_CONFIG, encoding='utf-8')
+    third = run(['cmake', '--build', str(build)], cwd=package)
+    assert third.returncode == 0, third.stdout + third.stderr
+    for output in outputs:
+        assert output.stat().st_mtime > old
+
+
 @pytest.mark.skipif(needs_ros() is not None, reason=needs_ros() or 'no ROS underlay')
 def test_colcon_build_regenerates_after_a_srv_change(tmp_path):
     workspace = tmp_path / 'ws'
@@ -506,6 +587,30 @@ def test_colcon_build_supports_two_firmwares_in_one_package(tmp_path):
     assert 'r2s_a.yaml' in header_a
     assert 'r2s_b.yaml' in header_b
     assert header_a != header_b
+
+
+@pytest.mark.skipif(needs_ros() is not None, reason=needs_ros() or 'no ROS underlay')
+def test_colcon_build_rejects_two_firmwares_sharing_an_output_dir(tmp_path):
+    workspace = tmp_path / 'ws'
+    src = package_sources(workspace)
+    fixture = write_fixture(
+        src,
+        'fw_dup',
+        FW_A_CONFIG,
+        with_msg=False,
+        call=(
+            'r2s_generate_firmware(CONFIG r2s_a.yaml OUTPUT_DIR shared)\n'
+            'r2s_generate_firmware(CONFIG r2s_b.yaml OUTPUT_DIR shared)'
+        ),
+    )
+    (fixture / 'r2s_a.yaml').write_text(FW_A_CONFIG, encoding='utf-8')
+    (fixture / 'r2s_b.yaml').write_text(FW_B_CONFIG, encoding='utf-8')
+    os.remove(fixture / 'r2s.yaml')
+
+    built = colcon_build(workspace, 'fw_dup')
+
+    assert built.returncode != 0
+    assert 'give each call its own' in built.stdout + built.stderr
 
 
 @pytest.mark.skipif(needs_ros() is not None, reason=needs_ros() or 'no ROS underlay')

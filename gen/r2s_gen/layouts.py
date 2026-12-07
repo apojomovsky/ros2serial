@@ -273,7 +273,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
 
 def _escape(path: str) -> str:
     """Escape a depfile path for Make and Ninja."""
-    return path.replace('\\', '\\\\').replace(' ', '\\ ')
+    return path.replace('\\', '\\\\').replace(' ', '\\ ').replace('#', '\\#').replace(':', '\\:')
 
 
 def write_depfile(path: str, out: str, files: dict[str, str], inputs: list[str]) -> None:

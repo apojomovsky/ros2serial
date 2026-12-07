@@ -417,6 +417,39 @@ def test_the_generate_command_escapes_depfile_paths_with_spaces(tmp_path, capsys
     assert str(messages / 'demo_msgs' / 'msg' / 'Nested.msg') in deps
 
 
+def test_the_generate_command_escapes_depfile_hash_and_colon(tmp_path, capsys):
+    messages = tmp_path / 'my#msgs:1'
+    write_message(messages, 'demo_msgs/msg/Nested', DEP_NESTED_TEXT)
+    write_service(messages, 'demo_srvs/srv/Spin', DEP_SRV_TEXT)
+    write_action(messages, 'demo_msgs/action/Spin', SPIN_ACTION_TEXT)
+    out = tmp_path / 'out'
+    depfile = tmp_path / 'out.d'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(write_config(DEP_TEXT, tmp_path)),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--msg-path',
+                str(messages),
+                '--depfile',
+                str(depfile),
+            ]
+        )
+        == 0
+    )
+
+    text = depfile.read_text(encoding='utf-8')
+    assert 'my\\#msgs\\:1' in text
+    _, deps = split_depfile(text)
+    assert str(messages / 'demo_msgs' / 'msg' / 'Nested.msg') in deps
+
+
 def test_the_generate_command_writes_no_depfile_by_default(tmp_path, capsys):
     out = tmp_path / 'out'
 
