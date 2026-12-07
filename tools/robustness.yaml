@@ -15,9 +15,12 @@ mutation_floors:
 
 # Every libFuzzer target and the core sources it links. The fuzz script runs
 # each target over core/fuzz/corpus/<name>, and the coverage step filters
-# its report to these files, so "fuzzed" means exact code. Only sources
-# that compile to code under the fuzz flags belong here: actions.c is all
-# behind R2S_WITH_ACTIONS, which the fuzz build never defines.
+# its report to these files, so "fuzzed" means exact code. Every source
+# here compiles to code under the fuzz flags in core/features.env, which
+# the host build shares, except test_reset.c, which aggregates the resets,
+# and rx.c, whose ring the session harness cannot enable while it owns the
+# port. The scripts test refuses any other source that leaves only its
+# test reset.
 fuzz_targets:
   framer:
     - core/src/framer.c
