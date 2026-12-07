@@ -3,7 +3,6 @@
 
 """Output escaping: every external text reaches C through one helper."""
 
-import pytest
 from r2s_gen import escaping
 
 
@@ -39,6 +38,17 @@ def test_c_string_escapes_tab():
 def test_c_string_escapes_other_control_bytes_as_octal():
     assert escaping.c_string('a\x01b') == '"a\\001b"'
     assert escaping.c_string('a\x7fb') == '"a\\177b"'
+
+
+def test_c_string_escapes_bell_backspace_and_vertical_tab():
+    assert escaping.c_string('a\ab') == '"a\\ab"'
+    assert escaping.c_string('a\bb') == '"a\\bb"'
+    assert escaping.c_string('a\vb') == '"a\\vb"'
+    assert escaping.c_string('a\fb') == '"a\\fb"'
+
+
+def test_c_string_escapes_non_ascii_as_utf8_octal():
+    assert escaping.c_string('caf\u00e9') == '"caf\\303\\251"'
 
 
 def test_c_identifier_joins_segments_with_underscores():
