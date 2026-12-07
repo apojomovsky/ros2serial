@@ -90,6 +90,16 @@ namespace service
 {
 namespace detail
 {
+/// Clears one server's record.
+/**
+ * Runs from the server's destructor, so a destroyed server never
+ * leaves a stale record behind. Always clears the record; sets the
+ * registration error when the table already closed with the first
+ * spin.
+ *
+ * \param[in] index the server's registry index to clear.
+ */
+void unregister_server(uint8_t index);
 /// Registers one server, binding the core table.
 /**
  * Hands back the server's index, or 0xFF when the registry refuses it:
@@ -167,9 +177,10 @@ template<typename Svc>
  * the core table; the callback answers each request the pump takes.
  * Capture-less lambdas convert to the function pointer the callback takes.
  * Every server shares the channel's one scratch buffer: the pending
- * answer is kept as its value and encoded at flush time. Keep the server
- * alive while the node spins: the registry keeps the address of its
- * record.
+ * answer is kept as its value and encoded at flush time. One object owns
+ * one registry record, so copies and moves would share it: both are
+ * deleted. Destroying it clears its record; after the first spin that
+ * also sets the registration error. Sketches declare it at file scope.
  *
  * \tparam Svc the service type this server serves.
  */
@@ -199,6 +210,28 @@ public:
         srv_traits<Svc>::type_hash(), this, &dispatch_request, &dispatch_flush);
   }
 
+  /// No copies: one server answers one service.
+  Service(const Service &) = delete;
+  /// No copies: one server answers one service.
+  Service & operator=(const Service &) = delete;
+  /// No moves: one server answers one service.
+  Service(Service &&) = delete;
+  /// No moves: one server answers one service.
+  Service & operator=(Service &&) = delete;
+
+  /// Clears the server's registry record.
+  /**
+   * The record always clears, so no request reaches the dead server;
+   * destroying after the first spin also sets the registration error,
+   * since the announced service outlives its server.
+   */
+  ~Service()
+  {
+    if (m_index != 0xFFu) {
+      service::detail::unregister_server(m_index);
+    }
+  }
+
   /// The registry index of this server, or 0xFF when registration failed.
   /**
    * \return The server's registry index.
@@ -209,9 +242,6 @@ public:
   }
 
 private:
-  Service(const Service &);
-  Service & operator=(const Service &);
-
   static void dispatch_request(
     void *record, uint8_t index, uint8_t req_id, const uint8_t *payload,
     uint16_t len)
@@ -307,8 +337,9 @@ template<typename Svc>
 /**
  * Mirrors rclcpp::Client. The constructor registers the call against the
  * core table; call() sends one request and spins until its answer, a
- * refusal, the timeout or the disconnect. Keep the client alive while the
- * node spins and across its calls.
+ * refusal, the timeout or the disconnect. One object owns one registry
+ * entry, so copies and moves would share it: both are deleted. Keep the
+ * client alive while the node spins and across its calls.
  *
  * \tparam Svc the service type this client calls.
  */
@@ -334,6 +365,15 @@ public:
     m_index = service::detail::register_client(name, srv_traits<Svc>::service_name(),
         srv_traits<Svc>::type_hash());
   }
+
+  /// No copies: one client owns one registry entry.
+  Client(const Client &) = delete;
+  /// No copies: one client owns one registry entry.
+  Client & operator=(const Client &) = delete;
+  /// No moves: one client owns one registry entry.
+  Client(Client &&) = delete;
+  /// No moves: one client owns one registry entry.
+  Client & operator=(Client &&) = delete;
 
   /// The registry index of this client, or 0xFF when registration failed.
   /**
@@ -397,9 +437,6 @@ public:
   }
 
 private:
-  Client(const Client &);
-  Client & operator=(const Client &);
-
   Node *m_owner;
   uint8_t m_index;
 };

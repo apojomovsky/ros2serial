@@ -111,7 +111,9 @@ namespace detail
 {
 /// Registers one server's action and callbacks, binding the core table.
 /**
- * Hands back the server's index, or 0xFF when the registry refuses it.
+ * Hands back the server's index, or 0xFF when the registry refuses it:
+ * past the first spin, a full table, or a name, type or hash the
+ * DECLARE frame cannot carry.
  *
  * \param[in] action_name what to announce.
  * \param[in] type_name the announced type name.
@@ -126,6 +128,21 @@ uint8_t register_server(
   void *record,
   void (*dispatch_goal)(void *, uint8_t, uint8_t, const uint8_t *, uint16_t),
   void (*dispatch_cancel)(void *, uint8_t, uint8_t));
+/// Clears one server's record.
+/**
+ * Runs from the server's destructor, so a destroyed server never
+ * leaves a stale record behind. Always clears the record; sets the
+ * registration error when the table already closed with the first
+ * spin.
+ *
+ * \param[in] index the server's registry index to clear.
+ */
+void unregister_server(uint8_t index);
+/// Closes the table with the first spin, as the topic table does.
+/**
+ * A registration after this is refused instead of announced.
+ */
+void note_bound(void);
 /// One frame-sized scratch buffer shared by every server of the channel.
 /**
  * Feedback and results encode here, so the channel carries one
@@ -275,8 +292,10 @@ template<typename T>
  * handle_cancel answers each cancel, and handle_accepted receives the
  * running goal. Capture-less lambdas convert to the function pointers the
  * callbacks take. Every server shares the channel's one scratch buffer,
- * which feedback and results encode into. Keep the server alive while the
- * node spins: the registry keeps the address of its record.
+ * which feedback and results encode into. One object owns one registry
+ * record, so copies and moves would share it: both are deleted.
+ * Destroying it clears its record; after the first spin that also sets
+ * the registration error. Sketches declare it at file scope.
  *
  * \tparam T the action type this server serves.
  */
@@ -303,6 +322,28 @@ public:
     m_handle.m_index = m_index;
   }
 
+  /// No copies: one server answers one action.
+  Server(const Server &) = delete;
+  /// No copies: one server answers one action.
+  Server & operator=(const Server &) = delete;
+  /// No moves: one server answers one action.
+  Server(Server &&) = delete;
+  /// No moves: one server answers one action.
+  Server & operator=(Server &&) = delete;
+
+  /// Clears the server's registry record.
+  /**
+   * The record always clears, so no goal reaches the dead server;
+   * destroying after the first spin also sets the registration error,
+   * since the announced action outlives its server.
+   */
+  ~Server()
+  {
+    if (m_index != 0xFFu) {
+      detail::unregister_server(m_index);
+    }
+  }
+
   /// The registry index of this server, or 0xFF when registration failed.
   /**
    * \return The server's registry index.
@@ -313,9 +354,6 @@ public:
   }
 
 private:
-  Server(const Server &);
-  Server & operator=(const Server &);
-
   static void dispatch_goal(
     void *record, uint8_t index, uint8_t goal_seq, const uint8_t *payload,
     uint16_t len)

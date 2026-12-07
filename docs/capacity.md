@@ -48,12 +48,12 @@ the refresh can only correct the stamp's own banners.
 | --- | --- | --- | --- | --- |
 | 128 | xmacro | publisher | 12.4 | 65.4 |
 | 128 | xmacro | subscription | 12.4 | 121.2 |
-| 128 | runtime | publisher | 32.4 | 61.0 |
-| 128 | runtime | subscription | 44.4 | 34.0 |
+| 128 | runtime | publisher | 32.4 | 68.7 |
+| 128 | runtime | subscription | 44.4 | 46.8 |
 | 325 | xmacro | publisher | 12.4 | 65.4 |
 | 325 | xmacro | subscription | 12.4 | 121.3 |
-| 325 | runtime | publisher | 32.4 | 61.0 |
-| 325 | runtime | subscription | 44.4 | 34.0 |
+| 325 | runtime | publisher | 32.4 | 68.7 |
+| 325 | runtime | subscription | 44.4 | 46.8 |
 
 ### Marginal cost, Mega
 
@@ -61,12 +61,12 @@ the refresh can only correct the stamp's own banners.
 | --- | --- | --- | --- | --- |
 | 128 | xmacro | publisher | 12.4 | 64.4 |
 | 128 | xmacro | subscription | 12.4 | 126.1 |
-| 128 | runtime | publisher | 32.4 | 60.8 |
-| 128 | runtime | subscription | 44.4 | 38.0 |
+| 128 | runtime | publisher | 32.4 | 68.5 |
+| 128 | runtime | subscription | 44.4 | 50.8 |
 | 325 | xmacro | publisher | 12.4 | 64.5 |
 | 325 | xmacro | subscription | 12.4 | 126.2 |
-| 325 | runtime | publisher | 32.4 | 60.8 |
-| 325 | runtime | subscription | 44.4 | 38.0 |
+| 325 | runtime | publisher | 32.4 | 68.5 |
+| 325 | runtime | subscription | 44.4 | 50.8 |
 
 ### Services
 
@@ -75,13 +75,13 @@ The runtime route serving `std_srvs/srv/Trigger` at 64-byte frames, the cap the 
 | board | services | flash | RAM |
 | --- | --- | --- | --- |
 | Uno | 0 | 6526 | 693 |
-| Uno | 1 | 12274 | 801 |
-| Uno | 2 | 12434 | 852 |
-| Uno | 4 | 12454 | 956 |
+| Uno | 1 | 12354 | 801 |
+| Uno | 2 | 12568 | 852 |
+| Uno | 4 | 12568 | 956 |
 | Mega | 0 | 6864 | 693 |
-| Mega | 1 | 12620 | 801 |
-| Mega | 2 | 12784 | 852 |
-| Mega | 4 | 12812 | 956 |
+| Mega | 1 | 12714 | 801 |
+| Mega | 2 | 12932 | 852 |
+| Mega | 4 | 12940 | 956 |
 
 Uno: 51.7 bytes of RAM per service, and 16 fit the RAM left by the allowance (fitted, not built).
 Mega: 51.7 bytes of RAM per service, and 135 fit the RAM left by the allowance (fitted, not built).
