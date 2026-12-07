@@ -15,7 +15,7 @@
 #
 # Vendored code is not checked. The r2s_generated pairs stay out: the
 # generator owns their bytes and its golden snapshots pin them, so a
-# finding there is fixed in the emitter, never in the output.
+# finding there belongs to the emitter, never to the output.
 # R2S_CPPCHECK_EXTRA names extra paths to check with every run; the
 # must-fail test points it at its fixture.
 set -uo pipefail
