@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+# A sequence count of 5 past the bound of 4, which the MCU must drop
+# (ENC-16). The host holds no bounds, so the reference still decodes it:
+# the bound the inline definition carries is what rejects it.
+name: bounded_over_reject
+covers: [ENC-16]
+type: vec_msgs/msg/Small
+profile: {narrow_float64: false}
+definitions:
+  vec_msgs/msg/Small: |
+    uint8[<=4] items
+payload: "05 01 02 03 04 05"
+rejects: ENC-16

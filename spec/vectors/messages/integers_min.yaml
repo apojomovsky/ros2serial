@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+# Every integer width at its minimum, little-endian two's complement
+# (ENC-2). The fields run widest first, so the packed bytes, the C struct
+# and the CDR carry them in the same order with no padding between them.
+name: integers_min
+covers: [ENC-1, ENC-2]
+type: vec_msgs/msg/Integers
+profile: {narrow_float64: false}
+definitions:
+  vec_msgs/msg/Integers: |
+    int64 i64
+    uint64 u64
+    int32 i32
+    uint32 u32
+    int16 i16
+    uint16 u16
+    int8 i8
+    uint8 u8
+message: {i64: -9223372036854775808, u64: 0, i32: -2147483648, u32: 0, i16: -32768, u16: 0, i8: -128, u8: 0}
+payload: "00 00 00 00 00 00 00 80 00 00 00 00 00 00 00 00 00 00 00 80 00 00 00 00 00 80 00 00 80 00"

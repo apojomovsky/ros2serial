@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+# Every integer width at its maximum, little-endian two's complement
+# (ENC-2). The fields run widest first, so the packed bytes, the C struct
+# and the CDR carry them in the same order with no padding between them.
+name: integers_max
+covers: [ENC-1, ENC-2]
+type: vec_msgs/msg/Integers
+profile: {narrow_float64: false}
+definitions:
+  vec_msgs/msg/Integers: |
+    int64 i64
+    uint64 u64
+    int32 i32
+    uint32 u32
+    int16 i16
+    uint16 u16
+    int8 i8
+    uint8 u8
+message: {i64: 9223372036854775807, u64: 18446744073709551615, i32: 2147483647, u32: 4294967295, i16: 32767, u16: 65535, i8: 127, u8: 255}
+payload: "ff ff ff ff ff ff ff 7f ff ff ff ff ff ff ff ff ff ff ff 7f ff ff ff ff ff 7f ff ff 7f ff"
