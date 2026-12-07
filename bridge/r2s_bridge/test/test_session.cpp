@@ -4090,11 +4090,13 @@ void replay_service_resync(const std::string & filename,
     fixture.advance_to(step.at_ms);
     if (!step.from_host) {
       fixture.deliver(step.decoded);
-    } else if (step.decoded.size() > 6u && step.decoded[0] == kHelperServices &&
-      step.decoded[2] == kHelperSvcRequest)
-    {
-      EXPECT_TRUE(fixture.session().send_service_request(step.decoded[5], step.decoded[4],
-        {step.decoded.begin() + 6, step.decoded.end() - 2}));
+    } else {
+      if (step.decoded.size() > 6u && step.decoded[0] == kHelperServices &&
+        step.decoded[2] == kHelperSvcRequest)
+      {
+        EXPECT_TRUE(fixture.session().send_service_request(step.decoded[5], step.decoded[4],
+          {step.decoded.begin() + 6, step.decoded.end() - 2}));
+      }
     }
     while (answers < requests.size()) {
       ASSERT_LT(answers, answers_out.size()) << name << ": the transcript answers no more REQUESTs";
