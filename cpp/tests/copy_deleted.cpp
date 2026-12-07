@@ -49,6 +49,9 @@ void r2s_copy_deleted_pins_the_error(void)
   r2s::Subscription<Ping> first(node, "ping", &on_ping);
   r2s::Subscription<Ping> second(first);
   r2s::Subscription<Ping> third(node, "pong", &on_ping);
+  r2s::Publisher<Ping> pub_first(node, "ping_pub");
+  r2s::Publisher<Ping> pub_second(pub_first);
 
   third = first;
+  pub_second = pub_first;
 }

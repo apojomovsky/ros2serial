@@ -465,6 +465,46 @@ void test_service_destroyed_server_before_spin_ignores_its_request(void)
   TEST_ASSERT_EQUAL_UINT8(0, s_reset_calls);
 }
 
+void test_service_destroyed_server_leaves_its_sibling_answering(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t dead[] = {0x04u, 0x00u, 0x09u, 0x00u};
+  /* REQUEST rel 0, req 9, index 1, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x01u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  /* RESPONSE rel 0, req 9, ok, success true and "ok". */
+  const uint8_t response[] = {0x05u, 0x00u, 0x09u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
+
+  (void)battery;
+  {
+    r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  }
+  r2s::Service<std_srvs::srv::Trigger> alive(node, "alive", &on_reset2);
+  TEST_ASSERT_FALSE(r2s::service::registration_error());
+  s_reset_calls = 0u;
+  s_reset2_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  feed_host(7u, 0u, request, sizeof request);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(0, s_reset_calls);
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset2_calls);
+  assert_tx(0, 6u, 0u, ack, sizeof ack);
+  assert_tx(1, 7u, 0u, response, sizeof response);
+  feed_host(7u, 1u, dead, sizeof dead);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(0, s_reset_calls);
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset2_calls);
+  /* The dead request answers nothing but its session ack: no second
+   * response leaves for it. */
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(2, 6u, 1u, ack, sizeof ack);
+}
+
 void test_service_destroyed_server_after_spin_sets_the_error(void)
 {
   r2s::Node node("svc");
