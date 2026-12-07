@@ -266,14 +266,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4.2.2
       - uses: ./.github/actions/dev-image
-      # The emulated suite flakes the same way the posix one does, so it
-      # runs twice before the job may fail: a real regression fails both
-      # attempts and stays red.
-      - run: |
-          for attempt in 1 2; do
-            make test E2E=avr && break
-            [ "$attempt" = 2 ] && exit 1
-          done
+      # A failed scenario reruns once inside run-avr.sh, which warns
+      # with e2e-flake and records the tag in flakes.txt: the job runs
+      # the suite once, and a red job means a scenario failed twice.
+      - run: make test E2E=avr
+        env:
+          R2S_BUILD_DIR: /tmp/r2s-build
+      # The flakes record uploads on any outcome, so a green job still
+      # shows what the rerun recovered. An empty file means no flakes.
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-flakes-avr
+          path: /tmp/r2s-build/e2e/avr/flakes.txt
+          if-no-files-found: warn
 
   # The bridge job's distro images, resolved from ci/versions.env before it
   # starts: a job's container is fixed before any step runs, so the bridge job
@@ -353,21 +359,25 @@ jobs:
       - name: Install Task
         if: env.R2S_SELECTED == '1'
         run: python3 scripts/install-task.py
-      # A load transient fails one attempt the way the nightly strict
-      # suite showed: the suite runs twice before the job may fail, so a
-      # real regression failing both attempts still stays red.
+      # A failed scenario reruns once inside run.sh, which warns with
+      # e2e-flake and records the tag in flakes.txt: the job runs the
+      # suite once, and a red job means a scenario failed twice.
       - if: env.R2S_SELECTED == '1'
-        run: |
-          for attempt in 1 2; do
-            make test E2E=posix && break
-            [ "$attempt" = 2 ] && exit 1
-          done
+        run: make test E2E=posix
         env:
           R2S_IN_IMAGE: 1
           R2S_BUILD_DIR: /tmp/r2s-build
           R2S_RMWS: ${{ matrix.rmw }}
           # Scenario 8's median bound: pinned to the 5 ms default for the shared host.
           R2S_SYNC_BOUND_NS: 5000000
+      # The flakes record uploads on any outcome, so a green job still
+      # shows what the rerun recovered. An empty file means no flakes.
+      - if: always() && env.R2S_SELECTED == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-flakes-posix-${{ matrix.distro }}-${{ matrix.rmw }}
+          path: /tmp/r2s-build/e2e/posix/flakes.txt
+          if-no-files-found: warn
 
   # Placeholders. Each becomes a real job in the ticket it names, and stays
   # out of the required checks until then.

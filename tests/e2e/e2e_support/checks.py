@@ -102,6 +102,18 @@ def least_delayed_error_ns(stamps, rtts, keep):
     return errors[len(errors) // 2]
 
 
+def majority_within_bound(judged_ns, bound_ns):
+    """A strict majority of judged windows sits within the bound.
+
+    One window can catch a load transient the next corrections pull back,
+    while a clock genuinely off by milliseconds fails every window. Counts
+    against the windows judged so far, so stopping on two matching
+    verdicts still reads as decided.
+    """
+    passes = sum(1 for judged in judged_ns if abs(judged) <= bound_ns)
+    return passes * 2 > len(judged_ns)
+
+
 def collect_until(values, count, deadline, what, spin):
     """Wait until values holds count entries, pumping the node to do it.
 

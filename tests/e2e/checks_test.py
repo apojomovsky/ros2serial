@@ -234,6 +234,37 @@ class TestLeastDelayedRecordedNoise(unittest.TestCase):
         self.assertGreater(abs(judged), self.BOUND)
 
 
+class TestMajorityWithinBound(unittest.TestCase):
+    """Scenario 8 passes when most judged windows land within the bound."""
+
+    BOUND = 1_000_000
+
+    def test_two_passing_windows_pass(self):
+        self.assertTrue(checks.majority_within_bound([100, -200, 5_000_000], self.BOUND))
+
+    def test_two_failing_windows_fail(self):
+        self.assertFalse(checks.majority_within_bound([100, 2_000_000, 5_000_000], self.BOUND))
+
+    def test_every_window_out_fails(self):
+        self.assertFalse(
+            checks.majority_within_bound([2_000_000, 3_000_000, 4_000_000], self.BOUND)
+        )
+
+    def test_every_window_within_passes(self):
+        self.assertTrue(checks.majority_within_bound([100, 200, 300], self.BOUND))
+
+    def test_two_early_passes_read_as_decided(self):
+        self.assertTrue(checks.majority_within_bound([100, 200], self.BOUND))
+
+    def test_two_early_failures_read_as_decided(self):
+        self.assertFalse(checks.majority_within_bound([2_000_000, 3_000_000], self.BOUND))
+
+    def test_a_window_on_the_bound_counts_as_within(self):
+        self.assertTrue(
+            checks.majority_within_bound([self.BOUND, self.BOUND, 2_000_000], self.BOUND)
+        )
+
+
 class TestCollectUntil(unittest.TestCase):
     def test_pumps_until_count_reached(self):
         seen = []
