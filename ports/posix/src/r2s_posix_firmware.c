@@ -541,10 +541,11 @@ static void report_trigger_outcomes(void)
   for (;; ) {
     uint8_t req;
     uint8_t status;
-    uint8_t payload[32];
     uint16_t len = 0u;
 
     if (s_marker_pending == 0xFFFFFFFFu) {
+      uint8_t payload[32];
+
       if (r2s_service_take_response(&req, &status, payload, (uint16_t)sizeof payload,
         &len) != R2S_OK)
       {
