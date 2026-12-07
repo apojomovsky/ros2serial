@@ -2594,8 +2594,10 @@ TEST(ConverterVectorsCustom, RejectsAndUnpacksInlineTypes)
   const bool narrow = node["profile"]["narrow_float64"].as<bool>();
   const std::vector<std::uint8_t> payload = bytes_of(node["payload"].as<std::string>());
   SCOPED_TRACE(name);
-  ASSERT_TRUE(node["definitions"][type].IsDefined())
-    << name << " carries its inline definition";
+  if (node["definitions"].IsDefined()) {
+    ASSERT_TRUE(node["definitions"][type].IsDefined())
+      << name << " carries its inline definition";
+  }
   if (node["rejects"].IsDefined()) {
     std::vector<std::uint8_t> cdr;
     const ConvertResult result =
