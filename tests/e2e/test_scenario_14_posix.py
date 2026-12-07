@@ -15,6 +15,7 @@ from the handshake, so the MCU's single call per connection always finds it.
 """
 
 import os
+import re
 import tempfile
 import time
 import unittest
@@ -28,6 +29,7 @@ from e2e_support import checks
 from e2e_support import firmware
 from e2e_support import teardown
 from e2e_support.relay import PtyRelay
+from rcl_interfaces.srv import ListParameters
 from rclpy.qos import QoSProfile
 from rclpy.qos import ReliabilityPolicy
 from std_msgs.msg import String
@@ -36,6 +38,23 @@ from std_srvs.srv import SetBool
 from std_srvs.srv import Trigger
 
 # covers: SVR-4, SVR-5, SVR-6
+
+# The frame the posix sources generate: 16 prefixes of 32 wire bytes and
+# 8 depth bytes are 521 payload bytes, with 4 call bytes and 4 framing
+# bytes around them. The scenario fills exactly it, so the call proves the
+# generated limit, not just headroom.
+EXPECTED_MAX_FRAME = 529
+
+
+def _generated_max_frame():
+    """The frame limit the checked-in posix sources generate."""
+    text = (
+        Path(__file__).resolve().parents[2] / 'ports' / 'posix' / 'src' / 'r2s_generated.h'
+    ).read_text(encoding='utf-8')
+    match = re.search(r'^#define R2S_MAX_FRAME (\d+)u$', text, re.MULTILINE)
+    assert match is not None, 'no R2S_MAX_FRAME in the generated posix sources'
+    return int(match.group(1))
+
 
 ANNOUNCED = ['/battery', '/cmd_vel', '/echo_vel', '/log_text', '/time_now']
 # The bridge reports announced names without the graph's leading slash.
@@ -212,6 +231,36 @@ class TestScenario14(unittest.TestCase):
                     self.assertEqual(response.message, 'ok', 'the MCU answer carries its own text')
                 finally:
                     node.destroy_client(client)
+                # big_request is served by the C firmware only. The request
+                # fills the generated frame exactly: 16 prefixes of 31
+                # characters and the depth integer are 521 payload bytes,
+                # the most a frame holds.
+                if not _is_services_cpp():
+                    self.assertEqual(
+                        _generated_max_frame(),
+                        EXPECTED_MAX_FRAME,
+                        'the posix frame is not the sized one',
+                    )
+                    big = node.create_client(ListParameters, '/big_request')
+                    try:
+                        self.assertTrue(
+                            big.wait_for_service(timeout_sec=SERVICE_TIMEOUT),
+                            'the big_request service never appeared',
+                        )
+                        request = ListParameters.Request()
+                        request.prefixes = ['x' * 31] * 16
+                        future = big.call_async(request)
+                        deadline = time.monotonic() + CALL_TIMEOUT
+                        while not future.done():
+                            rclpy.spin_once(node, timeout_sec=0.2)
+                            self.assertLess(
+                                time.monotonic(), deadline, 'the max-size call never answered'
+                            )
+                        answer = future.result().result
+                        self.assertEqual(answer.names, [], 'the MCU answer is not empty')
+                        self.assertEqual(answer.prefixes, [], 'the MCU answer is not empty')
+                    finally:
+                        node.destroy_client(big)
                 # The MCU's call reaches the ROS server, whose answer reaches
                 # the MCU: the firmware reported the outcome on log_text.
                 deadline = time.monotonic() + CALL_TIMEOUT

@@ -684,6 +684,33 @@ def test_the_runtime_check_measures_the_longest_name_not_the_largest_payload(tmp
     assert long_name in short.stderr
 
 
+def test_a_large_service_call_fits_its_frame(tmp_path):
+    """A types library carrying only a large service passes its call check."""
+    root = tmp_path / 'messages'
+    write_service(root, 'demo_srvs/srv/Big', 'string text\n---\nint32 code\n')
+    library = staged(
+        tmp_path,
+        types.emit(
+            plan(
+                (types.Entry('demo_srvs/srv/Big', {'demo_srvs/srv/Big_Request.text': 200}),),
+                msg_paths=(root,),
+            ),
+            'arduino',
+        ),
+    )
+    sketch = tmp_path / 'service.cpp'
+    sketch.write_text('#include <ros2serial.h>\n', encoding='utf-8')
+
+    fits = compile_cxx(library, sketch)
+
+    assert fits.returncode == 0, fits.stderr
+
+    small = compile_cxx(library, sketch, ('-DR2S_MAX_FRAME=100',))
+
+    assert small.returncode != 0
+    assert 'r2s_svc_call_fits_demo_srvs_Big' in small.stderr
+
+
 def test_the_written_config_pins_the_distro_it_resolved(tmp_path, monkeypatch):
     """A sourced ROS_DISTRO must not make the file and its re-read disagree."""
     monkeypatch.setenv('ROS_DISTRO', 'rolling')

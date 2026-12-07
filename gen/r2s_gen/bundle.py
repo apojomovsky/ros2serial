@@ -27,8 +27,8 @@ from r2s_gen import emit
 from r2s_gen import layouts
 from r2s_gen import msgs
 from r2s_gen import static_api
-from r2s_gen import topics
 from r2s_gen import typehash
+from r2s_gen import wire
 from r2s_gen.bounds import ResolvedMessage
 from r2s_gen.msgs import MessageError
 from r2s_gen.version import __version__
@@ -389,25 +389,22 @@ def _library_properties(library: Library) -> str:
 
 def _max_frame(library: Library) -> int:
     """Return the largest decoded frame a sketch sends or receives, overhead included."""
-    # The generator's own wire-size formula, so the bundle limit matches a
-    # generated firmware's for the same payloads.
-    memo: dict = {}
-    types = library.types
-    payload = max(
-        topics._payload(library.resolved, name, narrow, memo)
-        for name in types
-        for narrow in (False, True)
+    # The wire need over the carried types, so the bundle limit matches a
+    # generated firmware's for the same payloads. Channel names arrive with
+    # the sketch, so declares and announces size them with the allowance.
+    allowance = 'x' * NAME_ALLOWANCE
+    need = wire.frame_need(
+        allowance,
+        [(name, allowance, narrow) for name in library.types for narrow in (False, True)],
+        [(service, allowance) for service in library.services],
+        [(action, allowance) for action in library.actions],
+        library.resolved,
     )
-    largest_type = max(topics._string_wire(name) for name in types)
-    allowance = topics._string_wire('x' * NAME_ALLOWANCE)
-    announced = 12 + largest_type + allowance
-    hello = 17 + allowance
-    need = max(payload, announced, hello) + topics.FRAME_OVERHEAD
-    if need > topics.FRAME_LIMIT:
+    if need > wire.FRAME_LIMIT:
         raise MessageError(
             f'{library.digest}: the type list',
             f'the library needs a frame limit of {need}, past the protocol limit '
-            f'of {topics.FRAME_LIMIT}',
+            f'of {wire.FRAME_LIMIT}',
             'shrink a bound or split the types',
         )
     return need
@@ -441,10 +438,11 @@ def _bundled_h(
     ]
     header = '\n'.join(lines)
     section = [
-        "/* The bundle's frame limit: the largest payload any bundled type encodes,",
-        ' * in either float64 width, plus headroom for the hello and announce frames',
-        ' * of node and topic names to 31 characters. A longer name fails configure',
-        ' * with the bounds error instead of announcing a frame the firmware drops. */',
+        "/* The bundle's frame limit: the largest frame any bundled type moves,",
+        ' * in either float64 width, with the call and declare headers and',
+        ' * headroom for the hello and announce frames of node and topic names',
+        ' * to 31 characters. A longer name fails configure with the bounds',
+        ' * error instead of announcing a frame the firmware drops. */',
         '#ifndef R2S_MAX_FRAME',
         f'#define R2S_MAX_FRAME {_max_frame(library)}u',
         '#endif',
@@ -524,10 +522,11 @@ def _config_h(library: Library, max_nest: int) -> str:
         ' * so the frame below stays as it is. */',
         '/* #define R2S_WITH_TIME */',
         '',
-        '/* The frame limit: the largest payload any carried type encodes, in',
-        ' * either float64 width, plus headroom for the hello and announce frames',
-        ' * of node and topic names to 31 characters. A longer name fails configure',
-        ' * with the bounds error instead of announcing a frame the firmware drops. */',
+        '/* The frame limit: the largest frame any carried type moves, in',
+        ' * either float64 width, with the call and declare headers and headroom',
+        ' * for the hello and announce frames of node and topic names to 31',
+        ' * characters. A longer name fails configure with the bounds error',
+        ' * instead of announcing a frame the firmware drops. */',
         '#ifndef R2S_MAX_FRAME',
         f'#define R2S_MAX_FRAME {_max_frame(library)}u',
         '#endif /* R2S_MAX_FRAME */',
@@ -631,7 +630,7 @@ def payload_sizes(library: Library) -> dict[str, int]:
     memo: dict = {}
     return {
         name: max(
-            topics._payload(library.resolved, name, narrow, memo) for narrow in (False, True)
+            wire.payload_size(library.resolved, name, narrow, memo) for narrow in (False, True)
         )
         for name in library.types
     }
@@ -655,6 +654,34 @@ def _payload_constants(library: Library) -> list[str]:
         package, kind, short = _kind(name)
         lines.extend(
             _wrapped_define(f'#define R2S_CTYPE_PAYLOAD_{package}__{kind}__{short}', f'{size}u')
+        )
+    return lines
+
+
+def _service_checks(library: Library) -> list[str]:
+    """
+    Emit one call check per carried service, naming the service it guards.
+
+    A call carries its payload behind four header bytes, so a request or a
+    response that outgrows the frame fails here instead of a frame the
+    firmware drops. The payload constants above feed both sides.
+    """
+    lines = [
+        '/* A service call fits its frame: the check mirrors SVC_MAX_CALL_PAYLOAD,',
+        ' * so a request or response that outgrows the limit fails here naming',
+        ' * the service. */',
+    ]
+    for service in library.services:
+        package, kind, short = _kind(service)
+        request = f'R2S_CTYPE_PAYLOAD_{package}__{kind}__{short}_Request'
+        response = f'R2S_CTYPE_PAYLOAD_{package}__{kind}__{short}_Response'
+        lines.extend(
+            [
+                f'typedef char r2s_svc_call_fits_{_cname(service)}[',
+                f'  ((SVC_MAX_CALL_PAYLOAD >= {request})',
+                f'   && (SVC_MAX_CALL_PAYLOAD >= {response})) ? 1 : -1];',
+                '',
+            ]
         )
     return lines
 
@@ -1209,6 +1236,16 @@ def _sketch_h(
         '#include "r2s/r2s_topics.h"',
         '#include "r2s/r2s_tx.h"',
         '',
+        *(
+            [
+                '/* The call limit the service checks below compare against. */',
+                '#include "r2s/r2s_services.h"',
+                '',
+                *_service_checks(library),
+            ]
+            if library.frame_checks and library.services
+            else []
+        ),
         '/* Every header the library ships, so a topic row names its message',
         ' * with no include of its own. They come after the limits above, so',
         " * the limits stay the bundle's on every toolchain. */",
