@@ -314,9 +314,12 @@ void r2s_conformance_tick_advance(uint32_t ms)
 
 void r2s_conformance_tick_near_wrap(void)
 {
-  /* A second and a half of Timer1 wraps, so the advance after this crosses
-   * many more; the re-announce below proves the tick kept every one. */
+  /* A second and a half of Timer1 wraps first, then the tick parks just
+   * below 2^32, so the advance below crosses both the hardware wraps and
+   * the tick wrap the core reads. */
   r2s_conformance_tick_advance(1500u);
+  (void)r2s_port_tick();
+  r2s_pic18f4550_test_tick_set(0xFFFFFFFFu - 750u);
 }
 
 static int check_handshake_through_the_core(void)

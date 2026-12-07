@@ -15,6 +15,7 @@
 
 #include "r2s/r2s.h"
 #include "r2s/r2s_crc.h"
+#include "r2s/r2s_framer.h"
 #include "r2s/r2s_rcobs.h"
 #include "r2s/r2s_session.h"
 #include "r2s/r2s_tx.h"
@@ -129,12 +130,17 @@ static int r2s_conformance_decode(
   return 0;
 }
 
-/* True when the HELLO payload announces node with a zero token. */
+/* True when the HELLO payload announces node with a zero token. The
+ * features byte stays unchecked: it follows the build flags, which the
+ * core's own suite pins. */
 static int r2s_conformance_is_hello(
   const uint8_t *payload, uint16_t payload_len, const char *node)
 {
   size_t name_len = strlen(node);
   uint32_t token;
+  uint16_t max_frame;
+  uint16_t rx_capacity;
+  uint32_t tick_hz;
 
   if (payload_len != (uint16_t)(18u + name_len)) {
     return 0;
@@ -144,7 +150,14 @@ static int r2s_conformance_is_hello(
   }
   token = (uint32_t)payload[3] | ((uint32_t)payload[4] << 8u) |
     ((uint32_t)payload[5] << 16u) | ((uint32_t)payload[6] << 24u);
-  if (token != 0u || payload[16] != 0u) {
+  max_frame = (uint16_t)((uint16_t)payload[7] | ((uint16_t)payload[8] << 8u));
+  rx_capacity = (uint16_t)((uint16_t)payload[9] | ((uint16_t)payload[10] << 8u));
+  tick_hz = (uint32_t)payload[11] | ((uint32_t)payload[12] << 8u) |
+    ((uint32_t)payload[13] << 16u) | ((uint32_t)payload[14] << 24u);
+  if (token != 0u || max_frame != (uint16_t)R2S_MAX_FRAME ||
+    rx_capacity != (uint16_t)R2S_FRAMER_RX_CAPACITY || tick_hz != (uint32_t)R2S_TICK_HZ ||
+    payload[16] != 0u || payload[17] != (uint8_t)name_len)
+  {
     return 0;
   }
   return memcmp(payload + 18u, node, name_len) == 0;
@@ -242,7 +255,8 @@ int r2s_conformance_run_handshake(void)
   R2S_CONFORMANCE_CHECK(r2s_connected() != 0u);
   R2S_CONFORMANCE_CHECK(r2s_session_token() == 1u);
 
-  /* One heartbeat interval later a heartbeat goes out. */
+  /* One heartbeat interval later a heartbeat goes out, carrying the
+   * framer's counters. */
   r2s_conformance_tick_advance((uint32_t)R2S_HEARTBEAT_MS);
   r2s_spin_some();
   R2S_CONFORMANCE_CHECK(r2s_connected() != 0u);
@@ -253,6 +267,20 @@ int r2s_conformance_run_handshake(void)
     r2s_conformance_decode(wire, wire_len, &topic, &seq, payload, &payload_len) ==
     0);
   R2S_CONFORMANCE_CHECK(topic == 4u && payload_len == 8u);
+  {
+    const r2s_framer_counters_t *count = r2s_framer_counters();
+    uint8_t want[8];
+
+    want[0] = (uint8_t)(count->rx_frames & 0xFFu);
+    want[1] = (uint8_t)((count->rx_frames >> 8u) & 0xFFu);
+    want[2] = (uint8_t)(count->crc_errors & 0xFFu);
+    want[3] = (uint8_t)((count->crc_errors >> 8u) & 0xFFu);
+    want[4] = (uint8_t)(count->rx_overflows & 0xFFu);
+    want[5] = (uint8_t)((count->rx_overflows >> 8u) & 0xFFu);
+    want[6] = (uint8_t)(count->dropped_frames & 0xFFu);
+    want[7] = (uint8_t)((count->dropped_frames >> 8u) & 0xFFu);
+    R2S_CONFORMANCE_CHECK(memcmp(payload, want, sizeof(want)) == 0);
+  }
   return 0;
 }
 
