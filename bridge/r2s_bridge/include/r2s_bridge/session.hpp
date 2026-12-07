@@ -175,6 +175,12 @@ struct SessionConfig
   int boot_wait_ms = 2500;  ///< Wait for an unsolicited HELLO after open.
   int heartbeat_period_ms = 500;  ///< Delay between heartbeats.
   int link_timeout_ms = 2000;  ///< Silence that drops a connected link.
+  /// Resets per rolling minute before the handshake holds [SES-37].
+  /**
+   * A HELLO past this many resets in the last 60 s holds the re-handshake
+   * with exponential backoff instead of walking at once. At least 1.
+   */
+  int max_resets_per_minute = 10;
   /// Time sync (spec/protocol.md, section 8.3).
   /**
    * PINGs after READY and the estimator behind the CORRECTIONs. A period
@@ -577,6 +583,26 @@ public:
    * \return How many reboots the session saw.
    */
   std::uint32_t resets() const;
+
+  /// Whether a reset storm holds the re-handshake.
+  /**
+   * True from the reset past max_resets_per_minute in the last 60 s until
+   * the backoff expires ([SES-37]). A HELLO that arrives while held
+   * replaces the stored announcement without restarting the walk or
+   * extending the hold.
+   *
+   * \return True while the handshake waits out its backoff.
+   */
+  bool reset_hold() const;
+
+  /// How long the reset hold still waits, in milliseconds.
+  /**
+   * Zero when no hold is active. The bridge reports it in /diagnostics
+   * next to the hold flag ([SES-37]).
+   *
+   * \return The remaining hold, or 0.
+   */
+  std::int64_t reset_hold_remaining_ms() const;
 
   /// Whether the boot wait ran out with no HELLO on this open.
   /**
