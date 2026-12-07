@@ -490,15 +490,6 @@ def _string_chunks(content: str, cap: int) -> list:
     return [content[:cut], content[cut:]]
 
 
-def _escape_cut(  # pragma: no cover - names are validated
-    head: str, rest: str
-) -> tuple:
-    """Move a cut past the escape it split: the head keeps the whole sequence."""
-    if rest[0] in '01234567':
-        return head + rest[:3], rest[3:]
-    return head + rest[:1], rest[1:]
-
-
 def _string_row(indent: str, content: str, last: str, limit: int = 100) -> list:
     """Split a table string row across lines: never touch the literal text."""
     literal = escaping.c_string(content)
@@ -507,16 +498,15 @@ def _string_row(indent: str, content: str, last: str, limit: int = 100) -> list:
     cap = limit - len(indent) - 2
     final = cap - len(last)
     chunks: list = []
-    rest = literal[1:-1]
+    rest = content
     while len(rest) > final:
         head, rest = _string_chunks(rest, cap)
-        if head.endswith('\\') and rest:  # pragma: no cover - names are validated
-            head, rest = _escape_cut(head, rest)
         chunks.append(head)
     chunks.append(rest)
-    rows = [f'{indent}"{chunks[0]}"']
-    rows.extend(f'{indent}"{chunk}"' for chunk in chunks[1:-1])
-    rows.append(f'{indent}"{chunks[-1]}"{last}')
+    escaped = [escaping.c_string(chunk)[1:-1] for chunk in chunks]
+    rows = [f'{indent}"{escaped[0]}"']
+    rows.extend(f'{indent}"{chunk}"' for chunk in escaped[1:-1])
+    rows.append(f'{indent}"{escaped[-1]}"{last}')
     return rows
 
 
