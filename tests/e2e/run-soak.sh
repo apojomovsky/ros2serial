@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-# The nightly soak: clean-link traffic on posix and simavr, two hours per
-# backend on the schedule. Builds the bridge workspace, both firmwares and
-# the simavr harness under R2S_BUILD_DIR, then runs one soak leg per backend
-# with a single RMW: one RMW keeps the nightly box at one window per backend,
-# and the PR matrix already covers the RMW differences. R2S_SOAK_SECONDS sets
-# the window per backend (7200 on the schedule, minutes for a local run) and
+# The nightly soak: two hours per backend on the schedule, the posix leg
+# under seeded faults and the simavr leg on a clean link. Builds the
+# bridge workspace, both firmwares and the simavr harness under
+# R2S_BUILD_DIR, then runs one soak leg per backend with a single RMW:
+# one RMW keeps the nightly box at one window per backend, and the PR
+# matrix already covers the RMW differences. R2S_SOAK_SECONDS sets the
+# window per backend (7200 on the schedule, minutes for a local run) and
 # R2S_SOAK_BACKENDS narrows the backends. The suite runs this for SOAK=1.
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -16,6 +17,11 @@ cd "$root" || exit 2
 # bound follows the backends without a second place to update.
 backends=${R2S_SOAK_BACKENDS:-posix avr}
 duration=${R2S_SOAK_SECONDS:-7200}
+# The posix leg faults the link with a seeded proxy: a fresh seed every
+# run, printed by the test, replays locally with R2S_SOAK_FAULT_SEED.
+seed=${R2S_SOAK_FAULT_SEED:-$(date +%s)}
+export R2S_SOAK_FAULT_SEED=$seed
+echo "== soak fault seed: $seed (replay: R2S_SOAK_FAULT_SEED=$seed)"
 rmw=${R2S_RMWS:-rmw_fastrtps_cpp}
 case "$rmw" in
   *" "*) echo "run-soak: one RMW at a time, got '$rmw'" >&2; exit 2 ;;
