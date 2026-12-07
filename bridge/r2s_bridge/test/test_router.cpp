@@ -1211,7 +1211,7 @@ TEST_F(RouterNode, AlternatingServiceTablesBoundEndpointCreations)
 {
     SessionConfig storm;
     storm.max_resets_per_minute = 100000;
-    RouterFixture fixture("alternating-svc", remapped(), RouterParams{}, 512u, true, storm);
+    RouterFixture fixture("alternating_svc", remapped(), RouterParams{}, 512u, true, storm);
     const std::array<std::uint8_t, 8> hash = installed_service_hash("std_srvs/srv/Trigger");
     const auto handshake_table = [&](bool second) {
         const std::string tag = second ? "b" : "a";
@@ -1250,7 +1250,7 @@ TEST_F(RouterNode, AlternatingActionTablesBoundEndpointCreations)
 {
     SessionConfig storm;
     storm.max_resets_per_minute = 100000;
-    RouterFixture fixture("alternating-act", remapped(), RouterParams{}, 512u, true, storm);
+    RouterFixture fixture("alternating_act", remapped(), RouterParams{}, 512u, true, storm);
     const std::array<std::uint8_t, 8> hash =
       installed_action_hash("tf2_msgs/action/LookupTransform");
     const auto handshake_table = [&](bool second) {
