@@ -80,9 +80,12 @@ jobs:
           path: fuzz-artifacts/
           if-no-files-found: warn
 
-  # Two hours of clean-link traffic on each soak backend. The wire counters
-  # must stay exactly consistent and the bridge memory must plateau, as the
-  # soak scope checks; a short R2S_SOAK_SECONDS keeps local runs in minutes.
+  # Two hours of traffic on each soak backend: the posix leg faults the
+  # link with a seeded proxy for most of its window, the simavr leg stays
+  # clean. The fault drops must match the injected counts, delivery must
+  # recover, the reliable channel must answer every probe, and memory must
+  # plateau, as the soak scope checks; a short R2S_SOAK_SECONDS keeps
+  # local runs in minutes.
   soak:
     if: ${{ inputs.soak }}
     runs-on: ubuntu-24.04
