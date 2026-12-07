@@ -355,6 +355,13 @@ static int check_stream_switch_drops_buffered_bytes(void)
 void r2s_conformance_hw_reset(void)
 {
   reset_all();
+#ifdef R2S_TEST_TX_CAP
+  /* Arm the test-only budget at exactly one whole frame: the core must
+   * still reserve and send every frame, so the finite tx_free branch the
+   * blocking ports never take is exercised here. */
+  r2s_test_set_tx_cap(
+    r2s_tx_wire_bound((uint16_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD)));
+#endif
 }
 
 void r2s_conformance_rx_push(uint8_t value)

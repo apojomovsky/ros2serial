@@ -56,12 +56,18 @@ static const char r2s_conformance_node[] = "demo";
 /* The READY payload the run feeds: op 0x06 with token 1. */
 static const uint8_t r2s_conformance_ready[] = {0x06u, 0x01u, 0x00u, 0x00u, 0x00u};
 
+/* The largest decoded frame the encoder below takes: topic, seq, the
+ * READY payload and its CRC. Sized from those parts, so a longer payload
+ * a future step feeds fails its length check instead of overflowing. */
+#define R2S_CONFORMANCE_RAW_CAP \
+  (R2S_TX_OVERHEAD + (uint16_t)sizeof(r2s_conformance_ready))
+
 /* Encodes one host frame, delimiter included, into out. */
 static uint16_t r2s_conformance_encode(
   uint8_t *out, uint8_t topic, uint8_t seq, const uint8_t *payload,
   uint16_t payload_len)
 {
-  uint8_t raw[16];
+  uint8_t raw[R2S_CONFORMANCE_RAW_CAP];
   uint16_t crc;
   uint16_t at = 0u;
   uint16_t i;
@@ -70,6 +76,9 @@ static uint16_t r2s_conformance_encode(
   uint8_t emit[R2S_RCOBS_MAX_EMIT];
   uint8_t n;
 
+  if (payload_len > (uint16_t)sizeof(r2s_conformance_ready)) {
+    return 0;
+  }
   raw[0] = topic;
   raw[1] = seq;
   for (i = 0u; i < payload_len; i++) {
@@ -247,6 +256,7 @@ int r2s_conformance_run_handshake(void)
   /* READY with a nonzero token connects. */
   frame_len = r2s_conformance_encode(
     frame, 0u, 0u, r2s_conformance_ready, (uint16_t)sizeof(r2s_conformance_ready));
+  R2S_CONFORMANCE_CHECK(frame_len != 0u);
   for (i = 0u; i < frame_len; i++) {
     r2s_conformance_rx_push(frame[i]);
     r2s_spin_some();
