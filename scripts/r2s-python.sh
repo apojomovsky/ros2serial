@@ -11,8 +11,12 @@
 # Usage: r2s-python.sh
 set -uo pipefail
 if [ -n "${R2S_PYTHON_EXECUTABLE:-}" ]; then
-  echo "$R2S_PYTHON_EXECUTABLE"
-  exit 0
+  if [ -x "$R2S_PYTHON_EXECUTABLE" ] && [ ! -d "$R2S_PYTHON_EXECUTABLE" ]; then
+    echo "$R2S_PYTHON_EXECUTABLE"
+    exit 0
+  fi
+  echo "r2s-python: R2S_PYTHON_EXECUTABLE is not executable: $R2S_PYTHON_EXECUTABLE" >&2
+  exit 1
 fi
 seen=""
 IFS=: read -r -a dirs <<<"${PATH:-}" || true

@@ -258,6 +258,8 @@ tasks:
       - scripts/with-build-lock.sh
       - scripts/e2e-lease.sh
       - scripts/cpp-test.sh
+      # The project's Python interpreter, which the configure step names.
+      - scripts/r2s-python.sh
       - cpp/**
       # The host tests build the core sources in.
       - core/**
