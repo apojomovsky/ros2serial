@@ -317,6 +317,9 @@ void Node::spin_some()
 #ifdef R2S_WITH_SERVICES
   service::detail::pump_services();
 #endif
+#ifdef R2S_WITH_ACTIONS
+  action::detail::pump_lost_goals();
+#endif
 }
 
 bool Node::connected() const

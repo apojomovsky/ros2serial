@@ -129,7 +129,9 @@ static struct
    * send (REL-4). */
   uint8_t tx_seq_ack;
 #endif
+#ifdef R2S_WITH_TIME
   uint8_t tx_seq_time;
+#endif
   uint32_t token;
   uint32_t last_host_tick;
   uint32_t last_hello_tick;
@@ -273,11 +275,12 @@ uint16_t r2s_session_rx_lost(uint8_t index)
 }
 
 #ifdef R2S_WITH_PARAMS
-/* A re-handshake drops all reliable state on both sides (REL-5). */
+/* A re-handshake drops the parameter stream's reliable state (REL-5). The
+ * ack channel's frame seq is shared by every reliable channel, so the link
+ * reset below owns it instead of this stream. */
 static void drop_reliable(void)
 {
   session.tx_seq_param = 0u;
-  session.tx_seq_ack = 0u;
   session.rx_rel_expected = 0u;
   session.tx_rel_next = 0u;
   session.rel_out_active = 0u;
@@ -285,6 +288,38 @@ static void drop_reliable(void)
   session.rel_pending_active = 0u;
 }
 #endif
+
+/* The link state every handshake restarts ([SES-11], [REL-5]): the per-topic
+ * frame seqs with the next expected receive seq, the ack channel's frame
+ * seq with its one counter serving every reliable channel, and the
+ * parameter and service streams' reliable state through their module hooks. Both
+ * transitions and the test reset call it, so the three never disagree
+ * again.
+ *
+ * Outside it stay the state a completed handshake owns: the control,
+ * heartbeat and time seqs restart at READY with the log and error report
+ * seqs, the TOPIC_STATUS verdicts stay until the next walk, and the
+ * actions walk and goal state resets on a return to ANNOUNCING only, since
+ * the walks resolve before READY. The lost count is not restarted by any
+ * handshake, since it counts frames since boot ([FRM-15]). */
+static void reset_link_state(void)
+{
+  uint8_t i;
+
+  for (i = 0u; i < R2S_SESSION_MAX_TOPICS; i++) {
+    session.tx_seq[i] = 0u;
+    session.rx_expected[i] = 0u;
+  }
+#if defined(R2S_WITH_PARAMS) || defined(R2S_WITH_SERVICES) || defined(R2S_WITH_ACTIONS)
+  session.tx_seq_ack = 0u;
+#endif
+#ifdef R2S_WITH_PARAMS
+  drop_reliable();
+#endif
+#ifdef R2S_WITH_SERVICES
+  r2s_services_note_reconnect();
+#endif
+}
 
 static void enter_announcing(uint32_t now)
 {
@@ -297,20 +332,8 @@ static void enter_announcing(uint32_t now)
   }
   /* The seq counters restart with the handshake ([SES-11]); the lost count
    * stays, since it counts frames since boot ([FRM-15]). */
-  for (i = 0u; i < r2s_topic_count(); i++) {
-    session.tx_seq[i] = 0u;
-    session.rx_expected[i] = 0u;
-  }
-#ifdef R2S_WITH_PARAMS
-  drop_reliable();
-#endif
-#ifdef R2S_WITH_SERVICES
-  r2s_services_note_reconnect();
-#endif
+  reset_link_state();
 #ifdef R2S_WITH_ACTIONS
-#if !defined(R2S_WITH_PARAMS)
-  session.tx_seq_ack = 0u;
-#endif
   r2s_actions_note_reset();
 #endif
   session.last_hello_tick = now;
@@ -322,12 +345,10 @@ static void enter_connected(uint32_t now)
   session.state = CONNECTED;
   session.tx_seq_ctrl = 0u;
   session.tx_seq_hb = 0u;
-#ifdef R2S_WITH_PARAMS
-  drop_reliable();
-#endif
-#ifdef R2S_WITH_SERVICES
-  r2s_services_note_reconnect();
-#endif
+  /* The topic and reliable seqs restart with the handshake ([SES-11],
+   * [REL-5]); the TOPIC_STATUS verdicts the walk stored stay, since
+   * publishes are gated on them while connected. */
+  reset_link_state();
 #ifdef R2S_WITH_TIME
   session.tx_seq_time = 0u;
 #endif
@@ -1253,24 +1274,16 @@ void r2s_session_test_reset(void)
   r2s_topics_test_reset();
   for (i = 0u; i < R2S_SESSION_MAX_TOPICS; i++) {
     session.status[i] = 0xFFu;
-    session.tx_seq[i] = 0u;
-    session.rx_expected[i] = 0u;
     session.rx_lost[i] = 0u;
   }
-  session.tx_seq_ctrl = 0u;
-  session.tx_seq_hb = 0u;
-#ifdef R2S_WITH_PARAMS
-  drop_reliable();
-#endif
-#ifdef R2S_WITH_SERVICES
-  r2s_services_note_reconnect();
-#endif
+  /* The same per-handshake reset both transitions run; the lost count above
+   * is since-boot state no handshake clears. */
+  reset_link_state();
 #ifdef R2S_WITH_ACTIONS
-#if !defined(R2S_WITH_PARAMS)
-  session.tx_seq_ack = 0u;
-#endif
   r2s_actions_note_reset();
 #endif
+  session.tx_seq_ctrl = 0u;
+  session.tx_seq_hb = 0u;
 #ifdef R2S_WITH_TIME
   session.tx_seq_time = 0u;
 #endif

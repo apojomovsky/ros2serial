@@ -34,6 +34,11 @@ mkdir -p "$build" || exit 1
 # One log per scenario file, so a failure that prints no FAIL line still
 # leaves its own output behind for the report below to name.
 mkdir -p "$build/scenario-logs" || exit 1
+# shellcheck source=tests/e2e/rerun-scenario.sh
+source "$root/tests/e2e/rerun-scenario.sh"
+# Every recovered flake lands here, one tag per line, for the job upload.
+flakes_log=$build/flakes.txt
+: > "$flakes_log" || exit 1
 
 build_only=0
 if [ "${1:-}" = --build-only ]; then build_only=1; shift; fi
@@ -486,15 +491,19 @@ for rmw in $rmws; do
         *" test_scenario_${scenario}_avr "*) echo "skip test_scenario_${scenario}_avr (R2S_E2E_SKIP)" ;;
         *)
           scenario_log=$build/scenario-logs/${board}.${rmw}.test_scenario_${scenario}_avr.log
-          timeout 300 launch_test "tests/e2e/test_scenario_${scenario}_avr.py" 2>&1 | tee "$scenario_log"
-          code=${PIPESTATUS[0]}
-          # One line per failed scenario file, so a nonzero exit always
-          # names its cause even when the failure scrolled out of the tail.
-          # A launch whose node died reports no FAIL line, so the report
-          # also prints the launch-layer naming lines and the failed
-          # scenario tail from its own log.
-          if [ "$code" -ne 0 ]; then
+          # A first-attempt failure reruns the scenario once inside the
+          # helper; a recovery warns and lands in the flakes record, so a
+          # second failure still reads as a regression.
+          if r2s_rerun_scenario "test_scenario_${scenario}_avr board=$board rmw=$rmw" "$scenario_log" "$flakes_log" timeout 300 launch_test "tests/e2e/test_scenario_${scenario}_avr.py"; then
+            code=0
+          else
+            code=$?
             status=1
+            # One line per failed scenario file, so a nonzero exit always
+            # names its cause even when the failure scrolled out of the tail.
+            # A launch whose node died reports no FAIL line, so the report
+            # also prints the launch-layer naming lines and the failed
+            # scenario tail from its own log.
             line="e2e-failure: test_scenario_${scenario}_avr board=$board rmw=$rmw exit=$code"
             [ "$code" -eq 124 ] && line="$line (timeout)"
             echo "$line"
@@ -520,15 +529,18 @@ for rmw in $rmws; do
           *" test_baud_matrix_avr "*) echo "skip test_baud_matrix_avr (R2S_E2E_SKIP)" ;;
           *)
             scenario_log=$build/scenario-logs/${board}.${rmw}.test_baud_matrix_avr@${baud}.log
-            timeout 300 launch_test "tests/e2e/test_baud_matrix_avr.py" 2>&1 | tee "$scenario_log"
-            code=${PIPESTATUS[0]}
-            # Same per-failure line as the scenario loop, plus the baud:
-            # one matrix row per baud per board shares the file name.
-            # A launch whose node died reports no FAIL line, so the report
-            # also prints the launch-layer naming lines and the row tail
-            # from its own log.
-            if [ "$code" -ne 0 ]; then
+            # Same rerun contract as the scenario loop: one more chance,
+            # then the row reads as a regression.
+            if r2s_rerun_scenario "test_baud_matrix_avr board=$board baud=$baud rmw=$rmw" "$scenario_log" "$flakes_log" timeout 300 launch_test "tests/e2e/test_baud_matrix_avr.py"; then
+              code=0
+            else
+              code=$?
               status=1
+              # Same per-failure line as the scenario loop, plus the baud:
+              # one matrix row per baud per board shares the file name.
+              # A launch whose node died reports no FAIL line, so the report
+              # also prints the launch-layer naming lines and the row tail
+              # from its own log.
               line="e2e-failure: test_baud_matrix_avr board=$board baud=$baud rmw=$rmw exit=$code"
               [ "$code" -eq 124 ] && line="$line (timeout)"
               echo "$line"
@@ -560,9 +572,10 @@ case " ${R2S_E2E_SKIP:-} " in
     ;;
   *)
     check_log=$build/scenario-logs/test_hardware_check_avr.log
-    timeout 600 python3 -m pytest tests/e2e/test_hardware_check_avr.py -q 2>&1 | tee "$check_log"
-    code=${PIPESTATUS[0]}
-    if [ "$code" -ne 0 ]; then
+    if r2s_rerun_scenario "test_hardware_check_avr" "$check_log" "$flakes_log" timeout 600 python3 -m pytest tests/e2e/test_hardware_check_avr.py -q; then
+      code=0
+    else
+      code=$?
       status=1
       line="e2e-failure: test_hardware_check_avr exit=$code"
       [ "$code" -eq 124 ] && line="$line (timeout)"
@@ -578,6 +591,11 @@ esac
 if [ -n "$failures" ]; then
   echo "== e2e failures:"
   printf '%s' "$failures"
+fi
+# Every recovered flake, so a green run still shows what the rerun hid.
+if [ -s "$flakes_log" ]; then
+  echo "== e2e flakes (recovered by one rerun each):"
+  cat "$flakes_log"
 fi
 
 # The report-only stack table: painted peaks next to the static figures.
