@@ -784,9 +784,9 @@ def _definitions_repository(definitions: dict) -> msgs.MessageRepository:
 _FIELD_BOUND = re.compile(r'^(?:string<=(\d+)|[^\s\[]+\[<=\s*(\d+)\])$')
 
 
-def _inline_fields(text: str) -> list[tuple[str, int | None]]:
-    """The (kind, bound or None) of each field the inline definition holds."""
-    fields = []
+def _inline_bounds(text: str) -> list[int | None]:
+    """The bound of each field the inline definition holds, None when unbounded."""
+    bounds = []
     for line in text.splitlines():
         line = line.split('#', 1)[0].strip()
         kind, space, rest = line.partition(' ')
@@ -796,19 +796,18 @@ def _inline_fields(text: str) -> list[tuple[str, int | None]]:
         found = _FIELD_BOUND.match(kind)
         if found is not None:
             bound = int(found.group(1) or found.group(2))
-        fields.append((kind, bound))
-    return fields
+        bounds.append(bound)
+    return bounds
 
 
 def _over_bound(definitions: dict, type_name: str, decoded) -> tuple[str, int, int] | None:
     """The first (field, actual, bound) the decoded value exceeds, if any.
 
     Strings decode to bytes and sequences to lists, so the length is the
-    count the payload carried, whatever the field's kind.
+    count the payload carried.
     """
-    for (kind, bound), (field, value) in zip(
-        _inline_fields(definitions.get(type_name, '')), decoded.items()
-    ):
+    bounds = _inline_bounds(definitions.get(type_name, ''))
+    for bound, (field, value) in zip(bounds, decoded.items(), strict=False):
         if bound is not None and isinstance(value, (list, bytes, bytearray)):
             if len(value) > bound:
                 return (field, len(value), bound)
@@ -839,8 +838,8 @@ def _check_reject(
         over = _over_bound(data.get('definitions') or {}, data['type'], decoded)
         if over is not None:
             return []
-        fields = _inline_fields((data.get('definitions') or {}).get(data['type'], ''))
-        for (kind, bound), (field, value) in zip(fields, decoded.items()):
+        bounds = _inline_bounds((data.get('definitions') or {}).get(data['type'], ''))
+        for bound, value in zip(bounds, decoded.values(), strict=False):
             if bound is not None and isinstance(value, (list, bytes, bytearray)):
                 return [
                     f'{name}/payload: the count {len(value)} fits the bound of {bound}, '

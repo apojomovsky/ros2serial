@@ -14,8 +14,8 @@ import pytest
 from r2s_gen import msgs
 from r2s_gen.reference import messages
 from r2s_gen.reference.errors import Rejected
-from support import accept_vectors
 from support import SEED
+from support import accept_vectors
 from support import definitions_repository
 from support import h
 from support import matches
