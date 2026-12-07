@@ -49,6 +49,47 @@ def check_wire_counters(base, final, what='soak'):
             assert final.get(key) == value, f'{what}: {key} moved {value} to {final.get(key)}'
 
 
+def device_to_host_gaps(values):
+    """Seq gaps summed over device-to-host topics, whatever is announced."""
+    total = 0
+    for key, value in values.items():
+        if key.startswith('topic ') and key.endswith(' seq gaps'):
+            middle = key[len('topic ') : -len(' seq gaps')]
+            if values.get('topic ' + middle + ' direction') == 'device to host':
+                total += int(value)
+    return total
+
+
+def check_fault_counters(base, final, host_touched, mcu_user_touched, what='soak'):
+    """Fault-window drops and gaps match the injected fault counts.
+
+    base and final map diagnostic keys to their string values across one
+    window of seeded faults; host_touched counts the proxy's touched
+    host-to-MCU frames and mcu_user_touched its touched device-to-host
+    user frames. Every MCU drop must be an injected fault, every injected
+    user frame loss must surface as a gap, and the MCU must not have
+    rebooted mid-window.
+    """
+    assert final.get('resets') == base.get('resets') == '0', f'{what}: MCU rebooted mid-window'
+    mcu_dropped = int(final['mcu dropped frames']) - int(base['mcu dropped frames'])
+    assert mcu_dropped == host_touched, (
+        f'{what}: MCU drops {mcu_dropped} do not match the {host_touched} injected faults'
+    )
+    gaps = device_to_host_gaps(final) - device_to_host_gaps(base)
+    assert gaps == mcu_user_touched, (
+        f'{what}: seq gaps {gaps} do not match the {mcu_user_touched} injected faults'
+    )
+
+
+def probe_due(last_probe, now, every):
+    """Whether the reliable-channel probe is due again.
+
+    last_probe holds the elapsed seconds of the previous probe, or None
+    before the first one; now reads the same clock and every the cadence.
+    """
+    return last_probe is None or now - last_probe >= every
+
+
 def check_memory_growth(samples, warmup_s, tolerance_kb, what):
     """RSS plateaus after warm-up: at most tolerance_kb above its baseline.
 
