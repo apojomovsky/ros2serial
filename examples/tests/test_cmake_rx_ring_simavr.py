@@ -41,6 +41,9 @@ OP_TOPIC = 0x04
 READ_TIMEOUT = 10.0
 TRAFFIC_BUDGET = 90.0
 SEND_COUNT = 400
+# Frames the handshake puts through before the burst: one HELLO_REQ, one
+# TOPIC_REQ and one STATUS per topic, and one READY.
+HANDSHAKE_FRAMES = len(TOPICS) * 2 + 2
 
 REPOSITORY = msgs.MessageRepository()
 
@@ -174,7 +177,7 @@ def test_continuous_cmd_vel_loses_no_frame():
                 seen_battery = 0
                 accepted = 0
                 deadline = time.monotonic() + TRAFFIC_BUDGET
-                while not (done.is_set() and accepted >= SEND_COUNT + len(TOPICS) + 2):
+                while not (done.is_set() and accepted >= SEND_COUNT + HANDSHAKE_FRAMES):
                     topic_id, _, payload = next_unit(port, deadline)
                     if topic_id == HEARTBEAT_TOPIC:
                         accepted = check_heartbeat(payload)

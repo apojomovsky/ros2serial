@@ -165,6 +165,21 @@ for sketch in examples/arduino_minimal/arduino_minimal.ino examples/arduino_xmac
     status=1
   fi
 done
+# Whether the ELF's symbol table names a symbol: reads the whole table
+# first, since grep -q quits on its first match and the closed pipe fails
+# the producer under pipefail. Defined before the first firmware build,
+# since the ring gates below already ask it.
+elf_has_symbol() {
+    local elf=$1
+    local want=$2
+    local symbols
+
+    symbols=$(avr-nm "$elf" 2>/dev/null || true)
+    case $symbols in
+        *"$want"*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
 if ! skip_example cmake_minimal; then
   cmake -S examples/cmake_minimal -B "$build/cmake_minimal" \
     --toolchain "$root/examples/cmake_minimal/avr-toolchain.cmake" \
@@ -258,20 +273,7 @@ case "$extras" in
         exit 1
         ;;
 esac
-# Whether the ELF's symbol table names a symbol: reads the whole table
-# first, since grep -q quits on its first match and the closed pipe fails
-# the producer under pipefail.
-elf_has_symbol() {
-    local elf=$1
-    local want=$2
-    local symbols
-
-    symbols=$(avr-nm "$elf" 2>/dev/null || true)
-    case $symbols in
-        *"$want"*) return 0 ;;
-        *) return 1 ;;
-    esac
-}
+# The symbol helper lives before the first firmware build above.
 if ! skip_example arduino_minimal; then
   for board in uno mega; do
     out="$build/arduino_minimal/$board"
