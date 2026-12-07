@@ -450,6 +450,10 @@ jobs:
       mutation: false
       # The big-endian qemu job is nightly-only too: it never runs here.
       bigendian: false
+      # The PIC simulator installs Task with sudo, so a pull request never
+      # runs it: the schedule and the tag keep it, while only the long
+      # fuzzing runs here.
+      pic_sim: false
 
   # Blocking since #785: a broken example fails the pull request. A sketch
   # that cannot build yet skips by name with its ticket instead, through
