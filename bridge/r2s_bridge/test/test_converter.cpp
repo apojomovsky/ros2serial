@@ -5,7 +5,7 @@
 // vector converts byte-identically, the plan caches per type, and the field
 // index order matches the MCU codec's report order.
 // covers: ENC-1, ENC-2, ENC-3, ENC-4, ENC-5, ENC-6, ENC-7, ENC-8, ENC-9
-// covers: ENC-10, ENC-11, ENC-14, ENC-17, ENC-18
+// covers: ENC-10, ENC-11, ENC-14, ENC-16, ENC-17, ENC-18
 // covers: VAR-1, VAR-2, VAR-3, VAR-4
 #include <gtest/gtest.h>
 
@@ -219,6 +219,9 @@ TEST(ConverterVectors, MatchesRclcppSerializationForEveryVector)
     const bool narrow = node["profile"]["narrow_float64"].as<bool>();
     const std::vector<std::uint8_t> payload = bytes_of(node["payload"].as<std::string>());
     SCOPED_TRACE(name);
+    if (node["rejects"].IsDefined() || node["definitions"].IsDefined()) {
+      continue;  // inline custom types and rejections run in ConverterVectorsCustom below
+    }
     if (type == "std_msgs/msg/Float32") {
       std_msgs::msg::Float32 msg;
       const YAML::Node data = node["message"]["data"];
@@ -2270,6 +2273,369 @@ TEST(ConverterGuards, RefusesPackOfUnknownType)
     converter.pack_from_struct("nope/msg/Nope", false, &flag, packed);
     EXPECT_EQ(result.fail, ConvertFail::kUnknownType);
     EXPECT_TRUE(packed.empty());
+}
+
+// The inline custom types behind the vec_msgs message vectors, with the
+// introspection the converter plans install by hand: the bridge has no
+// installed support for them, so unpack_to_struct and the error half of
+// to_cdr are what the vectors prove.
+struct VecFlag
+{
+  bool flag;
+};
+
+void vec_flag_init(void * memory, MessageInitialization)
+{
+  new (memory) VecFlag();
+}
+
+void vec_flag_fini(void * memory)
+{
+  static_cast<VecFlag *>(memory)->~VecFlag();
+}
+
+struct VecPair
+{
+  bool first;
+  std::uint16_t second;
+};
+
+void vec_pair_init(void * memory, MessageInitialization)
+{
+  new (memory) VecPair();
+}
+
+void vec_pair_fini(void * memory)
+{
+  static_cast<VecPair *>(memory)->~VecPair();
+}
+
+struct VecText
+{
+  std::string text;
+};
+
+void vec_text_init(void * memory, MessageInitialization)
+{
+  new (memory) VecText();
+}
+
+void vec_text_fini(void * memory)
+{
+  static_cast<VecText *>(memory)->~VecText();
+}
+
+struct VecSmall
+{
+  std::vector<std::uint8_t> items;
+};
+
+void vec_small_init(void * memory, MessageInitialization)
+{
+  new (memory) VecSmall();
+}
+
+void vec_small_fini(void * memory)
+{
+  static_cast<VecSmall *>(memory)->~VecSmall();
+}
+
+void * vec_small_get(void * memory, std::size_t index)
+{
+  return &static_cast<VecSmall *>(memory)->items[index];
+}
+
+void vec_small_resize(void * memory, std::size_t size)
+{
+  static_cast<VecSmall *>(memory)->items.resize(size);
+}
+
+struct VecIntegers
+{
+  std::int64_t i64;
+  std::uint64_t u64;
+  std::int32_t i32;
+  std::uint32_t u32;
+  std::int16_t i16;
+  std::uint16_t u16;
+  std::int8_t i8;
+  std::uint8_t u8;
+};
+
+void vec_integers_init(void * memory, MessageInitialization)
+{
+  new (memory) VecIntegers();
+}
+
+void vec_integers_fini(void * memory)
+{
+  static_cast<VecIntegers *>(memory)->~VecIntegers();
+}
+
+static_assert(sizeof(VecPair) == 4u, "the bool pads to the uint16");
+static_assert(offsetof(VecPair, second) == 2u, "the uint16 follows the padding");
+static_assert(sizeof(VecIntegers) == 30u, "the integers pack with no padding");
+
+using rosidl_typesupport_introspection_cpp::ROS_TYPE_INT8;
+using rosidl_typesupport_introspection_cpp::ROS_TYPE_INT16;
+using rosidl_typesupport_introspection_cpp::ROS_TYPE_INT64;
+using rosidl_typesupport_introspection_cpp::ROS_TYPE_UINT32;
+
+bool install_vec_plans(Converter & converter)
+{
+  static MessageMember flag_field{};
+  flag_field.name_ = "flag";
+  flag_field.type_id_ = ROS_TYPE_BOOLEAN;
+  flag_field.offset_ = offsetof(VecFlag, flag);
+  static MessageMembers flag_members{};
+  flag_members.message_namespace_ = "vec_msgs";
+  flag_members.message_name_ = "Flag";
+  flag_members.member_count_ = 1;
+  flag_members.size_of_ = sizeof(VecFlag);
+  flag_members.members_ = &flag_field;
+  flag_members.init_function = vec_flag_init;
+  flag_members.fini_function = vec_flag_fini;
+  static const rosidl_message_type_support_t flag_handle = [] {
+    rosidl_message_type_support_t handle{};
+    handle.typesupport_identifier = "rosidl_typesupport_introspection_cpp";
+    handle.data = &flag_members;
+    return handle;
+  }();
+  if (!converter.install_plan_for_test("vec_msgs/msg/Flag", &flag_handle)) {
+    return false;
+  }
+
+  static MessageMember pair_fields[2]{};
+  pair_fields[0].name_ = "first";
+  pair_fields[0].type_id_ = ROS_TYPE_BOOLEAN;
+  pair_fields[0].offset_ = offsetof(VecPair, first);
+  pair_fields[1].name_ = "second";
+  pair_fields[1].type_id_ = ROS_TYPE_UINT16;
+  pair_fields[1].offset_ = offsetof(VecPair, second);
+  static MessageMembers pair_members{};
+  pair_members.message_namespace_ = "vec_msgs";
+  pair_members.message_name_ = "Pair";
+  pair_members.member_count_ = 2;
+  pair_members.size_of_ = sizeof(VecPair);
+  pair_members.members_ = pair_fields;
+  pair_members.init_function = vec_pair_init;
+  pair_members.fini_function = vec_pair_fini;
+  static const rosidl_message_type_support_t pair_handle = [] {
+    rosidl_message_type_support_t handle{};
+    handle.typesupport_identifier = "rosidl_typesupport_introspection_cpp";
+    handle.data = &pair_members;
+    return handle;
+  }();
+  if (!converter.install_plan_for_test("vec_msgs/msg/Pair", &pair_handle)) {
+    return false;
+  }
+
+  static MessageMember text_field{};
+  text_field.name_ = "text";
+  text_field.type_id_ = ROS_TYPE_STRING;
+  text_field.offset_ = offsetof(VecText, text);
+  static MessageMembers text_members{};
+  text_members.message_namespace_ = "vec_msgs";
+  text_members.message_name_ = "Text";
+  text_members.member_count_ = 1;
+  text_members.size_of_ = sizeof(VecText);
+  text_members.members_ = &text_field;
+  text_members.init_function = vec_text_init;
+  text_members.fini_function = vec_text_fini;
+  static const rosidl_message_type_support_t text_handle = [] {
+    rosidl_message_type_support_t handle{};
+    handle.typesupport_identifier = "rosidl_typesupport_introspection_cpp";
+    handle.data = &text_members;
+    return handle;
+  }();
+  if (!converter.install_plan_for_test("vec_msgs/msg/Text", &text_handle)) {
+    return false;
+  }
+
+  static MessageMember small_field{};
+  small_field.name_ = "items";
+  small_field.type_id_ = ROS_TYPE_UINT8;
+  small_field.is_array_ = true;
+  small_field.is_upper_bound_ = true;
+  small_field.array_size_ = 4;
+  small_field.offset_ = offsetof(VecSmall, items);
+  small_field.get_function = vec_small_get;
+  small_field.resize_function = vec_small_resize;
+  static MessageMembers small_members{};
+  small_members.message_namespace_ = "vec_msgs";
+  small_members.message_name_ = "Small";
+  small_members.member_count_ = 1;
+  small_members.size_of_ = sizeof(VecSmall);
+  small_members.members_ = &small_field;
+  small_members.init_function = vec_small_init;
+  small_members.fini_function = vec_small_fini;
+  static const rosidl_message_type_support_t small_handle = [] {
+    rosidl_message_type_support_t handle{};
+    handle.typesupport_identifier = "rosidl_typesupport_introspection_cpp";
+    handle.data = &small_members;
+    return handle;
+  }();
+  if (!converter.install_plan_for_test("vec_msgs/msg/Small", &small_handle)) {
+    return false;
+  }
+
+  static MessageMember bytes_field{};
+  bytes_field.name_ = "items";
+  bytes_field.type_id_ = ROS_TYPE_UINT8;
+  bytes_field.is_array_ = true;
+  bytes_field.is_upper_bound_ = true;
+  bytes_field.array_size_ = 300;
+  bytes_field.offset_ = offsetof(VecSmall, items);
+  bytes_field.get_function = vec_small_get;
+  bytes_field.resize_function = vec_small_resize;
+  static MessageMembers bytes_members{};
+  bytes_members.message_namespace_ = "vec_msgs";
+  bytes_members.message_name_ = "Bytes";
+  bytes_members.member_count_ = 1;
+  bytes_members.size_of_ = sizeof(VecSmall);
+  bytes_members.members_ = &bytes_field;
+  bytes_members.init_function = vec_small_init;
+  bytes_members.fini_function = vec_small_fini;
+  static const rosidl_message_type_support_t bytes_handle = [] {
+    rosidl_message_type_support_t handle{};
+    handle.typesupport_identifier = "rosidl_typesupport_introspection_cpp";
+    handle.data = &bytes_members;
+    return handle;
+  }();
+  if (!converter.install_plan_for_test("vec_msgs/msg/Bytes", &bytes_handle)) {
+    return false;
+  }
+
+  static MessageMember integers_fields[8]{};
+  integers_fields[0].name_ = "i64";
+  integers_fields[0].type_id_ = ROS_TYPE_INT64;
+  integers_fields[0].offset_ = offsetof(VecIntegers, i64);
+  integers_fields[1].name_ = "u64";
+  integers_fields[1].type_id_ = ROS_TYPE_UINT64;
+  integers_fields[1].offset_ = offsetof(VecIntegers, u64);
+  integers_fields[2].name_ = "i32";
+  integers_fields[2].type_id_ = ROS_TYPE_INT32;
+  integers_fields[2].offset_ = offsetof(VecIntegers, i32);
+  integers_fields[3].name_ = "u32";
+  integers_fields[3].type_id_ = ROS_TYPE_UINT32;
+  integers_fields[3].offset_ = offsetof(VecIntegers, u32);
+  integers_fields[4].name_ = "i16";
+  integers_fields[4].type_id_ = ROS_TYPE_INT16;
+  integers_fields[4].offset_ = offsetof(VecIntegers, i16);
+  integers_fields[5].name_ = "u16";
+  integers_fields[5].type_id_ = ROS_TYPE_UINT16;
+  integers_fields[5].offset_ = offsetof(VecIntegers, u16);
+  integers_fields[6].name_ = "i8";
+  integers_fields[6].type_id_ = ROS_TYPE_INT8;
+  integers_fields[6].offset_ = offsetof(VecIntegers, i8);
+  integers_fields[7].name_ = "u8";
+  integers_fields[7].type_id_ = ROS_TYPE_UINT8;
+  integers_fields[7].offset_ = offsetof(VecIntegers, u8);
+  static MessageMembers integers_members{};
+  integers_members.message_namespace_ = "vec_msgs";
+  integers_members.message_name_ = "Integers";
+  integers_members.member_count_ = 8;
+  integers_members.size_of_ = sizeof(VecIntegers);
+  integers_members.members_ = integers_fields;
+  integers_members.init_function = vec_integers_init;
+  integers_members.fini_function = vec_integers_fini;
+  static const rosidl_message_type_support_t integers_handle = [] {
+    rosidl_message_type_support_t handle{};
+    handle.typesupport_identifier = "rosidl_typesupport_introspection_cpp";
+    handle.data = &integers_members;
+    return handle;
+  }();
+  return converter.install_plan_for_test("vec_msgs/msg/Integers", &integers_handle);
+}
+
+// covers: ENC-2, ENC-6, ENC-9, ENC-14, ENC-16, ENC-17, ENC-18
+// covers: VAR-1
+TEST(ConverterVectorsCustom, RejectsAndUnpacksInlineTypes)
+{
+  Converter converter;
+  ASSERT_TRUE(install_vec_plans(converter));
+  std::vector<std::filesystem::path> files;
+  for (const auto & entry : std::filesystem::directory_iterator(R2S_MESSAGES_VECTOR_DIR)) {
+  if (entry.path().extension() == ".yaml") {
+    files.push_back(entry.path());
+  }
+  }
+  std::sort(files.begin(), files.end());
+  ASSERT_FALSE(files.empty()) << "no message vectors found";
+
+  for (const auto & file : files) {
+  const YAML::Node node = YAML::LoadFile(file);
+  if (!node["rejects"].IsDefined() && !node["definitions"].IsDefined()) {
+    continue;
+  }
+  const std::string name = node["name"].as<std::string>();
+  const std::string type = node["type"].as<std::string>();
+  const bool narrow = node["profile"]["narrow_float64"].as<bool>();
+  const std::vector<std::uint8_t> payload = bytes_of(node["payload"].as<std::string>());
+  SCOPED_TRACE(name);
+  ASSERT_TRUE(node["definitions"][type].IsDefined())
+    << name << " carries its inline definition";
+  if (node["rejects"].IsDefined()) {
+    std::vector<std::uint8_t> cdr;
+    const ConvertResult result =
+    converter.to_cdr(type, narrow, payload.data(), payload.size(), cdr);
+    if (name == "bool_reject") {
+      EXPECT_EQ(result.fail, ConvertFail::kBadBool);
+      EXPECT_EQ(result.field, 0u);
+    } else if (name == "string_nul_reject") {
+      EXPECT_EQ(result.fail, ConvertFail::kNulInString);
+      EXPECT_EQ(result.field, 0u);
+    } else if (name == "bounded_over_reject") {
+      EXPECT_EQ(result.fail, ConvertFail::kOverBound);
+      EXPECT_EQ(result.field, 0u);
+    } else if (name == "truncated_reject") {
+      EXPECT_EQ(result.fail, ConvertFail::kTruncated);
+      EXPECT_EQ(result.field, 1u);
+    } else if (name == "trailing_reject") {
+      EXPECT_EQ(result.fail, ConvertFail::kTrailing);
+      EXPECT_EQ(result.field, 0xFFu);
+    } else {
+      FAIL() << "no rejection for vector " << name;
+    }
+  } else if (type == "vec_msgs/msg/Integers") {
+    VecIntegers msg{};
+    const ConvertResult result =
+    converter.unpack_to_struct(type, narrow, payload.data(), payload.size(), &msg);
+    ASSERT_EQ(result.fail, ConvertFail::kNone) << name;
+    if (name == "integers_min") {
+      EXPECT_EQ(msg.i64, INT64_MIN);
+      EXPECT_EQ(msg.u64, 0u);
+      EXPECT_EQ(msg.i32, INT32_MIN);
+      EXPECT_EQ(msg.u32, 0u);
+      EXPECT_EQ(msg.i16, INT16_MIN);
+      EXPECT_EQ(msg.u16, 0u);
+      EXPECT_EQ(msg.i8, INT8_MIN);
+      EXPECT_EQ(msg.u8, 0u);
+    } else if (name == "integers_max") {
+      EXPECT_EQ(msg.i64, INT64_MAX);
+      EXPECT_EQ(msg.u64, UINT64_MAX);
+      EXPECT_EQ(msg.i32, INT32_MAX);
+      EXPECT_EQ(msg.u32, UINT32_MAX);
+      EXPECT_EQ(msg.i16, INT16_MAX);
+      EXPECT_EQ(msg.u16, UINT16_MAX);
+      EXPECT_EQ(msg.i8, INT8_MAX);
+      EXPECT_EQ(msg.u8, UINT8_MAX);
+    } else {
+      FAIL() << "no values for vector " << name;
+    }
+  } else if (type == "vec_msgs/msg/Bytes") {
+    VecSmall msg;
+    const ConvertResult result =
+    converter.unpack_to_struct(type, narrow, payload.data(), payload.size(), &msg);
+    ASSERT_EQ(result.fail, ConvertFail::kNone) << name;
+    ASSERT_EQ(msg.items.size(), 256u) << name;
+    for (std::size_t i = 0; i < 256; ++i) {
+      EXPECT_EQ(msg.items[i], static_cast<std::uint8_t>(i)) << "element " << i;
+    }
+  } else {
+    FAIL() << "no unpack struct for vector type " << type;
+  }
+  }
 }
 
 }  // namespace
