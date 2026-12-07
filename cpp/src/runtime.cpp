@@ -195,9 +195,11 @@ void unregister_subscriber(uint8_t topic_id)
   if (index == 0xFFu) {
     return;
   }
+  /* The topic id stays: the dispatch keeps finding the slot and refuses
+   * the frame without a report, instead of naming an unknown topic for
+   * an id the session announced. */
   r2s_runtime_subscribers[index].record = nullptr;
   r2s_runtime_subscribers[index].dispatch = nullptr;
-  r2s_runtime_subscribers[index].topic_id = 0xFFu;
   if (reg.closed != 0u) {
     reg.error = 1u;
   }
