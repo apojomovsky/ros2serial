@@ -185,7 +185,13 @@ void Bridge::on_port(int fd)
 
 void Bridge::on_readable()
 {
+  // A pass that stops on its bound leaves work behind with an empty kernel
+  // queue, which would park the helper: re-arming picks the remainder up
+  // on the next executor pass instead of the next byte.
   router_->receive();
+  if (router_->receive_pending() && link_ && link_->watched() >= 0) {
+    link_->trigger();
+  }
   arm_timer();
 }
 
@@ -266,6 +272,11 @@ const std::shared_ptr<LinkWaitable> & Bridge::link_waitable() const
 void Bridge::poll()
 {
   router_->poll();
+  // The timer path bounds its pass the same way, so its remainder needs
+  // the same re-arm as the readiness path's.
+  if (router_->receive_pending() && link_ && link_->watched() >= 0) {
+    link_->trigger();
+  }
   // The period bounds the staleness of every value, while a transition
   // into or out of CONNECTED publishes on the poll that sees it: the
   // handshake wait judges the carried entry time, not the arrival. One

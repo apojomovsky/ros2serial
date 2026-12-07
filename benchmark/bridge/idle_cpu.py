@@ -16,9 +16,11 @@ to publish nothing (`--no-pub --no-echo --no-time-now --no-joints
 first corrections are behind it. The measured window then reads the bridge's
 own utime+stime twice; the difference over the wall time is the figure.
 
-Two cases, both reported: idle, and 10 Hz, where the firmware publishes one
-Float32 on `battery` ten times a second so the same line carries traffic. The
-ticket's bar is idle under 2% of a core with 10 Hz within one point of idle.
+Three cases, all reported: idle, 10 Hz, where the firmware publishes one
+Float32 on `battery` ten times a second so the same line carries traffic, and
+full-rate, where the firmware floods `battery` as fast as the link takes it.
+The ticket's bar is idle under 2% of a core with 10 Hz within one point of
+idle; the full-rate row reports the routed throughput beside the same figures.
 
 The script prints a table and, with --json, the same numbers as data. It never
 decides pass or fail: the numbers are for the write-up, and a bound judged
@@ -41,6 +43,7 @@ from pathlib import Path
 
 import rclpy
 from diagnostic_msgs.msg import DiagnosticArray
+from std_msgs.msg import Float32
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -156,12 +159,23 @@ def open_probe():
     return node, states
 
 
-def measure(bridge_bin, firmware_bin, publish_hz, window_s, probe):
+def measure(bridge_bin, firmware_bin, publish_hz, window_s, probe, flood=False):
     """One case: start both ends, settle, then read the bridge's CPU."""
     relay = PtyRelay()
     relay.start()
     bridge = firmware = None
     node, link_states = probe
+    routed = []
+    counter = None
+    if flood:
+        counter = node.create_subscription(Float32, 'battery', lambda msg: routed.append(1), 10)
+    spinner = None
+    spin_stop = threading.Event()
+
+    def spin_loop():
+        while not spin_stop.is_set():
+            rclpy.spin_once(node, timeout_sec=0.1)
+
     try:
         bridge = subprocess.Popen(
             [
@@ -184,13 +198,22 @@ def measure(bridge_bin, firmware_bin, publish_hz, window_s, probe):
             '--no-joints',
             '--no-log-text',
         ]
-        if publish_hz > 0:
+        if flood:
+            # The flood saturates the link: the firmware publishes until the
+            # port refuses, so the window reads the most the bridge can route.
+            args += ['--flood', '--tx-free', '512']
+        elif publish_hz > 0:
             args += ['--rate', str(publish_hz)]
         else:
             args.append('--no-pub')
         firmware = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         took = wait_for_link(node, link_states, READY_TIMEOUT_S)
+        # The flood needs its own spinner: the window counts routed messages
+        # while the main thread sleeps, and nothing else spins this node.
+        spinner = threading.Thread(target=spin_loop, name='bench-spin', daemon=True)
+        spinner.start()
         time.sleep(SETTLE_S)
+        routed.clear()
         before = cpu_seconds(bridge.pid)
         before_wakeups = wakeups(bridge.pid)
         started = time.monotonic()
@@ -198,7 +221,7 @@ def measure(bridge_bin, firmware_bin, publish_hz, window_s, probe):
         elapsed = time.monotonic() - started
         after = cpu_seconds(bridge.pid)
         after_wakeups = wakeups(bridge.pid)
-        return {
+        row = {
             'publish_hz': publish_hz,
             'handshake_s': round(took, 2),
             'window_s': round(elapsed, 2),
@@ -206,7 +229,15 @@ def measure(bridge_bin, firmware_bin, publish_hz, window_s, probe):
             'core_pct': round(100.0 * (after - before) / elapsed, 2),
             'wakeups_s': round((after_wakeups - before_wakeups) / elapsed, 2),
         }
+        if flood:
+            row['throughput_msgs_s'] = round(len(routed) / elapsed, 1)
+        return row
     finally:
+        spin_stop.set()
+        if spinner is not None:
+            spinner.join(timeout=5.0)
+        if counter is not None:
+            node.destroy_subscription(counter)
         for proc in (firmware, bridge):
             if proc is not None and proc.poll() is None:
                 proc.send_signal(signal.SIGTERM)
@@ -237,6 +268,15 @@ def main():
             f'{row["wakeups_s"]:.1f} wakeups/s',
             flush=True,
         )
+    probe[1].clear()
+    flood = measure(Path(args.bridge), Path(args.firmware), 0, args.window, probe, flood=True)
+    rows.append(flood)
+    print(
+        f'bridge full-rate throughput: {flood["throughput_msgs_s"]:.0f} msgs/s at '
+        f'{flood["core_pct"]:.2f}% of a core over {flood["window_s"]:.1f} s, '
+        f'{flood["wakeups_s"]:.1f} wakeups/s',
+        flush=True,
+    )
     probe[0].destroy_node()
     rclpy.shutdown()
     if args.json:

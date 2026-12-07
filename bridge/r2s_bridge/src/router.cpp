@@ -2862,6 +2862,11 @@ bool Router::receive()
   return impl_->session_.receive();
 }
 
+bool Router::receive_pending() const
+{
+  return impl_->session_.receive_pending();
+}
+
 std::size_t Router::publisher_count() const
 {
   std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
