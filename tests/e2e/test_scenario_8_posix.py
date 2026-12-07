@@ -12,7 +12,8 @@ judged once the fitted drift tracks the skew, and the judge reads the
 window's least delayed arrivals, so the probe's own scheduling delay
 does not decide the result. Up to MAX_WINDOWS ten second windows judge
 the clock: one window can catch a load transient the next corrections
-pull back, so the run passes when any window lands within the bound.
+pull back, so the run passes when a majority of the windows lands
+within the bound.
 """
 
 import os
@@ -67,8 +68,8 @@ JUDGE_STAMPS = 10
 # How many consecutive ten second windows may judge the clock. One window
 # can catch a transient: under CPU contention the corrections let the
 # clock read milliseconds ahead for seconds, then pull it back. The run
-# passes when any window lands within the bound; a clock genuinely off
-# by milliseconds fails every window.
+# passes when a majority of the windows lands within the bound; a clock
+# genuinely off by milliseconds fails every window.
 MAX_WINDOWS = 3
 SYNC_TIMEOUT = 30.0
 SETTLE_TIMEOUT = 120.0
@@ -249,14 +250,13 @@ class TestScenario8(unittest.TestCase):
                 self.assertGreaterEqual(len(stamps), MIN_STAMPS, 'too few time_now stamps arrived')
                 self.assertGreaterEqual(len(rtts), 5, 'too few round trips came back')
                 judged_windows.append(checks.least_delayed_error_ns(stamps, rtts, JUDGE_STAMPS))
-                if abs(judged_windows[-1]) <= BOUND_NS:
+                decided = sum(1 for judged in judged_windows if abs(judged) <= BOUND_NS)
+                if decided * 2 > MAX_WINDOWS or (len(judged_windows) - decided) * 2 > MAX_WINDOWS:
                     break
-            judged_ns = min(judged_windows, key=abs)
-            self.assertLessEqual(
-                abs(judged_ns),
-                BOUND_NS,
-                f'the least-delayed stamps left the {BOUND_NS} ns bound in all '
-                f'{len(judged_windows)} windows, best {judged_ns} ns',
+            self.assertTrue(
+                checks.majority_within_bound(judged_windows, BOUND_NS),
+                f'a majority of the {len(judged_windows)} judged windows left the '
+                f'{BOUND_NS} ns bound: {judged_windows}',
             )
         finally:
             node.destroy_node()

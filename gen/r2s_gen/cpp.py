@@ -20,6 +20,7 @@ from collections.abc import Mapping
 
 from r2s_gen import descriptors
 from r2s_gen import emit
+from r2s_gen import escaping
 from r2s_gen import typehash
 from r2s_gen.bounds import ResolvedMessage
 from r2s_gen.msgs import MessageRepository
@@ -136,7 +137,7 @@ def emit_service_hpp(
         '',
         '  static const char * service_name()',
         '  {',
-        f'    return "{service_name}";',
+        f'    return {escaping.c_string(service_name)};',
         '  }',
         '',
         '  static const uint8_t * type_hash()',
@@ -329,7 +330,7 @@ def _action_entity(action_type: str, repository: MessageRepository) -> list[str]
         '',
         '  static const char * type_name()',
         '  {',
-        f'    return "{action_type}";',
+        f'    return {escaping.c_string(action_type)};',
         '  }',
         '',
         '  static const uint8_t * type_hash()',
@@ -520,7 +521,7 @@ def _trait(
         '',
         '  static const char * type_name()',
         '  {',
-        f'    return "{type_name}";',
+        f'    return {escaping.c_string(type_name)};',
         '  }',
         '',
         '  static const uint8_t * type_hash()',

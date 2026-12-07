@@ -5,7 +5,7 @@
   "required": ["node", "topics"],
   "additionalProperties": false,
   "properties": {
-    "node": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$"},
+    "node": {"type": "string", "pattern": "\\A[A-Za-z][A-Za-z0-9_]*\\Z"},
     "distro": {"type": "string", "enum": ["jazzy", "lyrical", "rolling"], "default": "jazzy"},
     "handshake": {"type": "string", "enum": ["full", "compact"], "default": "full"},
     "tier": {"type": "string", "enum": ["S", "M", "L"], "default": "M"},
@@ -20,7 +20,7 @@
     "bounds": {
       "type": "object",
       "patternProperties": {
-        "^[A-Za-z][A-Za-z0-9_]*/(msg|srv|action)/[A-Za-z][A-Za-z0-9_]*\\.[A-Za-z][A-Za-z0-9_]*$": {"$ref": "#/$defs/bound"}
+        "\\A[A-Za-z][A-Za-z0-9_]*/(msg|srv|action)/[A-Za-z][A-Za-z0-9_]*\\.[A-Za-z][A-Za-z0-9_]*\\Z": {"$ref": "#/$defs/bound"}
       },
       "additionalProperties": false
     },
@@ -36,8 +36,8 @@
       "required": ["name", "type"],
       "additionalProperties": false,
       "properties": {
-        "name": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*$"},
-        "type": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*/action/[A-Za-z][A-Za-z0-9_]*$"}
+        "name": {"type": "string", "pattern": "\\A[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*\\Z"},
+        "type": {"type": "string", "pattern": "\\A[A-Za-z][A-Za-z0-9_]*/action/[A-Za-z][A-Za-z0-9_]*\\Z"}
       }
     },
     "service": {
@@ -45,8 +45,8 @@
       "required": ["name", "type", "role"],
       "additionalProperties": false,
       "properties": {
-        "name": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*$"},
-        "type": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*/srv/[A-Za-z][A-Za-z0-9_]*$"},
+        "name": {"type": "string", "pattern": "\\A[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*\\Z"},
+        "type": {"type": "string", "pattern": "\\A[A-Za-z][A-Za-z0-9_]*/srv/[A-Za-z][A-Za-z0-9_]*\\Z"},
         "role": {"type": "string", "enum": ["server", "client"]}
       }
     },
@@ -55,8 +55,8 @@
       "required": ["name", "type", "direction"],
       "additionalProperties": false,
       "properties": {
-        "name": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*$"},
-        "type": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*/msg/[A-Za-z][A-Za-z0-9_]*$"},
+        "name": {"type": "string", "pattern": "\\A[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*\\Z"},
+        "type": {"type": "string", "pattern": "\\A[A-Za-z][A-Za-z0-9_]*/msg/[A-Za-z][A-Za-z0-9_]*\\Z"},
         "direction": {"type": "string", "enum": ["pub", "sub"]},
         "qos": {
           "type": "string",

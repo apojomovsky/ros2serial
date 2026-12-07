@@ -216,19 +216,22 @@ def test_nightly_runs_a_lone_strict_sync_suite():
     assert str(env.get('R2S_SYNC_BOUND_NS')) == '1000000'
 
 
-def test_the_strict_suite_reruns_once_before_it_may_fail():
+def test_the_strict_suite_runs_once_and_uploads_its_flakes():
     """One flaky window must not turn the default branch red: the lone
-    suite runs twice and the job fails only when both attempts fail, so
-    the failure reporter below stays quiet on a recovered flake."""
+    suite runs once and the runner reruns a failed scenario once, so the
+    failure reporter below stays quiet on a recovered flake."""
     job, runs = strict_sync_job()
     assert len(runs) == 1
     body = str(runs[0].get('run', ''))
-    assert 'for attempt in 1 2;' in body, body
-    assert 'make test E2E=posix && break' in body, body
-    assert '[ "$attempt" = 2 ] && exit 1' in body, body
+    assert 'make test E2E=posix' in body, body
+    assert 'for attempt in' not in body, body
     assert job.get('timeout-minutes', 0) >= 60, (
-        f'two suite attempts need the headroom of one: {job.get("timeout-minutes")}'
+        f'the strict suite needs its headroom: {job.get("timeout-minutes")}'
     )
+    uploads = [step for step in job['steps'] if 'upload-artifact' in str(step.get('uses', ''))]
+    assert len(uploads) == 1
+    assert uploads[0].get('if') == 'always()'
+    assert 'flakes.txt' in str(uploads[0].get('with', {}).get('path', ''))
 
 
 def list_file_entries(name):
@@ -261,22 +264,29 @@ def ci_e2e_jobs():
     }
 
 
-def test_the_push_e2e_jobs_rerun_once_before_they_may_fail():
+def test_the_push_e2e_jobs_run_once_and_upload_their_flakes():
     """The push suites flake under load the way the nightly strict suite
-    does, so each runs twice and the job fails only when both attempts
-    fail, while a real regression stays red."""
+    does, so each runs once and the runner reruns a failed scenario once,
+    while a real regression fails both attempts and stays red."""
     doc = workflow(CI)
     for name, command in ci_e2e_jobs().items():
         job = doc['jobs'][name]
         runs = [step for step in job.get('steps', []) if command in str(step.get('run', ''))]
         assert len(runs) == 1, f'{name} should run one E2E suite: {runs!r}'
         body = str(runs[0].get('run', ''))
-        assert 'for attempt in 1 2;' in body, (name, body)
-        assert f'{command} && break' in body, (name, body)
-        assert '[ "$attempt" = 2 ] && exit 1' in body, (name, body)
+        assert 'for attempt in' not in body, (name, body)
         assert job.get('timeout-minutes', 0) >= 60, (
-            f'two {name} attempts need the headroom of one: {job.get("timeout-minutes")}'
+            f'{name} needs its headroom: {job.get("timeout-minutes")}'
         )
+        uploads = [
+            step for step in job.get('steps', []) if 'upload-artifact' in str(step.get('uses', ''))
+        ]
+        assert len(uploads) == 1, f'{name} should upload one flakes record: {uploads!r}'
+        assert 'flakes.txt' in str(uploads[0].get('with', {}).get('path', ''))
+        condition = str(uploads[0].get('if', ''))
+        assert 'always()' in condition, f'{name} loses its flakes record on a red job'
+        if 'R2S_SELECTED' in str(job.get('env', '')):
+            assert 'R2S_SELECTED' in condition, f'{name} uploads flakes for unselected legs'
 
 
 def pass_vars():
@@ -410,6 +420,11 @@ def test_the_scheduled_nightly_keeps_the_big_endian_job():
 def test_pr_ci_turns_the_big_endian_job_off():
     job = ci_nightly_call()
     assert (job.get('with') or {}).get('bigendian') is False
+
+
+def test_pr_ci_turns_the_pic_sim_job_off():
+    job = ci_nightly_call()
+    assert (job.get('with') or {}).get('pic_sim') is False
 
 
 def test_the_release_call_skips_the_big_endian_job():
