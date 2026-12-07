@@ -10,8 +10,13 @@
 #include <stdint.h>
 
 #include "r2s/r2s_port.h"
+#include "r2s/r2s_rx.h"
 
 #include "r2s_board.h"
+
+#ifndef R2S_WITH_RX_RING
+#error "this port feeds the receive ring; build with -DR2S_WITH_RX_RING"
+#endif
 
 #define RCC_BASE 0x40021000u
 #define RCC_APB2ENR (*(volatile uint32_t *)(RCC_BASE + 0x18u))
@@ -37,6 +42,13 @@
 #define USART_CR1_UE (1u << 13u)
 #define USART_CR1_TE (1u << 3u)
 #define USART_CR1_RE (1u << 2u)
+/* Receive interrupt enable: the init sets it so each byte reaches the
+ * core's ring while the core transmits. */
+#define USART_CR1_RXNEIE (1u << 5u)
+
+/* NVIC set-enable for USART1: interrupt 37, so ISER1 bit 5. */
+#define NVIC_ISER1 (*(volatile uint32_t *)0xE000E104u)
+#define NVIC_ISER1_USART1 (1u << 5u)
 /* 8 MHz over 16 times 115200 gives 4.34: mantissa 4, fraction 5. */
 #define USART1_BRR_VALUE ((4u << 4u) | 5u)
 
@@ -63,6 +75,7 @@ static volatile uint32_t s_ms;
 void Reset_Handler(void);
 void Default_Handler(void);
 void SysTick_Handler(void);
+void USART1_IRQHandler(void);
 
 /* Faults and unused interrupts wait here for the debugger. */
 void Default_Handler(void)
@@ -154,7 +167,7 @@ __attribute__((section(".isr_vector"))) void (*const s_vectors[])(void) = {
   Default_Handler,
   Default_Handler,
   Default_Handler,
-  Default_Handler,
+  USART1_IRQHandler, /* 53: USART1 receive */
   Default_Handler,
   Default_Handler,
   Default_Handler,
@@ -176,19 +189,23 @@ void r2s_board_init(void)
   GPIOA_CRL = crl;
   USART1_BRR = USART1_BRR_VALUE;
   USART1_CR1 = USART_CR1_UE | USART_CR1_TE | USART_CR1_RE;
+  /* The one-deep FIFO loses bytes that arrive while the core transmits,
+   * so the receive interrupt rings each byte instead of waiting for a read. */
+  USART1_CR1 |= USART_CR1_RXNEIE;
+  NVIC_ISER1 |= NVIC_ISER1_USART1;
   SYSTICK_LOAD = SYSTICK_RELOAD;
   SYSTICK_CTRL = SYSTICK_ENABLE | SYSTICK_TICKINT;
 }
 
-uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
+/* The core provides r2s_port_read() from the ring with R2S_WITH_RX_RING,
+ * so this port defines only the interrupt that feeds it. Reading DR
+ * clears RXNE, which ends the drain; the SR read ahead of it clears a
+ * latched overrun the same way. */
+void USART1_IRQHandler(void)
 {
-  uint16_t count = 0u;
-
-  while (count < max && (USART1_SR & USART_SR_RXNE) != 0u) {
-    buf[count] = (uint8_t)USART1_DR;
-    count++;
+  while ((USART1_SR & USART_SR_RXNE) != 0u) {
+    r2s_rx_push((uint8_t)USART1_DR);
   }
-  return count;
 }
 
 void r2s_port_write(const uint8_t *buf, uint16_t len)

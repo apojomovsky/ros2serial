@@ -257,7 +257,8 @@ def test_port_without_an_implementation_fails(tmp_path):
     make_skeleton(tmp_path)
     (tmp_path / 'ports/arduino/r2s_arduino_port.c').write_text('void setup(void) {}\n')
     assert check_layout.check(tmp_path) == [
-        'ports/arduino has no implementation (a source naming r2s_port_read and r2s_port_tick)'
+        'ports/arduino has no implementation (a source naming r2s_port_read and '
+        'r2s_port_tick, or r2s_rx_push and r2s_port_tick)'
     ]
 
 
@@ -269,7 +270,8 @@ def test_test_sources_do_not_count_as_an_implementation(tmp_path):
         'void r2s_port_read(void) {}\nvoid r2s_port_tick(void) {}\n'
     )
     assert check_layout.check(tmp_path) == [
-        'ports/arduino has no implementation (a source naming r2s_port_read and r2s_port_tick)'
+        'ports/arduino has no implementation (a source naming r2s_port_read and '
+        'r2s_port_tick, or r2s_rx_push and r2s_port_tick)'
     ]
 
 
@@ -279,8 +281,19 @@ def test_a_build_script_naming_the_symbols_is_not_an_implementation(tmp_path):
     (tmp_path / 'ports/arduino/r2s_arduino_port.c').write_text('void setup(void) {}\n')
     (tmp_path / 'ports/arduino/build.sh').write_text('r2s_port_read r2s_port_tick\n')
     assert check_layout.check(tmp_path) == [
-        'ports/arduino has no implementation (a source naming r2s_port_read and r2s_port_tick)'
+        'ports/arduino has no implementation (a source naming r2s_port_read and '
+        'r2s_port_tick, or r2s_rx_push and r2s_port_tick)'
     ]
+
+
+def test_a_ring_port_counts_as_an_implementation(tmp_path):
+    """A port with R2S_WITH_RX_RING names no r2s_port_read: pushing to
+    the ring from its interrupt proves the port instead."""
+    make_skeleton(tmp_path)
+    (tmp_path / 'ports/arduino/r2s_arduino_port.c').write_text(
+        'void r2s_rx_push(void) {}\\nvoid r2s_port_tick(void) {}\\n'
+    )
+    assert check_layout.check(tmp_path) == []
 
 
 def test_common_is_not_a_port(tmp_path):
@@ -316,7 +329,8 @@ def test_stm32_still_needs_a_build_script_and_an_implementation(tmp_path):
     (tmp_path / 'ports/stm32/r2s_stm32_port.c').write_text('void setup(void) {}\n')
     assert check_layout.check(tmp_path) == [
         'ports/stm32 has no build script (build.sh or run.sh)',
-        'ports/stm32 has no implementation (a source naming r2s_port_read and r2s_port_tick)',
+        'ports/stm32 has no implementation (a source naming r2s_port_read and '
+        'r2s_port_tick, or r2s_rx_push and r2s_port_tick)',
     ]
 
 

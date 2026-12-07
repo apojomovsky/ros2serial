@@ -46,11 +46,13 @@ cc=${CC:-gcc}
 # The core never defaults the frame limit (#640), and this template carries no
 # generated configuration to read one from, so it pins the value every port
 # copy starts with. A real port takes its own from r2s_generated.h, as
-# ports/stm32/build.sh and ports/rp2040/build.sh do.
+# ports/stm32/build.sh and ports/rp2040/build.sh do. The ring switch is the
+# same one run.sh carries: the port feeds the core's receive ring.
 limit="-DR2S_MAX_FRAME=128"
+ring="-DR2S_WITH_RX_RING"
 "$cc" -std=c99 -Werror -Wall -Wextra -Wconversion -Wshadow \
   -Wstrict-prototypes -Wmissing-prototypes -Wundef \
-  "$limit" -I"$root/core/include" -I"$port_dir" \
+  "$limit" "$ring" -I"$root/core/include" -I"$port_dir" \
   -c "$port_dir/r2s_${port}_port.c" \
   -o "$out/r2s_${port}_port.o" || exit 1
 status=0
@@ -59,19 +61,26 @@ for src in "$root"/core/src/*.c; do
     */test_reset.c) continue ;;
   esac
   name=$(basename "$src" .c)
-  # shellcheck disable=SC2086 # no extra flags to split here.
   "$cc" -std=c99 -Werror -Wall -Wextra -Wconversion -Wshadow \
     -Wstrict-prototypes -Wmissing-prototypes -Wundef \
-    "$limit" -I"$root/core/include" \
+    "$limit" "$ring" -I"$root/core/include" \
     -c "$src" -o "$out/$name.o" || status=1
 done
 [ "$status" -eq 0 ] || { echo "$self: compilation failed" >&2; exit 1; }
 
 # Compiling alone cannot tell a port that forgot a contract function,
-# so the defined symbols are listed: each of the four must be there.
+# so the defined symbols are listed: the port carries the write, the
+# tick and the interrupt feeding the ring, while r2s_port_read comes
+# from the core's ring and must not be defined twice.
 missing=""
-for sym in r2s_port_read r2s_port_write r2s_port_tx_free r2s_port_tick; do
+for sym in r2s_port_write r2s_port_tx_free r2s_port_tick r2s_${port}_isr; do
   nm "$out/r2s_${port}_port.o" | grep -q " T $sym$" || missing="$missing $sym"
 done
 [ -z "$missing" ] || { echo "$self: no defined symbol for$missing" >&2; exit 1; }
+nm "$out/rx.o" | grep -q " T r2s_port_read$" ||
+  { echo "$self: no defined symbol for r2s_port_read in rx.o" >&2; exit 1; }
+if nm "$out/r2s_${port}_port.o" | grep -q " T r2s_port_read$"; then
+  echo "$self: r2s_port_read is defined twice (port and ring)" >&2
+  exit 1
+fi
 echo "$port build: port and core compile, and the port defines the contract, at $out"

@@ -46,6 +46,20 @@ core opts in by defining `R2S_ARDUINO_RX_BUFFERED`, with
 Attaching a new stream drops buffered bytes, and AVR keeps the
 single-byte path.
 
+A port that reads RXNE only inside `r2s_spin_some()` goes blind while
+the core transmits: a blocking write holds the line for the wire time
+of a full frame, and a byte arriving meanwhile overflows a shallow
+FIFO. Polled receive is acceptable only when the FIFO holds every byte
+that can arrive in that window, which is the wire form of one maximum
+frame at the build's baud rate. The template's one-deep UART fails it:
+a 128-byte frame takes about 11 ms at 115200 baud, far past one byte.
+Those ports enable `R2S_WITH_RX_RING` and drain RXNE from the receive
+interrupt into the ring, the way the template, STM32 and CH32V ports
+show; the core then provides `r2s_port_read()` itself and the port must
+not define it. A port with a smaller maximum frame sizes
+`R2S_RX_RING_SIZE` to the wire form of one frame instead of carrying
+the default 256 slots, as the STM32 and CH32V firmware builds do.
+
 ## What the tick may do
 
 The core reads time only through `r2s_port_tick()`: it never waits,
@@ -152,8 +166,10 @@ placeholder, not a port yet.
 ## Checklist
 
 - The four functions behave as the table above says, including the
-  empty-read and zero-length cases.
+  empty-read and zero-length cases. A port with `R2S_WITH_RX_RING`
+  proves its receive interrupt instead of `r2s_port_read()`: bytes
+  delivered while TXE is polled still read back in order.
 - The tick runs free at 1000 Hz, wraps at 2^32, and never blocks.
 - The host test passes, and `build.sh` compiles the port against the
-  real core and proves its four symbols.
+  real core and proves its symbols, the interrupt entry included.
 - The firmware meets its tier budget under `make size-report`.

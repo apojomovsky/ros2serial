@@ -84,6 +84,15 @@ case "$extras" in
   *R2S_WITH_CODEC*R2S_MAX_FRAME=[0-9]*R2S_MAX_NEST=[0-9]*) ;;
   *) echo "stm32 build: the extracted flags name no limits ($extras)" >&2; exit 1 ;;
 esac
+# The port feeds the core's receive ring from its USART1 interrupt. The
+# ring must hold the wire form of one maximum frame (frame plus COBS and
+# delimiter overhead) that can arrive during a blocking write.
+frame=$(printf '%s\n' "$extras" | grep -o 'R2S_MAX_FRAME=[0-9]*' | cut -d= -f2)
+ring=32
+while [ "$ring" -lt "$((frame + 2))" ]; do
+  ring=$((ring * 2))
+done
+extras="$extras -DR2S_WITH_RX_RING -DR2S_RX_RING_SIZE=$ring"
 echo "stm32 build: limits $extras"
 [ "$stage_only" = 1 ] && exit 0
 

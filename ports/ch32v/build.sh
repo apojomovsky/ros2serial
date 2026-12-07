@@ -53,7 +53,14 @@ nest=$(grep -E '^#define R2S_MAX_NEST[ \t]+[0-9]+u$' "$gen/r2s_generated.h" | aw
   echo "ch32v build: the generated header names no frame or nesting limit" >&2
   exit 1
 }
-defines="-DR2S_WITH_CODEC -DR2S_MAX_FRAME=$frame -DR2S_MAX_NEST=$nest"
+defines="-DR2S_WITH_CODEC -DR2S_MAX_FRAME=$frame -DR2S_MAX_NEST=$nest -DR2S_WITH_RX_RING"
+# The ring must hold the wire form of one maximum frame (frame plus COBS
+# and delimiter overhead) that can arrive during a blocking write.
+ring=32
+while [ "$ring" -lt "$((frame + 2))" ]; do
+  ring=$((ring * 2))
+done
+defines="$defines -DR2S_RX_RING_SIZE=$ring"
 if grep -E '^#define R2S_TOPIC_MAX_COUNT[ \t]+[0-9]+u$' "$gen/r2s_generated.h" >/dev/null; then
   count=$(grep -E '^#define R2S_TOPIC_MAX_COUNT[ \t]+[0-9]+u$' "$gen/r2s_generated.h" | awk '{ print $3 }' | tr -d 'u')
   defines="$defines -DR2S_TOPIC_MAX_COUNT=$count"

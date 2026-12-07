@@ -31,6 +31,9 @@ typedef struct
 #define R2S_TEMPLATE_CTL_UE (1u << 0u)
 #define R2S_TEMPLATE_CTL_TE (1u << 1u)
 #define R2S_TEMPLATE_CTL_RE (1u << 2u)
+/* Receive interrupt enable, mirroring the RXNEIE bit of the USART control
+ * register on the STM32 and CH32V parts this template models. */
+#define R2S_TEMPLATE_CTL_RXNEIE (1u << 5u)
 
 /* The timer runs free once STE is set; the tick reads CNT with no interrupt. */
 #define R2S_TEMPLATE_TIMER_STE (1u << 0u)
