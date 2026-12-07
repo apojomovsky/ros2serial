@@ -254,4 +254,6 @@ EOF
 python3 scripts/mutation_triage.py --mull "$out/mull.json" --mutmut "$out/mutmut.json" \
   --bridge "$out/bridge.json" \
   --equivalent mutation/equivalent.yaml --out "$out/report.md" --gate
+status=$?
 echo "report: $out/report.md"
+exit $status
