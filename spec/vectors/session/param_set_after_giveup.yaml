@@ -33,6 +33,16 @@ steps:
     frame: "06 02 03 02 79 f4"
     at_ms: 25
   - from: mcu
+    frame: "04 00 00 00 00 00 00 00 00 00 1b 2c"
+    at_ms: 700
+    note: "heartbeats keep the link alive"
+  - from: mcu
+    frame: "04 01 00 00 00 00 00 00 00 00 e6 61"
+    at_ms: 1200
+  - from: mcu
+    frame: "04 02 00 00 00 00 00 00 00 00 e1 b7"
+    at_ms: 1700
+  - from: mcu
     frame: "03 01 04 02 00 00 1d c8"
     at_ms: 2030
     note: "STATUS rel 2: STATUS rel 1 and its 3 retries never arrived, so the MCU gave it up and this one applies"

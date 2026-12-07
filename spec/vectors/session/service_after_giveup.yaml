@@ -33,6 +33,16 @@ steps:
     frame: "06 01 07 01 e6 4e"
     at_ms: 30
   - from: mcu
+    frame: "04 00 00 00 00 00 00 00 00 00 1b 2c"
+    at_ms: 700
+    note: "heartbeats keep the link alive"
+  - from: mcu
+    frame: "04 01 00 00 00 00 00 00 00 00 e6 61"
+    at_ms: 1200
+  - from: mcu
+    frame: "04 02 00 00 00 00 00 00 00 00 e1 b7"
+    at_ms: 1700
+  - from: mcu
     frame: "07 02 04 03 07 00 a9 d2"
     at_ms: 2040
     note: "MCU call: REQUEST rel 3, req 7; REQUEST rel 2 and its 3 retries never arrived, so the MCU gave it up and this one applies"
