@@ -88,6 +88,7 @@ DOCUMENTED_PARAMETERS = frozenset(
         'reconnect_period_ms',
         'heartbeat_period_ms',
         'link_timeout_ms',
+        'max_resets_per_minute',
         'time_sync.enabled',
         'time_sync.period_ms',
         'rate_limit.default_hz',

@@ -65,6 +65,15 @@ constexpr std::uint8_t kReliableFlag = 0x08u;
 constexpr int kRepairSpacingMs = 100;
 constexpr int kMaxRepairAttempts = 10;
 
+// The endpoint creation budget ([SES-39]): at most this many ROS endpoints
+// per rolling minute past the first handshake, refilled steadily, so an
+// alternating topic table cannot flap DDS discovery without bound.
+constexpr std::int64_t kMaxEndpointCreationsPerMinute = 60;
+
+// Why a route waits without an endpoint while the creation budget is spent.
+constexpr const char *kRateLimitedReason =
+  "endpoint creation rate limited: the per-minute budget is spent";
+
 // The MCU call timeout ([SVR-8]): a call with no answer in this long is
 // reported to its caller, and its bookkeeping pruned.
 constexpr std::int64_t kServiceCallTimeoutMs = 5000;
@@ -343,12 +352,20 @@ struct Router::Impl
     ros_clock(in_ros_clock),
     mcu_sink(std::move(in_mcu_sink)), node_params_(std::move(in_node_params)),
     node_services_(std::move(in_node_services)),
-    session_(session_config, in_clock, in_ros_clock, std::move(in_open), resolve_topic_type,
+    session_(session_config, in_clock, in_ros_clock, std::move(in_open),
+      [this](const TopicInfo & info) {
+        return verdict_cache_.resolve_topic(info, resolve_topic_type);
+      },
       SessionEvents{log_event(), handshake_event(), user_event(), mcu_log_event(),
         param_status_event(), service_request_event(), service_response_event(),
         action_goal_response_event(), action_cancel_response_event(), action_feedback_event(),
         action_result_event()},
-      resolve_service_type, resolve_action_type)
+      [this](const ServiceInfo & info) {
+        return verdict_cache_.resolve_service(info, resolve_service_type);
+      },
+      [this](const ActionInfo & info) {
+        return verdict_cache_.resolve_action(info, resolve_action_type);
+      })
   {
     if (!sink) {
       throw std::invalid_argument("r2s_bridge::Router: a log sink is required");
@@ -885,17 +902,58 @@ struct Router::Impl
     return paced;
   }
 
+  // Refills the endpoint creation budget to this poll's time ([SES-39]).
+  void refill_creation_budget(std::chrono::nanoseconds now)
+  {
+    if (!budget_anchored_) {
+      budget_anchored_ = true;
+      last_budget_refill_ = now;
+      return;
+    }
+    const double elapsed =
+      std::chrono::duration<double>(now - last_budget_refill_).count();
+    last_budget_refill_ = now;
+    if (elapsed <= 0.0) {
+      return;
+    }
+    creation_budget_ = std::min(
+      static_cast<double>(kMaxEndpointCreationsPerMinute),
+      creation_budget_ + elapsed * static_cast<double>(kMaxEndpointCreationsPerMinute) / 60.0);
+  }
+
+  // Whether the budget holds one more endpoint creation. The first
+  // handshake is exempt, so a large initial table comes up at once.
+  bool creation_available() const
+  {
+    return !ever_handshook_ || creation_budget_ >= 1.0;
+  }
+
+  // Records one successful endpoint creation against the budget.
+  void consume_creation()
+  {
+    if (ever_handshook_) {
+      creation_budget_ -= 1.0;
+    }
+    ++endpoint_creations_;
+  }
+
   // Gives one ok topic its route and pacing, creating the endpoint when
   // missing. Records a failed attempt for the repair schedule, so the
-  // handshake and the polls share one creation path.
+  // handshake and the polls share one creation path. Past the budget the
+  // topic waits without a route until a later poll refills it ([SES-39]).
   void ensure_route(const TopicInfo & info, SessionLog failure_level)
   {
+    if (!creation_available()) {
+      repairs_[info.topic_id].reason = kRateLimitedReason;
+      return;
+    }
     std::string error;
     auto route = make_route(info, failure_level, error);
     if (!route) {
       repairs_[info.topic_id].reason = error;
       return;
     }
+    consume_creation();
     scheduler_.add_topic(pacing_for(info));
     routes[info.topic_id] = std::move(*route);
   }
@@ -999,8 +1057,15 @@ struct Router::Impl
       if (session_.state() != SessionState::kConnected) {
         return;
       }
+      refill_creation_budget(now);
       for (const TopicInfo & info : session_.topics()) {
         if (info.status != kTopicStatusOk || routes.count(info.topic_id) != 0u) {
+          continue;
+        }
+        if (!creation_available()) {
+          // The budget is spent: the topic waits without consuming a
+          // repair attempt, so a later poll heals it once refilled.
+          repairs_[info.topic_id].reason = kRateLimitedReason;
           continue;
         }
         RepairState & state = repairs_[info.topic_id];
@@ -1021,6 +1086,7 @@ struct Router::Impl
   void on_handshake(bool identical)
   {
     std::lock_guard<std::recursive_mutex> guard(mutex);
+    refill_creation_budget(clock.now());
     // A new handshake renews the repair attempts: a still-missing route
     // retries from scratch instead of inheriting a spent episode.
     repairs_.fill(RepairState{});
@@ -1042,6 +1108,9 @@ struct Router::Impl
     // Actions rebuild the same way: a re-handshake aborts every active
     // goal ([SES-35], [REL-5]), so no ROS client waits on a dead MCU.
     sync_actions();
+    // Past this first handshake every creation spends the budget, so an
+    // alternating table cannot flap endpoints without bound ([SES-39]).
+    ever_handshook_ = true;
   }
 
   void sync_routes()
@@ -1119,6 +1188,10 @@ struct Router::Impl
   // never reaches here: the walk verdict refused it ([SVR-7]).
   void ensure_service_route(const ServiceInfo & info)
   {
+    if (!creation_available()) {
+      service_repairs_[info.index].reason = kRateLimitedReason;
+      return;
+    }
     std::unique_ptr<ServiceRoute> route;
     try {
       route = std::make_unique<ServiceRoute>(info, ServiceTypes(info.type_name));
@@ -1147,6 +1220,7 @@ struct Router::Impl
     }
     service_repairs_.erase(info.index);
     service_routes_[info.index] = std::move(route);
+    consume_creation();
   }
 
   void sync_services()
@@ -1238,6 +1312,10 @@ struct Router::Impl
   // here: the walk verdict refused it ([ACT-7]).
   void ensure_action_route(const ActionInfo & info)
   {
+    if (!creation_available()) {
+      action_repairs_[info.index].reason = kRateLimitedReason;
+      return;
+    }
     std::unique_ptr<ActionRoute> route;
     try {
       route = std::make_unique<ActionRoute>(info, ActionTypes(info.type_name));
@@ -1262,6 +1340,7 @@ struct Router::Impl
     }
     action_repairs_.erase(info.index);
     action_routes_[info.index] = std::move(route);
+    consume_creation();
   }
 
   // Arms the waker on the live servers: goals, cancels, results and
@@ -1333,8 +1412,13 @@ struct Router::Impl
     if (session_.state() != SessionState::kConnected) {
       return;
     }
+    refill_creation_budget(now);
     for (const ActionInfo & info : session_.actions()) {
       if (info.status != kActionStatusOk || action_routes_.count(info.index) != 0u) {
+        continue;
+      }
+      if (!creation_available()) {
+        action_repairs_[info.index].reason = kRateLimitedReason;
         continue;
       }
       RepairState & state = action_repairs_[info.index];
@@ -2422,8 +2506,13 @@ struct Router::Impl
     if (session_.state() != SessionState::kConnected) {
       return;
     }
+    refill_creation_budget(now);
     for (const ServiceInfo & info : session_.services()) {
       if (info.status != kServiceStatusOk || service_routes_.count(info.index) != 0u) {
+        continue;
+      }
+      if (!creation_available()) {
+        service_repairs_[info.index].reason = kRateLimitedReason;
         continue;
       }
       RepairState & state = service_repairs_[info.index];
@@ -2685,6 +2774,17 @@ struct Router::Impl
     // for routes missing despite an ok verdict.
   std::map<std::uint8_t, std::unique_ptr<ActionRoute>> action_routes_;
   mutable std::map<std::uint8_t, RepairState> action_repairs_;
+  // The verdicts behind every handshake's TOPIC_STATUS ([SES-38]), kept
+  // for the life of the bridge.
+  TypeVerdictCache verdict_cache_;
+  // The endpoint creation budget ([SES-39]): creations left in the rolling
+  // minute, the last refill time, whether any handshake completed, and the
+  // lifetime total the diagnostics snapshot reports.
+  double creation_budget_ = static_cast<double>(kMaxEndpointCreationsPerMinute);
+  std::chrono::nanoseconds last_budget_refill_{0};
+  bool budget_anchored_ = false;
+  bool ever_handshook_ = false;
+  std::uint64_t endpoint_creations_ = 0;
   RclClock rcl_clock_;
   std::set<std::string> qos_warned_;
   bool qos_event_unavailable_logged_ = false;
@@ -2832,6 +2932,9 @@ Router::Diagnostics Router::diagnostics() const
   out.mcu_node_name = impl_->session_.node_name();
   out.session_token = impl_->session_.token();
   out.resets = impl_->session_.resets();
+  out.reset_hold = impl_->session_.reset_hold();
+  out.reset_hold_remaining_ms = impl_->session_.reset_hold_remaining_ms();
+  out.endpoint_creations = impl_->endpoint_creations_;
   out.control_coalesced = impl_->session_.control_coalesced();
   out.protocol_version = R2S_PROTOCOL_VERSION;
   out.handshake_refused = impl_->session_.handshake_refused();
