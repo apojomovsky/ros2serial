@@ -575,6 +575,33 @@ ros2 launch r2s_bridge r2s_bridge.launch.py namespace:=robot1 remappings:=batter
 Empty values keep the root namespace and rename nothing. `PushRosNamespace`
 and `SetRemap` around the inclusion stay the equivalent scoping route.
 
+### Announced name policy
+
+Every name the firmware announces resolves relative to the bridge node's
+namespace ([SES-40]). An absolute or empty name is refused with the kind's
+name-conflict STATUS verdict and an error log telling the user to announce
+a relative name and use a ROS remapping to expose it elsewhere; a `~` name
+stays allowed, since it resolves under the node's own namespace. There is
+no opt-in for absolute names.
+
+A built-in denylist of graph-critical names is enforced for every endpoint
+kind and direction ([SES-41]): `rosout`, `diagnostics`, `parameter_events`,
+the node parameter service names (`describe_parameters`,
+`get_parameter_types`, `get_parameters`, `list_parameters`,
+`set_parameters`, `set_parameters_atomically`) and the node logging service
+names (`get_loggers`, `set_logger_levels`), matched on the first name
+segment past an optional `~/`. The bridge creates its own `/diagnostics`
+publisher at startup, so its diagnostics path never depends on a name the
+firmware announces.
+
+An optional `names.allow` list restricts endpoints by direction, name and
+type ([SES-42]): each entry is `<direction>:<name>:<type>` with direction
+`pub`, `sub`, `srv`, `cli` or `act`, for example
+`pub:battery:std_msgs/msg/Float32`. An empty list allows everything; any
+other announced endpoint is refused with the kind's name-conflict STATUS
+verdict and an error log. Every refused name appears in `/diagnostics`
+with its verdict ([SES-43]).
+
 ## Code generator and packaging
 
 *Status (0.1.0): built: `generate`, `check`, `bundle`, `vectors` and `version`, with snapshots for Jazzy, Lyrical and Rolling, plus the rosidl plugin wrapper (`rosidl/r2s_rosidl`) and `.action` support with Goal, Result and Feedback hashes in #317.*
@@ -1193,14 +1220,15 @@ The generator computes the REP-2011 RIHS01 hash for each type in `gen/r2s_gen/ty
 | `tx_budget_pct` | int | 50 | Cap on host-to-MCU bandwidth, as a percentage of the link |
 | `qos_depth` | int | 10 | Depth for publishers and subscriptions created for the MCU |
 | `qos.overrides` | string array | empty | Per-topic host endpoint QoS as `"<topic>=reliable"` or `"<topic>=best_effort"`, optionally followed by `,transient_local`, naming the announced topic ([SES-31]); a malformed entry throws at construction |
+| `names.allow` | string array | empty | Announced endpoints the bridge serves as `"<direction>:<name>:<type>"` with direction `pub`, `sub`, `srv`, `cli` or `act`, naming the announced direction, name and type; an empty list allows everything ([SES-42]); a malformed entry throws at construction |
 
 The package ships these defaults as `config/r2s_bridge.params.yaml`, started
 by `launch/r2s_bridge.launch.py` with `port`, `params_file`, `namespace` and `remappings` arguments.
 
 ### Published by the bridge
 
-- `/diagnostics` (a `diagnostic_msgs/DiagnosticArray` the bridge publishes at 1 Hz from its one-shot timer, and within one poll of entering or leaving CONNECTED): link state, the steady-clock nanoseconds at which the link entered CONNECTED (`connected at`, `not available` off the link) so the handshake wait judges the transition instead of the report's arrival, whether the boot wait ran out with no unsolicited HELLO on this open (`boot wait expired`), session token and resets detected, whether a reset storm holds the re-handshake (`reset hold`) and for how long (`reset hold remaining ms`), lifetime endpoint creations (`endpoint creations`), coalesced control frames, protocol version, MCU counters from heartbeats, running MCU error report sums per code (`mcu error code 1` through `mcu error code 6`) and the per-topic breakdown (`topic <id> <name> mcu errors`), per-topic direction, verdict, sequence gaps, drops, drops while not connected and publish failures, each keyed `topic <id> <name> <key>` with `key` one of `direction`, `status`, `route`, `reliability`, `durability`, `seq gaps`, `dropped`, `not connected drops`, `publish failures` or `mcu errors`, time sync offset in nanoseconds, drift in ppm and round trip in nanoseconds.
-- The MCU's topics, under the names it announced, after remapping and namespacing.
+- `/diagnostics` (a `diagnostic_msgs/DiagnosticArray` the bridge publishes at 1 Hz from its one-shot timer, and within one poll of entering or leaving CONNECTED): link state, the steady-clock nanoseconds at which the link entered CONNECTED (`connected at`, `not available` off the link) so the handshake wait judges the transition instead of the report's arrival, whether the boot wait ran out with no unsolicited HELLO on this open (`boot wait expired`), session token and resets detected, whether a reset storm holds the re-handshake (`reset hold`) and for how long (`reset hold remaining ms`), lifetime endpoint creations (`endpoint creations`), coalesced control frames, protocol version, MCU counters from heartbeats, running MCU error report sums per code (`mcu error code 1` through `mcu error code 6`) and the per-topic breakdown (`topic <id> <name> mcu errors`), per-topic direction, verdict, sequence gaps, drops, drops while not connected and publish failures, each keyed `topic <id> <name> <key>` with `key` one of `direction`, `status`, `route`, `reliability`, `durability`, `seq gaps`, `dropped`, `not connected drops`, `publish failures` or `mcu errors`, per-service direction, verdict and route, each keyed `service <index> <name> <key>` with `key` one of `direction`, `status` or `route`, per-action verdict and route, each keyed `action <index> <name> <key>` with `key` one of `status` or `route`, time sync offset in nanoseconds, drift in ppm and round trip in nanoseconds.
+- The MCU's topics, services and actions, under the names they announced and the policy below allows, after remapping and namespacing.
 - MCU log messages and error reports through the bridge's logger (`<node_name>.mcu`), so they reach `/rosout`; a report names its code, topic, count since the previous report, and the field path for a bound violation.
 
 ### Implementation pointers
