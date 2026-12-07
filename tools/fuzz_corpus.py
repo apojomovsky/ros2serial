@@ -39,6 +39,9 @@ BRIDGE_CONVERTER_TYPE = {
 
 # The codec target's type indices, in the order fuzz_codec_table.h numbers
 # them: the generator heads each payload with the index its seeds decode as.
+# A custom-type payload heads the closest record: a bool under the scalars,
+# a short string under the scalar string, and a short or long bounded
+# sequence under the bounded array of its width.
 CODEC_TYPE = {
     'std_msgs/msg/Float32': 11,
     'geometry_msgs/msg/Twist': 10,
@@ -47,6 +50,12 @@ CODEC_TYPE = {
     'sensor_msgs/msg/JointState': 18,
     'geometry_msgs/msg/TransformStamped': 19,
     'tf2_msgs/msg/TFMessage': 20,
+    'vec_msgs/msg/Flag': 0,
+    'vec_msgs/msg/Pair': 0,
+    'vec_msgs/msg/Text': 2,
+    'vec_msgs/msg/Small': 7,
+    'vec_msgs/msg/Bytes': 8,
+    'vec_msgs/msg/Integers': 0,
 }
 
 
