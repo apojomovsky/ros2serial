@@ -1002,6 +1002,34 @@ void test_services_response_after_a_giveup_applies(void)
   TEST_ASSERT_EQUAL_UINT8(R2S_SVC_OK, status);
 }
 
+/* covers: REL-8, SVR-4, SVR-5 */
+void test_services_duplicate_response_is_acked_not_applied(void)
+{
+  /* RESPONSE rel 0, req 0, ok, then its duplicate. */
+  const uint8_t response[] = {0x05u, 0x00u, 0x00u, 0x00u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  uint8_t req_id = 0xFFu;
+  uint8_t status = 0xFFu;
+  uint8_t payload[8];
+  uint16_t len = 0xFFFFu;
+
+  configure();
+  connect();
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_call(1, NULL, 0, &req_id));
+  feed_host(7, 0, response, sizeof response);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+                           r2s_service_take_response(&req_id, &status, payload, sizeof payload,
+    &len));
+  /* The duplicate is acked again, but never applied: the slot stays empty. */
+  feed_host(7, 1, response, sizeof response);
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(2, 6, 1, ack, sizeof ack);
+  TEST_ASSERT_EQUAL_UINT8(R2S_SVC_EMPTY,
+                            r2s_service_take_response(&req_id, &status, payload, sizeof payload,
+    &len));
+}
+
 /* covers: SVR-5 */
 void test_services_response_for_another_call_is_dropped(void)
 {
