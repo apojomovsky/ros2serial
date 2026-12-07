@@ -2340,6 +2340,15 @@ void vec_small_fini(void * memory)
   static_cast<VecSmall *>(memory)->~VecSmall();
 }
 
+// The address of one scalar field: every scalar member but a string needs a
+// getter, or the decode falls into the boolean assign path with no assign.
+template<typename S, typename F, F S::*M>
+void * vec_field_get(void * memory, std::size_t index)
+{
+  (void)index;
+  return &(static_cast<S *>(memory)->*M);
+}
+
 void * vec_small_get(void * memory, std::size_t index)
 {
   return &static_cast<VecSmall *>(memory)->items[index];
@@ -2375,6 +2384,10 @@ void vec_integers_fini(void * memory)
 static_assert(sizeof(VecPair) == 4u, "the bool pads to the uint16");
 static_assert(offsetof(VecPair, second) == 2u, "the uint16 follows the padding");
 static_assert(sizeof(VecIntegers) == 30u, "the integers pack with no padding");
+static_assert(sizeof(VecFlag) == 1u, "the lone bool sits at offset 0");
+static_assert(sizeof(VecText) == sizeof(std::string), "the lone string sits at offset 0");
+static_assert(
+  sizeof(VecSmall) == sizeof(std::vector<std::uint8_t>), "the lone sequence sits at offset 0");
 
 using rosidl_typesupport_introspection_cpp::ROS_TYPE_INT8;
 using rosidl_typesupport_introspection_cpp::ROS_TYPE_INT16;
@@ -2386,7 +2399,7 @@ bool install_vec_plans(Converter & converter)
   static MessageMember flag_field{};
   flag_field.name_ = "flag";
   flag_field.type_id_ = ROS_TYPE_BOOLEAN;
-  flag_field.offset_ = offsetof(VecFlag, flag);
+  flag_field.get_function = vec_field_get<VecFlag, bool, &VecFlag::flag>;
   static MessageMembers flag_members{};
   flag_members.message_namespace_ = "vec_msgs";
   flag_members.message_name_ = "Flag";
@@ -2409,9 +2422,11 @@ bool install_vec_plans(Converter & converter)
   pair_fields[0].name_ = "first";
   pair_fields[0].type_id_ = ROS_TYPE_BOOLEAN;
   pair_fields[0].offset_ = offsetof(VecPair, first);
+  pair_fields[0].get_function = vec_field_get<VecPair, bool, &VecPair::first>;
   pair_fields[1].name_ = "second";
   pair_fields[1].type_id_ = ROS_TYPE_UINT16;
   pair_fields[1].offset_ = offsetof(VecPair, second);
+  pair_fields[1].get_function = vec_field_get<VecPair, std::uint16_t, &VecPair::second>;
   static MessageMembers pair_members{};
   pair_members.message_namespace_ = "vec_msgs";
   pair_members.message_name_ = "Pair";
@@ -2433,7 +2448,6 @@ bool install_vec_plans(Converter & converter)
   static MessageMember text_field{};
   text_field.name_ = "text";
   text_field.type_id_ = ROS_TYPE_STRING;
-  text_field.offset_ = offsetof(VecText, text);
   static MessageMembers text_members{};
   text_members.message_namespace_ = "vec_msgs";
   text_members.message_name_ = "Text";
@@ -2458,7 +2472,6 @@ bool install_vec_plans(Converter & converter)
   small_field.is_array_ = true;
   small_field.is_upper_bound_ = true;
   small_field.array_size_ = 4;
-  small_field.offset_ = offsetof(VecSmall, items);
   small_field.get_function = vec_small_get;
   small_field.resize_function = vec_small_resize;
   static MessageMembers small_members{};
@@ -2485,7 +2498,6 @@ bool install_vec_plans(Converter & converter)
   bytes_field.is_array_ = true;
   bytes_field.is_upper_bound_ = true;
   bytes_field.array_size_ = 300;
-  bytes_field.offset_ = offsetof(VecSmall, items);
   bytes_field.get_function = vec_small_get;
   bytes_field.resize_function = vec_small_resize;
   static MessageMembers bytes_members{};
@@ -2510,27 +2522,35 @@ bool install_vec_plans(Converter & converter)
   integers_fields[0].name_ = "i64";
   integers_fields[0].type_id_ = ROS_TYPE_INT64;
   integers_fields[0].offset_ = offsetof(VecIntegers, i64);
+  integers_fields[0].get_function = vec_field_get<VecIntegers, std::int64_t, &VecIntegers::i64>;
   integers_fields[1].name_ = "u64";
   integers_fields[1].type_id_ = ROS_TYPE_UINT64;
   integers_fields[1].offset_ = offsetof(VecIntegers, u64);
+  integers_fields[1].get_function = vec_field_get<VecIntegers, std::uint64_t, &VecIntegers::u64>;
   integers_fields[2].name_ = "i32";
   integers_fields[2].type_id_ = ROS_TYPE_INT32;
   integers_fields[2].offset_ = offsetof(VecIntegers, i32);
+  integers_fields[2].get_function = vec_field_get<VecIntegers, std::int32_t, &VecIntegers::i32>;
   integers_fields[3].name_ = "u32";
   integers_fields[3].type_id_ = ROS_TYPE_UINT32;
   integers_fields[3].offset_ = offsetof(VecIntegers, u32);
+  integers_fields[3].get_function = vec_field_get<VecIntegers, std::uint32_t, &VecIntegers::u32>;
   integers_fields[4].name_ = "i16";
   integers_fields[4].type_id_ = ROS_TYPE_INT16;
   integers_fields[4].offset_ = offsetof(VecIntegers, i16);
+  integers_fields[4].get_function = vec_field_get<VecIntegers, std::int16_t, &VecIntegers::i16>;
   integers_fields[5].name_ = "u16";
   integers_fields[5].type_id_ = ROS_TYPE_UINT16;
   integers_fields[5].offset_ = offsetof(VecIntegers, u16);
+  integers_fields[5].get_function = vec_field_get<VecIntegers, std::uint16_t, &VecIntegers::u16>;
   integers_fields[6].name_ = "i8";
   integers_fields[6].type_id_ = ROS_TYPE_INT8;
   integers_fields[6].offset_ = offsetof(VecIntegers, i8);
+  integers_fields[6].get_function = vec_field_get<VecIntegers, std::int8_t, &VecIntegers::i8>;
   integers_fields[7].name_ = "u8";
   integers_fields[7].type_id_ = ROS_TYPE_UINT8;
   integers_fields[7].offset_ = offsetof(VecIntegers, u8);
+  integers_fields[7].get_function = vec_field_get<VecIntegers, std::uint8_t, &VecIntegers::u8>;
   static MessageMembers integers_members{};
   integers_members.message_namespace_ = "vec_msgs";
   integers_members.message_name_ = "Integers";
