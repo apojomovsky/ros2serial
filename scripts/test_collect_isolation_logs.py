@@ -3,10 +3,10 @@
 
 """The isolation log collector gathers what the pair leaves behind.
 
-scripts/collect-isolation-logs.sh copies per-scenario logs and full
-section outputs from the cache build dirs into one directory, so the
-nightly workflow can upload them. Missing inputs are fine: a section
-that never built leaves nothing to copy.
+scripts/collect-isolation-logs.sh copies per-scenario logs, flakes
+records and full section outputs from the cache build dirs into one
+directory, so the nightly workflow can upload them. Missing inputs are
+fine: a section that never built leaves nothing to copy.
 """
 
 import subprocess
@@ -57,6 +57,18 @@ def test_scenario_logs_land_namespaced_by_build_dir(tmp_path):
     avr = dest / 'build-tree-a-iso-b' / 'uno.rmw_zenoh_cpp.test_scenario_3_avr.log'
     assert avr.is_file()
     assert avr.read_text() == 'avr boom\n'
+
+
+def test_flakes_records_land_namespaced_by_build_dir(tmp_path):
+    cache = tmp_path / 'cache'
+    flakes = cache / 'build-tree-a-iso-a' / 'e2e' / 'posix' / 'flakes.txt'
+    flakes.parent.mkdir(parents=True)
+    flakes.write_text('e2e-flake: test_scenario_2_posix leg=static rmw=rmw_fastrtps_cpp\n')
+    dest = tmp_path / 'out'
+    collect(cache, dest)
+    copied = dest / 'build-tree-a-iso-a-flakes.txt'
+    assert copied.is_file()
+    assert 'e2e-flake:' in copied.read_text()
 
 
 def test_section_logs_land_at_the_top(tmp_path):
