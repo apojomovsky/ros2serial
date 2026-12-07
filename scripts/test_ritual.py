@@ -811,7 +811,10 @@ def test_the_pr_title_workflow_uses_the_range_script():
     assert 'scripts/pr-title-range.sh' in text
     assert 'BASE_REF: ${{ github.event.pull_request.base.ref }}' in text
     assert 'range="$(bash scripts/pr-title-range.sh)" || exit 1' in text
-    assert 'pull_request.base.sha' not in text
+    # Commit ranges resolve from the merge base, never the frozen base tip:
+    # base.sha pins a checkout of master-owned code only.
+    hits = [ln for ln in text.splitlines() if 'pull_request.base.sha' in ln]
+    assert all('ref:' in ln for ln in hits), hits
 
 
 def test_the_pr_range_script_uses_the_merge_base_not_the_tip(tmp_path):

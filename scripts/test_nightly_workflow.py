@@ -422,6 +422,11 @@ def test_pr_ci_turns_the_big_endian_job_off():
     assert (job.get('with') or {}).get('bigendian') is False
 
 
+def test_pr_ci_turns_the_pic_sim_job_off():
+    job = ci_nightly_call()
+    assert (job.get('with') or {}).get('pic_sim') is False
+
+
 def test_the_release_call_skips_the_big_endian_job():
     calls = [
         job
