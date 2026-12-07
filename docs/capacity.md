@@ -74,11 +74,11 @@ The runtime route serving `std_srvs/srv/Trigger` at 64-byte frames, the cap the 
 
 | board | services | flash | RAM |
 | --- | --- | --- | --- |
-| Uno | 0 | 6556 | 694 |
+| Uno | 0 | 6538 | 693 |
 | Uno | 1 | 12330 | 802 |
 | Uno | 2 | 12490 | 853 |
 | Uno | 4 | 12510 | 957 |
-| Mega | 0 | 6894 | 694 |
+| Mega | 0 | 6876 | 693 |
 | Mega | 1 | 12676 | 802 |
 | Mega | 2 | 12840 | 853 |
 | Mega | 4 | 12868 | 957 |
