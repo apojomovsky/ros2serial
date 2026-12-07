@@ -781,6 +781,7 @@ tasks:
       # The soak builds the avr leg and runs its own checks and the launch
       # checks the e2e legs share.
       - tests/e2e/run-avr.sh
+      - tests/e2e/rerun-scenario.sh
       - tests/e2e/test_avr_support.py
       - tests/e2e/checks_test.py
       # The soak driver, its helpers and its checks. The soak runs on

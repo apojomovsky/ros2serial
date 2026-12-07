@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from r2s_gen import bounds
 from r2s_gen import descriptors
+from r2s_gen import escaping
 from r2s_gen import msgs
 from r2s_gen import topics
 from r2s_gen import typehash
@@ -79,7 +80,7 @@ def build(
             name=service.name,
             type_name=msgs.canonical_type_name(service.type_name),
             role=service.role,
-            c_name=topics.c_identifier(service.name),
+            c_name=escaping.c_identifier(service.name),
             service_id=position,
             type_index_request=table.index_of[
                 f'{msgs.canonical_type_name(service.type_name)}_Request'
