@@ -9,9 +9,10 @@
 # One run per shipped core configuration (full, minimal and services-only,
 # as core/tests/CMakeLists.txt builds them): a single -D set leaves the
 # code behind R2S_WITH_PARAMS, R2S_WITH_SERVICES and R2S_WITH_ACTIONS
-# unanalysed. The flag sets follow core/CMakeLists.txt and
-# core/tests/CMakeLists.txt, which stay the source of truth until the
-# shared feature-flag definition lands.
+# unanalysed. The full set is read from core/features.env, which the host
+# build and the fuzz build share; the reduced sets drop the macros their
+# core/tests/CMakeLists.txt library drops behind -U, so each run analyses
+# the code its library builds.
 #
 # Vendored code is not checked. The r2s_generated pairs stay out: the
 # generator owns their bytes and its golden snapshots pin them, so a
@@ -38,19 +39,41 @@ if [ -n "${R2S_CPPCHECK_EXTRA:-}" ]; then
   extra=($R2S_CPPCHECK_EXTRA)
 fi
 
-common=(-D R2S_TESTING -D R2S_WITH_RX_RING -D R2S_MAX_FRAME=512
-  -D R2S_WITH_CODEC -D R2S_MAX_NEST=2 -D R2S_MAX_LINKS=4)
-full=(-D R2S_WITH_LOG -D R2S_WITH_TIME -D R2S_WITH_PARAMS
-  -D R2S_WITH_SERVICES -D R2S_WITH_ACTIONS)
-minimal=(-D R2S_TICK_HZ=1000000)
-services_only=(-D R2S_WITH_SERVICES)
+# The full flag set is shared with the host build and the fuzz build, so a
+# macro added there is analysed here without touching this script.
+full=()
+while IFS='=' read -r name value; do
+  case "$name" in '' | '#'*) continue ;; esac
+  if [ "$value" = 1 ]; then
+    full+=("-D$name")
+  else
+    full+=("-D$name=$value")
+  fi
+done <"$root/core/features.env"
+[ "${#full[@]}" -gt 0 ] || { echo "core/features.env holds no feature macros"; exit 1; }
+# The reduced configurations drop the macros their core/tests/CMakeLists.txt
+# library drops behind -U; keep these lists in sync with those flags.
+# The ring seam is compiled only by the ring tests, so it stays on in every
+# run; the minimal replay pins the transcript tick.
+drop_minimal=" R2S_WITH_LOG R2S_WITH_TIME R2S_WITH_PARAMS R2S_WITH_SERVICES R2S_WITH_ACTIONS "
+drop_services=" R2S_WITH_LOG R2S_WITH_TIME R2S_WITH_PARAMS R2S_WITH_ACTIONS "
+minimal=()
+services_only=()
+for flag in "${full[@]}"; do
+  macro=${flag#-D}
+  macro=${macro%%=*}
+  case "$drop_minimal" in *" $macro "*) ;; *) minimal+=("$flag") ;; esac
+  case "$drop_services" in *" $macro "*) ;; *) services_only+=("$flag") ;; esac
+done
+ring=(-D R2S_WITH_RX_RING)
+tick=(-D R2S_TICK_HZ=1000000)
 
 status=0
 for name in full minimal services-only; do
   case $name in
-    full) defines=("${common[@]}" "${full[@]}") ;;
-    minimal) defines=("${common[@]}" "${minimal[@]}") ;;
-    services-only) defines=("${common[@]}" "${services_only[@]}") ;;
+    full) defines=("${full[@]}" "${ring[@]}") ;;
+    minimal) defines=("${minimal[@]}" "${ring[@]}" "${tick[@]}") ;;
+    services-only) defines=("${services_only[@]}" "${ring[@]}") ;;
   esac
   echo "-- cppcheck: $name"
   cppcheck "${flags[@]}" "${defines[@]}" "${includes[@]}" \
