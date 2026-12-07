@@ -410,9 +410,16 @@ def test_colcon_build_fails_on_a_bad_config(tmp_path):
     assert 'r2s-gen: error:' in built.stdout + built.stderr
 
 
-def installed_generator(workspace: Path) -> Path:
-    """Return the installed r2s-gen program the wrapper calls."""
-    return workspace / 'install' / 'r2s_gen' / 'lib' / 'r2s_gen' / 'r2s-gen'
+def resolved_generator(workspace: Path, package: str) -> Path:
+    """Return the r2s-gen program the package build resolved, from its CMake cache."""
+    cache = workspace / 'build' / package / 'CMakeCache.txt'
+    for line in cache.read_text(encoding='utf-8').splitlines():
+        name, _, value = line.partition('=')
+        if name == 'R2S_GEN_EXECUTABLE:FILEPATH':
+            program = Path(value)
+            assert program.is_file(), f'build resolved a missing r2s-gen at {program}'
+            return program
+    raise AssertionError(f'{package} build resolved no r2s-gen program')
 
 
 def cmake_build_tool() -> str | None:
@@ -544,15 +551,16 @@ def test_colcon_build_regenerates_after_the_generator_changes(tmp_path):
         workspace / 'build' / 'fw_fixture' / 'r2s_generated' / name
         for name in ('r2s_generated.h', 'r2s_generated.c', 'CMakeLists.txt')
     ]
-    # Colcon reinstalls the generator on every build, so a quiet rebuild is
-    # never steady here; stamping the outputs newer than the config leaves
-    # the touched generator as the only rebuild trigger.
+    # Colcon reinstalls the workspace generator on every build, so a quiet
+    # rebuild is never steady here; stamping the outputs newer than the config
+    # leaves the touched generator as the only rebuild trigger. Touch the
+    # executable the build resolved: an outer install earlier on the prefix
+    # path shadows the workspace copy, as in the farm job.
     now = time.time()
     for output in outputs:
         os.utime(output, (now, now))
 
-    program = installed_generator(workspace)
-    assert program.is_file()
+    program = resolved_generator(workspace, 'fw_fixture')
     os.utime(program, None)
     rebuilt = colcon_build(workspace, 'fw_fixture')
 
