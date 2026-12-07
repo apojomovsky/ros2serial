@@ -230,6 +230,8 @@ bool registration_error(void)
 }
 } // namespace detail
 
+inline namespace runtime_api
+{
 Node::Node(const char *name)
 : m_name(name), m_owned(false)
 {
@@ -336,6 +338,7 @@ r2s_status_t Node::register_subscriber(
   }
   return detail::register_subscriber(topic, type_name, type_hash, record, dispatch, topic_id, qos);
 }
+} // namespace runtime_api
 } // namespace r2s
 
 /* The hook the core calls for a user frame. It is weak, so a sketch that

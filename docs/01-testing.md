@@ -300,7 +300,7 @@ Coverage is a floor that catches untested code; mutation score is the measure of
 | `pre-push` hook | Only the stale fast gates (`lint`, `commits`, `core`, `gen`, `cpp`, `docs`: the `local` task); a fresh tree is a fast no-op | Cheap, minutes |
 | Takeoff (`make pre-pr-check TEST=1`) | The same fast gates as the hook; scopes named on the command line and `R2S_FULL=1` still run locally | Cheap, minutes |
 | Every PR | Unit, component, contract, integration on posix, simavr scenarios, fuzz smoke (60 s per target), sanitizers, coverage, spec coverage, budgets, build matrix, golden, docs snippets | Under 20 min wall clock, in parallel jobs |
-| Nightly | Long fuzzing (30 min per target), seed-corpus coverage report, gated mutation testing, extended property and model-based runs, long fault injection, soak (2 h), big-endian, Rolling, e2e isolation pairs | Hours |
+| Nightly | Long fuzzing (30 min per target), seed-corpus coverage report, gated mutation testing, extended property and model-based runs, fault-injection soak on posix (2 h, seeded), clean soak on simavr (2 h), big-endian, Rolling, e2e isolation pairs | Hours |
 | Release | On a tag the nightly caller and the e2e isolation pairs gate the publish, then `scripts/build-release-artifacts.sh` builds the Arduino zip and the Python sdist and wheel | |
 
 When the PR suite exceeds its budget, the slowest tests are made faster or moved down a level; the budget is not raised without the maintainer's approval.
@@ -350,10 +350,10 @@ The SCRIPTS scope runs in CI as one job per shard over the collected node ids, s
 | C++ layer | Static and runtime APIs: registration, dispatch, construction order, registration-after-spin error | Host builds + avr-g++ compile tests | Every PR |
 | Bridge unit and component | Session with a fake transport and manual clock, converter against rclcpp serialization, estimator with a simulated drifting clock, rate limiting and bandwidth cap | gtest via `ament_cmake_gtest` | Every PR |
 | Integration, posix | Bridge plus the posix virtual MCU over a pty: the key scenarios, on both registration paths | launch_testing | Every PR, RMW matrix |
-| Fault injection | A pty proxy that flips bits, drops, duplicates and inserts bytes, truncates frames and resets the MCU mid-session | launch_testing + `tests/harness/` | Every PR (short), nightly (long) |
+| Fault injection | A pty proxy that flips bits, drops, duplicates and inserts bytes, truncates frames and resets the MCU mid-session | launch_testing + `tests/harness/` | Every PR (short), nightly fault-injection soak on posix (seeded, at least an hour of faults) |
 | System, AVR | The same scenarios against firmware in simavr (ATmega328P, ATmega2560), UART on a pty | simavr harness, `tests/harness/simavr/` | Every PR |
 | System, PIC | The handshake vector's frames scripted into the simulated UART at the transcript's times, every reply compared to the vector. epic-cc 0.8.0 cannot yet compile a firmware whose port stores through the read buffer, so `ci/pic-sim-baseline.txt` records that gap: the run warns and skips the simulator until a compiler release closes it, and fails on any other compiler failure or on a gap that stops reproducing | `make pic-sim`, MPLAB SIM in its own image | Nightly |
-| Soak | Two hours of traffic on posix and simavr | launch_testing | Nightly |
+| Soak | Two hours of traffic on posix under seeded faults and on simavr clean | launch_testing | Nightly |
 | Build matrix and docs | Examples for Uno and Mega (both registration paths), PlatformIO, bare AVR; every code snippet in `README.md` and `docs/` extracted and compiled | `arduino-cli`, `pio ci`, make | Every PR |
 | PIC canary | Core and static C++ compile with epic-cc for PIC16F1938 (compact build) and PIC18F4550 (full feature set) | epic-cc release bundle | Every PR from Phase 2, advisory until Phase 5 |
 | Budgets and performance | Flash, RAM and worst-case stack per example and tier; cycles per byte for framing and codec in simavr | avr-size, `tools/stack_report.py`, simavr cycle counts | Every PR |
@@ -427,6 +427,6 @@ These scenarios prove the system's user-visible goals. Edge cases of the parts t
 | T4 | Coverage gates per component, changed lines plus floors | C1, G1, H1 | A PR with an uncovered changed line, or below a floor, fails |
 | T5 | Mutation testing nightly with triage report | R13, T4 | Report published; a deliberately weakened test shows up as a surviving mutant |
 | T6 | Docs snippet extraction and compilation | B2 | A broken snippet in `README.md` fails CI |
-| T7 | Soak job (posix and simavr, 2 h nightly) | V1, V3 | Runs nightly; fails on counter drift or memory growth |
+| T7 | Soak job (posix under seeded faults, simavr clean, 2 h nightly) | V1, V3 | Runs nightly; fails on a counter mismatch, a missed recovery, a wedged reliable channel or memory growth |
 | T8 | Bridge test support: `Transport` and `Clock` interfaces, fake transport, manual clock, with their own tests | H1 | Bridge session tests run without an rclcpp executor |
 | R13 | Mutation testing tools for C, C++ and Python (Mull, mutmut, alternatives): accuracy, speed, CI fit | | Recommendation with a trial run on the core and the generator |
