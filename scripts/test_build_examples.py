@@ -187,18 +187,26 @@ def test_a_missing_gaps_file_fails_the_check(tmp_path):
     assert 'not found' in completed.stderr, completed.stderr
 
 
-def simavr_cases():
-    text = (ROOT / 'examples' / 'tests' / 'test_examples_simavr.py').read_text(encoding='utf-8')
-    return re.findall(r'^def (test_\w+)\(', text, re.MULTILINE)
+def simavr_files():
+    return sorted((ROOT / 'examples' / 'tests').glob('test_examples_simavr*.py'))
+
+
+def simavr_cases(path):
+    return re.findall(r'^def (test_\w+)\(', path.read_text(encoding='utf-8'), re.MULTILINE)
 
 
 def test_the_simavr_selection_covers_every_simavr_case():
     """A gap for one image must not silence the other (#889)."""
     text = SCRIPT.read_text(encoding='utf-8')
-    cases = simavr_cases()
-    assert cases, 'test_examples_simavr.py names no test case'
-    for case in cases:
-        assert f'test_examples_simavr.py::{case}' in text, f'{case} is never selected'
+    files = simavr_files()
+    assert files, 'examples/tests names no simavr test file'
+    for path in files:
+        cases = simavr_cases(path)
+        assert cases, f'{path.name} names no test case'
+        whole = re.search(r'pytest[^\n]*' + re.escape(path.name) + r'(?!::)', text)
+        for case in cases:
+            selected = f'{path.name}::{case}' in text
+            assert selected or whole, f'{case} is never selected'
 
 
 def test_no_simavr_image_gates_on_another():

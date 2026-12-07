@@ -277,3 +277,21 @@ def test_a_missing_firmware_is_rejected():
     )
     assert result.returncode == 2
     assert missing in result.stderr
+
+
+def test_a_bad_pin_toggle_is_rejected():
+    result = subprocess.run(
+        [
+            harness_binary(),
+            '--mcu',
+            'atmega328p',
+            '--firmware',
+            firmware_image('echo', 'atmega328p'),
+            '--pin-toggle',
+            'D2',
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2
+    assert '--pin-toggle' in result.stderr

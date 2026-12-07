@@ -673,10 +673,12 @@ fi
 bash "$root/examples/tests/run.sh" || status=1
 python3 -m pytest "$root/examples/tests/test_button_led.py" -q || status=1
 
-# Hello, blink and the action example run on an emulated Uno: the three
-# sketches need no peripheral, so CI proves the link beyond the compile.
-# Only the Uno image runs to keep the added time small; the Mega firmware
-# still builds above.
+# Every Arduino example runs on an emulated Uno, so CI proves the link
+# beyond the compile for each sketch, not just the ones that need no
+# peripheral. The button sketch publishes only on a debounced edge, so its
+# press test drives pin D2 through the harness pin toggle. Only the Uno
+# image runs to keep the added time small; the Mega firmware still builds
+# above.
 # The budgets gate rebuilds everything with stack instrumentation, so it
 # skips this behavior leg and judges sizes only. R2S_EXAMPLES_NO_SIMAVR does
 # the same for the stubbed scope test, whose fake toolchain cannot produce
@@ -711,6 +713,88 @@ if [ -z "${R2S_STACK_BUILD:-}" ] && [ -z "${R2S_EXAMPLES_NO_SIMAVR:-}" ]; then
     action_built=0
   else
     cp "$build/arduino_action/uno/arduino_action.ino.elf" "$sim_fw/action-atmega328p.elf" || status=1
+  fi
+  # The runtime sketches announce and exchange over the runtime API: the
+  # minimal pair publishes battery and takes cmd_vel, the button publishes
+  # on a harness-driven press, button_led repeats its state and takes led,
+  # the servo takes its angle, and the range publishes its reading. The
+  # node ids name each case, so a renamed test fails the run instead of
+  # selecting nothing.
+  if ! skip_example arduino_minimal; then
+    cp "$build/arduino_minimal/uno/arduino_minimal.ino.elf" "$sim_fw/minimal-atmega328p.elf" || status=1
+    sim_tests+=(
+      "$root/examples/tests/test_examples_simavr_runtime.py::test_minimal_announces_battery_and_cmd_vel"
+      "$root/examples/tests/test_examples_simavr_runtime.py::test_minimal_publishes_battery_and_takes_twist"
+    )
+  fi
+  if ! skip_example arduino_button; then
+    cp "$build/arduino_button/uno/arduino_button.ino.elf" "$sim_fw/button-atmega328p.elf" || status=1
+    sim_tests+=(
+      "$root/examples/tests/test_examples_simavr_runtime.py::test_button_announces_its_button_topic"
+      "$root/examples/tests/test_examples_simavr_runtime.py::test_button_publishes_on_press"
+    )
+  fi
+  if ! skip_example arduino_button_led; then
+    cp "$build/arduino_button_led/uno/arduino_button_led.ino.elf" "$sim_fw/button_led-atmega328p.elf" || status=1
+    sim_tests+=(
+      "$root/examples/tests/test_examples_simavr_runtime.py::test_button_led_announces_both_topics"
+      "$root/examples/tests/test_examples_simavr_runtime.py::test_button_led_publishes_button_and_takes_led"
+    )
+  fi
+  if ! skip_example arduino_servo; then
+    cp "$build/arduino_servo/uno/arduino_servo.ino.elf" "$sim_fw/servo-atmega328p.elf" || status=1
+    sim_tests+=(
+      "$root/examples/tests/test_examples_simavr_runtime.py::test_servo_announces_its_servo_subscription"
+      "$root/examples/tests/test_examples_simavr_runtime.py::test_servo_takes_float_without_an_error"
+    )
+  fi
+  if ! skip_example arduino_range; then
+    cp "$build/arduino_range/uno/arduino_range.ino.elf" "$sim_fw/range-atmega328p.elf" || status=1
+    sim_tests+=(
+      "$root/examples/tests/test_examples_simavr_runtime.py::test_range_announces_its_range_topic"
+      "$root/examples/tests/test_examples_simavr_runtime.py::test_range_publishes_one_metre"
+    )
+  fi
+  # The service sketch serves reset and calls trigger: the walk declares
+  # both, the host call reads the MCU answer, and the MCU call arrives back.
+  if ! skip_example arduino_service; then
+    cp "$build/arduino_service/uno/arduino_service.ino.elf" "$sim_fw/service-atmega328p.elf" || status=1
+    sim_tests+=(
+      "$root/examples/tests/test_examples_simavr_service.py::test_service_walk_declares_reset_and_trigger"
+      "$root/examples/tests/test_examples_simavr_service.py::test_reset_call_round_trip_and_trigger_call"
+    )
+  fi
+  # The declare-list sketches name their topics in an R2S_TOPICS list: the
+  # static pair matches the minimal one, the xmacro pair publishes battery
+  # and greeting and takes cmd_vel and joints in C and C++, and the custom
+  # one publishes the interface package's own reading.
+  if ! skip_example arduino_static; then
+    cp "$build/arduino_static/uno/arduino_static.ino.elf" "$sim_fw/static-atmega328p.elf" || status=1
+    sim_tests+=(
+      "$root/examples/tests/test_examples_simavr_static.py::test_static_example_announces_battery_and_cmd_vel"
+      "$root/examples/tests/test_examples_simavr_static.py::test_static_example_publishes_battery_and_takes_twist"
+    )
+  fi
+  if ! skip_example arduino_xmacro; then
+    cp "$build/arduino_xmacro/uno/arduino_xmacro.ino.elf" "$sim_fw/xmacro-atmega328p.elf" || status=1
+    sim_tests+=(
+      "$root/examples/tests/test_examples_simavr_static.py::test_xmacro_announces_four_topics"
+      "$root/examples/tests/test_examples_simavr_static.py::test_xmacro_publishes_both_and_takes_both"
+    )
+  fi
+  if ! skip_example arduino_xmacro_c; then
+    cp "$build/arduino_xmacro_c/uno/arduino_xmacro_c.ino.elf" "$sim_fw/xmacro_c-atmega328p.elf" || status=1
+    sim_tests+=(
+      "$root/examples/tests/test_examples_simavr_static.py::test_xmacro_c_announces_four_topics"
+      "$root/examples/tests/test_examples_simavr_static.py::test_xmacro_c_publishes_both_and_takes_both"
+    )
+  fi
+  if ! skip_example arduino_xmacro_custom; then
+    cp "$build/arduino_xmacro_custom/uno/arduino_xmacro_custom.ino.elf" "$sim_fw/xmacro_custom-atmega328p.elf" || status=1
+    sim_tests+=(
+      "$root/examples/tests/test_examples_simavr_static.py::test_custom_xmacro_announces_reading"
+      "$root/examples/tests/test_examples_simavr_static.py::test_custom_xmacro_reading_counts_up"
+    )
   fi
   if [ "${#sim_tests[@]}" -gt 0 ]; then
     R2S_SIMAVR_BIN="$sim_harness/r2s_simavr" R2S_SIMAVR_FW="$sim_fw" \

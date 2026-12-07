@@ -22,6 +22,7 @@
 #include <simavr/avr_uart.h>
 #include <simavr/sim_avr.h>
 #include <simavr/sim_elf.h>
+#include <simavr/avr_ioport.h>
 #include <simavr/sim_irq.h>
 
 #define DEFAULT_FREQUENCY 16000000UL
@@ -50,6 +51,14 @@ struct options
   unsigned long run_ms;
   int stack_paint;
   int pace;
+  /* A timed pin toggle for sketches that publish on an edge: the port
+     letter, the pin number and the toggle period in simulated
+     milliseconds. The pin starts undriven and the first toggle drives it
+     low, so a pull-up input sees alternating edges. */
+  int pin_toggle;
+  char pin_port;
+  int pin_number;
+  unsigned long pin_period_ms;
 };
 
 struct harness
@@ -59,6 +68,9 @@ struct harness
   int master_fd;
   int slave_fd;
   avr_irq_t *uart_input;
+  avr_irq_t *toggle_pin;
+  int toggle_level;
+  unsigned long long toggle_next_ms;
   int uart_xoff;
   unsigned long output_errors;
   unsigned char ring[INPUT_RING];
@@ -257,11 +269,55 @@ static unsigned stack_peak(const struct harness *state)
   return 0;
 }
 
+/* Drive one toggle edge once its simulated time arrives. The pin starts
+   undriven and the first edge drives it low, so a pull-up input sees
+   alternating edges while the option is set. */
+static void poll_pin_toggle(void)
+{
+  if (!harness.options.pin_toggle) {
+    return;
+  }
+  if (simulated_ms(&harness) < harness.toggle_next_ms) {
+    return;
+  }
+  harness.toggle_level = !harness.toggle_level;
+  harness.toggle_next_ms += harness.options.pin_period_ms;
+  avr_raise_irq(harness.toggle_pin, (uint32_t)harness.toggle_level);
+}
+
 static void usage(FILE *out)
 {
   fprintf(out,
     "usage: r2s_simavr --mcu <name> --firmware <elf> [--frequency <hz>] [--run-ms <ms>]\n"
-                 "                  [--stack-paint] [--pace]\n");
+    "                  [--stack-paint] [--pace]\n"
+    "                  [--pin-toggle <port><pin>,<period-ms>]\n");
+}
+
+/* Parse one --pin-toggle spec of the form D2,2000: the port letter, the pin
+   number and the toggle period in simulated milliseconds. */
+static void parse_pin_toggle(const char *spec, struct options *options)
+{
+  char port = spec[0];
+  char *comma = strchr(spec, ',');
+  char *end = NULL;
+  long pin = -1;
+  unsigned long period = 0;
+
+  if (port < 'A' || port > 'G' || comma == NULL || comma == spec + 1) {
+    fail("want --pin-toggle <port><pin>,<period-ms>, for example D2,2000");
+  }
+  pin = strtol(spec + 1, &end, 10);
+  if (end != comma || pin < 0 || pin > 7) {
+    fail("want --pin-toggle <port><pin>,<period-ms>, for example D2,2000");
+  }
+  period = strtoul(comma + 1, &end, 10);
+  if (*end != '\0' || period == 0) {
+    fail("want --pin-toggle <port><pin>,<period-ms>, for example D2,2000");
+  }
+  options->pin_toggle = 1;
+  options->pin_port = port;
+  options->pin_number = (int)pin;
+  options->pin_period_ms = period;
 }
 
 static void parse_options(int argc, char **argv, struct options *options)
@@ -286,6 +342,8 @@ static void parse_options(int argc, char **argv, struct options *options)
       options->frequency = strtoul(argv[++i], NULL, 0);
     } else if (strcmp(option, "--run-ms") == 0 && has_value) {
       options->run_ms = strtoul(argv[++i], NULL, 0);
+    } else if (strcmp(option, "--pin-toggle") == 0 && has_value) {
+      parse_pin_toggle(argv[++i], options);
     } else {
       fprintf(stderr, "r2s_simavr: unknown or incomplete option %s\n", option);
       usage(stderr);
@@ -321,6 +379,22 @@ int main(int argc, char **argv)
      or the firmware would run 16 times slower than it was built for. */
   harness.avr->frequency = (uint32_t)harness.options.frequency;
   avr_load_firmware(harness.avr, &firmware);
+
+  /* The toggle drive connects after the firmware loads, so the ioport the
+     pin names belongs to the running MCU. */
+  if (harness.options.pin_toggle) {
+    harness.toggle_pin = avr_io_getirq(
+      harness.avr, AVR_IOCTL_IOPORT_GETIRQ(harness.options.pin_port),
+      harness.options.pin_number);
+    if (!harness.toggle_pin) {
+      fprintf(
+        stderr, "r2s_simavr: the mcu has no pin %c%d\n", harness.options.pin_port,
+        harness.options.pin_number);
+      return EXIT_USAGE;
+    }
+    harness.toggle_level = 1;
+    harness.toggle_next_ms = harness.options.pin_period_ms;
+  }
 
   if (harness.options.stack_paint) {
     harness.paint_from = end_of_bss(&firmware, harness.options.firmware);
@@ -359,6 +433,7 @@ int main(int argc, char **argv)
     if (harness.avr->cycle - last_poll >= POLL_CYCLES) {
       last_poll = harness.avr->cycle;
       read_client();
+      poll_pin_toggle();
       if (monotonic_ms() - harness.start_ms >= harness.options.run_ms) {
         code = EXIT_TIME_LIMIT;
         break;
