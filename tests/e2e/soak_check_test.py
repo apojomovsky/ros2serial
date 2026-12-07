@@ -126,5 +126,55 @@ class TestMemoryGrowth(unittest.TestCase):
             soak.check_memory_growth([(0.0, 51200.0)], 60.0, 5120.0, 'bridge')
 
 
+def faulted(delta_dropped=3, delta_gaps=5):
+    """Clean counters with a fault window's worth of drops and gaps."""
+    values = clean_counters()
+    values['mcu dropped frames'] = str(int(values['mcu dropped frames']) + delta_dropped)
+    values['topic 16 battery seq gaps'] = str(
+        int(values['topic 16 battery seq gaps']) + delta_gaps
+    )
+    return values
+
+
+class TestFaultCounters(unittest.TestCase):
+    def test_matching_fault_counts_pass(self):
+        soak.check_fault_counters(clean_counters(), faulted(), 3, 5)
+
+    def test_extra_mcu_drops_fail(self):
+        with self.assertRaises(AssertionError):
+            soak.check_fault_counters(clean_counters(), faulted(delta_dropped=4), 3, 5)
+
+    def test_missing_gaps_fail(self):
+        with self.assertRaises(AssertionError):
+            soak.check_fault_counters(clean_counters(), faulted(delta_gaps=4), 3, 5)
+
+    def test_reboot_mid_window_fails(self):
+        moved = faulted()
+        moved['resets'] = '1'
+        with self.assertRaises(AssertionError):
+            soak.check_fault_counters(clean_counters(), moved, 3, 5)
+
+    def test_host_to_device_gaps_are_not_counted(self):
+        values = clean_counters()
+        values['topic 4 log_text direction'] = 'host to device'
+        values['topic 4 log_text seq gaps'] = '7'
+        self.assertEqual(soak.device_to_host_gaps(values), 0)
+
+    def test_device_to_host_gaps_sum(self):
+        values = faulted(delta_gaps=5)
+        self.assertEqual(soak.device_to_host_gaps(values), 5)
+
+
+class TestProbeDue(unittest.TestCase):
+    def test_due_after_its_interval(self):
+        self.assertTrue(soak.probe_due(0.0, 600.0, 600.0))
+
+    def test_not_due_before_its_interval(self):
+        self.assertFalse(soak.probe_due(0.0, 599.0, 600.0))
+
+    def test_never_probed_is_due(self):
+        self.assertTrue(soak.probe_due(None, 100.0, 600.0))
+
+
 if __name__ == '__main__':
     unittest.main()
