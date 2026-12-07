@@ -274,6 +274,8 @@ TEST_F(LinkWaitableTest, WakesOnceWhenTheWatchedDescriptorCloses)
   waitable.set_on_ready_callback(
     [&wakeups](std::size_t, int) {++wakeups;});
   waitable.watch(pty.slave());
+  // Deliberately closed behind the helper without unwatch(): the close is the
+  // fault this test injects, standing in for a device node going away.
   pty.close_slave();
 
   rcl_wait_set_t wait_set = rcl_get_zero_initialized_wait_set();
