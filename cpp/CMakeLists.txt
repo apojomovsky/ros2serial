@@ -105,9 +105,10 @@ function(r2s_cpp_unit_test source)
     VERBATIM)
   add_executable(${name} "${source}" "${runner}")
   target_compile_options(${name} PRIVATE ${R2S_WARNINGS})
-  # Extra libraries per test: the runtime test needs the registry the hooks
-  # reset, while the static test must not link it (both headers define the
-  # same r2s:: names, so one binary never carries both layers).
+  # Extra libraries per test: the runtime tests need the registry the hooks
+  # reset, and the static test links it too for the same resets. The two
+  # layers keep distinct symbols through their inline namespaces, so one
+  # binary carries both.
   target_link_libraries(${name} PRIVATE r2s_cpp_test_support ${ARGN})
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${source}")
   execute_process(
