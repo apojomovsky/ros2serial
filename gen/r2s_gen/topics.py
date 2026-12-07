@@ -852,7 +852,7 @@ def emit_c(table: TopicTable) -> str:
 
 
 def config_hash(loaded: Config) -> str:
-    """16 hex characters over the canonical configuration, so a rename changes it."""
+    """16 hex characters over the whole validated config, so any edit moves it."""
     lines = [
         loaded.node,
         loaded.distro,
@@ -864,6 +864,8 @@ def config_hash(loaded: Config) -> str:
         f'{topic.name} {topic.type_name} {topic.direction} {topic.qos} {int(topic.narrow_float64)}'
         for topic in loaded.topics
     ]
+    lines += [f'{service.name} {service.type_name} {service.role}' for service in loaded.services]
+    lines += [f'{action.name} {action.type_name}' for action in loaded.actions]
     lines += [f'{key} {loaded.bounds[key]}' for key in sorted(loaded.bounds)]
     lines.append(str(loaded.max_frame))
     return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()[:16]
