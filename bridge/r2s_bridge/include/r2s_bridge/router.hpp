@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <rclcpp/rclcpp.hpp>
@@ -59,12 +60,33 @@ struct QosOverride
   bool transient_local = false;  ///< True for transient local durability.
 };
 
+/// One names.allow entry: the announced endpoint it permits.
+struct NameAllowEntry
+{
+  /// Builds the entry the parser keeps.
+  /**
+   * Takes each field by value and moves it in, so the vector holds the
+   * entry without copying it again.
+   *
+   * \param[in] in_direction pub, sub, srv, cli or act.
+   * \param[in] in_name the announced name, as announced.
+   * \param[in] in_type the announced type name.
+   */
+  NameAllowEntry(std::string in_direction, std::string in_name, std::string in_type)
+  : direction(std::move(in_direction)), name(std::move(in_name)), type(std::move(in_type)) {}
+  std::string direction;  ///< pub, sub, srv, cli or act.
+  std::string name;  ///< The announced name, as announced.
+  std::string type;  ///< The announced type name.
+};
+
 /// The bridge parameters behind the pacing (docs/00-design.md, E4).
 struct RouterParams
 {
   double rate_default_hz = 0.0;  ///< The default send rate, 0 for none.
   std::map<std::string, double> rate_limits;  ///< Per-topic send rates.
   std::map<std::string, QosOverride> qos_overrides;  ///< Per-topic QoS.
+  /// Announced endpoints the bridge serves; empty allows all.
+  std::vector<NameAllowEntry> names_allow;
   int tx_budget_pct = 50;  ///< The link share for host-to-MCU traffic.
   std::size_t qos_depth = 10;  ///< The endpoint queue depth.
   int baud = 115200;  ///< Bits per second.
@@ -90,6 +112,18 @@ std::map<std::string, double> parse_rate_overrides(
  * \throws std::invalid_argument naming a malformed entry or unknown option.
  */
 std::map<std::string, QosOverride> parse_qos_overrides(
+  const std::vector<std::string> & entries);
+
+/// Parses "<direction>:<name>:<type>" names.allow entries ([SES-42]).
+/**
+ * The direction is pub, sub, srv, cli or act; the name is relative and not
+ * reserved; the type is a ROS type name. An empty list allows everything.
+ *
+ * \param[in] entries the names.allow lines to parse.
+ * \return The parsed allow entries, in order.
+ * \throws std::invalid_argument naming a malformed entry.
+ */
+std::vector<NameAllowEntry> parse_names_allow(
   const std::vector<std::string> & entries);
 
 /// Routes one link.
@@ -141,13 +175,25 @@ public:
   /**
    * The readiness wakeup's entry: the receive half alone, so a byte on a
    * quiet line costs its frames and nothing of the pacer, the repairs or
-   * the diagnostics. It shares the lock discipline of poll(), and both run
-   * on the executor's thread, never together.
+   * the diagnostics. One pass moves at most the session's bounded frames,
+   * bytes and time, then reports the remainder below. It shares the lock
+   * discipline of poll(), and both run on the executor's thread, never
+   * together.
    *
    * \return Whether the link produced work; false means the executor may
    * sleep until the next readiness or timer.
    */
   bool receive();
+
+  /// Whether the last receive pass stopped on its bound with work left.
+  /**
+   * True until the next receive() or poll() runs. The node re-arms its
+   * wakeup while this holds, so the remainder is picked up without waiting
+   * for new bytes.
+   *
+   * \return True when another receive pass is owed.
+   */
+  bool receive_pending() const;
 
   /// Serves what arrived from ROS and runs no link timers.
   /**
@@ -233,6 +279,44 @@ public:
     std::string durability;  ///< The effective durability [SES-31].
   };
 
+  /// One announced service's H8 values.
+  /**
+   * The walk index, the announced name, the SVR-2 role, the host's
+   * SVC_STATUS verdict for it, and whether the verdict is ok but no route
+   * serves it. Every announced service is listed in announcement order,
+   * including one the host refused: its verdict says why it carries no
+   * traffic.
+   */
+  struct ServiceDiagnostics
+  {
+    std::uint8_t index = 0;  ///< The walk index.
+    std::string service_name;  ///< The announced service name.
+    bool mcu_serves = true;  ///< True when the MCU serves the service.
+    std::uint8_t status = 0;  ///< The host verdict [SVR-7].
+    /// Whether the verdict is ok but no route serves the service.
+    bool route_missing = false;
+    /// Why the route is missing, meaningful only when route_missing holds.
+    std::string route_error;
+  };
+
+  /// One announced action's H8 values.
+  /**
+   * The walk index, the announced name, the host's ACT_STATUS verdict for
+   * it, and whether the verdict is ok but no route serves it. Every
+   * announced action is listed in announcement order, including one the
+   * host refused: its verdict says why it carries no traffic.
+   */
+  struct ActionDiagnostics
+  {
+    std::uint8_t index = 0;  ///< The walk index.
+    std::string action_name;  ///< The announced action name.
+    std::uint8_t status = 0;  ///< The host verdict [ACT-7].
+    /// Whether the verdict is ok but no route serves the action.
+    bool route_missing = false;
+    /// Why the route is missing, meaningful only when route_missing holds.
+    std::string route_error;
+  };
+
   /// The H8 snapshot.
   /**
    * link state is one of disconnected, boot_wait, handshaking or
@@ -258,6 +342,23 @@ public:
     std::string mcu_node_name;  ///< The MCU node name the HELLO carried.
     std::uint32_t session_token = 0;  ///< The session token [SES-19].
     std::uint32_t resets = 0;  ///< HELLOs accepted while connected.
+    /// Whether a reset storm holds the re-handshake.
+    /**
+     * True from the reset past max_resets_per_minute in the last 60 s
+     * until the backoff expires ([SES-37]).
+     */
+    bool reset_hold = false;
+    /// How long the reset hold still waits, in milliseconds.
+    /**
+     * Zero when no hold is active ([SES-37]).
+     */
+    std::int64_t reset_hold_remaining_ms = 0;
+    /// ROS endpoints created over the life of the bridge.
+    /**
+     * Past the first handshake at most 60 per rolling minute; the excess
+     * waits without a route until the budget refills ([SES-39]).
+     */
+    std::uint64_t endpoint_creations = 0;
     /// Control frames a newer frame of the same slot replaced.
     /**
      * While the link could not take bytes ([SES-33]).
@@ -274,6 +375,8 @@ public:
      */
     std::array<std::uint64_t, 6> mcu_error_sums{};
     std::vector<TopicDiagnostics> topics;  ///< One entry per announced topic.
+    std::vector<ServiceDiagnostics> services;  ///< One entry per announced service.
+    std::vector<ActionDiagnostics> actions;  ///< One entry per announced action.
     bool time_sync_available = false;  ///< Whether a correction is anchored.
     std::int64_t time_offset_ns = 0;  ///< The fitted offset.
     std::int16_t time_drift_ppm = 0;  ///< The fitted drift.

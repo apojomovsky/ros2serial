@@ -194,6 +194,7 @@ _STUB_NAMES = (
     'e2e_support.firmware',
     'e2e_support.fault_proxy',
     'e2e_support.relay',
+    'e2e_support.soak',
     'e2e_support.teardown',
 )
 
@@ -203,9 +204,9 @@ def _install_stubs():
 
     Everything is installed here, at test time, so this file never depends
     on which other stub-based test module pytest imported first. Nothing
-    here touches the real e2e_support package: the checks helper loads
-    straight from its file, keeping the stub package pathless, so a missing
-    fake fails loudly instead of importing the real backend.
+    here touches the real e2e_support package: the checks and soak helpers
+    load straight from their files, keeping the stub package pathless, so a
+    missing fake fails loudly instead of importing the real backend.
     """
     spec = importlib.util.spec_from_file_location(
         's3410_waits_real_checks', E2E / 'e2e_support' / 'checks.py'
@@ -213,6 +214,12 @@ def _install_stubs():
     real_checks = importlib.util.module_from_spec(spec)
     sys.modules['s3410_waits_real_checks'] = real_checks
     spec.loader.exec_module(real_checks)
+    soak_spec = importlib.util.spec_from_file_location(
+        's3410_waits_real_soak', E2E / 'e2e_support' / 'soak.py'
+    )
+    real_soak = importlib.util.module_from_spec(soak_spec)
+    sys.modules['s3410_waits_real_soak'] = real_soak
+    soak_spec.loader.exec_module(real_soak)
     # The helper keeps its file and its real time module: the scenario
     # passes its own time.monotonic as the clock, so the driven run needs
     # no patching of the helper's globals on any host uptime.
@@ -300,6 +307,7 @@ def _install_stubs():
         ('avr', avr),
         ('fault_proxy', fault_proxy),
         ('relay', relay),
+        ('soak', real_soak),
         ('teardown', teardown),
     ):
         sys.modules[f'e2e_support.{name}'] = child

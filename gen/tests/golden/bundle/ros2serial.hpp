@@ -79,6 +79,11 @@ static inline r2s_status_t publish_one(
 }
 } // namespace detail
 
+/* The static classes live in their own inline namespace: the Arduino
+ * library compiles runtime.cpp beside every sketch, so the two Nodes keep
+ * distinct mangled names and link side by side. */
+inline namespace static_api
+{
 /* The firmware's node: it names the session and owns the topics the list
  * declares. One node per firmware, since the core has one session. */
 class Node
@@ -147,7 +152,8 @@ private:
 
 /* Publishes messages of one type on one topic. The row expands to the
  * object with its topic id, so the sketch names the type and the object
- * and never the table. */
+ * and never the table. One object owns its topic id, so copies and
+ * moves would share it: both are deleted. */
 template<typename T>
 class Publisher
 {
@@ -158,6 +164,15 @@ public:
   : m_topic_id(topic_id)
   {
   }
+
+  /// No copies: one object owns its topic id.
+  Publisher(const Publisher &) = delete;
+  /// No copies: one object owns its topic id.
+  Publisher & operator=(const Publisher &) = delete;
+  /// No moves: one object owns its topic id.
+  Publisher(Publisher &&) = delete;
+  /// No moves: one object owns its topic id.
+  Publisher & operator=(Publisher &&) = delete;
 
   /* Sends the message on the wire. Fails with the not-connected error
    * while the session announces, with the rejected error when the host
@@ -170,16 +185,14 @@ public:
   }
 
 private:
-  Publisher(const Publisher &);
-  Publisher & operator=(const Publisher &);
-
   uint8_t m_topic_id;
 };
 
 /* Receives messages of one type on one topic. The object marks the
  * subscription the row declares: the generated dispatch decodes into the
  * shared receive buffer and calls the row's callback directly, so the
- * object holds no storage and no handler. */
+ * object holds no storage and no handler. It still owns its row, so
+ * copies and moves would share it: both are deleted. */
 template<typename T>
 class Subscription
 {
@@ -188,10 +201,16 @@ public:
   {
   }
 
-private:
-  Subscription(const Subscription &);
-  Subscription & operator=(const Subscription &);
+  /// No copies: one object marks one row.
+  Subscription(const Subscription &) = delete;
+  /// No copies: one object marks one row.
+  Subscription & operator=(const Subscription &) = delete;
+  /// No moves: one object marks one row.
+  Subscription(Subscription &&) = delete;
+  /// No moves: one object marks one row.
+  Subscription & operator=(Subscription &&) = delete;
 };
+} // namespace static_api
 } // namespace r2s
 
 #endif

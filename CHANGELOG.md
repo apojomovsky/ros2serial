@@ -9,6 +9,10 @@
 
 ### Breaking
 
+- **bridge:** Refuse absolute announced names, reserved graph names, and
+  endpoints outside `names.allow`, with the kind's STATUS verdict, an error
+  log, and the verdict in `/diagnostics`; announce relative names and remap
+  to expose them elsewhere (#903)
 - **cpp:** Remove the rosserial compatibility layer; the native API is the only
   C++ API, and the
   [migration guide](https://apojomovsky.github.io/ros2serial/port-guide.html)

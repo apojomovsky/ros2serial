@@ -43,7 +43,10 @@ need mull-runner && need mull-reporter && need mutmut && need cmake && need ninj
 # The C++ check compiles the same headers, so both frontends carry the flag.
 build="$out/core-build"
 plugin="-O0 -fpass-plugin=/usr/lib/mull-ir-frontend-18 -g -grecord-command-line"
-cmake -S core -B "$build" -G Ninja -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
+# The project's interpreter, named explicitly (see scripts/r2s-python.sh).
+r2s_python=$(bash "$root/scripts/r2s-python.sh") || exit 1
+cmake -S core -B "$build" -G Ninja -DPython3_EXECUTABLE="$r2s_python" \
+  -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
   -DCMAKE_C_FLAGS="$plugin" -DCMAKE_CXX_FLAGS="$plugin" \
   >"$out/core-configure.log" 2>&1 || { cat "$out/core-configure.log"; exit 1; }
 cmake --build "$build" >"$out/core-build.log" 2>&1 || { tail -20 "$out/core-build.log"; exit 1; }
@@ -254,4 +257,6 @@ EOF
 python3 scripts/mutation_triage.py --mull "$out/mull.json" --mutmut "$out/mutmut.json" \
   --bridge "$out/bridge.json" \
   --equivalent mutation/equivalent.yaml --out "$out/report.md" --gate
+status=$?
 echo "report: $out/report.md"
+exit $status

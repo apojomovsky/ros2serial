@@ -206,7 +206,7 @@ cat >"$build/check_migrated_arduino.cpp" <<'EOF'
 #include <tf2_msgs/msg/tf_message.hpp>
 r2s::Node node("migrated");
 r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
-r2s::Publisher<tf2_msgs::msg::TFMessage> tf_pub(node, "/tf");
+r2s::Publisher<tf2_msgs::msg::TFMessage> tf_pub(node, "tf");
 void on_cmd_vel(const geometry_msgs::msg::Twist &msg)
 {
     (void)msg;
@@ -412,6 +412,20 @@ if avr-g++ "${flags[@]}" -fsyntax-only "$root/cpp/tests/stamp_noflag.cpp" \
   status=1
 elif ! grep -q "r2s::Node::stamp() needs R2S_WITH_TIME" "$build/stamp_noflag.log"; then
   echo "avr-syntax: the noflag stamp case fails without the pinned message"
+  status=1
+fi
+# The declarations are neither copyable nor movable: copying or moving one
+# fails to compile naming the deleted function, so a sketch that copies a
+# declaration is refused on the board toolchain too. The check names every
+# declaration kind, so it compiles with the services and actions channels
+# on and the frame the service cap allows.
+copy_flags=("${service_base_flags[@]}" -DR2S_WITH_SERVICES -DR2S_WITH_ACTIONS -DR2S_MAX_FRAME=64)
+if avr-g++ "${copy_flags[@]}" -fsyntax-only "$root/cpp/tests/copy_deleted.cpp" \
+  2>"$build/copy_deleted.log"; then
+  echo "avr-syntax: cpp/tests/copy_deleted.cpp compiled although declarations are not copyable"
+  status=1
+elif ! grep -q "deleted function" "$build/copy_deleted.log"; then
+  echo "avr-syntax: the copy case fails without naming the deleted function"
   status=1
 fi
 # The Arduino build of the migration guide's after sketch, so the native

@@ -22,8 +22,10 @@ from typing import TYPE_CHECKING
 
 from r2s_gen import descriptors
 from r2s_gen import emit
+from r2s_gen import escaping
 from r2s_gen import typehash
 from r2s_gen.bounds import ResolvedMessage
+from r2s_gen.escaping import c_identifier
 from r2s_gen.msgs import MessageError
 from r2s_gen.msgs import canonical_type_name
 from r2s_gen.version import __version__
@@ -66,11 +68,6 @@ class TopicTable:
     entries: tuple[TopicEntry, ...]
     max_frame: int
     frame_need: int
-
-
-def c_identifier(name: str) -> str:
-    """Spell the topic name as a C identifier: ROS segments join with underscores."""
-    return name.replace('/', '_')
 
 
 _TAKEN = frozenset(
@@ -495,8 +492,9 @@ def _string_chunks(content: str, cap: int) -> list:
 
 def _string_row(indent: str, content: str, last: str, limit: int = 100) -> list:
     """Split a table string row across lines: never touch the literal text."""
-    if len(f'{indent}"{content}"{last}') <= limit:
-        return [f'{indent}"{content}"{last}']
+    literal = escaping.c_string(content)
+    if len(f'{indent}{literal}{last}') <= limit:
+        return [f'{indent}{literal}{last}']
     cap = limit - len(indent) - 2
     final = cap - len(last)
     chunks: list = []
@@ -505,9 +503,10 @@ def _string_row(indent: str, content: str, last: str, limit: int = 100) -> list:
         head, rest = _string_chunks(rest, cap)
         chunks.append(head)
     chunks.append(rest)
-    rows = [f'{indent}"{chunks[0]}"']
-    rows.extend(f'{indent}"{chunk}"' for chunk in chunks[1:-1])
-    rows.append(f'{indent}"{chunks[-1]}"{last}')
+    escaped = [escaping.c_string(chunk)[1:-1] for chunk in chunks]
+    rows = [f'{indent}"{escaped[0]}"']
+    rows.extend(f'{indent}"{chunk}"' for chunk in escaped[1:-1])
+    rows.append(f'{indent}"{escaped[-1]}"{last}')
     return rows
 
 
@@ -601,18 +600,18 @@ def emit_h(table: TopicTable) -> str:
         )
     for entry in table.entries:
         if entry.direction == 'pub':
+            name = escaping.c_comment_text(entry.name)
             lines.extend(
                 [
                     '',
                     *_doc_lines(
                         [
-                            f'/* Publishes on {entry.name}. Fails with the not-connected error '
-                            'while',
+                            f'/* Publishes on {name}. Fails with the not-connected error while',
                             ' * announcing, with the rejected error when the host did not accept',
                             ' * the topic, and with the bounds error when the message does not',
                             ' * fit, sending nothing in each case. */',
                         ],
-                        f'Publishes on {entry.name}. Fails with the not-connected error while '
+                        f'Publishes on {name}. Fails with the not-connected error while '
                         'announcing, with the rejected error when the host did not accept '
                         'the topic, and with the bounds error when the message does not '
                         'fit, sending nothing in each case.',
@@ -627,16 +626,16 @@ def emit_h(table: TopicTable) -> str:
             )
     for entry in table.entries:
         if entry.direction == 'sub':
+            name = escaping.c_comment_text(entry.name)
             lines.extend(
                 [
                     '',
                     *_doc_lines(
                         [
-                            f'/* Handles {entry.name}; the application implements it. Dispatch '
-                            'calls',
+                            f'/* Handles {name}; the application implements it. Dispatch calls',
                             ' * it from r2s_spin_some(), never from inside a publish. */',
                         ],
-                        f'Handles {entry.name}; the application implements it. Dispatch calls '
+                        f'Handles {name}; the application implements it. Dispatch calls '
                         'it from r2s_spin_some(), never from inside a publish.',
                     ),
                     *_decl_lines(
@@ -904,7 +903,7 @@ def emit_c(table: TopicTable) -> str:
 
 
 def config_hash(loaded: Config) -> str:
-    """16 hex characters over the canonical configuration, so a rename changes it."""
+    """16 hex characters over the whole validated config, so any edit moves it."""
     lines = [
         loaded.node,
         loaded.distro,
@@ -916,6 +915,8 @@ def config_hash(loaded: Config) -> str:
         f'{topic.name} {topic.type_name} {topic.direction} {topic.qos} {int(topic.narrow_float64)}'
         for topic in loaded.topics
     ]
+    lines += [f'{service.name} {service.type_name} {service.role}' for service in loaded.services]
+    lines += [f'{action.name} {action.type_name}' for action in loaded.actions]
     lines += [f'{key} {loaded.bounds[key]}' for key in sorted(loaded.bounds)]
     lines.append(str(loaded.max_frame))
     return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()[:16]
@@ -923,9 +924,9 @@ def config_hash(loaded: Config) -> str:
 
 def banner(prefix: str, source: str, digest: str) -> str:
     """Render the file banner naming the generator version, the source config and its hash."""
+    safe = escaping.c_comment_text(source)
     return (
-        f'{prefix} Generated by r2s-gen {__version__} from {source} '
-        f'(config {digest}); do not edit.'
+        f'{prefix} Generated by r2s-gen {__version__} from {safe} (config {digest}); do not edit.'
     )
 
 

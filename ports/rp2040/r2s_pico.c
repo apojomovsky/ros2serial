@@ -93,12 +93,16 @@ void Reset_Handler(void)
   uint32_t *src = &_sidata;
   uint32_t *dst = &_sdata;
 
+  /* The bounds are linker-script addresses delimiting one RAM image, not
+   * separate objects, so each comparison is the copy itself. */
+  // cppcheck-suppress comparePointers
   while (dst < &_edata) {
     *dst = *src;
     dst++;
     src++;
   }
   dst = &_sbss;
+  // cppcheck-suppress comparePointers
   while (dst < &_ebss) {
     *dst = 0u;
     dst++;

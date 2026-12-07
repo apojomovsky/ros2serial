@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-/* The template glue's host test: the port contract against fake registers.
- * Fails unless the glue computes the USART divisor, converts the timer
- * count to milliseconds, enables the port on init, and moves bytes both
- * ways through the faked UART. */
+/* The template glue's host test: the port contract against fake registers,
+ * plus the shared handshake conformance through the core. Fails unless the
+ * glue computes the USART divisor, converts the timer count to
+ * milliseconds, enables the port on init, moves bytes both ways through
+ * the faked UART, and carries a full handshake. */
 #include <stdint.h>
 #include <stdio.h>
 
 #include "r2s/r2s_port.h"
 #include "r2s_template_port.h"
 #include "r2s_template_regs.h"
+#include "r2s_handshake_conformance.h"
 
 #define CHECK(cond) \
   do { \
@@ -122,6 +124,50 @@ static int check_tx_reports_blocking(void)
   return 0;
 }
 
+void r2s_conformance_hw_reset(void)
+{
+  reset_all();
+  r2s_template_init(48000000u, 115200u);
+  /* The fakes start with no space to send, so the boot HELLO would wait. */
+  R2S_TEMPLATE_TEST_uart.STAT = R2S_TEMPLATE_STAT_TXE;
+}
+
+void r2s_conformance_rx_push(uint8_t byte)
+{
+  R2S_TEMPLATE_TEST_uart.DATA = (uint32_t)byte;
+  R2S_TEMPLATE_TEST_uart.STAT |= R2S_TEMPLATE_STAT_RXNE;
+}
+
+uint16_t r2s_conformance_tx_drain(uint8_t *out, uint16_t max)
+{
+  uint16_t count = R2S_TEMPLATE_TEST_tx_count;
+  uint16_t i;
+
+  if (count > max) {
+    count = max;
+  }
+  for (i = 0u; i < count; i++) {
+    out[i] = R2S_TEMPLATE_TEST_tx[i];
+  }
+  R2S_TEMPLATE_TEST_tx_count = 0u;
+  return count;
+}
+
+void r2s_conformance_tick_advance(uint32_t ms)
+{
+  R2S_TEMPLATE_TEST_timer.CNT += ms;
+}
+
+void r2s_conformance_tick_near_wrap(void)
+{
+  R2S_TEMPLATE_TEST_timer.CNT = 0xFFFFFF00u;
+}
+
+static int check_handshake_through_the_core(void)
+{
+  return r2s_conformance_run_handshake();
+}
+
 int main(void)
 {
   int failures = 0;
@@ -135,6 +181,7 @@ int main(void)
   failures += check_tick_reads_the_timer();
   failures += check_init_starts_the_tick();
   failures += check_tx_reports_blocking();
+  failures += check_handshake_through_the_core();
   if (failures != 0) {
     printf("%d template checks failed\n", failures);
     return 1;
