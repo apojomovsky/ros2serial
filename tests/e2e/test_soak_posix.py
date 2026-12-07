@@ -213,7 +213,7 @@ class TestSoak(unittest.TestCase):
                 self.assertLess(time.monotonic(), deadline, 'no Float32 flow on battery')
             client = AsyncParameterClient(node, '/r2s_bridge')
             self.assertTrue(
-                client.wait_for_service(timeout_sec=PARAM_BUDGET_S), 'no parameter service'
+                client.wait_for_services(timeout_sec=PARAM_BUDGET_S), 'no parameter service'
             )
             _wait_declared(node, client, ['led', 'rate'])
             bridge_samples = []
