@@ -104,6 +104,9 @@ diagnostic_msgs::msg::DiagnosticArray diagnostics_message(
   add_value(status, "mcu node name", mcu_node_name);
   add_value(status, "session token", std::to_string(snapshot.session_token));
   add_value(status, "resets", std::to_string(snapshot.resets));
+  add_value(status, "reset hold", snapshot.reset_hold ? "true" : "false");
+  add_value(status, "reset hold remaining ms", std::to_string(snapshot.reset_hold_remaining_ms));
+  add_value(status, "endpoint creations", std::to_string(snapshot.endpoint_creations));
   // The entry time is steady-clock nanoseconds on the bridge's host; the
   // handshake wait judges it against its own monotonic start on that same
   // host (Linux CLOCK_MONOTONIC on both ends, 2026-12-06). Off the link
