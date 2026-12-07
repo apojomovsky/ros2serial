@@ -109,6 +109,13 @@ constexpr std::int64_t kHelloReqPeriodMs = 500;
 constexpr std::int64_t kTopicTimeoutMs = 200;
 constexpr int kTopicRetries = 3;
 
+// The reset storm window and backoff ([SES-37]): resets in the last minute
+// past the budget hold the walk, the first for the base and each further
+// one for twice as long, up to the cap.
+constexpr std::int64_t kResetWindowMs = 60000;
+constexpr std::int64_t kResetHoldBaseMs = 1000;
+constexpr std::int64_t kResetHoldCapMs = 30000;
+
 // The services channel id and its opcodes (spec/protocol.md, 7.8).
 constexpr std::uint8_t kServicesTopic = 7u;
 constexpr std::uint8_t kSvcQuery = 0x01u;
@@ -348,6 +355,9 @@ struct Session::Impl
     {
       throw std::invalid_argument("every session period must be positive");
     }
+    if (config.max_resets_per_minute < 1) {
+      throw std::invalid_argument("max_resets_per_minute must be at least 1");
+    }
     if (config.time_sync_period_ms < 1 || config.time_sync_period_ms > 5000) {
       throw std::invalid_argument(
           "r2s_bridge: time_sync.period_ms must be between 1 and 5000, got " +
@@ -430,6 +440,7 @@ struct Session::Impl
     hello_refusals_seen_.clear();
     open_failures_seen_.clear();
     clear_queue();
+    reset_hold_until_ms_ = 0;
     state = SessionState::kBootWait;
     boot_wait_deadline_ms = now_ms() + config.boot_wait_ms;
     boot_wait_expired_ = false;
@@ -450,6 +461,7 @@ struct Session::Impl
     transport.reset();
     handshake_refused_.clear();
     hello_refusals_seen_.clear();
+    reset_hold_until_ms_ = 0;
     clear_queue();
     awaiting_topic = false;
     reset_time();
@@ -969,6 +981,21 @@ struct Session::Impl
     }
   }
 
+  // Whether the walk waits out a reset storm hold at this time.
+  bool held(std::int64_t now) const
+  {
+    return now < reset_hold_until_ms_;
+  }
+
+  // The backoff for the excess-th over-budget reset: the base, doubled for
+  // each further over-budget reset, up to the cap. Five doublings reach past
+  // the cap, so the shift saturates instead of looping ([SES-37]).
+  std::int64_t hold_backoff_ms(int excess) const
+  {
+    const int shift = std::min(excess - 1, 5);
+    return std::min(kResetHoldBaseMs << shift, kResetHoldCapMs);
+  }
+
   // A HELLO is the MCU announcing itself. Returns whether it was accepted.
   bool on_hello(const std::uint8_t *payload, std::uint16_t len)
   {
@@ -1024,18 +1051,47 @@ struct Session::Impl
       // is the answer to the first one, so a repeat changes nothing.
       return true;
     }
-    hello = facts;
-    seen_hello = true;
+    const std::int64_t hello_ms = now_ms();
     // A HELLO that lands while connected is a reset, and the same HELLO
     // announces the new handshake, so no extra HELLO_REQ is needed
     // ([SES-19], [SES-21]).
     if (state == SessionState::kConnected) {
       ++resets;
+      while (!reset_times_ms_.empty() && hello_ms - reset_times_ms_.front() >= kResetWindowMs) {
+        reset_times_ms_.pop_front();
+      }
+      reset_times_ms_.push_back(hello_ms);
+      if (static_cast<int>(reset_times_ms_.size()) > config.max_resets_per_minute) {
+        // A reset storm: the board loops faster than the domain absorbs,
+        // so the walk waits out an exponential backoff instead of
+        // answering at once ([SES-37]).
+        const int excess =
+          static_cast<int>(reset_times_ms_.size()) - config.max_resets_per_minute;
+        reset_hold_until_ms_ = hello_ms + hold_backoff_ms(excess);
+        hello = facts;
+        seen_hello = true;
+        state = SessionState::kHandshaking;
+        log(SessionLog::kWarning,
+          "reset storm: holding the handshake for " +
+          std::to_string(reset_hold_until_ms_ - hello_ms) + " ms (" +
+          std::to_string(reset_times_ms_.size()) + " resets in the last minute)");
+        return true;
+      }
       log(SessionLog::kWarning,
         "HELLO while connected: the MCU reset, the handshake starts over");
     } else if (state == SessionState::kHandshaking) {
+      if (held(hello_ms)) {
+        // The MCU re-announces while the hold runs out: the newest HELLO
+        // replaces the stored one, and the hold keeps its deadline.
+        hello = facts;
+        seen_hello = true;
+        log(SessionLog::kDebug, "HELLO while held: the handshake waits out its backoff");
+        return true;
+      }
       log(SessionLog::kWarning, "HELLO while handshaking: the handshake starts over");
     }
+    hello = facts;
+    seen_hello = true;
     state = SessionState::kHandshaking;
     start_topic_walk();
     return true;
@@ -2151,6 +2207,9 @@ struct Session::Impl
       return ms(boot_wait_deadline_ms);
     }
     if (state == SessionState::kHandshaking) {
+      if (reset_hold_until_ms_ != 0) {
+        return ms(reset_hold_until_ms_);
+      }
       if (awaiting_topic) {
         return ms(topic_deadline_ms);
       }
@@ -2227,6 +2286,17 @@ struct Session::Impl
         }
         break;
       case SessionState::kHandshaking:
+        if (now < reset_hold_until_ms_) {
+          // A reset storm holds the walk: the stored HELLO waits out its
+          // backoff instead of answering at once ([SES-37]).
+          break;
+        }
+        if (reset_hold_until_ms_ != 0) {
+          reset_hold_until_ms_ = 0;
+          log(SessionLog::kInfo, "reset hold over: the handshake starts");
+          start_topic_walk();
+          break;
+        }
         if (awaiting_topic) {
           if (now >= topic_deadline_ms) {
             if (retries >= kTopicRetries) {
@@ -2505,6 +2575,11 @@ struct Session::Impl
   std::uint32_t next_token = 0u;
   McuCounters mcu;
   std::uint32_t resets = 0;
+    // The reset storm hold ([SES-37]): the reset times in the rolling
+    // window, and the deadline the over-budget walk waits out. A fresh
+    // port clears the deadline; the window prunes itself by the clock.
+  std::deque<std::int64_t> reset_times_ms_;
+  std::int64_t reset_hold_until_ms_ = 0;
     // The expected seq per MCU-to-host user topic, and the lost frames each
     // one skipped ([FRM-15]). The expectation restarts after each handshake,
     // the counts never do.
@@ -2620,6 +2695,17 @@ std::uint32_t Session::seq_gaps(std::uint8_t topic_id) const
 std::uint32_t Session::resets() const
 {
   return impl_->resets;
+}
+
+bool Session::reset_hold() const
+{
+  return impl_->held(impl_->now_ms());
+}
+
+std::int64_t Session::reset_hold_remaining_ms() const
+{
+  const std::int64_t left = impl_->reset_hold_until_ms_ - impl_->now_ms();
+  return left > 0 ? left : 0;
 }
 
 bool Session::boot_wait_expired() const

@@ -43,6 +43,9 @@ Router::Diagnostics connected_snapshot()
   snapshot.resets = 2u;
   snapshot.control_coalesced = 6u;
   snapshot.protocol_version = 2u;
+  snapshot.reset_hold = true;
+  snapshot.reset_hold_remaining_ms = 1500;
+  snapshot.endpoint_creations = 7u;
   snapshot.mcu_counters.rx_frames = 10u;
   snapshot.mcu_counters.crc_errors = 2u;
   snapshot.mcu_counters.rx_overflows = 1u;
@@ -111,6 +114,9 @@ TEST(DiagnosticsMessage, ReportsConnectedSnapshot)
     EXPECT_EQ(values.at("topic 17 cmd_vel direction"), "host to device");
     EXPECT_EQ(values.at("topic 17 cmd_vel seq gaps"), "0");
     EXPECT_EQ(values.at("topic 17 cmd_vel dropped"), "5");
+    EXPECT_EQ(values.at("reset hold"), "true");
+    EXPECT_EQ(values.at("reset hold remaining ms"), "1500");
+    EXPECT_EQ(values.at("endpoint creations"), "7");
     EXPECT_EQ(values.at("mcu error code 1"), "0");
     EXPECT_EQ(values.at("mcu error code 2"), "0");
     EXPECT_EQ(values.at("mcu error code 3"), "7");

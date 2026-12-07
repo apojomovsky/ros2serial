@@ -258,6 +258,23 @@ public:
     std::string mcu_node_name;  ///< The MCU node name the HELLO carried.
     std::uint32_t session_token = 0;  ///< The session token [SES-19].
     std::uint32_t resets = 0;  ///< HELLOs accepted while connected.
+    /// Whether a reset storm holds the re-handshake.
+    /**
+     * True from the reset past max_resets_per_minute in the last 60 s
+     * until the backoff expires ([SES-37]).
+     */
+    bool reset_hold = false;
+    /// How long the reset hold still waits, in milliseconds.
+    /**
+     * Zero when no hold is active ([SES-37]).
+     */
+    std::int64_t reset_hold_remaining_ms = 0;
+    /// ROS endpoints created over the life of the bridge.
+    /**
+     * Past the first handshake at most 60 per rolling minute; the excess
+     * waits without a route until the budget refills ([SES-39]).
+     */
+    std::uint64_t endpoint_creations = 0;
     /// Control frames a newer frame of the same slot replaced.
     /**
      * While the link could not take bytes ([SES-33]).

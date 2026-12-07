@@ -29,6 +29,23 @@ seconds=${R2S_FUZZ_SECONDS:-60}
 coverage=${R2S_FUZZ_COVERAGE:-0}
 artifacts=${R2S_FUZZ_ARTIFACTS_DIR:-}
 
+# The core feature flags shared with the host build: core/features.env
+# holds one macro per line, so the targets meet the same flags as the
+# unit tests instead of restating them here.
+defines=()
+while IFS='=' read -r name value; do
+  case "$name" in '' | '#'*) continue ;; esac
+  if [ "$value" = 1 ]; then
+    defines+=("-D$name")
+  else
+    defines+=("-D$name=$value")
+  fi
+done <"$root/core/features.env"
+[ "${#defines[@]}" -gt 0 ] || {
+  echo "core/features.env holds no feature macros"
+  exit 1
+}
+
 # A stale seed next to a changed vector must fail here, not fuzz silently.
 python3 tools/fuzz_corpus.py --check || exit 1
 
@@ -41,7 +58,7 @@ probe="$build/seed_probe"
 codec_sources="core/src/codec.c core/src/tx.c core/src/rcobs.c core/src/crc.c core/src/varint.c"
 clang -std=c99 -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow \
   -Wstrict-prototypes -Wmissing-prototypes -Wundef \
-  -DR2S_TESTING -DR2S_MAX_FRAME=512 -DR2S_WITH_CODEC -DR2S_MAX_NEST=2 -DR2S_WITH_LOG -DR2S_WITH_TIME \
+  "${defines[@]}" \
   -I core/include -fsanitize=address,undefined -fno-sanitize-recover=all \
   -fno-omit-frame-pointer -g -O1 core/fuzz/seed_probe.c $codec_sources -o "$probe" || exit 1
 "$probe" core/fuzz/corpus/codec/* || exit 1
@@ -73,7 +90,7 @@ for target in "${core_targets[@]}"; do
   # shellcheck disable=SC2086 # sources holds several files.
   clang -std=c99 -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow \
     -Wstrict-prototypes -Wmissing-prototypes -Wundef \
-    -DR2S_TESTING -DR2S_MAX_FRAME=512 -DR2S_WITH_CODEC -DR2S_MAX_NEST=2 -DR2S_WITH_LOG -DR2S_WITH_TIME \
+    "${defines[@]}" \
     -I core/include -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
     -fno-omit-frame-pointer -g -O1 $sources "$source" -o "$binary" || {
     echo "-- fuzz: $target build FAILED"
@@ -142,7 +159,7 @@ if [ "$coverage" = 1 ]; then
       # them in $obj with no extra profile directory to confuse gcov.
       gcc -std=c99 -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow \
         -Wstrict-prototypes -Wmissing-prototypes -Wundef \
-        -DR2S_TESTING -DR2S_MAX_FRAME=512 -DR2S_WITH_CODEC -DR2S_MAX_NEST=2 -DR2S_WITH_LOG -DR2S_WITH_TIME \
+        "${defines[@]}" \
         -I core/include --coverage -O0 -g -c "$src" -o "$obj/$(basename "$src" .c).o" || ok=0
     done
     [ "$ok" = 1 ] || { echo "-- fuzz: $target coverage build FAILED"; failed+=("$target-coverage"); continue; }
