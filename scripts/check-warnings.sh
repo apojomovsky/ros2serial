@@ -23,13 +23,21 @@ while IFS='=' read -r name value; do
     defines+=("-D$name=$value")
   fi
 done <"$root/core/features.env"
-for source in "$root"/core/fuzz/*.c; do
-  [ -e "$source" ] || continue
-  clang -std=c99 -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow \
-    -Wstrict-prototypes -Wmissing-prototypes -Wundef \
-    "${defines[@]}" \
-    -I "$root/core/include" -fsyntax-only "$source" || status=1
-done
+# The fuzz build refuses an empty flag set; this gate fails the same way
+# instead of syntax-checking the targets with no feature macros.
+[ "${#defines[@]}" -gt 0 ] || {
+  echo "core/features.env holds no feature macros"
+  status=1
+}
+if [ "${#defines[@]}" -gt 0 ]; then
+  for source in "$root"/core/fuzz/*.c; do
+    [ -e "$source" ] || continue
+    clang -std=c99 -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow \
+      -Wstrict-prototypes -Wmissing-prototypes -Wundef \
+      "${defines[@]}" \
+      -I "$root/core/include" -fsyntax-only "$source" || status=1
+  done
+fi
 
 bash "$root/scripts/cppcheck.sh" || status=1
 exit $status
