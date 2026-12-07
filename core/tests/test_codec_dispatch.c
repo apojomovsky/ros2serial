@@ -257,6 +257,92 @@ void test_codec_publish_without_space_sends_nothing(void)
   assert_tx(0, R2S_HANDWRITTEN_BATTERY_ID, 0, payload, len);
 }
 
+/* A message the tx_free hook mutates between a publish's measure and stream
+ * passes: the hook runs in the only core call between the two passes. */
+static std_msgs__msg__String s_mutable_text;
+static uint8_t s_mutate_mode;
+
+static void mutate_text(void)
+{
+  switch (s_mutate_mode) {
+    case 1u:
+      /* Grows within the bound: the stream pass feeds more than measured. */
+      memcpy(s_mutable_text.data, "hixxxxx", 8u);
+      break;
+    case 2u:
+      /* Shrinks: the stream pass feeds fewer bytes than declared. */
+      s_mutable_text.data[1] = 0;
+      break;
+    default:
+      /* Breaks the bound the measure pass accepted. */
+      memset(s_mutable_text.data, 'x', sizeof s_mutable_text.data);
+      break;
+  }
+}
+
+/* covers: FRM-4, FRM-5 */
+void test_codec_publish_grown_message_fails_without_advancing_seq(void)
+{
+  const uint8_t status_log_text[] = {0x05u, R2S_HANDWRITTEN_LOG_TEXT_ID, 0x00u};
+  uint8_t index;
+  uint8_t before;
+
+  configure();
+  handshake();
+  feed_host(0, 6, status_log_text, sizeof status_log_text);
+  fake_port_tx_clear();
+  memset(&s_mutable_text, 0, sizeof s_mutable_text);
+  memcpy(s_mutable_text.data, "hi", 3u);
+  index = r2s_session_find_topic(R2S_HANDWRITTEN_LOG_TEXT_ID);
+  before = r2s_session_tx_seq(index);
+  s_mutate_mode = 1u;
+  fake_port_once_on_tx_free(mutate_text);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_publish_log_text(&s_mutable_text));
+  TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
+}
+
+/* covers: FRM-4, FRM-5 */
+void test_codec_publish_shrunk_message_fails_without_advancing_seq(void)
+{
+  const uint8_t status_log_text[] = {0x05u, R2S_HANDWRITTEN_LOG_TEXT_ID, 0x00u};
+  uint8_t index;
+  uint8_t before;
+
+  configure();
+  handshake();
+  feed_host(0, 6, status_log_text, sizeof status_log_text);
+  fake_port_tx_clear();
+  memset(&s_mutable_text, 0, sizeof s_mutable_text);
+  memcpy(s_mutable_text.data, "hixxxxx", 8u);
+  index = r2s_session_find_topic(R2S_HANDWRITTEN_LOG_TEXT_ID);
+  before = r2s_session_tx_seq(index);
+  s_mutate_mode = 2u;
+  fake_port_once_on_tx_free(mutate_text);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_publish_log_text(&s_mutable_text));
+  TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
+}
+
+/* covers: FRM-4, FRM-5, DSC-35 */
+void test_codec_publish_message_over_bound_on_second_pass_fails_without_advancing_seq(void)
+{
+  const uint8_t status_log_text[] = {0x05u, R2S_HANDWRITTEN_LOG_TEXT_ID, 0x00u};
+  uint8_t index;
+  uint8_t before;
+
+  configure();
+  handshake();
+  feed_host(0, 6, status_log_text, sizeof status_log_text);
+  fake_port_tx_clear();
+  memset(&s_mutable_text, 0, sizeof s_mutable_text);
+  memcpy(s_mutable_text.data, "hi", 3u);
+  index = r2s_session_find_topic(R2S_HANDWRITTEN_LOG_TEXT_ID);
+  before = r2s_session_tx_seq(index);
+  s_mutate_mode = 3u;
+  fake_port_once_on_tx_free(mutate_text);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_publish_log_text(&s_mutable_text));
+  TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
+}
+
 /* The session returns the flags it was configured with, which publish and
  * dispatch read for the narrow decision. */
 void test_codec_announced_flags_carry_narrow_on_32_bit_doubles(void)

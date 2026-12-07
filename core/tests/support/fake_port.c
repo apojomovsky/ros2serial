@@ -24,6 +24,7 @@ static struct
   uint16_t tx_free;
   uint16_t tx_overruns;
   uint32_t tick[R2S_MAX_LINKS];
+  void (*tx_free_hook)(void);
 } port;
 
 void fake_port_reset(void)
@@ -224,7 +225,18 @@ void r2s_port_write(const uint8_t *buf, uint16_t len)
 
 uint16_t r2s_port_tx_free(void)
 {
+  if (port.tx_free_hook != NULL) {
+    void (*hook)(void) = port.tx_free_hook;
+
+    port.tx_free_hook = NULL;
+    hook();
+  }
   return port.tx_free;
+}
+
+void fake_port_once_on_tx_free(void (*hook)(void))
+{
+  port.tx_free_hook = hook;
 }
 
 #if R2S_MAX_LINKS > 1
