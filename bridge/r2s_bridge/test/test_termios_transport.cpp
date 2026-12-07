@@ -816,7 +816,7 @@ TEST(TermiosReadBuffering, Serves4KBytesInAboutTenReads)
     test::ManualClock clock;
     FrameReader reader(transport, clock);
     std::vector<std::uint8_t> flood;
-    for (int i = 0; i < 290; ++i) {
+    for (int i = 0; i < 300; ++i) {
     std::vector<std::uint8_t> decoded{0x04u, static_cast<std::uint8_t>(i)};
     decoded.insert(decoded.end(), 8u, 0x00u);
     const std::uint16_t crc =
@@ -847,7 +847,7 @@ TEST(TermiosReadBuffering, Serves4KBytesInAboutTenReads)
     ++frames;
     reader.release();
     }
-    EXPECT_EQ(frames, 290);
+    EXPECT_EQ(frames, 300);
     EXPECT_LE(syscalls.read_bytes_calls, 10) << "4 KB costs about ten reads, not one per byte";
 }
 
