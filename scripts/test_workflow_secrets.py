@@ -21,7 +21,7 @@ WORKFLOWS = ROOT / '.github' / 'workflows'
 
 INPUT_GATE = re.compile(r'\$\{\{\s*inputs\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}')
 SECRET = re.compile(r'secrets\.([A-Za-z_][A-Za-z0-9_]*)')
-REPO_RUN = ('scripts/', 'tools/')
+REPO_RUN = ('scripts/', 'tools/', 'make ', 'task ')
 
 
 def document(path):
@@ -188,15 +188,39 @@ def test_no_pull_request_job_runs_a_repo_script_through_sudo():
     assert not bad, 'a pull request runs a repo script elevated: ' + '; '.join(bad)
 
 
+def test_no_pull_request_call_passes_secrets_to_a_reusable_workflow():
+    """An inherit would hand every secret to branch code, so pass none."""
+    docs = {path.name: document(path) for path in sorted(WORKFLOWS.glob('*.yml'))}
+    files = pr_reachable_files(docs)
+    bad = [
+        f'{name}.{job_name} passes secrets: {job["secrets"]}'
+        for name, doc in docs.items()
+        if name in files
+        for job_name, job in (doc.get('jobs') or {}).items()
+        if called_workflow(job)
+        and 'refs/tags/' not in str(job.get('if', ''))
+        and job.get('secrets')
+    ]
+    assert not bad, 'a pull request call hands secrets over: ' + '; '.join(bad)
+
+
 def test_a_secret_bearing_job_checks_out_the_base_commit():
     """The elevated check survives, but from master-owned code alone."""
     docs = {path.name: document(path) for path in sorted(WORKFLOWS.glob('*.yml'))}
+    files = pr_reachable_files(docs)
     holders = [
         (name, job_name, job)
-        for name in sorted(pr_reachable_files(docs))
+        for name in sorted(files)
         for job_name, job in (docs[name].get('jobs') or {}).items()
         if non_default_secrets(job)
     ]
     assert holders, 'the trusted-context check went missing instead of moving'
     for name, job_name, job in holders:
-        assert runs_from_base_only(job), f'{name}.{job_name} runs a secret on branch code'
+        if runs_from_base_only(job):
+            continue
+        if 'pull_request' in triggers(docs[name]):
+            raise AssertionError(f'{name}.{job_name} runs a secret on branch code')
+        callers = pr_callers(docs, files, name)
+        assert not job_runs_on_pull_request(docs[name], job, callers), (
+            f'{name}.{job_name} runs a secret on branch code'
+        )
