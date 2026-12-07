@@ -562,6 +562,31 @@ void test_service_client_call_from_a_service_callback_refuses(void)
   assert_tx(2, 5u, 0u, report, sizeof report);
 }
 
+/* A spin from inside a static dispatch refuses as a whole: the core
+ * depth the generated dispatch sets is visible to the runtime layer,
+ * so the service pump does not take the queued request either. */
+void test_service_spin_while_statically_dispatched_skips_the_pump(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
+
+  (void)battery;
+  s_reset_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  feed_host(7u, 0u, request, sizeof request);
+  r2s_dispatch_enter();
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(0, s_reset_calls);
+  r2s_dispatch_exit();
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+}
+
 void test_service_destroyed_server_before_spin_ignores_its_request(void)
 {
   r2s::Node node("svc");
