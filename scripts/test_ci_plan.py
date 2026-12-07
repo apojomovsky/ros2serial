@@ -259,3 +259,29 @@ def test_the_scripts_shards_exist():
 def test_the_bridge_matrix_keeps_its_images_setup_job():
     """The bridge legs run in the distro images the setup job resolves."""
     assert 'bridge-images' in jobs()
+
+
+# Jobs that stay non-blocking, each with the reason it is not required.
+# build-matrix left this list in #785: a broken example must fail the run,
+# and a known-broken example is skipped by name with its ticket instead.
+ADVISORY_JOBS = {
+    'ament-lint': 'ament_lint_common reports its per-linter baseline and '
+    'never fails, until the cleanup tickets land (#508)',
+    'pic-canary': 'epic-cc is not ours to fix, so a red canary never blocks '
+    'a pull request; it fails nightly and manual runs instead (#551)',
+}
+
+
+def test_only_the_allowlisted_jobs_stay_advisory():
+    """The #785 gate: the advisory set never grows by accident."""
+    advisory = {name for name, job in jobs().items() if 'continue-on-error' in job}
+    assert advisory == set(ADVISORY_JOBS), (
+        f'advisory jobs are {sorted(advisory)}, allowlist is {sorted(ADVISORY_JOBS)}'
+    )
+    for name, reason in ADVISORY_JOBS.items():
+        assert reason, f'{name} needs the reason it stays advisory'
+
+
+def test_build_matrix_fails_the_run():
+    """A broken example fails the pull request (#785)."""
+    assert 'continue-on-error' not in jobs()['build-matrix']

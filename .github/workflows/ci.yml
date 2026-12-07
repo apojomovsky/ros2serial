@@ -441,12 +441,14 @@ jobs:
       # The big-endian qemu job is nightly-only too: it never runs here.
       bigendian: false
 
+  # Blocking since #785: a broken example fails the pull request. A sketch
+  # that cannot build yet skips by name with its ticket instead, through
+  # ci/examples-known-gaps.txt, the way snippets_check.py skips snippets.
   build-matrix:
     needs: plan
     if: github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.examples == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4.2.2
       - uses: ./.github/actions/dev-image

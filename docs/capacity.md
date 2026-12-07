@@ -74,14 +74,14 @@ The runtime route serving `std_srvs/srv/Trigger` at 64-byte frames, the cap the 
 
 | board | services | flash | RAM |
 | --- | --- | --- | --- |
-| Uno | 0 | 6560 | 693 |
-| Uno | 1 | 12308 | 801 |
-| Uno | 2 | 12468 | 852 |
-| Uno | 4 | 12488 | 956 |
-| Mega | 0 | 6898 | 693 |
-| Mega | 1 | 12654 | 801 |
-| Mega | 2 | 12818 | 852 |
-| Mega | 4 | 12846 | 956 |
+| Uno | 0 | 6564 | 693 |
+| Uno | 1 | 12312 | 801 |
+| Uno | 2 | 12472 | 852 |
+| Uno | 4 | 12492 | 956 |
+| Mega | 0 | 6902 | 693 |
+| Mega | 1 | 12658 | 801 |
+| Mega | 2 | 12822 | 852 |
+| Mega | 4 | 12850 | 956 |
 
 Uno: 51.7 bytes of RAM per service, and 16 fit the RAM left by the allowance (fitted, not built).
 Mega: 51.7 bytes of RAM per service, and 135 fit the RAM left by the allowance (fitted, not built).
