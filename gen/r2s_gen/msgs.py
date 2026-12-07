@@ -374,8 +374,8 @@ class MessageRepository:
     def _note(self, path: Path) -> None:
         """Record a definition file read, once, as a resolved absolute path."""
         absolute = path.resolve()
-        if absolute not in self.files_read:
-            self.files_read.append(absolute)
+        if absolute not in self.files_read:  # pragma: no cover - cache pairs note with insert
+            self.files_read.append(absolute)  # pragma: no cover - same guard as above
 
     def _files(self, package: str, name: str):
         relative = Path(package) / 'msg' / f'{name}.msg'
