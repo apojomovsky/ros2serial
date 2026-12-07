@@ -483,6 +483,8 @@ The core calls one C hook for the dispatch, which the C++ layer implements with 
 
 The C++ objects are globals, as in rosserial sketches, which relies on static constructors running before `setup()`. A conformance test checks construction order across source files on every supported compiler.
 
+Destroying a declaration clears its record: the dispatch slot for a subscription, the registry entry for a publisher, service or action server. A frame, request or goal that arrives after is refused instead of reaching the dead object. Destroying after the first spin also sets the registration error, since the announced table outlives the object. The declarations are neither copyable nor movable, so sharing one between owners is refused at compile time.
+
 The message types carry their ROS 2 names only (`std_msgs::msg::Float32`); the rosserial spellings went with the compatibility layer, and the [migration guide](03-port-rosserial-sketch.md) maps each one.
 
 ### Services and actions (P1)

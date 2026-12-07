@@ -15,6 +15,10 @@
 #include "r2s/service.hpp"
 #endif
 
+#ifdef R2S_WITH_ACTIONS
+#include "r2s/action.hpp"
+#endif
+
 #include "r2s/r2s_error.h"
 #include "r2s/r2s_tx.h"
 
@@ -169,6 +173,38 @@ r2s_status_t register_subscriber(
   return R2S_OK;
 }
 
+void unregister_publisher(uint8_t topic_id)
+{
+  uint8_t index = find_publisher(topic_id);
+
+  if (index == 0xFFu) {
+    return;
+  }
+  r2s_runtime_publishers[index].table = nullptr;
+  r2s_runtime_publishers[index].type_index = 0u;
+  r2s_runtime_publishers[index].topic_id = 0xFFu;
+  if (reg.closed != 0u) {
+    reg.error = 1u;
+  }
+}
+
+void unregister_subscriber(uint8_t topic_id)
+{
+  uint8_t index = find_subscriber(topic_id);
+
+  if (index == 0xFFu) {
+    return;
+  }
+  /* The topic id stays: the dispatch keeps finding the slot and refuses
+   * the frame without a report, instead of naming an unknown topic for
+   * an id the session announced. */
+  r2s_runtime_subscribers[index].record = nullptr;
+  r2s_runtime_subscribers[index].dispatch = nullptr;
+  if (reg.closed != 0u) {
+    reg.error = 1u;
+  }
+}
+
 r2s_status_t publish(uint8_t topic_id, const void *msg)
 {
   uint8_t index = find_publisher(topic_id);
@@ -255,6 +291,9 @@ void Node::spin_some()
     reg.bound = 1u;
 #ifdef R2S_WITH_SERVICES
     service::detail::note_bound();
+#endif
+#ifdef R2S_WITH_ACTIONS
+    action::detail::note_bound();
 #endif
     if (reg.node_name == nullptr ||
       r2s_session_configure_ram(reg.node_name, r2s_runtime_topics, reg.topic_count) != R2S_OK)
@@ -357,6 +396,13 @@ extern "C" __attribute__((weak)) void r2s_codec_dispatch(
     if (find_publisher(topic_id) == 0xFFu) {
       r2s_error_note(R2S_ERROR_UNKNOWN_TOPIC, topic_id, 0xFFu, 1u);
     }
+    r2s_framer_count_refused();
+    return;
+  }
+  if (r2s_runtime_subscribers[index].dispatch == nullptr) {
+    /* The subscription died before the frame arrived: its destructor
+     * cleared the slot, so the frame is refused instead of reaching
+     * the dead record. */
     r2s_framer_count_refused();
     return;
   }
