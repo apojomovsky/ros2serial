@@ -502,14 +502,15 @@ void r2s_session_send_ack(uint8_t channel, uint8_t rel_seq)
 #ifdef R2S_WITH_PARAMS
 /* One STATUS frame from its payload, with the next parameter frame seq
  * (REL-4). A frame that finds no space stays outstanding and due at once,
- * without counting a retry the link never carried. */
-static void send_status_now(const uint8_t *payload, uint32_t now)
+ * without counting a retry the link never carried. Reports whether the
+ * frame went on the wire, so the timer spends retries only on it. */
+static r2s_status_t send_status_now(const uint8_t *payload, uint32_t now)
 {
   uint8_t i;
 
   if (r2s_tx_begin(3u, session.tx_seq_param, REL_STATUS_LEN) != R2S_OK) {
     session.rel_out_deadline = now - ms_to_ticks(REL_RETRY_MS);
-    return;
+    return R2S_ERR_TX_BUSY;
   }
   for (i = 0u; i < REL_STATUS_LEN; i++) {
     put_byte(payload[i]);
@@ -519,6 +520,7 @@ static void send_status_now(const uint8_t *payload, uint32_t now)
   (void)r2s_tx_end();
   session.tx_seq_param++;
   session.rel_out_deadline = now;
+  return R2S_OK;
 }
 
 /* The pending STATUS becomes outstanding and goes out at once, with a fresh
@@ -537,7 +539,7 @@ static void promote_status(uint32_t now)
     session.rel_out_payload[i] = session.rel_pending_payload[i];
   }
   session.rel_pending_active = 0u;
-  send_status_now(session.rel_out_payload, now);
+  (void)send_status_now(session.rel_out_payload, now);
 }
 
 /* Holds the STATUS for the retransmit timer: at most one reliable payload
@@ -563,7 +565,7 @@ static void queue_status(uint8_t index, uint8_t status, uint32_t now)
     for (i = 0u; i < REL_STATUS_LEN; i++) {
       session.rel_out_payload[i] = payload[i];
     }
-    send_status_now(session.rel_out_payload, now);
+    (void)send_status_now(session.rel_out_payload, now);
   } else {
     uint8_t i;
 
@@ -800,7 +802,8 @@ static void on_ack(const uint8_t *payload, uint16_t len, uint32_t now)
 
 /* The 500 ms timer: resends the outstanding STATUS, or drops and counts it
  * after 3 retries (REL-2). A pending STATUS moves up either way, so an
- * applied SET is never left unreported. */
+ * applied SET is never left unreported. A busy transmitter spends no
+ * retry: the frame stays due past the failed attempt. */
 static void params_poll(uint32_t now)
 {
   if (session.rel_out_active == 0u ||
@@ -814,8 +817,10 @@ static void params_poll(uint32_t now)
     promote_status(now);
     return;
   }
+  if (send_status_now(session.rel_out_payload, now) != R2S_OK) {
+    return;
+  }
   session.rel_out_retries++;
-  send_status_now(session.rel_out_payload, now);
 }
 #endif
 

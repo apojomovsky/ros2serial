@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 /* PIC18F4550 port: the core's port contract over EUSART1 with Timer1 as
- * the millisecond source. Polling only, so the glue needs no interrupt
- * vector and the simulator can drive it one byte at a time. */
+ * the tick source. The serial path polls; a Timer1 overflow interrupt
+ * extends the 16-bit timer, so the tick keeps whole wraps. */
 #ifndef R2S_PIC18F4550_PORT_H
 #define R2S_PIC18F4550_PORT_H
 
@@ -33,6 +33,15 @@ void r2s_pic18f4550_init(uint32_t clk_hz, uint32_t baud);
  *   the 8-bit SPBRG.
  */
 uint8_t r2s_pic18f4550_spbrg(uint32_t clk_hz, uint32_t baud);
+
+/// Counts one Timer1 overflow for the tick.
+/**
+ * The Timer1 overflow interrupt runs this, so the tick keeps every wrap
+ * even when a long blocking write lets several pass between its reads.
+ * On the part the high-priority vector calls it; a host test calls it
+ * through r2s_pic18f4550_test_timer_advance() or directly.
+ */
+void r2s_pic18f4550_timer1_isr(void);
 
 /// Counts Timer1 ticks in one tick of the core's clock.
 /**

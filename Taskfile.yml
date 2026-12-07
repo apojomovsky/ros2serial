@@ -349,6 +349,8 @@ tasks:
       - scripts/with-build-lock.sh
       - scripts/e2e-lease.sh
       - scripts/build-examples.sh
+      - scripts/build-examples-skip.sh
+      - ci/examples-known-gaps.txt
       - examples/**
       # The stack measurement builds the simavr harness for the AVR boards.
       - tests/harness/**
@@ -380,6 +382,8 @@ tasks:
       - scripts/e2e-lease.sh
       - scripts/budgets-check.sh
       - scripts/build-examples.sh
+      - scripts/build-examples-skip.sh
+      - ci/examples-known-gaps.txt
       - scripts/build-examples-esp32.sh
       - scripts/esp32-core.sh
       - scripts/build-examples-ch32v.sh

@@ -236,6 +236,11 @@ void spin(void);
 bool registration_error(void);
 } // namespace detail
 
+/* The runtime classes live in their own inline namespace: the Arduino
+ * library compiles this translation unit beside every static sketch, so
+ * the two Nodes keep distinct mangled names and link side by side. */
+inline namespace runtime_api
+{
 /// The firmware's node.
 /**
  * It names the session and owns the topics declared against it. One
@@ -519,6 +524,7 @@ private:
   detail::subscriber<T> m_subscriber;
   uint8_t m_topic_id;
 };
+} // namespace runtime_api
 } // namespace r2s
 
 #ifdef R2S_TESTING

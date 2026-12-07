@@ -275,7 +275,7 @@ if(BUILD_TESTING)
   # what it asserts, not a poll loop's output; openpty comes from libutil.
   ament_add_gtest(test_link_waitable test/test_link_waitable.cpp)
   target_link_libraries(test_link_waitable r2s_bridge_component
-    std_msgs::std_msgs__rosidl_typesupport_cpp util)
+    r2s_bridge_test_support std_msgs::std_msgs__rosidl_typesupport_cpp util)
 
   # The server waker watches raw rcl servers by hand, so a wakeup is what
   # it asserts, not a take a poll loop could have produced.

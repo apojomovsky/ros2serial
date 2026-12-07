@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-/* PIC18F4550 port: EUSART1 bytes in and out, Timer1 as the tick. Polling
- * only: the core asks for a byte, the glue reads the receive register, so
- * no interrupt vector and no ring of its own. */
+/* PIC18F4550 port: EUSART1 bytes in and out, Timer1 as the tick. The
+ * serial path polls; the Timer1 overflow interrupt counts the wraps a
+ * 16-bit timer cannot hold, so a long frame keeps the tick. */
 #include <stdint.h>
 
 #include "r2s/r2s_port.h"
@@ -21,6 +21,11 @@
 /* The 8-bit SPBRG with BRGH high and BRG16 low divides the clock by 16. */
 #define R2S_PIC18F4550_SPBRG_DIVISOR 16u
 
+/* Timer1 overflow generations the interrupt has counted since init.
+ * The tick pairs this with the timer, so wraps that pass between two
+ * reads still move the tick instead of vanishing with the hardware. */
+static volatile uint16_t s_overflow;
+
 #ifdef R2S_PIC18F4550_HOST_TEST
 r2s_pic18f4550_regs_t R2S_PIC18F4550_TEST_regs;
 
@@ -29,6 +34,7 @@ void r2s_pic18f4550_test_regs_reset(void)
   r2s_pic18f4550_regs_t regs = {0};
 
   R2S_PIC18F4550_TEST_regs = regs;
+  s_overflow = 0u;
 }
 
 void r2s_pic18f4550_test_rx_queue(const uint8_t *bytes, uint16_t count)
@@ -41,16 +47,57 @@ void r2s_pic18f4550_test_rx_queue(const uint8_t *bytes, uint16_t count)
     R2S_PIC18F4550_TEST_regs.rx[i] = bytes[i];
   }
 }
+
+void r2s_pic18f4550_test_timer_advance(uint32_t counts)
+{
+  while (counts > 0u) {
+    uint32_t room = (uint32_t)0xFFFFu -
+      (uint32_t)r2s_pic18f4550_tmr1_read();
+
+    if (counts <= room) {
+      r2s_pic18f4550_tmr1_write((uint16_t)(
+          (uint32_t)r2s_pic18f4550_tmr1_read() + counts));
+      break;
+    }
+    counts -= room + 1u;
+    r2s_pic18f4550_tmr1_write(0u);
+    r2s_pic18f4550_pir1_write((uint8_t)(r2s_pic18f4550_pir1_read() |
+      R2S_PIC18F4550_PIR1_TMR1IF));
+    /* The hardware runs the handler only when the whole chain lets
+     * the interrupt through. */
+    if (((r2s_pic18f4550_pie1_read() &
+      R2S_PIC18F4550_PIE1_TMR1IE) != 0u) &&
+      ((r2s_pic18f4550_intcon_read() &
+      R2S_PIC18F4550_INTCON_PEIE) != 0u) &&
+      ((r2s_pic18f4550_intcon_read() &
+      R2S_PIC18F4550_INTCON_GIE) != 0u))
+    {
+      r2s_pic18f4550_timer1_isr();
+    }
+  }
+}
 #endif
 
-/* The tick the core reads, kept here because Timer1 is 16 bits: the
- * hardware wraps every 65536 counts, and a tick count would start over
- * with it. elapsed holds the counts since the last whole tick, so a wrap
- * costs nothing. */
+void r2s_pic18f4550_timer1_isr(void)
+{
+  /* A latched overflow is one generation the tick has not seen yet;
+   * clearing the flag keeps the next wrap visible. */
+  if ((r2s_pic18f4550_pir1_read() & R2S_PIC18F4550_PIR1_TMR1IF) != 0u) {
+    s_overflow++;
+    r2s_pic18f4550_pir1_write((uint8_t)(r2s_pic18f4550_pir1_read() &
+      (uint8_t) ~R2S_PIC18F4550_PIR1_TMR1IF));
+  }
+}
+
+/* The tick the core reads. Timer1 is 16 bits, so the overflow
+ * interrupt counts each wrap into s_overflow and the tick pairs that
+ * generation with the timer: wraps that pass between two reads move the
+ * tick instead of vanishing with the hardware. last_ext is the previous
+ * pairing, elapsed the counts short of a whole tick. */
 static struct
 {
   uint32_t count;
-  uint16_t last;
+  uint32_t last_ext;
   uint32_t elapsed;
   uint16_t per_tick;
 } tick;
@@ -107,12 +154,22 @@ void r2s_pic18f4550_init(uint32_t clk_hz, uint32_t baud)
     R2S_PIC18F4550_RCSTA_CREN));
 
   /* Timer1 from zero at 1:1, which is the rate the tick conversion
-   * divides by. */
+   * divides by. RD16 buffers the 16-bit access, so the tick reads one
+   * value instead of two bytes that straddle a wrap. */
   r2s_pic18f4550_tmr1_write(0u);
-  r2s_pic18f4550_t1con_write((uint8_t)(R2S_PIC18F4550_T1CON_TMR1ON |
-    R2S_PIC18F4550_T1CON_T1_1_1));
+  r2s_pic18f4550_pir1_write((uint8_t)(r2s_pic18f4550_pir1_read() &
+    (uint8_t) ~R2S_PIC18F4550_PIR1_TMR1IF));
+  r2s_pic18f4550_t1con_write((uint8_t)(R2S_PIC18F4550_T1CON_RD16 |
+    R2S_PIC18F4550_T1CON_TMR1ON | R2S_PIC18F4550_T1CON_T1_1_1));
+  /* The overflow interrupt counts each wrap, so a long blocking write
+   * keeps every wrap instead of losing the whole ones. */
+  r2s_pic18f4550_pie1_write((uint8_t)(r2s_pic18f4550_pie1_read() |
+    R2S_PIC18F4550_PIE1_TMR1IE));
+  r2s_pic18f4550_intcon_write((uint8_t)(r2s_pic18f4550_intcon_read() |
+    R2S_PIC18F4550_INTCON_PEIE | R2S_PIC18F4550_INTCON_GIE));
+  s_overflow = 0u;
   tick.count = 0u;
-  tick.last = 0u;
+  tick.last_ext = 0u;
   tick.elapsed = 0u;
   tick.per_tick = r2s_pic18f4550_cycles_per_tick(clk_hz);
 }
@@ -156,20 +213,48 @@ void r2s_port_write(const uint8_t *buf, uint16_t len)
 
 uint16_t r2s_port_tx_free(void)
 {
-  /* The transmit register holds one byte. Reporting the real depth keeps
-   * the core from queueing a frame the UART cannot take; 0xFFFF is the
-   * escape for a port that blocks instead, and this one reports honestly. */
-  return (r2s_pic18f4550_txif() != 0u) ? 1u : 0u;
+  /* The write polls the transmit register for space, so the port never
+   * refuses a byte: it reports 0xFFFF and the core reserves whole
+   * frames, the boot HELLO included. */
+  return 0xFFFFu;
 }
 
 uint32_t r2s_port_tick(void)
 {
-  uint16_t now = r2s_pic18f4550_tmr1_read();
-  /* The subtraction is done in 16 bits so a wrap reads as the counts
-   * since the last look instead of a huge jump backwards. */
-  uint16_t delta = (uint16_t)(now - tick.last);
+  uint8_t gie;
+  uint16_t gen;
+  uint16_t now;
+  uint32_t ext;
+  uint32_t delta;
 
-  tick.last = now;
+  /* Pair one generation with its timer value: the mask keeps the
+   * interrupt from counting a wrap between the two reads, and the
+   * pending flag counts a wrap that beat the mask. */
+  gie = (uint8_t)(r2s_pic18f4550_intcon_read() &
+    R2S_PIC18F4550_INTCON_GIE);
+  r2s_pic18f4550_intcon_write((uint8_t)(r2s_pic18f4550_intcon_read() &
+    (uint8_t) ~R2S_PIC18F4550_INTCON_GIE));
+  gen = s_overflow;
+  now = r2s_pic18f4550_tmr1_read();
+  if (((r2s_pic18f4550_pir1_read() & R2S_PIC18F4550_PIR1_TMR1IF) != 0u) &&
+    ((r2s_pic18f4550_pie1_read() & R2S_PIC18F4550_PIE1_TMR1IE) != 0u))
+  {
+    gen++;
+    s_overflow = gen;
+    r2s_pic18f4550_pir1_write((uint8_t)(r2s_pic18f4550_pir1_read() &
+      (uint8_t) ~R2S_PIC18F4550_PIR1_TMR1IF));
+    now = r2s_pic18f4550_tmr1_read();
+  }
+  if (gie != 0u) {
+    r2s_pic18f4550_intcon_write((uint8_t)(r2s_pic18f4550_intcon_read() |
+      R2S_PIC18F4550_INTCON_GIE));
+  }
+
+  /* The subtraction stays correct across the 32-bit wrap, so the tick
+   * wraps at 2^32 as the core expects. */
+  ext = ((uint32_t)gen << 16u) | (uint32_t)now;
+  delta = ext - tick.last_ext;
+  tick.last_ext = ext;
   if (tick.per_tick == 0u) {
     return tick.count;
   }
@@ -180,3 +265,12 @@ uint32_t r2s_port_tick(void)
   }
   return tick.count;
 }
+
+#ifndef R2S_PIC18F4550_HOST_TEST
+/* High-priority vector: the overflow is the only interrupt this glue
+ * enables. XC8 spells the vector __interrupt(high_priority). */
+void __interrupt(high_priority) r2s_pic18f4550_high_isr(void)
+{
+  r2s_pic18f4550_timer1_isr();
+}
+#endif

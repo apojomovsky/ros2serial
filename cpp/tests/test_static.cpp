@@ -27,12 +27,6 @@ extern "C" {
   X(Subscription, geometry_msgs::msg::Twist, cmd_vel_sub, "cmd_vel", on_twist)
 #include "ros2serial.h"
 
-/* The hooks reset the runtime registry every test; the static binary never
- * links it, so an empty reset satisfies the call. */
-extern "C" void r2s_runtime_test_reset(void)
-{
-}
-
 static const uint8_t s_float32_hash[8] = {0x71u, 0x70u, 0xd3u, 0xd8u, 0xf8u, 0x41u, 0xf7u, 0xbeu};
 
 static geometry_msgs::msg::Twist s_got_twist;

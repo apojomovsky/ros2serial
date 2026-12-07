@@ -319,7 +319,7 @@ The boot HELLO goes out behind one `0x00` (`r2s_tx_flush_line()`), because a chi
 | --- | --- | --- |
 | Arduino (any core) | `r2s_port_read` reads `Serial` | `Serial.write`, which blocks, so `0xFFFF` |
 | AVR bare metal (planned) | `R2S_WITH_RX_RING` fed from `ISR(USART_RX_vect)` | Blocking write |
-| PIC with epic-hal (Phase 5) | `epic_serial_read` | `epic_serial_write`, ring free space |
+| PIC with epic-hal (Phase 5) | polled EUSART1 | Blocking write |
 | STM32, RP2040 | DMA in circular mode plus an idle-line interrupt | DMA or ring |
 
 ## Time
@@ -469,7 +469,7 @@ void setup() { node.begin(Serial, 115200); }
 void loop()  { battery.data = read_battery(); battery_pub.publish(battery); node.spin_some(); }
 ```
 
-**Naming rules.** The namespace is `r2s`; the classes are CamelCase (`Node`, `Publisher`, `Subscription`); the methods are snake_case as in rclcpp (`begin`, `publish`, `spin_some`, `connected`, `now`); the messages are `pkg::msg::Type` from `<pkg/msg/type.hpp>`; the objects and the callbacks are named by the user, never by convention.
+**Naming rules.** The namespace is `r2s`; the classes are CamelCase (`Node`, `Publisher`, `Subscription`); the methods are snake_case as in rclcpp (`begin`, `publish`, `spin_some`, `connected`, `now`); the messages are `pkg::msg::Type` from `<pkg/msg/type.hpp>`; the objects and the callbacks are named by the user, never by convention. The static classes live in the `static_api` inline namespace and the runtime classes in `runtime_api`, so the two `Node` spellings share `r2s::Node` while their mangled names stay distinct when one binary links both.
 
 **What the runtime path costs in RAM.** Every topic the sketch registers takes one entry in the RAM topic table the core announces, so the marginal cost of a topic is the size of that entry: 14 bytes on an ATmega328P, where the entry holds the topic id, the flags, the first eight bytes of the type hash and the two name pointers. Beside the table, the runtime keeps one record per publisher and one per subscriber, 5 bytes each, and each subscriber also holds its own copy of the message, which lives in the sketch's `Subscription` object rather than in a runtime symbol. The table itself is sized for the worst case the build allows, so the total grows with the topic limit while the marginal cost per topic does not.
 
