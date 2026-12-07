@@ -813,7 +813,7 @@ TEST(TermiosReadBuffering, Serves4KBytesInAboutTenReads)
     Pty pty;
     CountingSyscalls syscalls;
     TermiosTransport transport(OptionsFor(pty), syscalls);
-    ManualClock clock;
+    test::ManualClock clock;
     FrameReader reader(transport, clock);
     std::vector<std::uint8_t> flood;
     for (int i = 0; i < 290; ++i) {
