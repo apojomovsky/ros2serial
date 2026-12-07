@@ -220,6 +220,22 @@ TEST(TypeVerdictCache, CachesRefusalsToo)
     EXPECT_EQ(loads, 1) << "a refusal is a verdict like any other";
 }
 
+TEST(TypeVerdictCache, ClearLoadsAgain)
+{
+    TypeVerdictCache cache;
+    int loads = 0;
+    const auto loader = [&loads](const TopicInfo &) {
+        ++loads;
+        return kTopicStatusOk;
+      };
+    const TopicInfo info = announced("std_msgs/msg/Float32", kFloat32Hash);
+    EXPECT_EQ(cache.resolve_topic(info, loader), kTopicStatusOk);
+    EXPECT_EQ(cache.resolve_topic(info, loader), kTopicStatusOk);
+    cache.clear();
+    EXPECT_EQ(cache.resolve_topic(info, loader), kTopicStatusOk);
+    EXPECT_EQ(loads, 2) << "clear drops every cached verdict";
+}
+
 TEST(TypeVerdictCache, CachesServiceAndActionVerdicts)
 {
     TypeVerdictCache cache;

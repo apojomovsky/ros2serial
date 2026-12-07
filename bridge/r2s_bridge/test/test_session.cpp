@@ -6477,6 +6477,52 @@ TEST(SessionResetStorm, HoldsTheHandshakeWithBackoff)
     EXPECT_FALSE(fixture.session().reset_hold());
 }
 
+TEST(SessionResetStorm, DeadlineFollowsTheHold)
+{
+  Fixture fixture;
+  fixture.advance_to(100);
+  connect_empty(fixture);
+  fixture.drain_units();
+  for (int i = 0; i < 11; ++i) {
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    fixture.advance_to(static_cast<std::uint32_t>(200 + i * 100));
+  }
+  EXPECT_TRUE(fixture.session().reset_hold())
+    << "eleven HELLOs in 10 s hold past ten per minute";
+  const auto deadline = fixture.session().next_deadline();
+  ASSERT_TRUE(deadline.has_value()) << "the hold sets the handshake deadline";
+  EXPECT_EQ(deadline->count(),
+    (fixture.now_ms() + fixture.session().reset_hold_remaining_ms()) * 1000000LL)
+    << "the deadline is the hold expiry on the steady clock";
+}
+
+TEST(SessionResetStorm, BackoffDoublesToTheThirtySecondCap)
+{
+  SessionConfig config;
+  config.max_resets_per_minute = 1;
+  Fixture fixture([](const TopicInfo &) {return kTopicStatusOk;}, config);
+  fixture.advance_to(100);
+  connect_empty(fixture);
+  fixture.drain_units();
+  // The first reset walks at once; each further one holds twice as long.
+  fixture.deliver_frame(kControl, 0u, hello_payload(0u, 1u, 4u, 0x01u));
+  EXPECT_FALSE(fixture.session().reset_hold());
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+  const std::int64_t expected_ms[] = {1000, 2000, 4000, 8000, 16000, 30000};
+  for (int cycle = 0; cycle < 6; ++cycle) {
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 1u, 4u, 0x01u));
+    ASSERT_TRUE(fixture.session().reset_hold()) << "cycle " << cycle;
+    EXPECT_EQ(fixture.session().reset_hold_remaining_ms(), expected_ms[cycle])
+      << "cycle " << cycle << " holds twice the last, up to the cap";
+    fixture.advance_to(fixture.now_ms() + static_cast<std::uint32_t>(expected_ms[cycle] + 1));
+    EXPECT_FALSE(fixture.session().reset_hold());
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 1u, 4u, 0x01u));
+    fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected) << "cycle " << cycle;
+  }
+}
+
 TEST(SessionResetStorm, RejectsANonPositiveMaxResetsPerMinute)
 {
     SessionConfig config;

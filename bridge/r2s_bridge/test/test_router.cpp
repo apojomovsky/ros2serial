@@ -81,6 +81,9 @@ std::array<std::uint8_t, 8> installed_service_hash(const std::string & type)
   return out;
 }
 
+// Declared here for the budget tests above; defined with the action tests.
+std::array<std::uint8_t, 8> installed_action_hash(const std::string & type);
+
 constexpr std::uint8_t kServicesTopic = 7u;
 
 bool logged_has(const std::vector<std::string> & logged, const std::string & part)
@@ -1202,6 +1205,87 @@ TEST_F(RouterNode, AlternatingTablesBoundEndpointCreations)
       std::any_of(healed.topics.begin(), healed.topics.end(),
         [](const Router::TopicDiagnostics & topic) {return topic.route_missing;}))
         << "the budget refills and the missing routes heal";
+}
+
+TEST_F(RouterNode, AlternatingServiceTablesBoundEndpointCreations)
+{
+    SessionConfig storm;
+    storm.max_resets_per_minute = 100000;
+    RouterFixture fixture("alternating-svc", remapped(), RouterParams{}, 512u, true, storm);
+    const std::array<std::uint8_t, 8> hash = installed_service_hash("std_srvs/srv/Trigger");
+    const auto handshake_table = [&](bool second) {
+        const std::string tag = second ? "b" : "a";
+        fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0x4Cu));
+        fixture.deliver_frame(kHelperControl, 1u,
+          helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
+            "std_msgs/msg/Float32", "battery"));
+        fixture.deliver_frame(
+          kParamsTopic, 0u, std::vector<std::uint8_t>{0x04u, 0x00u, 0x00u, 0x01u});
+        fixture.deliver_frame(kServicesTopic, 0u,
+          helper_service_declare(
+            0u, 0x00u, hash.data(), "std_srvs/srv/Trigger", "reset_" + tag));
+        fixture.deliver_frame(kServicesTopic, 1u,
+          helper_service_declare(
+            1u, 0x01u, hash.data(), "std_srvs/srv/Trigger", "trigger_" + tag));
+        fixture.deliver_frame(kServicesTopic, 2u,
+          std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x02u, 0x01u});
+        fixture.drain();
+      };
+    handshake_table(false);
+    EXPECT_EQ(fixture.router().diagnostics().endpoint_creations, 3u)
+        << "the first handshake is exempt from the budget";
+    for (int i = 0; i < 40; ++i) {
+      handshake_table(i % 2 == 0);
+    }
+    const Router::Diagnostics bounded = fixture.router().diagnostics();
+    EXPECT_LE(bounded.endpoint_creations, 63u)
+        << "forty alternating re-handshakes stay within the per-minute budget";
+    fixture.advance(61000u);
+    handshake_table(false);
+    EXPECT_GT(fixture.router().diagnostics().endpoint_creations, bounded.endpoint_creations)
+        << "the budget refills and the missing services heal";
+}
+
+TEST_F(RouterNode, AlternatingActionTablesBoundEndpointCreations)
+{
+    SessionConfig storm;
+    storm.max_resets_per_minute = 100000;
+    RouterFixture fixture("alternating-act", remapped(), RouterParams{}, 512u, true, storm);
+    const std::array<std::uint8_t, 8> hash =
+      installed_action_hash("tf2_msgs/action/LookupTransform");
+    const auto handshake_table = [&](bool second) {
+        const std::string tag = second ? "b" : "a";
+        fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0xCCu));
+        fixture.deliver_frame(kHelperControl, 1u,
+          helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
+            "std_msgs/msg/Float32", "battery"));
+        fixture.deliver_frame(
+          kParamsTopic, 0u, std::vector<std::uint8_t>{0x04u, 0x00u, 0x00u, 0x01u});
+        fixture.deliver_frame(kServicesTopic, 0u,
+          std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x00u, 0x01u});
+        fixture.deliver_frame(kHelperActions, 0u,
+          helper_action_declare(
+            0u, hash.data(), "tf2_msgs/action/LookupTransform", "spin_" + tag));
+        fixture.deliver_frame(kHelperActions, 1u,
+          helper_action_declare(1u, hash.data(), "tf2_msgs/action/LookupTransform",
+            "spin2_" + tag));
+        fixture.deliver_frame(kHelperActions, 2u,
+          std::vector<std::uint8_t>{kHelperActStatus, 0x00u, 0x02u, 0x01u});
+        fixture.drain();
+      };
+    handshake_table(false);
+    EXPECT_EQ(fixture.router().diagnostics().endpoint_creations, 3u)
+        << "the first handshake is exempt from the budget";
+    for (int i = 0; i < 40; ++i) {
+      handshake_table(i % 2 == 0);
+    }
+    const Router::Diagnostics bounded = fixture.router().diagnostics();
+    EXPECT_LE(bounded.endpoint_creations, 63u)
+        << "forty alternating re-handshakes stay within the per-minute budget";
+    fixture.advance(61000u);
+    handshake_table(false);
+    EXPECT_GT(fixture.router().diagnostics().endpoint_creations, bounded.endpoint_creations)
+        << "the budget refills and the missing actions heal";
 }
 
 TEST_F(RouterNode, RateOverrideKeysOnTheAnnouncedName)
