@@ -121,8 +121,8 @@ firmware without the channel.
 
 | Removed | Native | Notes |
 | --- | --- | --- |
-| `tf::TransformBroadcaster bc;` | `r2s::Publisher<tf2_msgs::msg::TFMessage> tf_pub(node, "/tf");` | An ordinary publisher on `/tf`. |
-| `bc.init(nh);` | nothing | The constructor announces `/tf`. |
+| `tf::TransformBroadcaster bc;` | `r2s::Publisher<tf2_msgs::msg::TFMessage> tf_pub(node, "tf");` | An ordinary publisher on `tf`; remap to `/tf` where the graph needs the global name. |
+| `bc.init(nh);` | nothing | The constructor announces `tf`. |
 | `bc.sendTransform(transform);` | fill `transforms` and `tf_pub.publish(tf);` | The bundled `TFMessage` holds one transform, so set `size` to 1. |
 
 ## 2. The rules that are not a rename
@@ -307,8 +307,11 @@ builtin_interfaces::msg::Time stamp_between(
 
 ### tf broadcasting
 
-One publisher on `/tf` carrying `tf2_msgs::msg::TFMessage` replaces the
-broadcaster. The bundled message holds a single transform:
+One publisher on `tf` carrying `tf2_msgs::msg::TFMessage` replaces the
+broadcaster. The bridge refuses absolute names, so the sketch announces the
+relative `tf` and the launch file remaps it to `/tf` where the graph needs
+the global name (`remappings:='tf:=/tf'`). The bundled message holds a
+single transform:
 
 ```cpp
 #include <stdio.h>
@@ -319,7 +322,7 @@ broadcaster. The bundled message holds a single transform:
 #include <tf2_msgs/msg/tf_message.hpp>
 
 r2s::Node node("tf_demo");
-r2s::Publisher<tf2_msgs::msg::TFMessage> tf_pub(node, "/tf");
+r2s::Publisher<tf2_msgs::msg::TFMessage> tf_pub(node, "tf");
 
 void broadcast(float x)
 {

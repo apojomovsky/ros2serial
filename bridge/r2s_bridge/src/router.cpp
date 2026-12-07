@@ -340,6 +340,67 @@ std::map<std::string, QosOverride> parse_qos_overrides(
   return out;
 }
 
+std::vector<NameAllowEntry> parse_names_allow(
+  const std::vector<std::string> & entries)
+{
+  std::vector<NameAllowEntry> out;
+  for (const std::string & entry : entries) {
+    const std::string why_prefix = "names.allow: invalid entry '" + entry + "': ";
+    std::vector<std::string> parts;
+    std::string::size_type begin = 0u;
+    while (true) {
+      const std::string::size_type colon = entry.find(':', begin);
+      parts.push_back(entry.substr(begin, colon == std::string::npos ? colon : colon - begin));
+      if (colon == std::string::npos) {
+        break;
+      }
+      begin = colon + 1u;
+    }
+    if (parts.size() != 3u || parts[0].empty() || parts[1].empty() || parts[2].empty()) {
+      throw std::invalid_argument(why_prefix + "want <direction>:<name>:<type>");
+    }
+    if (parts[0] != "pub" && parts[0] != "sub" && parts[0] != "srv" && parts[0] != "cli" &&
+      parts[0] != "act")
+    {
+      throw std::invalid_argument(
+              why_prefix + "want pub, sub, srv, cli or act, got '" + parts[0] + "'");
+    }
+    if (parts[1][0] == '/') {
+      throw std::invalid_argument(why_prefix + "the name must be relative, got '" + parts[1] +
+        "'");
+    }
+    out.push_back(NameAllowEntry{parts[0], parts[1], parts[2]});
+  }
+  return out;
+}
+
+// The graph names no announced endpoint may claim ([SES-41]): the node's
+// own log topic, the bridge's own diagnostics topic, the per-node
+// parameter event topic, and the node's parameter and logging services.
+// Matched on the first segment past an optional "~/", so nested names
+// under them are refused too.
+namespace
+{
+bool is_reserved_name(const std::string & name)
+{
+  std::string rest = name;
+  if (rest.size() > 2u && rest[0] == '~' && rest[1] == '/') {
+    rest = rest.substr(2u);
+  }
+  const std::string::size_type slash = rest.find('/');
+  const std::string head = rest.substr(0u, slash);
+  static constexpr const char *kDenied[] = {"rosout", "diagnostics", "parameter_events",
+    "describe_parameters", "get_parameter_types", "get_parameters", "list_parameters",
+    "set_parameters", "set_parameters_atomically", "get_loggers", "set_logger_levels"};
+  for (const char * denied : kDenied) {
+    if (head == denied) {
+      return true;
+    }
+  }
+  return false;
+}
+}  // namespace
+
 struct Router::Impl
 {
   Impl(
@@ -354,6 +415,12 @@ struct Router::Impl
     node_services_(std::move(in_node_services)),
     session_(session_config, in_clock, in_ros_clock, std::move(in_open),
       [this](const TopicInfo & info) {
+        if (const auto verdict =
+          check_name("topic", info.device_to_host() ? "pub" : "sub", info.topic_name,
+            info.type_name, kTopicStatusNameConflict))
+        {
+          return *verdict;
+        }
         return verdict_cache_.resolve_topic(info, resolve_topic_type);
       },
       SessionEvents{log_event(), handshake_event(), user_event(), mcu_log_event(),
@@ -361,9 +428,21 @@ struct Router::Impl
         action_goal_response_event(), action_cancel_response_event(), action_feedback_event(),
         action_result_event()},
       [this](const ServiceInfo & info) {
+        if (const auto verdict =
+          check_name("service", info.role == kServiceRoleServer ? "srv" : "cli",
+            info.service_name, info.type_name, kServiceStatusNameConflict))
+        {
+          return *verdict;
+        }
         return verdict_cache_.resolve_service(info, resolve_service_type);
       },
       [this](const ActionInfo & info) {
+        if (const auto verdict =
+          check_name("action", "act", info.action_name, info.type_name,
+            kActionStatusNameConflict))
+        {
+          return *verdict;
+        }
         return verdict_cache_.resolve_action(info, resolve_action_type);
       })
   {
@@ -716,6 +795,44 @@ struct Router::Impl
   void emit(SessionLog level, const std::string & text)
   {
     sink(level, text);
+  }
+
+  // One announced name against the policy ([SES-40], [SES-41], [SES-42]).
+  // Empty for an allowed name; the refusal verdict otherwise, after
+  // logging the reason. The verdict reuses the kind's name-conflict code,
+  // the only non-type refusal the MCU accepts, so the wire stays
+  // unchanged while the log names the real reason.
+  std::optional<std::uint8_t> check_name(
+    const std::string & kind, const std::string & direction, const std::string & name,
+    const std::string & type, std::uint8_t refusal)
+  {
+    if (name.empty() || name[0] == '/') {
+      emit(SessionLog::kError,
+        kind + " '" + name + "': absolute name refused: announce a relative name and use " +
+        "a ROS remapping to expose it elsewhere");
+      return refusal;
+    }
+    if (is_reserved_name(name)) {
+      emit(SessionLog::kError,
+        kind + " '" + name + "': name refused: '" + name + "' is reserved for the ROS graph; " +
+        "announce another name");
+      return refusal;
+    }
+    if (!params.names_allow.empty()) {
+      bool allowed = false;
+      for (const NameAllowEntry & entry : params.names_allow) {
+        if (entry.direction == direction && entry.name == name && entry.type == type) {
+          allowed = true;
+          break;
+        }
+      }
+      if (!allowed) {
+        emit(SessionLog::kError,
+          kind + " '" + name + "': name refused: '" + name + "' is not in names.allow");
+        return refusal;
+      }
+    }
+    return std::nullopt;
   }
 
   static const char * reliability_name(bool reliable)
@@ -2940,6 +3057,31 @@ Router::Diagnostics Router::diagnostics() const
   out.handshake_refused = impl_->session_.handshake_refused();
   out.mcu_counters = impl_->session_.mcu_counters();
   out.mcu_error_sums = impl_->session_.error_sums();
+  for (const ServiceInfo & info : impl_->session_.services()) {
+    ServiceDiagnostics service;
+    service.index = info.index;
+    service.service_name = info.service_name;
+    service.mcu_serves = info.role == kServiceRoleServer;
+    service.status = info.status;
+    service.route_missing = info.status == kServiceStatusOk &&
+      impl_->service_routes_.count(info.index) == 0u;
+    if (service.route_missing) {
+      service.route_error = impl_->service_repairs_[info.index].reason;
+    }
+    out.services.push_back(service);
+  }
+  for (const ActionInfo & info : impl_->session_.actions()) {
+    ActionDiagnostics action;
+    action.index = info.index;
+    action.action_name = info.action_name;
+    action.status = info.status;
+    action.route_missing = info.status == kActionStatusOk &&
+      impl_->action_routes_.count(info.index) == 0u;
+    if (action.route_missing) {
+      action.route_error = impl_->action_repairs_[info.index].reason;
+    }
+    out.actions.push_back(action);
+  }
   for (const TopicInfo & info : impl_->session_.topics()) {
     TopicDiagnostics topic;
     topic.topic_id = info.topic_id;

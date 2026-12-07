@@ -102,6 +102,18 @@ std::map<std::string, double> parse_rate_overrides(
 std::map<std::string, QosOverride> parse_qos_overrides(
   const std::vector<std::string> & entries);
 
+/// Parses "<direction>:<name>:<type>" names.allow entries ([SES-42]).
+/**
+ * The direction is pub, sub, srv, cli or act; the name is relative and not
+ * reserved; the type is a ROS type name. An empty list allows everything.
+ *
+ * \param[in] entries the names.allow lines to parse.
+ * \return The parsed allow entries, in order.
+ * \throws std::invalid_argument naming a malformed entry.
+ */
+std::vector<NameAllowEntry> parse_names_allow(
+  const std::vector<std::string> & entries);
+
 /// Routes one link.
 /**
  * Single-threaded apart from the subscription callbacks, so one mutex
@@ -243,6 +255,44 @@ public:
     std::string durability;  ///< The effective durability [SES-31].
   };
 
+  /// One announced service's H8 values.
+  /**
+   * The walk index, the announced name, the SVR-2 role, the host's
+   * SVC_STATUS verdict for it, and whether the verdict is ok but no route
+   * serves it. Every announced service is listed in announcement order,
+   * including one the host refused: its verdict says why it carries no
+   * traffic.
+   */
+  struct ServiceDiagnostics
+  {
+    std::uint8_t index = 0;  ///< The walk index.
+    std::string service_name;  ///< The announced service name.
+    bool mcu_serves = true;  ///< True when the MCU serves the service.
+    std::uint8_t status = 0;  ///< The host verdict [SVR-7].
+    /// Whether the verdict is ok but no route serves the service.
+    bool route_missing = false;
+    /// Why the route is missing, meaningful only when route_missing holds.
+    std::string route_error;
+  };
+
+  /// One announced action's H8 values.
+  /**
+   * The walk index, the announced name, the host's ACT_STATUS verdict for
+   * it, and whether the verdict is ok but no route serves it. Every
+   * announced action is listed in announcement order, including one the
+   * host refused: its verdict says why it carries no traffic.
+   */
+  struct ActionDiagnostics
+  {
+    std::uint8_t index = 0;  ///< The walk index.
+    std::string action_name;  ///< The announced action name.
+    std::uint8_t status = 0;  ///< The host verdict [ACT-7].
+    /// Whether the verdict is ok but no route serves the action.
+    bool route_missing = false;
+    /// Why the route is missing, meaningful only when route_missing holds.
+    std::string route_error;
+  };
+
   /// The H8 snapshot.
   /**
    * link state is one of disconnected, boot_wait, handshaking or
@@ -301,6 +351,8 @@ public:
      */
     std::array<std::uint64_t, 6> mcu_error_sums{};
     std::vector<TopicDiagnostics> topics;  ///< One entry per announced topic.
+    std::vector<ServiceDiagnostics> services;  ///< One entry per announced service.
+    std::vector<ActionDiagnostics> actions;  ///< One entry per announced action.
     bool time_sync_available = false;  ///< Whether a correction is anchored.
     std::int64_t time_offset_ns = 0;  ///< The fitted offset.
     std::int16_t time_drift_ppm = 0;  ///< The fitted drift.

@@ -521,6 +521,38 @@ TEST(QosOverrides, DuplicateTopicThrowsNamingTheEntry)
     }
 }
 
+// covers: SES-42
+TEST(NamesAllow, ParsesDirectionNameAndType)
+{
+    const auto parsed = parse_names_allow(
+    {"pub:battery:std_msgs/msg/Float32", "sub:cmd_vel:geometry_msgs/msg/Twist",
+      "srv:reset:std_srvs/srv/Trigger", "cli:trigger:std_srvs/srv/Trigger",
+      "act:spin:tf2_msgs/action/LookupTransform"});
+    ASSERT_EQ(parsed.size(), 5u);
+    EXPECT_EQ(parsed[0].direction, "pub");
+    EXPECT_EQ(parsed[0].name, "battery");
+    EXPECT_EQ(parsed[0].type, "std_msgs/msg/Float32");
+    EXPECT_EQ(parsed[4].direction, "act");
+    EXPECT_EQ(parsed[4].name, "spin");
+    EXPECT_EQ(parsed[4].type, "tf2_msgs/action/LookupTransform");
+}
+
+// covers: SES-42
+TEST(NamesAllow, MalformedEntriesThrowNamingTheEntry)
+{
+    for (const std::string & entry :
+    {"battery", "pub:battery", "pub:battery:std_msgs/msg/Float32:extra", ":battery:std_msgs/msg/Float32",
+      "pub::std_msgs/msg/Float32", "pub:battery:", "fly:battery:std_msgs/msg/Float32",
+      "pub:/battery:std_msgs/msg/Float32"}) {
+    try {
+      parse_names_allow({entry});
+      FAIL() << "entry should throw: " << entry;
+    } catch (const std::invalid_argument & error) {
+      EXPECT_NE(std::string(error.what()).find(entry), std::string::npos) << entry;
+    }
+    }
+}
+
 TEST_F(RouterNode, QosOverrideSetsPublisherReliabilitySes31)
 {
     RouterParams params;
@@ -1074,17 +1106,18 @@ TEST_F(RouterNode, UnknownTypeTopicGetsNoRoute)
     EXPECT_TRUE(logged_has(fixture.logged(), "nope")) << "the refusal names the topic";
 }
 
-// covers: CTL-13
+// covers: CTL-13, SES-40
 TEST_F(RouterNode, AbsoluteTopicNamesAreRefused)
 {
     RouterFixture fixture("abstopic", remapped(), RouterParams{});
     fixture.deliver_frame(kHelperControl, 0u, fixture.hello_two());
-    fixture.expect_topic_req(0u);
     const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
+    // No drain between the two declares: each expect_topic_req drains the
+    // STATUS the previous declare answered, so one drain at the end sees
+    // both verdicts.
     fixture.deliver_frame(
         kHelperControl, 1u,
         helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", "/abs1"));
-    fixture.expect_topic_req(1u);
     fixture.deliver_frame(
         kHelperControl, 2u,
         helper_topic(1u, kCmdVel, 0x01u, float_hash.data(), "std_msgs/msg/Float32", "/abs2"));
@@ -1109,7 +1142,7 @@ TEST_F(RouterNode, AbsoluteTopicNamesAreRefused)
     EXPECT_TRUE(logged_has(fixture.logged(), "remapping"));
 }
 
-// covers: CTL-13
+// covers: CTL-13, SES-40
 TEST_F(RouterNode, TildeTopicNameStaysAllowed)
 {
     RouterFixture fixture("tildetopic", remapped(), RouterParams{});
@@ -1130,7 +1163,7 @@ TEST_F(RouterNode, TildeTopicNameStaysAllowed)
       << "a tilde name resolves under the node's namespace";
 }
 
-// covers: CTL-13
+// covers: CTL-13, SES-41
 TEST_F(RouterNode, DenylistedTopicNameIsRefused)
 {
     RouterFixture fixture("denytopic", remapped(), RouterParams{});
@@ -1158,7 +1191,7 @@ TEST_F(RouterNode, DenylistedTopicNameIsRefused)
     EXPECT_TRUE(logged_has(fixture.logged(), "reserved"));
 }
 
-// covers: CTL-13
+// covers: CTL-13, SES-42
 TEST_F(RouterNode, AllowlistRefusesUnlistedTopics)
 {
     RouterParams params;
@@ -1190,7 +1223,7 @@ TEST_F(RouterNode, AllowlistRefusesUnlistedTopics)
     EXPECT_TRUE(logged_has(fixture.logged(), "names.allow"));
 }
 
-// covers: SVR-7
+// covers: SVR-7, SES-40
 TEST_F(RouterNode, AbsoluteServiceNameIsRefused)
 {
     RouterFixture fixture("abssvc", remapped(), RouterParams{});
@@ -1220,7 +1253,7 @@ TEST_F(RouterNode, AbsoluteServiceNameIsRefused)
     EXPECT_TRUE(logged_has(fixture.logged(), "remapping"));
 }
 
-// covers: SVR-7
+// covers: SVR-7, SES-41
 TEST_F(RouterNode, DenylistedServiceNameIsRefused)
 {
     RouterFixture fixture("denysvc", remapped(), RouterParams{});
@@ -1247,7 +1280,7 @@ TEST_F(RouterNode, DenylistedServiceNameIsRefused)
     EXPECT_TRUE(logged_has(fixture.logged(), "reserved"));
 }
 
-// covers: SVR-7
+// covers: SVR-7, SES-42
 TEST_F(RouterNode, AllowlistRefusesUnlistedServices)
 {
     RouterParams params;
@@ -1281,7 +1314,7 @@ TEST_F(RouterNode, AllowlistRefusesUnlistedServices)
       << "a listed service still routes";
 }
 
-// covers: ACT-7
+// covers: ACT-7, SES-40
 TEST_F(RouterNode, AbsoluteActionNameIsRefused)
 {
     RouterFixture fixture("absact", remapped(), RouterParams{});
@@ -1315,7 +1348,7 @@ TEST_F(RouterNode, AbsoluteActionNameIsRefused)
     EXPECT_FALSE(spin->wait_for_action_server(std::chrono::milliseconds(200)));
 }
 
-// covers: ACT-7
+// covers: ACT-7, SES-41
 TEST_F(RouterNode, DenylistedActionNameIsRefused)
 {
     RouterFixture fixture("denyact", remapped(), RouterParams{});
