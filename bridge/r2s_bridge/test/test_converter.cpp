@@ -2383,7 +2383,8 @@ void vec_integers_fini(void * memory)
 
 static_assert(sizeof(VecPair) == 4u, "the bool pads to the uint16");
 static_assert(offsetof(VecPair, second) == 2u, "the uint16 follows the padding");
-static_assert(sizeof(VecIntegers) == 32u, "the fields pack with no padding; alignment pads the tail");
+static_assert(
+  sizeof(VecIntegers) == 32u, "the fields pack with no padding; alignment pads the tail");
 static_assert(sizeof(VecFlag) == 1u, "the lone bool sits at offset 0");
 static_assert(sizeof(VecText) == sizeof(std::string), "the lone string sits at offset 0");
 static_assert(
