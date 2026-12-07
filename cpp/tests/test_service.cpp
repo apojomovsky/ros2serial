@@ -34,12 +34,24 @@ static const uint8_t s_trigger_hash[8] = {0xeeu, 0xffu, 0x2cu, 0xd6u, 0xfau, 0x5
   0xd2u};
 
 static uint8_t s_reset_calls;
+static uint8_t s_reset2_calls;
 
 static void on_reset(
   const std_srvs::srv::Trigger::Request & req, std_srvs::srv::Trigger::Response & res)
 {
   (void)req;
   s_reset_calls++;
+  res.success = 1u;
+  res.message[0] = 'o';
+  res.message[1] = 'k';
+  res.message[2] = '\0';
+}
+
+static void on_reset2(
+  const std_srvs::srv::Trigger::Request & req, std_srvs::srv::Trigger::Response & res)
+{
+  (void)req;
+  s_reset2_calls++;
   res.success = 1u;
   res.message[0] = 'o';
   res.message[1] = 'k';
@@ -293,6 +305,120 @@ void test_service_server_answer_retries_while_the_stream_is_busy(void)
   node.spin_some();
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
   assert_tx(2, 7u, 1u, response, sizeof response);
+}
+
+/* The pending answer is kept as its value, not as encoded bytes, so the
+ * channel's one scratch buffer encodes it at flush time: a server whose
+ * object holds no frame-sized array still answers. */
+void test_service_server_holds_no_frame_sized_encode_buffer(void)
+{
+  TEST_ASSERT_TRUE_MESSAGE(
+    sizeof(r2s::Service<std_srvs::srv::Trigger>) < (size_t)R2S_MAX_FRAME,
+    "Service must not hold a per-instance R2S_MAX_FRAME array");
+}
+
+/* covers: SVR-5, SVR-6, SVR-9 */
+void test_service_two_pending_answers_share_one_scratch_buffer(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  r2s::Service<std_srvs::srv::Trigger> reset2(node, "reset2", &on_reset2);
+  r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t request0[] = {0x04u, 0x00u, 0x09u, 0x00u};
+  /* REQUEST rel 1, req 10, index 1, empty Trigger request. */
+  const uint8_t request1[] = {0x04u, 0x01u, 0x0Au, 0x01u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  /* The ack of the second REQUEST, rel 1. */
+  const uint8_t ack1[] = {0x07u, 0x01u};
+  /* The client's own REQUEST, rel 0, req 0, index 2. */
+  const uint8_t want[] = {0x04u, 0x00u, 0x00u, 0x02u};
+  /* RESPONSE rel 1, req 9, ok, success true and "ok". */
+  const uint8_t response0[] = {0x05u, 0x01u, 0x09u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
+  /* RESPONSE rel 2, req 10, ok, success true and "ok". */
+  const uint8_t response1[] = {0x05u, 0x02u, 0x0Au, 0x00u, 0x01u, 0x02u, 'o', 'k'};
+  uint8_t req_id = 0xFFu;
+
+  (void)battery;
+  s_reset_calls = 0u;
+  s_reset2_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  /* Wedge the stream with the client's own call, so both answers stay
+   * pending past their dispatch and flush from the shared buffer later. */
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_call(2, NULL, 0u, &req_id));
+  /* The core holds one untaken REQUEST, so a conforming peer feeds the
+   * second only after the pump takes the first. */
+  feed_host(7u, 0u, request0, sizeof request0);
+  node.spin_some();
+  feed_host(7u, 1u, request1, sizeof request1);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset2_calls);
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(0, 7u, 0u, want, sizeof want);
+  assert_tx(1, 6u, 0u, ack, sizeof ack);
+  assert_tx(2, 6u, 1u, ack1, sizeof ack1);
+  feed_host(6u, 0u, ack, sizeof ack);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(3, 7u, 1u, response0, sizeof response0);
+  /* The second ack names the first answer's rel, freeing its slot. */
+  feed_host(6u, 1u, ack1, sizeof ack1);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(5, fake_port_tx_frame_count());
+  assert_tx(4, 7u, 2u, response1, sizeof response1);
+}
+
+/* covers: SVR-5, SVR-6 */
+void test_service_client_call_serves_a_server_request_while_waiting(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  /* The ack of the queued RESPONSE, rel 1. */
+  const uint8_t ack1[] = {0x07u, 0x01u};
+  /* RESPONSE rel 1, req 0, ok, success true and "ok": the server REQUEST
+   * ahead of it already spent rel 0 of the host-to-MCU stream. */
+  const uint8_t response[] = {0x05u, 0x01u, 0x00u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
+  /* The client's own REQUEST, rel 0, req 0, index 1. */
+  const uint8_t want[] = {0x04u, 0x00u, 0x00u, 0x01u};
+  /* The server's answer, rel 1, req 9, ok, success true and "ok". */
+  const uint8_t answer[] = {0x05u, 0x01u, 0x09u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
+  std_srvs::srv::Trigger::Request req;
+  std_srvs::srv::Trigger::Response res;
+
+  (void)battery;
+  s_reset_calls = 0u;
+  memset(&req, 0, sizeof req);
+  memset(&res, 0, sizeof res);
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  /* The server REQUEST waits beside the ack and the RESPONSE the call
+   * blocks for, so the nested pump serves it through the shared buffer. */
+  queue_host(7u, 0u, request, sizeof request);
+  queue_host(6u, 0u, ack, sizeof ack);
+  queue_host(7u, 0u, response, sizeof response);
+  TEST_ASSERT_TRUE(trigger.call(req, res));
+  TEST_ASSERT_EQUAL_UINT8(1u, res.success);
+  TEST_ASSERT_EQUAL_STRING("ok", res.message);
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+  /* Four frames: the call's REQUEST, the ack of the queued server REQUEST,
+   * the ack of the queued RESPONSE, and the server's answer. */
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(0, 7u, 0u, want, sizeof want);
+  assert_tx(1, 6u, 0u, ack, sizeof ack);
+  assert_tx(2, 6u, 1u, ack1, sizeof ack1);
+  assert_tx(3, 7u, 1u, answer, sizeof answer);
 }
 
 /* covers: SVR-9 */

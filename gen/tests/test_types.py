@@ -455,7 +455,7 @@ def test_the_runtime_service_entity_comes_from_the_sketch_header(tmp_path):
         encoding='utf-8',
     )
 
-    results = compile_avr_cxx(library, sketch, ('-DR2S_WITH_SERVICES',))
+    results = compile_avr_cxx(library, sketch, ('-DR2S_WITH_SERVICES', '-DR2S_MAX_FRAME=64'))
 
     assert [result.returncode for result in results] == [0, 0], [r.stderr for r in results]
 
@@ -1238,6 +1238,6 @@ def test_the_runtime_action_entity_comes_from_the_type_library(tmp_path):
         encoding='utf-8',
     )
 
-    results = compile_avr_cxx(library, sketch, ('-DR2S_WITH_ACTIONS',))
+    results = compile_avr_cxx(library, sketch, ('-DR2S_WITH_ACTIONS', '-DR2S_MAX_FRAME=128'))
 
     assert [result.returncode for result in results] == [0, 0], [r.stderr for r in results]

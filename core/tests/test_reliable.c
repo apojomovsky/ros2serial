@@ -660,3 +660,39 @@ void test_params_set_ignored_in_announcing(void)
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   TEST_ASSERT_EQUAL_UINT8(1, r2s_params_get(0)->value.b);
 }
+
+/* covers: REL-2 */
+void test_reliable_busy_port_spends_no_retries(void)
+{
+  const uint8_t set[] = {0x03u, 0x00u, 0x00u, 0x00u};
+  const uint8_t status[] = {0x04u, 0x00u, 0x00u, 0x00u};
+  const uint8_t empty[1] = {0u};
+  uint16_t dropped_before;
+
+  configure();
+  connect();
+  fake_port_tx_clear();
+  feed_host(3, 0, set, sizeof set);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  dropped_before = r2s_framer_counters()->dropped_frames;
+  fake_port_set_tx_free(0u);
+  for (uint8_t spin = 0u; spin < 5u; spin++) {
+    fake_port_advance(500);
+    feed_host(4, spin, empty, 0);
+  }
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_take_overruns());
+  TEST_ASSERT_EQUAL_UINT16(dropped_before, r2s_framer_counters()->dropped_frames);
+  fake_port_set_tx_free(0xFFFFu);
+  for (uint16_t retry = 1u; retry <= 3u; retry++) {
+    fake_port_advance(500);
+    feed_host(4, (uint8_t)(5u + retry - 1u), empty, 0);
+    TEST_ASSERT_EQUAL_UINT16((uint16_t)(2u + 2u * retry), fake_port_tx_frame_count());
+    assert_tx((uint16_t)(2u * retry), 3, (uint8_t)retry, status, sizeof status);
+  }
+  TEST_ASSERT_EQUAL_UINT16(dropped_before, r2s_framer_counters()->dropped_frames);
+  fake_port_advance(500);
+  feed_host(4, 8, empty, 0);
+  TEST_ASSERT_EQUAL_UINT16(9, fake_port_tx_frame_count());
+  TEST_ASSERT_EQUAL_UINT16((uint16_t)(dropped_before + 1u), r2s_framer_counters()->dropped_frames);
+}

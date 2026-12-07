@@ -544,7 +544,8 @@ void r2s_services_note_ack(uint8_t rel_seq)
 }
 
 /* The 500 ms timer: resends the outstanding frame, or drops and counts it
- * after 3 retries (REL-2). */
+ * after 3 retries (REL-2). A busy transmitter spends no retry: the frame
+ * stays due past the failed attempt. */
 void r2s_services_poll(uint32_t now)
 {
   if (services.out_active == 0u ||
@@ -557,11 +558,11 @@ void r2s_services_poll(uint32_t now)
     r2s_framer_count_refused();
     return;
   }
-  services.out_retries++;
   if (send_frame(services.out_payload, services.out_len) != R2S_OK) {
     services.out_deadline = now - ms_to_ticks(SVC_REL_RETRY_MS);
     return;
   }
+  services.out_retries++;
   services.out_deadline = now;
 }
 

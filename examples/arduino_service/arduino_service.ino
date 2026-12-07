@@ -7,8 +7,9 @@
  * seconds, showing both directions without a second sketch. Try: ros2
  * service call /reset std_srvs/srv/Trigger (bridge as in the README).
  * Builds with R2S_WITH_SERVICES, capped at 64-byte frames: the service
- * channel keeps three frame-sized buffers, and 128-byte frames crash the
- * Uno handshake. RAM cost: 1248 bytes on Uno. */
+ * channel shares one scratch buffer between its servers and the pump, and
+ * a bigger frame fails the AVR frame guard instead of crashing the Uno
+ * handshake. RAM cost: 1246 bytes on Uno. */
 
 #include <stdio.h>
 
