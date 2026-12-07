@@ -46,27 +46,27 @@ the refresh can only correct the stamp's own banners.
 
 | frame | route | entity | RAM per entity | flash per entity |
 | --- | --- | --- | --- | --- |
-| 128 | xmacro | publisher | 12.4 | 63.0 |
-| 128 | xmacro | subscription | 12.4 | 118.8 |
-| 128 | runtime | publisher | 32.4 | 67.2 |
-| 128 | runtime | subscription | 44.4 | 44.6 |
-| 325 | xmacro | publisher | 12.4 | 63.0 |
-| 325 | xmacro | subscription | 12.4 | 119.0 |
-| 325 | runtime | publisher | 32.4 | 67.2 |
-| 325 | runtime | subscription | 44.4 | 44.6 |
+| 128 | xmacro | publisher | 12.4 | 65.4 |
+| 128 | xmacro | subscription | 12.4 | 121.2 |
+| 128 | runtime | publisher | 32.4 | 68.7 |
+| 128 | runtime | subscription | 44.4 | 46.8 |
+| 325 | xmacro | publisher | 12.4 | 65.4 |
+| 325 | xmacro | subscription | 12.4 | 121.3 |
+| 325 | runtime | publisher | 32.4 | 68.7 |
+| 325 | runtime | subscription | 44.4 | 46.8 |
 
 ### Marginal cost, Mega
 
 | frame | route | entity | RAM per entity | flash per entity |
 | --- | --- | --- | --- | --- |
-| 128 | xmacro | publisher | 12.4 | 62.1 |
-| 128 | xmacro | subscription | 12.4 | 123.7 |
-| 128 | runtime | publisher | 32.4 | 67.0 |
-| 128 | runtime | subscription | 44.4 | 48.6 |
-| 325 | xmacro | publisher | 12.4 | 62.2 |
-| 325 | xmacro | subscription | 12.4 | 123.9 |
-| 325 | runtime | publisher | 32.4 | 67.0 |
-| 325 | runtime | subscription | 44.4 | 48.6 |
+| 128 | xmacro | publisher | 12.4 | 64.4 |
+| 128 | xmacro | subscription | 12.4 | 126.1 |
+| 128 | runtime | publisher | 32.4 | 68.5 |
+| 128 | runtime | subscription | 44.4 | 50.8 |
+| 325 | xmacro | publisher | 12.4 | 64.5 |
+| 325 | xmacro | subscription | 12.4 | 126.2 |
+| 325 | runtime | publisher | 32.4 | 68.5 |
+| 325 | runtime | subscription | 44.4 | 50.8 |
 
 ### Services
 
@@ -74,14 +74,14 @@ The runtime route serving `std_srvs/srv/Trigger` at 64-byte frames, the cap the 
 
 | board | services | flash | RAM |
 | --- | --- | --- | --- |
-| Uno | 0 | 6542 | 693 |
-| Uno | 1 | 12368 | 799 |
-| Uno | 2 | 12584 | 852 |
-| Uno | 4 | 12584 | 956 |
-| Mega | 0 | 6880 | 693 |
-| Mega | 1 | 12728 | 799 |
-| Mega | 2 | 12948 | 852 |
-| Mega | 4 | 12956 | 956 |
+| Uno | 0 | 6526 | 693 |
+| Uno | 1 | 12352 | 799 |
+| Uno | 2 | 12568 | 852 |
+| Uno | 4 | 12568 | 956 |
+| Mega | 0 | 6864 | 693 |
+| Mega | 1 | 12712 | 799 |
+| Mega | 2 | 12932 | 852 |
+| Mega | 4 | 12940 | 956 |
 
 Uno: 52.3 bytes of RAM per service, and 16 fit the RAM left by the allowance (fitted, not built).
 Mega: 52.3 bytes of RAM per service, and 133 fit the RAM left by the allowance (fitted, not built).
