@@ -987,15 +987,13 @@ struct Session::Impl
     return now < reset_hold_until_ms_;
   }
 
-  // The backoff for the excess-th over-budget reset: the base once, then
-  // twice as long each time, up to the cap.
+  // The backoff for the excess-th over-budget reset: the base, doubled for
+  // each further over-budget reset, up to the cap. Five doublings reach past
+  // the cap, so the shift saturates instead of looping ([SES-37]).
   std::int64_t hold_backoff_ms(int excess) const
   {
-    std::int64_t wait = kResetHoldBaseMs;
-    for (int i = 1; i < excess && wait < kResetHoldCapMs; ++i) {
-      wait = std::min(wait * 2, kResetHoldCapMs);
-    }
-    return wait;
+    const int shift = std::min(excess - 1, 5);
+    return std::min(kResetHoldBaseMs << shift, kResetHoldCapMs);
   }
 
   // A HELLO is the MCU announcing itself. Returns whether it was accepted.

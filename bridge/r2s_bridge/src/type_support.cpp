@@ -7,14 +7,13 @@
 
 #include <algorithm>
 #include <exception>
+#include <map>
 #include <memory>
+#include <string>
 
 #include "r2s_bridge/action_types.hpp"
 #include "rclcpp/typesupport_helpers.hpp"
 #include "rcpputils/shared_library.hpp"
-
-#include <map>
-#include <string>
 
 namespace r2s_bridge
 {
@@ -33,7 +32,7 @@ std::string cache_key(
   key.append(type_name);
   key.append(reinterpret_cast<const char *>(type_hash.data()), type_hash.size());
   return key;
-}
+}  // GCOV_EXCL_LINE: the body runs at every call, the brace never counts
 
 }  // namespace
 
