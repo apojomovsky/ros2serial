@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from r2s_gen import bounds
 from r2s_gen import descriptors
+from r2s_gen import escaping
 from r2s_gen import msgs
 from r2s_gen import topics
 from r2s_gen import typehash
@@ -73,7 +74,7 @@ def build(
         ActionEntry(
             name=action.name,
             type_name=msgs.canonical_type_name(action.type_name),
-            c_name=topics.c_identifier(action.name),
+            c_name=escaping.c_identifier(action.name),
             action_id=position,
             type_index_goal=table.index_of[f'{msgs.canonical_type_name(action.type_name)}_Goal'],
             type_index_feedback=table.index_of[

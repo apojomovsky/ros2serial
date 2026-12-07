@@ -1196,6 +1196,84 @@ def test_check_rejects_colliding_service_names(capsys, tmp_path):
     )
 
 
+@pytest.mark.parametrize(
+    ('suffix', 'yaml'), [('\n', '\\n'), ('\r', '\\r'), ('"', '\\"'), ('\\', '\\\\')]
+)
+def test_a_node_name_with_a_trailing_special_is_an_error(tmp_path, suffix, yaml):
+    text = f'node: "base_controller{yaml}"\ntopics: []\n'
+    path = write(tmp_path / 'r2s.yaml', text)
+
+    with pytest.raises(MessageError) as caught:
+        config.load(path)
+
+    assert str(caught.value) == (
+        f"{path}: node: 'base_controller{suffix}' is not a valid ROS node name; "
+        'use letters, digits and underscores, starting with a letter'
+    )
+
+
+@pytest.mark.parametrize(
+    ('suffix', 'yaml'), [('\n', '\\n'), ('\r', '\\r'), ('"', '\\"'), ('\\', '\\\\')]
+)
+def test_a_topic_name_with_a_trailing_special_is_an_error(tmp_path, suffix, yaml):
+    text = (
+        'node: base_controller\ntopics:\n'
+        f'  - name: "battery{yaml}"\n'
+        '    type: std_msgs/msg/Float32\n    direction: pub\n'
+    )
+    path = write(tmp_path / 'r2s.yaml', text)
+
+    with pytest.raises(MessageError) as caught:
+        config.load(path)
+
+    assert str(caught.value) == (
+        f"{path}: topics[0].name: 'battery{suffix}' is not a valid topic name; "
+        'use letters, digits, underscores and slashes, starting with a letter or underscore'
+    )
+
+
+@pytest.mark.parametrize(
+    ('suffix', 'yaml'), [('\n', '\\n'), ('\r', '\\r'), ('"', '\\"'), ('\\', '\\\\')]
+)
+def test_a_service_name_with_a_trailing_special_is_an_error(tmp_path, suffix, yaml):
+    text = (
+        'node: base_controller\ntopics:\n  - name: battery\n'
+        '    type: std_msgs/msg/Float32\n    direction: pub\nservices:\n'
+        f'  - name: "reset{yaml}"\n'
+        '    type: std_srvs/srv/Trigger\n    role: server\n'
+    )
+    path = write(tmp_path / 'r2s.yaml', text)
+
+    with pytest.raises(MessageError) as caught:
+        config.load(path)
+
+    assert str(caught.value) == (
+        f"{path}: services[0].name: 'reset{suffix}' is not a valid service name; "
+        'use letters, digits, underscores and slashes, starting with a letter or underscore'
+    )
+
+
+@pytest.mark.parametrize(
+    ('suffix', 'yaml'), [('\n', '\\n'), ('\r', '\\r'), ('"', '\\"'), ('\\', '\\\\')]
+)
+def test_an_action_name_with_a_trailing_special_is_an_error(tmp_path, suffix, yaml):
+    text = (
+        'node: base_controller\ntopics:\n  - name: battery\n'
+        '    type: std_msgs/msg/Float32\n    direction: pub\nactions:\n'
+        f'  - name: "spin{yaml}"\n'
+        '    type: tf2_msgs/action/LookupTransform\n'
+    )
+    path = write(tmp_path / 'r2s.yaml', text)
+
+    with pytest.raises(MessageError) as caught:
+        config.load(path)
+
+    assert str(caught.value) == (
+        f"{path}: actions[0].name: 'spin{suffix}' is not a valid action name; "
+        'use letters, digits, underscores and slashes, starting with a letter or underscore'
+    )
+
+
 def test_no_golden_header_defines_a_macro_twice():
     import re
 

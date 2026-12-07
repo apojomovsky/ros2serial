@@ -455,8 +455,6 @@ r2s_status_t r2s_service_take_response(
   uint8_t *req_id, uint8_t *status, uint8_t *payload, uint16_t cap,
   uint16_t *len)
 {
-  uint16_t i;
-
   if (services.resp_active != 0u) {
     /* A buffer the outcome does not fit in fails without freeing the
      * slot, so the application retries with room. */
@@ -465,7 +463,7 @@ r2s_status_t r2s_service_take_response(
     }
     *req_id = services.resp_req;
     *status = services.resp_status;
-    for (i = 0u; i < services.resp_len; i++) {
+    for (uint16_t i = 0u; i < services.resp_len; i++) {
       payload[i] = services.resp_payload[i];
     }
     *len = services.resp_len;

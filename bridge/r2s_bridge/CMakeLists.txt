@@ -268,8 +268,11 @@ if(BUILD_TESTING)
     tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
 
   # openpty comes from libutil; the pty test uses it instead of a device.
+  # The read-buffering test frames through the core framer, so it links the
+  # fakes for the clock and the core framing library for the codec.
   ament_add_gtest(test_termios_transport test/test_termios_transport.cpp)
-  target_link_libraries(test_termios_transport r2s_bridge_component util)
+  target_link_libraries(test_termios_transport
+    r2s_bridge_component r2s_bridge_test_support r2s_core::r2s_core_framing util)
 
   # The waitable drives one wait set by hand against a pty, so a wakeup is
   # what it asserts, not a poll loop's output; openpty comes from libutil.

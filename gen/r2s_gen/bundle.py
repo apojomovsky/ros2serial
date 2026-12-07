@@ -24,6 +24,7 @@ from r2s_gen import bounds
 from r2s_gen import cpp
 from r2s_gen import descriptors
 from r2s_gen import emit
+from r2s_gen import escaping
 from r2s_gen import layouts
 from r2s_gen import msgs
 from r2s_gen import static_api
@@ -372,11 +373,11 @@ def _library_properties(library: Library) -> str:
     """Render the Arduino library metadata for the bundle, AVR and ESP32."""
     lines = [
         _banner('#', library),
-        f'name={library.name}',
+        f'name={escaping.c_comment_text(library.name)}',
         f'version={__version__}',
         'author=ros2serial contributors',
         'maintainer=ros2serial contributors',
-        f'sentence={library.sentence}',
+        f'sentence={escaping.c_comment_text(library.sentence)}',
         f'paragraph={library.paragraph}',
         'category=Communication',
         'url=https://github.com/apojomovsky/ros2serial',
@@ -453,8 +454,9 @@ def _bundled_h(
     for name in library.types:
         cname = _cname(name)
         index = tables[name].index_of[name]
+        safe = escaping.c_comment_text(name)
         section += [
-            f'/* Bundle index, table and hash of {name}: the sketch header maps each',
+            f'/* Bundle index, table and hash of {safe}: the sketch header maps each',
             ' * row to these facts through its package scope maps, so an unknown type fails '
             'naming the row. */',
             f'#define R2S_BUNDLED_INDEX_{cname} {index}u',
@@ -765,6 +767,8 @@ def _runtime_check(library: Library) -> list[str]:
     sizes = payload_sizes(library)
     largest = max(sizes.items(), key=lambda item: (item[1], item[0]))
     longest = max(sizes, key=len)
+    largest_name = escaping.c_string(largest[0])[1:-1]
+    longest_name = escaping.c_string(longest)[1:-1]
     return [
         '',
         '/* The runtime route compiles no X-macro rows, so no row check runs',
@@ -785,11 +789,11 @@ def _runtime_check(library: Library) -> list[str]:
         '{',
         '  static_assert(',
         '    FrameLimit >= frame_largest_payload + 4u,',
-        f'    "R2S_MAX_FRAME is below the {largest[1]} bytes {largest[0]} encodes");',
+        f'    "R2S_MAX_FRAME is below the {largest[1]} bytes {largest_name} encodes");',
         '  static_assert(',
         '    FrameLimit >= 12u + frame_varint_len(frame_longest_type_name)',
         '      + frame_longest_type_name + 4u,',
-        f'    "R2S_MAX_FRAME is below the frame announcing {longest}");',
+        f'    "R2S_MAX_FRAME is below the frame announcing {longest_name}");',
         '  typedef char ok;',
         '};',
         '} // namespace detail',
@@ -846,7 +850,10 @@ def _scope_maps(
         lines += [f'namespace R2S_MAP_{package}', '{', f'namespace {kind}', '{']
         for short, cname, index in entries:
             canonical = f'{package}/{kind}/{short}'
-            lines.append(f'/* {cpp.cpp_type(canonical)}: hash, table, index and wire name. */')
+            lines.append(
+                f'/* {escaping.c_comment_text(cpp.cpp_type(canonical))}: '
+                'hash, table, index and wire name. */'
+            )
             for byte_index, byte in enumerate(
                 _hash_bytes(library.repository, canonical).split(', ')
             ):
@@ -860,7 +867,7 @@ def _scope_maps(
                 lines.append(f'constexpr const r2s_codec_table_t *{short}_table =')
                 lines.append(f'  &r2s_bundled_table_{cname};')
             lines.append(f'constexpr uint16_t {short}_index = {index}u;')
-            lines.append(f'constexpr const char {short}_name[] = "{canonical}";')
+            lines.append(f'constexpr const char {short}_name[] = {escaping.c_string(canonical)};')
             if library.frame_checks:
                 lines.append(f'constexpr uint16_t {short}_payload = {sizes[canonical]}u;')
         lines += [f'}} // namespace {kind}', f'}} // namespace R2S_MAP_{package}', '']
@@ -887,7 +894,7 @@ def _c_type_aliases(
         ctype = f'{package}__{kind}__{short}'
         cname = _cname(name)
         index = tables[name].index_of[name]
-        lines.append(f'/* {ctype}: hash, table, index and wire name. */')
+        lines.append(f'/* {escaping.c_comment_text(ctype)}: hash, table, index and wire name. */')
         lines.extend(
             _wrapped_define(
                 f'#define R2S_CTYPE_HASH_{ctype}', _hash_bytes(library.repository, name)
@@ -897,7 +904,7 @@ def _c_type_aliases(
             _wrapped_define(f'#define R2S_CTYPE_TABLE_{ctype}', f'(&r2s_bundled_table_{cname})')
         )
         lines.extend(_wrapped_define(f'#define R2S_CTYPE_INDEX_{ctype}', f'{index}u'))
-        lines.extend(_wrapped_define(f'#define R2S_CTYPE_NAME_{ctype}', f'"{name}"'))
+        lines.extend(_wrapped_define(f'#define R2S_CTYPE_NAME_{ctype}', escaping.c_string(name)))
     return lines
 
 
