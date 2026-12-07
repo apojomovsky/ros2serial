@@ -39,10 +39,10 @@ from std_srvs.srv import Trigger
 
 # covers: SVR-4, SVR-5, SVR-6
 
-# The frame the posix sources generate: 16 prefixes of 32 wire bytes and
-# 8 depth bytes are 521 payload bytes, with 4 call bytes and 4 framing
-# bytes around them. The scenario fills exactly it, so the call proves the
-# generated limit, not just headroom.
+# The frame the posix sources generate: 1 count byte, 16 prefixes of 32
+# wire bytes each and 8 depth bytes are 521 payload bytes, with 4 call
+# bytes and 4 framing bytes around them. The scenario fills exactly it,
+# so the call proves the generated limit, not just headroom.
 EXPECTED_MAX_FRAME = 529
 
 
