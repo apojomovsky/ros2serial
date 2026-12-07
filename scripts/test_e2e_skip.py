@@ -33,7 +33,10 @@ def skip_block(path):
 
 def decide(path, assignments):
     """The runner's decision for the given shell variables: skip or run."""
-    prelude = 'timeout() { echo "RUN $*"; }\nlaunch_test() { echo "LAUNCH $*"; }\n'
+    prelude = (
+        'r2s_rerun_scenario() { echo "RUN $*"; }\n'
+        'timeout() { echo "RUN $*"; }\nlaunch_test() { echo "LAUNCH $*"; }\n'
+    )
     setup = ''.join(f'{name}={shlex.quote(value)}\n' for name, value in assignments.items())
     proc = subprocess.run(
         ['bash', '-c', prelude + setup + skip_block(path)], capture_output=True, text=True
