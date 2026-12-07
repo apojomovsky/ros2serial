@@ -46,7 +46,9 @@ mkdir -p "$build" || exit 1
 # The bridge links the installed r2s_core package, so the fuzz build
 # installs it to a prefix first and configures the bridge against it.
 prefix="$build/prefix"
-cmake -S "$root/core" -B "$build/r2s_core" \
+# The project's interpreter, named explicitly (see scripts/r2s-python.sh).
+r2s_python=$(bash "$root/scripts/r2s-python.sh") || exit 1
+cmake -S "$root/core" -B "$build/r2s_core" -DPython3_EXECUTABLE="$r2s_python" \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
   -DCMAKE_C_FLAGS="-O1 -g" -DCMAKE_CXX_FLAGS="-O1 -g" \
   -DCMAKE_BUILD_TYPE=Release \

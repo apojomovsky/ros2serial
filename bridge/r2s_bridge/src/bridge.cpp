@@ -50,6 +50,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   declare_parameter<int>("reconnect_period_ms", 1000);
   declare_parameter<int>("heartbeat_period_ms", 500);
   declare_parameter<int>("link_timeout_ms", 2000);
+  declare_parameter<int>("max_resets_per_minute", 10);
   declare_parameter<bool>("time_sync.enabled", true);
   declare_parameter<int>("time_sync.period_ms", 5000);
   declare_parameter<double>("rate_limit.default_hz", 0.0);
@@ -57,6 +58,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   declare_parameter<int>("tx_budget_pct", 50);
   declare_parameter<int>("qos_depth", 10);
   declare_parameter<std::vector<std::string>>("qos.overrides", std::vector<std::string>{});
+  declare_parameter<std::vector<std::string>>("names.allow", std::vector<std::string>{});
 
   // The bridge's own lines stay on the node logger; the MCU's lines go to
   // the mcu child, so they reach /rosout under <node>.mcu (docs/00-design.md,
@@ -106,6 +108,8 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
     parse_rate_overrides(get_parameter("rate_limit.overrides").as_string_array(), forward_log);
   pacing.qos_overrides =
     parse_qos_overrides(get_parameter("qos.overrides").as_string_array());
+  pacing.names_allow =
+    parse_names_allow(get_parameter("names.allow").as_string_array());
   pacing.tx_budget_pct = static_cast<int>(get_parameter("tx_budget_pct").as_int());
   const int depth = static_cast<int>(get_parameter("qos_depth").as_int());
   if (depth < 1) {
@@ -119,6 +123,8 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   link.boot_wait_ms = static_cast<int>(get_parameter("boot_wait_ms").as_int());
   link.heartbeat_period_ms = static_cast<int>(get_parameter("heartbeat_period_ms").as_int());
   link.link_timeout_ms = static_cast<int>(get_parameter("link_timeout_ms").as_int());
+  link.max_resets_per_minute =
+    static_cast<int>(get_parameter("max_resets_per_minute").as_int());
   // The session refuses a period outside 1 to 5000 ms, because SES-25
   // needs a correction at least every 5 s.
   link.time_sync_enabled = get_parameter("time_sync.enabled").as_bool();
@@ -182,7 +188,13 @@ void Bridge::on_port(int fd)
 
 void Bridge::on_readable()
 {
+  // A pass that stops on its bound leaves work behind with an empty kernel
+  // queue, which would park the helper: re-arming picks the remainder up
+  // on the next executor pass instead of the next byte.
   router_->receive();
+  if (router_->receive_pending() && link_ && link_->watched() >= 0) {
+    link_->trigger();
+  }
   arm_timer();
 }
 
@@ -263,6 +275,11 @@ const std::shared_ptr<LinkWaitable> & Bridge::link_waitable() const
 void Bridge::poll()
 {
   router_->poll();
+  // The timer path bounds its pass the same way, so its remainder needs
+  // the same re-arm as the readiness path's.
+  if (router_->receive_pending() && link_ && link_->watched() >= 0) {
+    link_->trigger();
+  }
   // The period bounds the staleness of every value, while a transition
   // into or out of CONNECTED publishes on the poll that sees it: the
   // handshake wait judges the carried entry time, not the arrival. One

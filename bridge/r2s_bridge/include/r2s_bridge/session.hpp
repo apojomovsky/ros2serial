@@ -175,6 +175,12 @@ struct SessionConfig
   int boot_wait_ms = 2500;  ///< Wait for an unsolicited HELLO after open.
   int heartbeat_period_ms = 500;  ///< Delay between heartbeats.
   int link_timeout_ms = 2000;  ///< Silence that drops a connected link.
+  /// Resets per rolling minute before the handshake holds [SES-37].
+  /**
+   * A HELLO past this many resets in the last 60 s holds the re-handshake
+   * with exponential backoff instead of walking at once. At least 1.
+   */
+  int max_resets_per_minute = 10;
   /// Time sync (spec/protocol.md, section 8.3).
   /**
    * PINGs after READY and the estimator behind the CORRECTIONs. A period
@@ -578,6 +584,26 @@ public:
    */
   std::uint32_t resets() const;
 
+  /// Whether a reset storm holds the re-handshake.
+  /**
+   * True from the reset past max_resets_per_minute in the last 60 s until
+   * the backoff expires ([SES-37]). A HELLO that arrives while held
+   * replaces the stored announcement without restarting the walk or
+   * extending the hold.
+   *
+   * \return True while the handshake waits out its backoff.
+   */
+  bool reset_hold() const;
+
+  /// How long the reset hold still waits, in milliseconds.
+  /**
+   * Zero when no hold is active. The bridge reports it in /diagnostics
+   * next to the hold flag ([SES-37]).
+   *
+   * \return The remaining hold, or 0.
+   */
+  std::int64_t reset_hold_remaining_ms() const;
+
   /// Whether the boot wait ran out with no HELLO on this open.
   /**
    * Set when the boot wait deadline passes ([SES-13], [SES-14]) and
@@ -795,13 +821,25 @@ public:
   /// Drains what arrived and runs no timer.
   /**
    * The readiness wakeup's entry: bytes cost their frames and nothing else,
-   * so a byte on a quiet line never pays for a timer pass. A hung-up link is
-   * closed here the same way poll() closes it.
+   * so a byte on a quiet line never pays for a timer pass. One pass moves
+   * at most a bounded number of frames, bytes and time, then reports the
+   * remainder below, so a flooded link never holds the executor past its
+   * other work. A hung-up link is closed here the same way poll() closes it.
    *
    * \return True when the link produced bytes, a frame landed, or the link
    * closed; false when the port had nothing and the caller may sleep again.
    */
   bool receive();
+
+  /// Whether the last receive pass stopped on its bound with work left.
+  /**
+   * True until the next receive() or poll() runs. The bridge re-arms its
+   * wakeup while this holds, so the remainder is picked up without waiting
+   * for new bytes; a drained link reports false.
+   *
+   * \return True when another receive pass is owed.
+   */
+  bool receive_pending() const;
 
 private:
   struct Impl;

@@ -42,9 +42,20 @@ void on_spin_accepted(r2s::action::ServerGoalHandle<tf2_msgs::action::LookupTran
     s_feedbacks = 0u;
 }
 
+void on_spin_lost(r2s::action::ServerGoalHandle<tf2_msgs::action::LookupTransform> &handle)
+{
+    /* The link dropped the running goal, so the sketch lets go of the
+     * work the handle no longer tracks. */
+    if (s_goal == &handle) {
+        s_goal = nullptr;
+        s_feedbacks = 0u;
+    }
+}
+
 r2s::Node node("base_controller");
 r2s::action::Server<tf2_msgs::action::LookupTransform> spin("spin", on_spin_goal,
-                                                            on_spin_cancel, on_spin_accepted);
+                                                            on_spin_cancel, on_spin_accepted,
+                                                            on_spin_lost);
 
 /* The feedback and result the goal answers with live here, not in loop()'s
  * frame: the result is a whole TransformStamped, and the Uno's 2 KB of RAM
@@ -56,7 +67,10 @@ void setup() { node.begin(Serial, 115200); }
 void loop()
 {
     node.spin_some();
-    if (s_goal == nullptr) {
+    if (s_goal == nullptr || !s_goal->is_active()) {
+        /* A dropped goal reads inactive past the link loss, so the
+         * sketch stops the work instead of running it past the host. */
+        s_goal = nullptr;
         return;
     }
     if (s_goal->is_canceling()) {

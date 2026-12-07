@@ -14,7 +14,7 @@ for a new one is `ports/template/`, which this guide copies.
 | --- | --- |
 | `r2s_port_read(buf, max)` | Copies up to `max` waiting bytes, returns the count, 0 when none wait |
 | `r2s_port_write(buf, len)` | Sends `len` bytes |
-| `r2s_port_tx_free()` | Bytes writable without blocking, or `0xFFFF` when blocking is fine |
+| `r2s_port_tx_free()` | Bytes writable without blocking, covering a whole frame, or `0xFFFF` when blocking is fine |
 | `r2s_port_tick()` | Free-running tick at `R2S_TICK_HZ` (1000 per second), wraps at 2^32 |
 
 While the core assembles a frame it asks for one byte at a time, so a
@@ -90,6 +90,10 @@ pattern is a fake peripheral plus a `run.sh` pair:
 - A test binary in `tests/` in the repo C style: one `check_*` function
   per behavior, a `main` that sums failures, no sleeps, state reset
   before each check.
+- The shared handshake conformance in `ports/common/tests/` runs the same
+  boot, READY and heartbeat sequence through the core for every port:
+  implement its five hooks for the new fakes, link the core into the test
+  binary, and call its run function from the test.
 - A `run.sh` that compiles the port with the host compiler under the
   `R2S_*_HOST_TEST` flag and runs the binary, and a `build.sh` that
   compiles the port against the real core. Both keep the tree clean by
@@ -156,4 +160,6 @@ placeholder, not a port yet.
 - The tick runs free at 1000 Hz, wraps at 2^32, and never blocks.
 - The host test passes, and `build.sh` compiles the port against the
   real core and proves its four symbols.
+- The shared handshake conformance passes through the new port, covering
+  the boot HELLO, the timer wrap, READY and the heartbeat.
 - The firmware meets its tier budget under `make size-report`.

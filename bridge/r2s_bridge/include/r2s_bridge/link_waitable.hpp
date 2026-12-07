@@ -11,8 +11,10 @@
 
 #include <rclcpp/version.h>
 
+#include <atomic>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -145,6 +147,15 @@ public:
    */
   void execute(const std::shared_ptr<void> & data) override;
 
+  /// How many times the helper returned from poll().
+  /**
+   * A parked helper stops polling, so a test that provokes readiness and
+   * then waits can tell parking from spinning by watching this stop growing.
+   *
+   * \return The helper's poll count.
+   */
+  std::uint64_t poll_count() const;
+
   /// The descriptor this waitable waits on, or -1 when disarmed.
   /**
    * It is the session's open port, so a test asserts the node wired the one
@@ -178,6 +189,7 @@ private:
 
   mutable std::mutex mutex_;
   std::condition_variable idle_;
+  std::atomic<std::uint64_t> polls_{0};
   int fd_ = -1;
   bool armed_ = false;
   bool quit_ = false;

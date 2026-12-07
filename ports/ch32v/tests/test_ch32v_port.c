@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-/* The CH32V00x glue's host test: the port contract against fake registers.
- * Fails unless the glue computes the USART divisor, converts the SysTick
- * count to milliseconds, enables the port on init, and moves bytes both
- * ways through the faked USART. */
+/* The CH32V00x glue's host test: the port contract against fake registers,
+ * plus the shared handshake conformance through the core. Fails unless the
+ * glue computes the USART divisor, converts the SysTick count to
+ * milliseconds, enables the port on init, moves bytes both ways through
+ * the faked USART, and carries a full handshake. */
 #include <stdint.h>
 #include <stdio.h>
 
 #include "r2s/r2s_port.h"
 #include "r2s_ch32v_port.h"
 #include "r2s_ch32v_regs.h"
+#include "r2s_handshake_conformance.h"
 
 #define CHECK(cond) \
   do { \
@@ -174,6 +176,62 @@ static int check_tx_reports_blocking(void)
   return 0;
 }
 
+void r2s_conformance_hw_reset(void)
+{
+  reset_all();
+  r2s_ch32v_init(48000000u, 115200u);
+  /* The fakes start with no space to send, so the boot HELLO would wait. */
+  R2S_CH32V_TEST_usart1.STATR = R2S_CH32V_USART_TXE;
+}
+
+void r2s_conformance_rx_push(uint8_t byte)
+{
+  R2S_CH32V_TEST_usart1.DATAR = (uint32_t)byte;
+  R2S_CH32V_TEST_usart1.STATR |= R2S_CH32V_USART_RXNE;
+}
+
+uint16_t r2s_conformance_tx_drain(uint8_t *out, uint16_t max)
+{
+  uint16_t count = R2S_CH32V_TEST_tx_count;
+  uint16_t i;
+
+  if (count > max) {
+    count = max;
+  }
+  for (i = 0u; i < count; i++) {
+    out[i] = R2S_CH32V_TEST_tx[i];
+  }
+  R2S_CH32V_TEST_tx_count = 0u;
+  return count;
+}
+
+void r2s_conformance_tick_advance(uint32_t ms)
+{
+  R2S_CH32V_TEST_stk.CNT += ms * R2S_CH32V_CNT_PER_MS;
+}
+
+void r2s_conformance_tick_near_wrap(void)
+{
+  uint32_t tick = r2s_port_tick();
+
+  /* One raw step holds 715000 ms, so coarse steps reach the last stretch
+   * and 100 ms steps land inside it: past 0xFFFFFA23 the 1500 ms advance
+   * below both crosses 2^32 and passes the re-announce interval. */
+  while (tick < 0xFFF00000u) {
+    R2S_CH32V_TEST_stk.CNT += 4290000000u;
+    tick = r2s_port_tick();
+  }
+  while (tick <= 0xFFFFFA23u) {
+    R2S_CH32V_TEST_stk.CNT += 600000u;
+    tick = r2s_port_tick();
+  }
+}
+
+static int check_handshake_through_the_core(void)
+{
+  return r2s_conformance_run_handshake();
+}
+
 int main(void)
 {
   int failures = 0;
@@ -190,6 +248,7 @@ int main(void)
   failures += check_tick_survives_the_systick_wrap();
   failures += check_tick_wraps_at_2_pow_32();
   failures += check_tx_reports_blocking();
+  failures += check_handshake_through_the_core();
   if (failures != 0) {
     printf("%d checks failed\n", failures);
     return 1;
