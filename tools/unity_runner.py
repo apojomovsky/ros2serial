@@ -209,7 +209,12 @@ def _message_table(
     try:
         repository = _message_repository(_message_definitions(docs))
         roots = [doc['type'] for _, doc in docs]
-        resolved = _bounds.resolve(repository, roots, _MESSAGE_BOUNDS)
+        resolved: dict[str, _bounds.ResolvedMessage] = {}
+        for (where, _), root in zip(docs, roots):
+            try:
+                resolved.update(_bounds.resolve(repository, [root], _MESSAGE_BOUNDS))
+            except _msgs.MessageError as e:
+                raise VectorError(f'{where}: {e}') from None
         return resolved, _descriptors.build(resolved, roots)
     except _msgs.MessageError as e:
         raise VectorError(f'message vectors: {e}') from None

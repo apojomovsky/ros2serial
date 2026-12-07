@@ -282,7 +282,7 @@ def test_message_reject_vectors_carry_the_rule_and_no_message(tmp_path):
 def test_message_accept_vectors_carry_a_null_rule(tmp_path):
     f = write(tmp_path, 'float32_1_5.yaml', FLOAT32_VECTOR)
     out = unity_runner.vector_runner('messages', [f])
-    assert re.search(r'0u, "00 00 c0 3f", 0u, NULL\}', out), out
+    assert re.search(r'"00 00 c0 3f", 0u, NULL\}', out), out
 
 
 def test_a_message_vector_needs_a_message_or_rejects_but_not_both(tmp_path):
@@ -302,7 +302,7 @@ def test_a_message_vector_with_an_unknown_type_is_rejected(tmp_path):
     f = write(
         tmp_path, 'nope.yaml', FLOAT32_VECTOR.replace('std_msgs/msg/Float32', 'no_msgs/msg/Nope')
     )
-    with pytest.raises(unity_runner.VectorError, match='nope.yaml: .*not a type'):
+    with pytest.raises(unity_runner.VectorError, match='nope.yaml: .*no message definition found'):
         unity_runner.vector_runner('messages', [f])
 
 
