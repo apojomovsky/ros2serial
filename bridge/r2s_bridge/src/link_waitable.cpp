@@ -155,10 +155,7 @@ void LinkWaitable::run()
     // disarm arrives.
     pollfd fds[2] = {{wake_fd, POLLIN, 0}, {fd, POLLIN, 0}};
     // A -1 return leaves every revents clear, so the loop polls again
-    // instead of treating an error as readiness. POLLERR and POLLNVAL
-    // arrive through revents instead, and without POLLIN the loop polls
-    // again at once: that needs the descriptor closed without unwatch(),
-    // which the contract forbids, and the timer backstops the receive.
+    // instead of treating an interruption as readiness.
     (void)::poll(fds, 2u, -1);
     ++polls_;
     lock.lock();
@@ -182,7 +179,12 @@ void LinkWaitable::run()
       continue;
     }
     // GCOVR_EXCL_BR_STOP
-    if ((fds[1].revents & POLLIN) != 0) {
+    // A hangup or error is readability for the receive path: its read
+    // reports the fault and the session closes the link. The condition
+    // persists, so the pending latch parks the helper on it instead of
+    // polling again at once, which is the spin a closed slave or an
+    // unplugged adapter caused while only POLLIN counted.
+    if ((fds[1].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0) {
       // The bytes stay in the kernel queue, so the descriptor reports
       // readable while the executor has not drained it: pending_ keeps the
       // helper from spinning on the same readiness until it does.
