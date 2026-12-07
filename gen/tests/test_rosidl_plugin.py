@@ -19,6 +19,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -543,9 +544,12 @@ def test_colcon_build_regenerates_after_the_generator_changes(tmp_path):
         workspace / 'build' / 'fw_fixture' / 'r2s_generated' / name
         for name in ('r2s_generated.h', 'r2s_generated.c', 'CMakeLists.txt')
     ]
-    old = 1_000_000_000
+    # Colcon reinstalls the generator on every build, so a quiet rebuild is
+    # never steady here; stamping the outputs newer than the config leaves
+    # the touched generator as the only rebuild trigger.
+    now = time.time()
     for output in outputs:
-        os.utime(output, (old, old))
+        os.utime(output, (now, now))
 
     program = installed_generator(workspace)
     assert program.is_file()
@@ -554,7 +558,7 @@ def test_colcon_build_regenerates_after_the_generator_changes(tmp_path):
 
     assert rebuilt.returncode == 0, rebuilt.stdout + rebuilt.stderr
     for output in outputs:
-        assert output.stat().st_mtime > old
+        assert output.stat().st_mtime > now
 
 
 @pytest.mark.skipif(needs_ros() is not None, reason=needs_ros() or 'no ROS underlay')
