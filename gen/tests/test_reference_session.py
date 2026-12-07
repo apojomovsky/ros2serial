@@ -199,6 +199,15 @@ def test_duplicate_set_to_unknown_index_queues_one_status():
     assert session.take_tx() == [
         model.encode_frame(6, 1, bytes((model.PARAM_CHANNEL, 5))),
     ]
+    session.feed(wire(6, 0, bytes((model.PARAM_CHANNEL, 0))))
+    session.spin()
+    assert session.take_tx() == []
+    session.feed(wire(3, 2, bytes((model.OP_PARAM_SET, 6, 0, 0))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 2, bytes((model.PARAM_CHANNEL, 6))),
+        model.encode_frame(3, 1, bytes((model.OP_PARAM_STATUS, 1, 0, model.PARAM_UNKNOWN_INDEX))),
+    ]
 
 
 # covers: SES-5
