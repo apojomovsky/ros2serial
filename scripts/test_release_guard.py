@@ -41,11 +41,16 @@ def git(repo: Path, *args: str) -> str:
     return out.stdout.strip()
 
 
+_marker_seq = 0
+
+
 def commit(repo: Path, subject: str, version: str | None = None) -> None:
     if version is not None:
         (repo / 'VERSION').write_text(version + '\n', encoding='utf-8')
     else:
-        (repo / 'marker').write_text(subject + '\n', encoding='utf-8')
+        global _marker_seq
+        _marker_seq += 1
+        (repo / 'marker').write_text(f'{subject}\n{_marker_seq}\n', encoding='utf-8')
     git(repo, 'add', '.')
     git(repo, 'commit', '-q', '-m', subject)
 
@@ -94,13 +99,26 @@ def test_a_tag_off_master_is_refused(tmp_path):
 
 
 def test_a_tag_on_a_non_release_commit_is_refused(tmp_path):
-    """A tag on master that is not the release commit never publishes."""
+    """A tag on a master commit with the wrong subject never publishes."""
     repo = tmp_path / 'repo'
     repo.mkdir()
     release_base(repo)
     git(repo, 'tag', 'v1.2.2', 'HEAD~1')
     result = run_guard(repo, 'v1.2.2')
     assert result.returncode != 0
+
+
+def test_a_tag_past_the_release_commit_is_refused(tmp_path):
+    """A tag on master past the release commit never publishes: VERSION last changed earlier."""
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    release_base(repo)
+    commit(repo, 'docs: touch the readme')
+    git(repo, 'update-ref', 'refs/remotes/origin/master', 'master')
+    git(repo, 'tag', 'v1.2.3')
+    result = run_guard(repo, 'v1.2.3')
+    assert result.returncode != 0
+    assert 'VERSION' in result.stdout + result.stderr
 
 
 def test_the_guard_runs_first_in_the_publish_job():
@@ -113,6 +131,21 @@ def test_the_guard_runs_first_in_the_publish_job():
     assert 'origin/master' in run
     assert 'VERSION' in run
     assert 'chore(release)' in run
+
+
+def test_the_publish_job_still_runs_no_repository_script():
+    """Beside the write token only inline shell and pinned actions run (#897)."""
+    doc = yaml.safe_load(WORKFLOW.read_text(encoding='utf-8'))
+    job = publish_of(doc)
+    runs = '\n'.join(str(step.get('run', '')) for step in job['steps'])
+    bad = [marker for marker in ('scripts/', 'tools/', 'make ', 'task ') if marker in runs]
+    assert not bad, 'the publish job runs a repository script: ' + ', '.join(bad)
+    local = [
+        str(step.get('uses', ''))
+        for step in job['steps']
+        if str(step.get('uses', '')).startswith(('./', '.github/'))
+    ]
+    assert not local, 'the publish job runs a local action: ' + ', '.join(local)
 
 
 def test_the_publish_checkout_fetches_the_history_the_guard_reads():
