@@ -24,9 +24,12 @@ TOPICS = model_topics(FLAGS)
 
 # The boot HELLO for node "node" with the four topics above, written by
 # hand from section 7.1: opcode 02, version 5, full mode, zero token,
-# max_frame 512, rx_capacity 515, tick_hz 1000, features 0x02, count 4,
-# then the varint length and "node".
-HELLO_PAYLOAD = bytes.fromhex('02 05 00 00 00 00 00 00 02 03 02 e8 03 00 00 02 04 04 6e 6f 64 65')
+# max_frame 512, rx_capacity 515, tick_hz 1000, features 0x02, topic
+# count 4, no parameters, services or actions, then the varint length
+# and "node".
+HELLO_PAYLOAD = bytes.fromhex(
+    '02 05 00 00 00 00 00 00 02 03 02 e8 03 00 00 02 04 00 00 00 04 6e 6f 64 65'
+)
 
 
 def fresh() -> model.McuSession:
@@ -210,11 +213,18 @@ def test_duplicate_set_to_unknown_index_queues_one_status():
     ]
 
 
+# The boot HELLO with the three handwritten parameters: features 0x0E,
+# topic count 4, parameter count 3, no services or actions.
+HELLO_PAYLOAD_PARAMS = bytes.fromhex(
+    '02 05 00 00 00 00 00 00 02 03 02 e8 03 00 00 0e 04 03 00 00 04 6e 6f 64 65'
+)
+
+
 # covers: REL-8, PAR-8
 def test_duplicate_set_to_known_index_applies_once():
-    session = model.McuSession(topics=list(TOPICS), params=model_params())
+    session = model.McuSession(topics=list(TOPICS), features=0x0E, params=model_params())
     session.reset(0)
-    assert session.take_tx() == [model.encode_frame(0, 0, HELLO_PAYLOAD)]
+    assert session.take_tx() == [model.encode_frame(0, 0, HELLO_PAYLOAD_PARAMS)]
     connect(session)
     session.feed(wire(3, 0, bytes((model.OP_PARAM_SET, 5, 0, 0))))
     session.spin()

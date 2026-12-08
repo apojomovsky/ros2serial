@@ -277,7 +277,7 @@ frame = rCOBS( topic_id[1] | seq[1] | payload[N] | crc16[2] ) + 0x00
 
 **Handshake.** Either side can start it. The MCU sends `HELLO` on boot, and the host sends `HELLO_REQ` when it connects or detects a problem. The MCU's reply contains a header and one entry per topic.
 
-- Header: protocol version, handshake mode, maximum frame size, RX capacity, tick rate, feature bits, node name, and a session token the host assigns (0 before the first READY).
+- Header: protocol version, handshake mode, maximum frame size, RX capacity, tick rate, feature bits, topic, parameter, service and action counts, node name, and a session token the host assigns (0 before the first READY).
 - Topic entry, full mode: ID, direction (pub or sub), type name (for example `geometry_msgs/msg/Twist`), the first 8 bytes of the REP-2011 RIHS01 type hash, profile flags (narrow), topic name, and a QoS hint (best effort or reliable, keep-latest).
 - Topic entry, compact mode (tier S): ID, direction, type hash, a hash of the topic name, and flags. Neither the generator's node map nor the bridge's loader exists yet, so compact mode is specified but refused on both sides. The names still come from the firmware's config; they just do not occupy its flash once it lands.
 
@@ -901,7 +901,7 @@ The first payload byte of IDs 0, 1, 3, 7 and 8 is an opcode.
 | Opcode | Name | Direction | Payload after the opcode |
 | --- | --- | --- | --- |
 | 0x01 | HELLO_REQ | host → MCU | `protocol_version u8` |
-| 0x02 | HELLO | MCU → host | `protocol_version u8, handshake_mode u8 (0 full, 1 compact), session_token u32, max_frame u16, rx_capacity u16, tick_hz u32, features u8, topic_count u8`, then `node_name string` (full) or `node_name_hash u32` (compact) |
+| 0x02 | HELLO | MCU → host | `protocol_version u8, handshake_mode u8 (0 full, 1 compact), session_token u32, max_frame u16, rx_capacity u16, tick_hz u32, features u8, topic_count u8, param_count u8, service_count u8, action_count u8`, then `node_name string` (full) or `node_name_hash u32` (compact) |
 | 0x03 | TOPIC_REQ | host → MCU | `index u8` (0 to topic_count − 1) |
 | 0x04 | TOPIC | MCU → host | `index u8, topic_id u8, flags u8, type_hash[8]`, then `type_name string, topic_name string` (full) or `topic_name_hash u32` (compact) |
 | 0x05 | TOPIC_STATUS | host → MCU | `topic_id u8, status u8 (0 ok, 1 unknown type, 2 hash mismatch, 3 name conflict)` |
@@ -977,7 +977,7 @@ DISCONNECTED ──port open──► BOOT_WAIT ──HELLO or boot_wait_ms─�
 
 - DISCONNECTED: tries to open the port every `reconnect_period_ms` (default 1000).
 - BOOT_WAIT: after opening the port, waits for an unsolicited HELLO for up to `boot_wait_ms` (default 2500) before sending anything, so a board reset by DTR is not talking to its bootloader.
-- HANDSHAKING: sends HELLO_REQ every 500 ms until HELLO arrives. Rejects a protocol version it does not support, and logs an error naming both versions. Then, for each index, sends TOPIC_REQ with a 200 ms timeout and 3 retries. Resolves the type support, checks the hash, sends TOPIC_STATUS, creates or reuses the publisher or subscription, and finally sends READY with a nonzero token assigned for the handshake.
+- HANDSHAKING: sends HELLO_REQ every 500 ms until HELLO arrives. Rejects a protocol version it does not support, and logs an error naming both versions. Then, for each index, sends TOPIC_REQ with a 200 ms timeout and 3 retries. Resolves the type support, checks the hash, sends TOPIC_STATUS, creates or reuses the publisher or subscription. Walks parameters, services and actions the same way, bounded by the HELLO counts and the `max_params`, `max_services` and `max_actions` caps, with a 10 s total handshake deadline, and finally sends READY with a nonzero token assigned for the handshake.
 - CONNECTED: heartbeat every 500 ms, time sync (see below), forwarding.
 - Reset detected: a HELLO arrives while connected, or a HELLO carries no token or a different token than the one recorded.
 - On re-handshake, publishers and subscriptions are kept if the new topic table is identical to the previous one. Otherwise they are destroyed and recreated.
@@ -1213,6 +1213,9 @@ The generator computes the REP-2011 RIHS01 hash for each type in `gen/r2s_gen/ty
 | `heartbeat_period_ms` | int | 500 | |
 | `link_timeout_ms` | int | 2000 | |
 | `max_resets_per_minute` | int | 10 | Resets per rolling minute before the re-handshake holds with exponential backoff ([SES-37]); at least 1 |
+| `max_params` | int | 255 | Most parameter DECLAREs collected in one handshake ([SES-44]); 1 to 255 |
+| `max_services` | int | 255 | Most service DECLAREs collected in one handshake ([SES-44]); 1 to 255 |
+| `max_actions` | int | 255 | Most action DECLAREs collected in one handshake ([SES-44]); 1 to 255 |
 | `time_sync.enabled` | bool | true | |
 | `time_sync.period_ms` | int | 5000 | Steady-state period, between 1 and 5000; refused outside |
 | `rate_limit.default_hz` | double | 0 (none) | Default host-to-MCU rate limit per topic |

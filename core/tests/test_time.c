@@ -403,6 +403,9 @@ void test_time_ping_while_announcing_answers_hello(void)
   expected[len++] = (uint8_t)((R2S_TICK_HZ >> 24u) & 0xFFu);
   expected[len++] = EXPECTED_FEATURES;
   expected[len++] = 0x01u;
+  expected[len++] = 0x00u;
+  expected[len++] = 0x00u;
+  expected[len++] = 0x00u;
   len += r2s_varint_encode(name_len, expected + len);
   memcpy(expected + len, "node", name_len);
   len = (uint16_t)(len + name_len);
