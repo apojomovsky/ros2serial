@@ -57,8 +57,9 @@ void r2s_spin_some(void);
  * The dispatch calls it around every handler it invokes, so a spin
  * from inside a callback refuses instead of re-entering the core.
  * Calls nest: each enter needs its own exit, and callbacks must return
- * normally rather than throwing, so an exit is never skipped and the
- * depth only ever reads 0 or 1.
+ * normally rather than throwing, so an exit is never skipped. The depth
+ * saturates at 255 instead of wrapping, so excess enters keep refusing
+ * spins instead of reading idle.
  */
 void r2s_dispatch_enter(void);
 
