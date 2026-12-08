@@ -37,7 +37,7 @@ cp core/include/r2s/*.h "$stage/src/r2s/" || exit 1
 # The action registry joins the staged library: the slice serves spin, so it
 # needs the layer beside the core. Without the actions flag the source stays
 # an empty translation unit, so the timing binaries link it unchanged.
-cp "$root/cpp/include/r2s/action.hpp" "$stage/src/r2s/" || exit 1
+cp "$root/cpp/include/r2s/action.hpp" "$root/cpp/include/r2s/dispatch.hpp" "$stage/src/r2s/" || exit 1
 sketch_defs=$(PYTHONPATH="$root/gen" python3 - "$stage/src/r2s_bundled.h" <<'EOF'
 import sys
 

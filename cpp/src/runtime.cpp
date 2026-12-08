@@ -257,6 +257,11 @@ r2s_status_t publish(uint8_t topic_id, const void *msg)
 
 void spin(void)
 {
+  /* A spin from inside a callback returns at once: the framer still holds
+   * the frame being dispatched, so a nested poll would redeliver it. */
+  if (in_dispatch()) {
+    return;
+  }
   r2s_spin_some();
 }
 
@@ -284,6 +289,11 @@ Node::Node(const char *name)
 
 void Node::spin_some()
 {
+  /* A spin from inside a callback returns at once, and skips the service
+   * pump with it: both would re-enter the dispatch in progress. */
+  if (detail::in_dispatch()) {
+    return;
+  }
   if (m_owned && reg.bound == 0u) {
     /* The table closes with the first spin: the session binds it and
      * starts announcing, and a topic declared after that is refused. */
@@ -447,5 +457,6 @@ extern "C" void r2s_runtime_test_reset(void)
   reg.node_claimed = 0u;
   reg.bound = 0u;
   reg.node_name = nullptr;
+  r2s::detail::dispatch_test_reset();
 }
 #endif

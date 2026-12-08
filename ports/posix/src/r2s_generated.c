@@ -562,6 +562,7 @@ R2S_FIELD_CHECK(tf2_msgs__action__LookupTransform_Result, error, error);
 
 #include <float.h>
 
+#include "r2s/r2s.h"
 #include "r2s/r2s_error.h"
 #include "r2s/r2s_framer.h"
 #include "r2s/r2s_session.h"
@@ -722,7 +723,9 @@ void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, u
             r2s_framer_count_refused();
             return;
         }
+        r2s_dispatch_enter();
         r2s_on_cmd_vel(&r2s_rx_buf.cmd_vel);
+        r2s_dispatch_exit();
         return;
       }
     case R2S_TOPIC_JOINTS_ID: {
@@ -747,7 +750,9 @@ void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, u
             r2s_framer_count_refused();
             return;
         }
+        r2s_dispatch_enter();
         r2s_on_joints(&r2s_rx_buf.joints);
+        r2s_dispatch_exit();
         return;
       }
     default: {
