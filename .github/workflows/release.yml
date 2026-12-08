@@ -12,7 +12,10 @@ name: release
 # v0.2.0-rc.1) becomes a pre-release. Only the publish job needs write
 # access, and only for a version tag: the build job stays read-only, so
 # pull requests touching this workflow or the artifact script, and manual
-# dispatches, run the same build without publishing. The tag is pushed by
+# dispatches, run the same build without publishing. The publish job alone
+# runs in the release environment, whose approval gate and secrets hold the
+# release credential: a GitHub App installation token minted per run for
+# this repository, so no other job can read it. The tag is pushed by
 # hand once the milestone closes, never by this workflow.
 # Nothing is published elsewhere: no PyPI, no Arduino Library Manager, no
 # buildfarm.
@@ -139,18 +142,22 @@ jobs:
             notes.md
           if-no-files-found: warn
 
-  # The only job with a write scope: it downloads what the build uploaded
-  # and attaches it to the release, running no repository script, so branch
-  # code never runs beside the token that can publish. It binds to a
-  # version tag with a green build, and a dry run never reaches it. Its
-  # first step refuses a tag off the release commit, before anything builds
-  # the release: the tag must name the release commit, an ancestor of
-  # origin/master that last changed VERSION with the release subject.
+  # The only job with a write scope: it runs in the release environment,
+  # whose approval gate guards the App credential, mints a per-run
+  # installation token for this repository, downloads what the build
+  # uploaded, and attaches it to the release, running no repository
+  # script, so branch code never runs beside the token that can publish.
+  # It binds to a version tag with a green build, and a dry run never
+  # reaches it. Its first step refuses a tag off the release commit,
+  # before anything mints a token: the tag must name the release commit,
+  # an ancestor of origin/master that last changed VERSION with the
+  # release subject.
   publish:
     needs: [build]
     if: startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run == false)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    environment: release
     permissions:
       contents: write
     steps:
@@ -183,6 +190,17 @@ jobs:
               exit 1
               ;;
           esac
+      # Minted after the guard refuses a bad tag, so a bad tag never
+      # spends the App credential. The owner and repositories default to
+      # this repository, so the token never reaches past it. The App ID
+      # and private key are release environment secrets, readable only
+      # by this job.
+      - name: Mint the release installation token
+        id: release-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          app-id: ${{ secrets.R2S_RELEASE_APP_ID }}
+          private-key: ${{ secrets.R2S_RELEASE_APP_PRIVATE_KEY }}
       - name: Download the built artifacts
         uses: actions/download-artifact@v4
         with:
@@ -190,7 +208,7 @@ jobs:
           path: .
       - name: Create the release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
         run: |
           case "$GITHUB_REF_NAME" in
             *"-"*) flag=--prerelease ;;
