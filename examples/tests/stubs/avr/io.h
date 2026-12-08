@@ -20,6 +20,7 @@ uint8_t TIMSK0;
 uint8_t SREG;
 
 #define RXC0 7u
+#define RXCIE0 7u
 #define UDRE0 5u
 #define RXEN0 4u
 #define TXEN0 3u

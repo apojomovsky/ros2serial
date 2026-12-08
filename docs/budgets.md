@@ -78,8 +78,8 @@ base in the job summary.
 | arduino_xmacro_custom/mega/arduino_xmacro_custom.ino.elf | 8088 | 9800 | 532 | 650 | 150 | 180 |
 | arduino_xmacro_custom/uno/arduino_xmacro_custom.ino.elf | 7752 | 9400 | 532 | 650 | 141 | 170 |
 | ch32v_minimal/ch32v/ch32v_minimal.elf | 9788 | 11500 | 344 | 440 | n/a | n/a |
-| cmake_minimal/hello_cmake | 10618 | 11200 | 373 | 760 | 184 | 224 |
-| custom_interfaces/custom_firmware.elf | 17328 | 20200 | 814 | 1320 | 312 | 350 |
+| cmake_minimal/hello_cmake | 10760 | 11200 | 631 | 760 | 184 | 224 |
+| custom_interfaces/custom_firmware.elf | 17470 | 20200 | 1072 | 1320 | 312 | 350 |
 | rp2040/firmware.elf | 7771 | 9200 | 341 | 410 | n/a | n/a |
 | stm32/firmware.elf | 7355 | 8700 | 341 | 410 | n/a | n/a |
 
