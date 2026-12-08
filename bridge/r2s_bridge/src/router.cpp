@@ -882,8 +882,8 @@ struct Router::Impl
     const TopicInfo & info, bool publisher_route, std::int32_t total_count,
     rmw_qos_policy_kind_t policy_kind)
   {
-    // Event callbacks run on the executor thread, while the session thread
-    // clears qos_warned_ on a handshake: the same mutex guards both.
+    // Event callbacks run on executor threads, while a handshake clears
+    // qos_warned_ on another: the same mutex guards both.
     std::lock_guard<std::recursive_mutex> guard(mutex);
     const std::string key = info.topic_name + "#" +
       std::to_string(static_cast<unsigned>(info.topic_id)) + "#" +
@@ -1264,7 +1264,6 @@ struct Router::Impl
     auto callback = [this, index = route.info.index](
       std::shared_ptr<rmw_request_id_t> header,
       rclcpp::GenericService::SharedRequest request) {
-        std::lock_guard<std::recursive_mutex> guard(mutex);
         on_ros_request(index, std::move(header), std::move(request));
       };
     route.service = rclcpp::create_generic_service(node_services_.base, node_services_.services,
@@ -2342,6 +2341,9 @@ struct Router::Impl
     std::uint8_t index, std::shared_ptr<rmw_request_id_t> header,
     rclcpp::GenericService::SharedRequest request)
   {
+    // The service callback runs on an executor thread beside the polls,
+    // so it takes the same lock instead of racing them.
+    std::lock_guard<std::recursive_mutex> guard(mutex);
     const auto found = service_routes_.find(index);
     if (found == service_routes_.end()) {
       return;
@@ -2789,8 +2791,8 @@ struct Router::Impl
       emit(SessionLog::kWarning,
                  "topic '" + route.info.topic_name + "': failed to serialize (" + error.what() +
           ")");
-      // The route exists: only the poll thread mutates the table, so
-      // the entry looked up above is still there.
+      // The route exists: the table mutates only under the lock, and no
+      // handshake runs between the two guards on one callback group.
       std::lock_guard<std::recursive_mutex> guard(mutex);
       ++routes[topic_id].publish_failures;
       return;
@@ -2816,8 +2818,8 @@ struct Router::Impl
       // is a dropped frame, never an abort: it names its topic and counts.
       emit(SessionLog::kWarning,
                  "topic '" + route.info.topic_name + "': failed to publish (" + error.what() + ")");
-      // The route exists: only the poll thread mutates the table, so
-      // the entry looked up above is still there.
+      // The route exists: the table mutates only under the lock, and no
+      // handshake runs between the two guards on one callback group.
       std::lock_guard<std::recursive_mutex> guard(mutex);
       ++routes[topic_id].publish_failures;
       return;
@@ -2846,7 +2848,11 @@ struct Router::Impl
                                            field_text(route.info.type_name, result.field) + "')");
       return;
     }
-    const std::uint16_t limit = session_.mcu_max_frame();
+    std::uint16_t limit = 0u;
+    {
+      std::lock_guard<std::recursive_mutex> guard(mutex);
+      limit = session_.mcu_max_frame();
+    }
     if (packed.size() + 4u > limit) {
       emit(SessionLog::kWarning, "topic '" + route.info.topic_name + "': ROS message packs to " +
                                            std::to_string(packed.size() + 4u) +
@@ -2934,14 +2940,15 @@ Router::~Router() = default;
 
 void Router::poll()
 {
+  // The session runs under this same lock: its event handlers reenter
+  // through it on this thread, while another executor thread waits out
+  // the whole pass instead of interleaving with it.
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   impl_->session_.poll();
   const std::chrono::nanoseconds now = impl_->clock.now();
-  {
-    std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
-    impl_->repair_missing_routes(now);
-    impl_->repair_missing_services(now);
-    impl_->repair_missing_actions(now);
-  }
+  impl_->repair_missing_routes(now);
+  impl_->repair_missing_services(now);
+  impl_->repair_missing_actions(now);
   transmit();
 }
 
@@ -2980,11 +2987,13 @@ std::optional<std::chrono::nanoseconds> Router::next_deadline() const
 
 bool Router::receive()
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->session_.receive();
 }
 
 bool Router::receive_pending() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->session_.receive_pending();
 }
 

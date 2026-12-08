@@ -427,7 +427,9 @@ struct SessionEvents
  * poll() advances timers, drains the link and sends what is due; nothing
  * else moves time or touches the port. One slot per session: it owns a
  * claim from the process-wide table while open, so several sessions share
- * one process.
+ * one process. Every entry point runs under one recursive lock, so the
+ * router may call it from any executor thread while the event handlers
+ * reenter through it on the same thread.
  */
 class Session
 {

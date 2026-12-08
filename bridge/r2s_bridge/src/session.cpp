@@ -13,6 +13,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -348,6 +349,11 @@ bool tick_hz_is_valid(std::uint32_t tick_hz)
 
 struct Session::Impl
 {
+  // One lock around every entry point: the router holds its own lock across
+  // every call below, and the event handlers reenter through it, so this
+  // stays recursive. The ordering is always router first, session second.
+  mutable std::recursive_mutex mutex;
+
   Impl(
     SessionConfig in_config, const Clock & in_clock, const Clock & in_ros_clock,
     TransportFactory in_open,
@@ -2668,145 +2674,173 @@ Session::~Session() = default;
 
 SessionState Session::state() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->state;
 }
 
 bool Session::seen_hello() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->seen_hello;
 }
 
 std::string Session::handshake_refused() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->handshake_refused_;
 }
 
 std::uint32_t Session::token() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->hello.token;
 }
 
 std::string Session::node_name() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->seen_hello ? impl_->hello.node_name : std::string();
 }
 
 const std::vector<TopicInfo> & Session::topics() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->topics;
 }
 
 // The parameter walk's DECLAREs, in announcement order.
 const std::vector<ParamInfo> & Session::params() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->params;
 }
 
 const std::vector<ServiceInfo> & Session::services() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->services_;
 }
 
 const std::vector<ActionInfo> & Session::actions() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->actions_;
 }
 
 McuCounters Session::mcu_counters() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->mcu;
 }
 
 std::array<std::uint64_t, 6> Session::error_sums() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->error_sums_;
 }
 
 std::array<std::uint64_t, 6> Session::error_counts(std::uint8_t topic_id) const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   const auto found = impl_->error_by_topic_.find(topic_id);
   return found == impl_->error_by_topic_.end() ? std::array<std::uint64_t, 6>{} : found->second;
 }
 
 std::uint32_t Session::seq_gaps(std::uint8_t topic_id) const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   const auto found = impl_->gaps.find(topic_id);
   return found == impl_->gaps.end() ? 0u : found->second;
 }
 
 std::uint32_t Session::resets() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->resets;
 }
 
 bool Session::reset_hold() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->held(impl_->now_ms());
 }
 
 std::int64_t Session::reset_hold_remaining_ms() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   const std::int64_t left = impl_->reset_hold_until_ms_ - impl_->now_ms();
   return left > 0 ? left : 0;
 }
 
 bool Session::boot_wait_expired() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->boot_wait_expired_;
 }
 
 std::int64_t Session::connected_at_ns() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->connected_ns_;
 }
 
 bool Session::time_available() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->correction_sent_ && impl_->sync.has_value() && impl_->sync->has_estimate();
 }
 
 bool Session::narrow_float64() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->narrow_float64_;
 }
 
 std::int64_t Session::time_offset_ns() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return time_available() ? impl_->sync->offset_ns() : 0;
 }
 
 std::int16_t Session::time_drift_ppm() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return time_available() ? impl_->sync->drift_ppm() : 0;
 }
 
 std::int64_t Session::time_round_trip_ns() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return time_available() ? impl_->sync->round_trip_ns() : 0;
 }
 
 std::size_t Session::pending_bytes() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->pending_bytes_;
 }
 
 bool Session::send_blocked() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->send_blocked();
 }
 
 std::optional<std::chrono::nanoseconds> Session::next_deadline() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->next_deadline();
 }
 
 std::uint32_t Session::control_coalesced() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->control_coalesced_;
 }
 
 bool Session::send_param_set(std::uint8_t index, const std::vector<std::uint8_t> & value)
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   Impl & impl = *impl_;
   if (impl.state != SessionState::kConnected) {
     return false;
@@ -2839,6 +2873,7 @@ bool Session::send_param_set(std::uint8_t index, const std::vector<std::uint8_t>
 bool Session::send_service_request(
   std::uint8_t index, std::uint8_t req_id, const std::vector<std::uint8_t> & payload)
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   Impl & impl = *impl_;
   if (impl.state != SessionState::kConnected) {
     return false;
@@ -2879,6 +2914,7 @@ bool Session::send_service_request(
 bool Session::send_service_response(
   std::uint8_t req_id, std::uint8_t status, const std::vector<std::uint8_t> & payload)
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   Impl & impl = *impl_;
   if (impl.state != SessionState::kConnected) {
     return false;
@@ -2914,6 +2950,7 @@ bool Session::send_service_response(
 bool Session::send_action_goal(
   std::uint8_t index, std::uint8_t goal_seq, const std::vector<std::uint8_t> & payload)
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   Impl & impl = *impl_;
   if (impl.state != SessionState::kConnected) {
     return false;
@@ -2953,6 +2990,7 @@ bool Session::send_action_goal(
 
 bool Session::send_action_cancel(std::uint8_t goal_seq)
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   Impl & impl = *impl_;
   if (impl.state != SessionState::kConnected) {
     return false;
@@ -2983,16 +3021,19 @@ bool Session::send_action_cancel(std::uint8_t goal_seq)
 
 std::uint32_t Session::reliable_dropped() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->reliable_dropped_;
 }
 
 std::uint32_t Session::reliable_replaced() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->reliable_replaced_;
 }
 
 bool Session::send_user(std::uint8_t topic_id, const std::vector<std::uint8_t> & payload)
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   if (impl_->state != SessionState::kConnected) {
     return false;
   }
@@ -3013,26 +3054,31 @@ bool Session::send_user(std::uint8_t topic_id, const std::vector<std::uint8_t> &
 
 std::uint16_t Session::mcu_max_frame() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->seen_hello ? impl_->hello.max_frame : 0u;
 }
 
 std::uint16_t Session::mcu_rx_capacity() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->seen_hello ? impl_->hello.rx_capacity : 0u;
 }
 
 void Session::poll()
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   impl_->poll();
 }
 
 bool Session::receive()
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->receive();
 }
 
 bool Session::receive_pending() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->more_pending_;
 }
 

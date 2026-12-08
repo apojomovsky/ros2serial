@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 
@@ -30,8 +31,12 @@ namespace r2s_bridge
  * Parameters are declared on construction so `ros2 param` can list and set
  * them before a link exists; a Router owned here moves the traffic, timed
  * work running on a one-shot timer armed for the next real deadline.
- * Single-threaded: spun by one events-executor thread, so every poll,
- * kick and re-arm runs on the same thread and the timer needs no lock.
+ * Threading: every entity lives on the node's default mutually exclusive
+ * callback group, so single and multi-threaded executors and component
+ * containers alike run one bridge callback at a time. The router and the
+ * session serialize the polls, the readiness and ROS arrivals against
+ * each other on their own recursive locks, and a small mutex below guards
+ * the diagnostics edge.
  */
 class Bridge : public rclcpp::Node
 {
@@ -120,10 +125,12 @@ private:
   // Before the router, so the router's destructor joins the action waker
   // before this guard condition can be destroyed from under it.
   std::shared_ptr<LinkWaitable> kick_;
-  rclcpp::CallbackGroup::SharedPtr kick_group_;
   std::unique_ptr<Router> router_;
   std::shared_ptr<LinkWaitable> link_;
-  rclcpp::CallbackGroup::SharedPtr link_group_;
+  // Guards link_fd_, last_diagnostics_ and last_connected_ below. A leaf
+  // lock: never held across a router, timer or waitable call, so it never
+  // orders against the router and session locks.
+  mutable std::mutex mutex_;
   int link_fd_ = -1;
   rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diagnostics_pub_;
