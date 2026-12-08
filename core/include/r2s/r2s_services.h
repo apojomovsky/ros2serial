@@ -279,9 +279,9 @@ void r2s_services_answer_query(uint8_t index);
 
 /// Applies one incoming REQUEST the session already acked.
 /**
- * Only the expected rel_seq applies and advances the counter; any other is
- * reported duplicate [REL-3]. A second REQUEST while the slot is full is
- * reported refused, since a conforming peer never sends one.
+ * Only a rel_seq past the last applied one applies; a repeat of the last
+ * applied is reported duplicate [REL-8]. A second REQUEST while the slot
+ * is full is reported refused, since a conforming peer never sends one.
  *
  * \param[in] rel_seq the rel_seq the frame carried.
  * \param[in] index the served entry, already checked server-role.
@@ -296,7 +296,7 @@ int r2s_services_apply_request(
 
 /// Applies one incoming RESPONSE the session already acked.
 /**
- * Only the expected rel_seq advances the counter [REL-3]. A RESPONSE
+ * Only a rel_seq past the last applied one applies [REL-8]. A RESPONSE
  * answers only the call outstanding under its own req_id; any other is
  * acked and dropped [SVR-5].
  *

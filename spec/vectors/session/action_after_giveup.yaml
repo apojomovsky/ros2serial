@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+name: action_after_giveup
+covers: [REL-2, REL-8, ACT-3, ACT-4, ACT-8]
+steps:
+  - from: mcu
+    frame: "00 00 02 05 00 00 00 00 00 00 04 80 00 e8 03 00 00 cd 00 04 6e 6f 64 65 3a ad"
+    at_ms: 0
+  - from: host
+    frame: "03 00 01 00 34 3f"
+    at_ms: 50
+  - from: mcu
+    frame: "03 00 04 00 00 01 68 67"
+    at_ms: 100
+  - from: host
+    frame: "07 00 01 00 d8 4d"
+    at_ms: 100
+    note: "no services here; the action walk follows the service walk"
+  - from: mcu
+    frame: "07 00 03 00 00 01 e5 20"
+    at_ms: 150
+    note: "empty service walk ends at once"
+  - from: host
+    frame: "08 00 01 00 21 ff"
+    at_ms: 150
+    note: "action walk starts"
+  - from: mcu
+    frame: "08 00 02 00 11 12 13 14 15 16 17 18 1a 74 65 73 74 5f 6d 73 67 73 2f 61 63 74 69 6f 6e 2f 46 69 62 6f 6e 61 63 63 69 04 73 70 69 6e a2 0c"
+    at_ms: 200
+  - from: host
+    frame: "08 01 03 00 00 00 a1 07"
+    at_ms: 200
+  - from: host
+    frame: "08 02 01 01 10 5b"
+    at_ms: 250
+  - from: mcu
+    frame: "08 01 03 00 01 01 f0 0f"
+    at_ms: 300
+    note: "STATUS 1 ends the action walk"
+  - from: host
+    frame: "00 00 06 01 00 00 00 ac 54"
+  - from: host
+    frame: "08 03 04 00 00 00 05 00 00 00 20 5b"
+    at_ms: 350
+    note: "goal 0, order 5"
+  - from: mcu
+    frame: "06 00 08 00 7b 86"
+    at_ms: 350
+  - from: mcu
+    frame: "08 02 05 00 00 00 f7 51"
+    at_ms: 400
+    note: "GOAL_RESP rel 0, goal 0, accepted"
+  - from: host
+    frame: "06 00 08 00 7b 86"
+    at_ms: 400
+  - from: host
+    frame: "08 04 04 01 01 00 06 00 00 00 f1 0c"
+    at_ms: 500
+    note: "goal 1, order 6"
+  - from: mcu
+    frame: "06 01 08 01 2e cd"
+    at_ms: 505
+  - from: mcu
+    frame: "08 03 05 02 01 02 c1 d5"
+    at_ms: 2030
+    note: "GOAL_RESP rel 2, goal 1, busy: the RESULT rel 1 and its 3 retries never arrived, so the MCU gave it up and this one applies"
+  - from: host
+    frame: "06 01 08 02 b5 ff"
+    at_ms: 2030
+  - from: mcu
+    frame: "08 04 05 02 01 02 1d e5"
+    at_ms: 2530
+    note: "the ack was lost, so the MCU repeats GOAL_RESP rel 2"
+  - from: host
+    frame: "06 02 08 02 d1 10"
+    at_ms: 2530
+    note: "the duplicate is acked again, not applied"

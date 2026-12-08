@@ -921,7 +921,7 @@ struct Session::Impl
     rel_next_ = 0;
     rel_next_svc_ = 0;
     rel_next_act_ = 0;
-    rel_expected_.clear();
+    rel_last_.clear();
     seq_params_ = 0;
     seq_svc_ = 0;
     seq_act_ = 0;
@@ -1236,7 +1236,7 @@ struct Session::Impl
     collected_params.push_back(info);
   }
 
-  // The parameters channel ([PAR-7], [PAR-8], [REL-3]). Walk answers
+  // The parameters channel ([PAR-7], [PAR-8], [REL-8]). Walk answers
   // arrive while handshaking and are never acked; STATUS applies at most
   // once while connected, acked every time and reported to the
   // parameters layer through the param_status event.
@@ -1294,12 +1294,13 @@ struct Session::Impl
       return;
     }
     send_ack_frame(kParamsTopic, rel_seq);
-    std::uint8_t & expected = rel_expected_[kParamsTopic];
-    if (rel_seq == expected) {
-      ++expected;
-      if (events.param_status) {
-        events.param_status(index, status);
-      }
+    std::optional<std::uint8_t> & last = rel_last_[kParamsTopic];
+    if (last.has_value() && *last == rel_seq) {
+      return;
+    }
+    last = rel_seq;
+    if (events.param_status) {
+      events.param_status(index, status);
     }
   }
 
@@ -1686,7 +1687,7 @@ struct Session::Impl
     flush();
   }
 
-  // One incoming service frame ([SVR-4] to [SVR-7], [REL-3]). Walk answers
+  // One incoming service frame ([SVR-4] to [SVR-7], [REL-8]). Walk answers
   // arrive while handshaking and are never acked; REQUEST and RESPONSE
   // frames ride the reliable channel while connected, acked every time
   // and applied at most once.
@@ -1715,11 +1716,11 @@ struct Session::Impl
             return;
           }
           send_ack_frame(kServicesTopic, payload[1]);
-          std::uint8_t & expected = rel_expected_[kServicesTopic];
-          if (payload[1] != expected) {
+          std::optional<std::uint8_t> & last = rel_last_[kServicesTopic];
+          if (last.has_value() && *last == payload[1]) {
             return;
           }
-          ++expected;
+          last = payload[1];
           const std::uint8_t index = payload[3];
           const ServiceInfo * known = nullptr;
           for (const ServiceInfo & service : services_) {
@@ -1750,11 +1751,11 @@ struct Session::Impl
             return;
           }
           send_ack_frame(kServicesTopic, payload[1]);
-          std::uint8_t & expected = rel_expected_[kServicesTopic];
-          if (payload[1] != expected) {
+          std::optional<std::uint8_t> & last = rel_last_[kServicesTopic];
+          if (last.has_value() && *last == payload[1]) {
             return;
           }
-          ++expected;
+          last = payload[1];
           if (!svc_host_req_active_ || payload[2] != svc_host_req_) {
             return;
           }
@@ -1799,11 +1800,11 @@ struct Session::Impl
             return;
           }
           send_ack_frame(kActionsTopic, payload[1]);
-          std::uint8_t & expected = rel_expected_[kActionsTopic];
-          if (payload[1] != expected) {
+          std::optional<std::uint8_t> & last = rel_last_[kActionsTopic];
+          if (last.has_value() && *last == payload[1]) {
             return;
           }
-          ++expected;
+          last = payload[1];
           if (act_host_goals_.count(payload[2]) == 0u) {
             return;
           }
@@ -1818,11 +1819,11 @@ struct Session::Impl
             return;
           }
           send_ack_frame(kActionsTopic, payload[1]);
-          std::uint8_t & expected = rel_expected_[kActionsTopic];
-          if (payload[1] != expected) {
+          std::optional<std::uint8_t> & last = rel_last_[kActionsTopic];
+          if (last.has_value() && *last == payload[1]) {
             return;
           }
-          ++expected;
+          last = payload[1];
           if (act_host_cancels_.count(payload[2]) == 0u) {
             return;
           }
@@ -1862,11 +1863,11 @@ struct Session::Impl
             return;
           }
           send_ack_frame(kActionsTopic, payload[1]);
-          std::uint8_t & expected = rel_expected_[kActionsTopic];
-          if (payload[1] != expected) {
+          std::optional<std::uint8_t> & last = rel_last_[kActionsTopic];
+          if (last.has_value() && *last == payload[1]) {
             return;
           }
-          ++expected;
+          last = payload[1];
           if (events.action_result) {
             events.action_result(payload[2], payload[3],
               std::vector<std::uint8_t>(payload + 4u, payload + len));
@@ -2585,7 +2586,7 @@ struct Session::Impl
   std::uint8_t rel_next_ = 0;
   std::uint8_t rel_next_svc_ = 0;
   std::uint8_t rel_next_act_ = 0;
-  std::map<std::uint8_t, std::uint8_t> rel_expected_;
+  std::map<std::uint8_t, std::optional<std::uint8_t>> rel_last_;
   std::uint32_t reliable_dropped_ = 0;
   std::uint32_t reliable_replaced_ = 0;
 
