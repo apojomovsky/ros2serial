@@ -69,7 +69,6 @@ def _spawn_board():
         _LINK.unlink()
     os.symlink(spawned.pty, _LINK)
     _SPAWNED.append(spawned)
-    spawned.ready_at = time.monotonic()
     return spawned
 
 

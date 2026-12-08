@@ -39,6 +39,7 @@ from std_msgs.msg import Float32
 
 # covers: FRM-8, FRM-15, HB-2, HB-7
 
+RATE_HZ = 50
 SEED = 10
 CORRUPT_RATE = 0.01
 FAULT_WINDOW_S = 15.0
@@ -52,7 +53,7 @@ TOPIC_BUDGET = 3.0
 BATTERY_TOPICS = ['/battery']
 # About one frame in thirteen carries a corrupted byte at this rate, so half
 # the nominal flow still arriving proves delivery continued through faults.
-FLOW_FLOOR = int(50 * FAULT_WINDOW_S * 0.5)
+FLOW_FLOOR = int(RATE_HZ * FAULT_WINDOW_S * 0.5)
 # DDS-side best-effort losses on top of the wire gaps, scenario 2 style.
 ROS_SLACK = 5
 CLEAN_SLACK = 2
@@ -269,7 +270,9 @@ class TestScenario10Avr(unittest.TestCase):
                 'stream lost fewer frames than the counters report',
             )
             clean_values = battery[fault_end:]
-            self.assertGreater(len(clean_values), 50 * CLEAN_WINDOW_S * 0.5, 'clean flow stalled')
+            self.assertGreater(
+                len(clean_values), RATE_HZ * CLEAN_WINDOW_S * 0.5, 'clean flow stalled'
+            )
             checks.check_float_sequence(
                 clean_values, len(clean_values), CLEAN_SLACK, 'battery after faults'
             )

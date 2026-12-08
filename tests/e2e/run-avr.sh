@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 # The avr end-to-end suite: scenarios 1 to 4 against the slice sketch,
-# scenarios 6, 7, 9 and 10 on the Uno under the first RMW only, scenario
+# scenarios 6, 7, 9 and 10 on one board under the first RMW only, scenario
 # 12 against the flood sketch, scenario 14 against the service example,
 # scenario 16 against the action slice, and scenarios 17 to 19 against the
 # custom-interface firmware, its runtime counterpart and the custom X-macro
@@ -563,9 +563,9 @@ for rmw in $rmws; do
 done
 
 # Scenarios 6, 7, 9 and 10 carry the reconnect, reset, log and
-# fault-injection coverage onto simavr (#847): the Uno under the first RMW
-# only, so the added wall clock stays a few minutes and the e2e-avr job
-# keeps its budget (#742). Like the baud matrix, this is one
+# fault-injection coverage onto simavr (#847): the first board under the
+# first RMW only, so the added wall clock stays a few minutes and the
+# e2e-avr job keeps its budget (#742). Like the baud matrix, this is one
 # representative leg per scenario, not the full board and RMW product.
 first_rmw=${rmws%% *}
 export RMW_IMPLEMENTATION=$first_rmw
@@ -586,29 +586,28 @@ if [ "$first_rmw" = rmw_zenoh_cpp ]; then
     kill -0 "$router" 2>/dev/null || { echo "rmw_zenohd on port $R2S_ZENOH_ROUTER_PORT died"; status=1; router=""; }
   fi
 fi
-if [ "$status" -eq 0 ]; then
-  export R2S_E2E_BOARD=uno
-  for scenario in 6 7 9 10; do
+export R2S_E2E_BOARD=${boards%% *}
+for scenario in 6 7 9 10; do
     # Same R2S_E2E_SKIP contract as the main loop, matched on the avr file name.
     case " ${R2S_E2E_SKIP:-} " in
       *" test_scenario_${scenario}_avr "*) echo "skip test_scenario_${scenario}_avr (R2S_E2E_SKIP)" ;;
       *)
-        scenario_log=$build/scenario-logs/uno.${first_rmw}.test_scenario_${scenario}_avr.log
+        scenario_log=$build/scenario-logs/${R2S_E2E_BOARD}.${first_rmw}.test_scenario_${scenario}_avr.log
         # A first-attempt failure reruns the scenario once inside the
         # helper; a recovery warns and lands in the flakes record, so a
         # second failure still reads as a regression.
-        if r2s_rerun_scenario "test_scenario_${scenario}_avr board=uno rmw=$first_rmw" "$scenario_log" "$flakes_log" timeout 300 launch_test "tests/e2e/test_scenario_${scenario}_avr.py"; then
+        if r2s_rerun_scenario "test_scenario_${scenario}_avr board=$R2S_E2E_BOARD rmw=$first_rmw" "$scenario_log" "$flakes_log" timeout 300 launch_test "tests/e2e/test_scenario_${scenario}_avr.py"; then
           code=0
         else
           code=$?
           status=1
           # One line per failed scenario file, so a nonzero exit always
           # names its cause even when the failure scrolled out of the tail.
-          line="e2e-failure: test_scenario_${scenario}_avr board=uno rmw=$first_rmw exit=$code"
+          line="e2e-failure: test_scenario_${scenario}_avr board=$R2S_E2E_BOARD rmw=$first_rmw exit=$code"
           [ "$code" -eq 124 ] && line="$line (timeout)"
           echo "$line"
           grep -E "^(FAIL|ERROR): |Processes under test stopped before tests completed|Process '.+' exited with [0-9]+" "$scenario_log" | head -20
-          echo "--- test_scenario_${scenario}_avr tail (board=uno rmw=$first_rmw) ---"
+          echo "--- test_scenario_${scenario}_avr tail (board=$R2S_E2E_BOARD rmw=$first_rmw) ---"
           tail -30 "$scenario_log"
           failures="$failures$line
 "
@@ -616,7 +615,6 @@ if [ "$status" -eq 0 ]; then
         ;;
     esac
   done
-fi
 if [ -n "$router" ]; then kill "$router" 2>/dev/null || true; wait "$router" 2>/dev/null || true; fi
 
 # The hardware check runs here beside the scenarios: its emulated case drives
