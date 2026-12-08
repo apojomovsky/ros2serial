@@ -37,6 +37,10 @@ on:
         description: Run the threaded bridge tests under ThreadSanitizer
         type: boolean
         default: true
+      model:
+        description: Run the session model at 100 times the PR example count with a fresh seed
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -222,3 +226,23 @@ jobs:
       - run: make test BRIDGE=1
         env:
           R2S_SANITIZE: thread
+
+  # The session model at 100 times the PR example count with a fresh seed:
+  # the PR suite runs 30 examples from the fixed seed, so the nightly runs
+  # 3000 from a fresh one, printed to the summary for replay. Schedule-only:
+  # pull requests and releases never run it, as the other long legs.
+  model:
+    if: ${{ inputs.model }}
+    runs-on: ubuntu-24.04
+    # About a minute for 3000 examples, plus the image floor.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: ./.github/actions/dev-image
+      - run: |
+          seed=${R2S_MODEL_SEED:-$(date +%s)}
+          echo "R2S_MODEL_SEED=$seed" >> "$GITHUB_ENV"
+          echo "session model seed: $seed (replay: R2S_MODEL_SEED=$seed)" >> "$GITHUB_STEP_SUMMARY"
+      - run: make pytest ARGS=gen/tests/test_session_model.py
+        env:
+          R2S_MODEL_EXAMPLES: 3000

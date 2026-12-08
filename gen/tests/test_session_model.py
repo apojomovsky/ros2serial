@@ -12,12 +12,16 @@ the reliable SET and ack exchange with its retransmit timers. Time and log
 traffic stays out: P1 and P2 specify that behavior when they land.
 """
 
+import os
 import struct
+from pathlib import Path
 
 import pytest
 from hypothesis import HealthCheck
+from hypothesis import seed
 from hypothesis import settings
 from hypothesis import strategies as st
+from hypothesis.database import DirectoryBasedExampleDatabase
 from hypothesis.stateful import RuleBasedStateMachine
 from hypothesis.stateful import initialize
 from hypothesis.stateful import invariant
@@ -28,6 +32,7 @@ from r2s_gen.reference import session as model
 from session_harness import TOPIC_IDS
 from session_harness import Pair
 from session_harness import wire
+from support import SEED
 
 
 @pytest.fixture(autouse=True)
@@ -39,7 +44,10 @@ def _needs_host_lib():
         pytest.skip(f'no libr2s_host here; an isolated build skips model tests: {err}')
 
 
-MAX_EXAMPLES = 30
+PR_EXAMPLES = 30
+
+# Failing examples persist here, committed, and replay on every run.
+EXAMPLE_DB = Path(__file__).resolve().parent / 'session_model_db'
 
 MAX_TICK = 0xFFFFFFFF
 
@@ -232,20 +240,43 @@ class SessionMachine(RuleBasedStateMachine):
 
 
 # covers: SES-1, SES-2, SES-3, SES-4, SES-5, SES-6, SES-7, SES-8, SES-9, SES-10, SES-11
-# covers: FRM-6, FRM-7, FRM-8, FRM-12, FRM-14, FRM-15
-# covers: SYS-5, CTL-16, HB-2, HB-3, HB-4, HB-5, HB-6, HB-7
-# covers: REL-1, REL-2, REL-4, REL-5, REL-8, PAR-1, PAR-2, PAR-3, PAR-4, PAR-5, PAR-6, PAR-8
+# covers: FRM-6, FRM-8, FRM-12, FRM-14, FRM-15
+# covers: SYS-5, HB-2, HB-4, HB-5, HB-6, HB-7
+# covers: REL-1, REL-2, REL-4, REL-5, REL-8, PAR-1, PAR-2, PAR-3, PAR-5, PAR-6, PAR-8
 def test_session_matches_model():
+    examples = _model_examples()
+    seed_value = _model_seed()
+    print(f'session model: {examples} examples, seed {seed_value}')
     run_state_machine_as_test(
-        SessionMachine,
+        seed(seed_value)(SessionMachine),
         settings=settings(
-            max_examples=MAX_EXAMPLES,
+            max_examples=examples,
             deadline=None,
-            database=None,
-            derandomize=True,
+            database=DirectoryBasedExampleDatabase(str(EXAMPLE_DB)),
+            derandomize=False,
             suppress_health_check=[HealthCheck.too_slow],
         ),
     )
+
+
+def _model_examples() -> int:
+    """Examples to run: R2S_MODEL_EXAMPLES, or the PR default of 30."""
+    raw = os.environ.get('R2S_MODEL_EXAMPLES')
+    if raw is None:
+        return PR_EXAMPLES
+    if not raw.isdigit() or int(raw) < 1:
+        raise ValueError(f'R2S_MODEL_EXAMPLES must be a positive integer, got {raw!r}')
+    return int(raw)
+
+
+def _model_seed() -> int:
+    """Seed to run with: R2S_MODEL_SEED, or the fixed gen suite seed."""
+    raw = os.environ.get('R2S_MODEL_SEED')
+    if raw is None:
+        return SEED
+    if not raw.isdigit():
+        raise ValueError(f'R2S_MODEL_SEED must be a non-negative integer, got {raw!r}')
+    return int(raw)
 
 
 def handshake(pair: Pair, token: int = 1) -> None:
@@ -345,7 +376,7 @@ def test_spin_budget_skips_dropped_units():
     assert pair.host.snapshot()['counters'] == (11, 0, 0, 0)
 
 
-# covers: PAR-1, PAR-2, PAR-6, PAR-7
+# covers: PAR-1, PAR-2, PAR-6
 def test_declare_answers_every_configured_type():
     pair = Pair()
     pair.feed_frame(3, 0, bytes((PARAM_REQ, 0)))
