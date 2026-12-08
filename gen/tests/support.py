@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 import yaml
 from r2s_gen import msgs
+from r2s_gen.bounds import ResolvedField
+from r2s_gen.bounds import ResolvedMessage
 from r2s_gen.reference import messages
 from r2s_gen.reference import varint
 
@@ -219,6 +221,33 @@ def definitions_repository(
     return msgs.MessageRepository(
         msg_paths=[write_definitions(tmp_path / 'definitions', definitions)]
     )
+
+
+def deep_resolved(depth: int = 1000) -> dict:
+    """A resolved map chaining `depth` nested message types, with no files."""
+    resolved = {}
+    for index in range(depth):
+        name = f'demo_msgs/msg/Chain{index}'
+        if index < depth - 1:
+            field = ResolvedField(
+                name='child',
+                type_name=f'demo_msgs/msg/Chain{index + 1}',
+                is_array=False,
+                is_sequence=False,
+                array_bound=None,
+                string_bound=None,
+            )
+        else:
+            field = ResolvedField(
+                name='value',
+                type_name='uint8',
+                is_array=False,
+                is_sequence=False,
+                array_bound=None,
+                string_bound=None,
+            )
+        resolved[name] = ResolvedMessage(type_name=name, fields=(field,))
+    return resolved
 
 
 def missing_vector_kinds(*kinds: str) -> list[str]:

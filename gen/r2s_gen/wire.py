@@ -20,6 +20,7 @@ from collections.abc import Sequence
 
 from r2s_gen import descriptors
 from r2s_gen.bounds import ResolvedMessage
+from r2s_gen.msgs import check_depth
 
 # A decoded frame around its system payload ([FRM-2]).
 FRAME_OVERHEAD = 4
@@ -53,18 +54,22 @@ def string_wire_size(text: str) -> int:
 
 
 def payload_size(
-    resolved: Mapping[str, ResolvedMessage], name: str, narrow: bool, memo: dict
+    resolved: Mapping[str, ResolvedMessage], name: str, narrow: bool, memo: dict, depth: int = 0
 ) -> int:
     """Return the largest wire payload of `name`: bounds, not values, set the size."""
     key = (name, narrow)
     if key not in memo:
+        check_depth(depth, name)
         memo[key] = sum(
-            _field_wire(resolved, field, narrow, memo) for field in resolved[name].fields
+            _field_wire(resolved, field, narrow, memo, depth + 1)
+            for field in resolved[name].fields
         )
     return memo[key]
 
 
-def _field_wire(resolved: Mapping[str, ResolvedMessage], field, narrow: bool, memo: dict) -> int:
+def _field_wire(
+    resolved: Mapping[str, ResolvedMessage], field, narrow: bool, memo: dict, depth: int = 0
+) -> int:
     if field.type_name == 'string':
         element = varint_len(field.string_bound) + field.string_bound
     elif field.type_name in descriptors._ELEMENT_BYTES:
@@ -72,7 +77,7 @@ def _field_wire(resolved: Mapping[str, ResolvedMessage], field, narrow: bool, me
         if field.type_name == 'float64' and narrow:
             element = 4
     else:
-        element = payload_size(resolved, field.type_name, narrow, memo)
+        element = payload_size(resolved, field.type_name, narrow, memo, depth)
     if not field.is_array:
         return element
     if not field.is_sequence:

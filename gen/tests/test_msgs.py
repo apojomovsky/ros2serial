@@ -89,6 +89,20 @@ def test_the_message_records_the_file_it_came_from(tmp_path):
     assert repository.load('demo_msgs/msg/Sample').path == path
 
 
+def test_an_unreadable_definition_names_the_path_and_how_to_fix_it(tmp_path):
+    path = write_message(tmp_path / 'messages', 'demo_msgs/msg/Note', 'uint8 value\n')
+    path.chmod(0o000)
+    try:
+        repository = msgs.MessageRepository(msg_paths=[tmp_path / 'messages'])
+        with pytest.raises(msgs.MessageError) as caught:
+            repository.load('demo_msgs/msg/Note')
+    finally:
+        path.chmod(0o644)
+
+    assert str(path) in str(caught.value)
+    assert 'check the path' in str(caught.value)
+
+
 def test_an_unknown_type_is_an_error_naming_the_type():
     repository = msgs.MessageRepository()
 

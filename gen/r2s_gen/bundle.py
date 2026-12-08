@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -1568,13 +1567,9 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
 
 
 def run(args: argparse.Namespace) -> int:
-    """Write the library files for the distro; a bad input is exit 1 with its message."""
-    try:
-        files = bundle(args.distro)
-        layouts._write(args.out, files)
-    except (MessageError, OSError) as error:
-        print(f'r2s-gen: error: {error}', file=sys.stderr)
-        return 1
+    """Write the library files for the distro; a bad input raises for cli.main to report."""
+    files = bundle(args.distro)
+    layouts._write(args.out, files)
     for name in files:
         print(name)
     return 0

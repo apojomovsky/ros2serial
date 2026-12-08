@@ -118,12 +118,8 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
 
 
 def run(args: argparse.Namespace) -> int:
-    """Print the table for the distro; a bad input is exit 1 with its message."""
-    try:
-        text = table(args.distro)
-    except MessageError as error:
-        print(f'r2s-gen: error: {error}', file=sys.stderr)
-        return 1
+    """Print the table for the distro; a bad input raises for cli.main to report."""
+    text = table(args.distro)
     stream: TextIO = sys.stdout
     stream.write(text)
     return 0

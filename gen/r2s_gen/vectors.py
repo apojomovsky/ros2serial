@@ -11,7 +11,6 @@ reference, so its output is what a message vector writes in `payload`.
 from __future__ import annotations
 
 import argparse
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -62,13 +61,9 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
 
 
 def run(args: argparse.Namespace) -> int:
-    """Encode the message and print its payload hex; a bad input is exit 1."""
-    try:
-        values = _read_message(args.message)
-        payload = messages.encode(_repository(args), args.type, values, narrow=args.narrow)
-    except (msgs.MessageError, ValueError, TypeError, RecursionError) as error:
-        print(f'r2s-gen: error: {error}', file=sys.stderr)
-        return 1
+    """Encode the message and print its payload hex; a bad input raises for cli.main."""
+    values = _read_message(args.message)
+    payload = messages.encode(_repository(args), args.type, values, narrow=args.narrow)
     print(payload.hex(' '))
     return 0
 
