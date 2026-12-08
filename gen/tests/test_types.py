@@ -742,7 +742,8 @@ def test_a_runtime_subscription_that_does_not_fit_fails_the_build_naming_the_typ
         '{\n'
         '    (void)msg;\n'
         '}\n'
-        'r2s::Subscription<sensor_msgs::msg::JointState> joint_sub(node, "joint_states", on_joint);\n'
+        'r2s::Subscription<sensor_msgs::msg::JointState>\n'
+        '  joint_sub(node, "joint_states", on_joint);\n'
         'int main() { return 0; }\n',
         encoding='utf-8',
     )
@@ -815,12 +816,14 @@ def test_a_runtime_action_that_does_not_fit_fails_the_build_naming_the_type(tmp_
         '    (void)goal;\n'
         '    return r2s::action::GoalResponse::ACCEPT_AND_EXECUTE;\n'
         '}\n'
-        'r2s::action::CancelResponse on_cancel(const tf2_msgs::action::LookupTransform_Goal &goal)\n'
+        'r2s::action::CancelResponse on_cancel(\n'
+        '  const tf2_msgs::action::LookupTransform_Goal &goal)\n'
         '{\n'
         '    (void)goal;\n'
         '    return r2s::action::CancelResponse::ACCEPT;\n'
         '}\n'
-        'void on_accepted(r2s::action::ServerGoalHandle<tf2_msgs::action::LookupTransform> &handle)\n'
+        'void on_accepted(\n'
+        '  r2s::action::ServerGoalHandle<tf2_msgs::action::LookupTransform> &handle)\n'
         '{\n'
         '    (void)handle;\n'
         '}\n'
