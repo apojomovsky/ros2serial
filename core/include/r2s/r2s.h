@@ -65,6 +65,8 @@ void r2s_dispatch_enter(void);
 /// Leaves a user callback.
 /**
  * Clears one level of the entered depth, so the next spin serves again.
+ * An exit with no enter is ignored, so a missed enter cannot wedge the
+ * link.
  */
 void r2s_dispatch_exit(void);
 

@@ -94,3 +94,22 @@ void test_dispatch_enter_saturates_instead_of_wrapping(void)
 
   r2s_test_reset();
 }
+
+void test_dispatch_exit_at_zero_leaves_the_link_idle(void)
+{
+  uint16_t i;
+
+  /* An unmatched exit must not wrap the depth: the next spin serves. */
+  r2s_dispatch_exit();
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_in_dispatch());
+
+  /* Saturating enters then the same count of exits must unwind to idle,
+   * not wedge busy on the lost count. */
+  for (i = 0u; i < 300u; i++) {
+    r2s_dispatch_enter();
+  }
+  for (i = 0u; i < 300u; i++) {
+    r2s_dispatch_exit();
+  }
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_in_dispatch());
+}
