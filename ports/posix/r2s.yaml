@@ -7,9 +7,11 @@
 # its 8-byte capacity; the JointState bounds match the bundle's, so every
 # firmware shape drops the same oversized subscription (scenario 11). The
 # services serve reset and call trigger (scenario 14); the response message
-# bound keeps the Trigger answer inside the frame. The spin action serves
-# tf2_msgs/action/LookupTransform (scenario 15); the goal frame ids and the
-# result strings stay inside the frame.
+# bound keeps the Trigger answer inside the frame. big_request serves
+# rcl_interfaces/srv/ListParameters with a 521-byte request, so the scenario
+# calls the service with a request that exactly fills the generated frame.
+# The spin action serves tf2_msgs/action/LookupTransform (scenario 15); the
+# goal frame ids and the result strings stay inside the frame.
 node: r2s_posix
 services:
   - name: reset
@@ -18,6 +20,9 @@ services:
   - name: trigger
     type: std_srvs/srv/Trigger
     role: client
+  - name: big_request
+    type: rcl_interfaces/srv/ListParameters
+    role: server
 actions:
   - name: spin
     type: tf2_msgs/action/LookupTransform
@@ -43,6 +48,9 @@ topics:
 bounds:
   std_msgs/msg/String.data: 8
   std_srvs/srv/Trigger_Response.message: 8
+  rcl_interfaces/srv/ListParameters_Request.prefixes: [16, 31]
+  rcl_interfaces/msg/ListParametersResult.names: [1, 0]
+  rcl_interfaces/msg/ListParametersResult.prefixes: [1, 0]
   std_msgs/msg/Header.frame_id: 16
   sensor_msgs/msg/JointState.name: [6, 16]
   sensor_msgs/msg/JointState.position: 6
