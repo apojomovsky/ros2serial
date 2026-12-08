@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "inputs": "7b85bcf51ad4f3eacb65834f437867246deaf7f86ba44093e16d74ac5a0e1323",
+  "inputs": "67307d7de5bee2c10f09009969860abb989387570f7878fca5f0c198b71ea02b",
   "frames": {"128": 128, "bundle": 325},
   "boards": {"mega": {"flash": 253952, "ram": 8192}, "uno": {"flash": 32256, "ram": 2048}},
   "topics": [
