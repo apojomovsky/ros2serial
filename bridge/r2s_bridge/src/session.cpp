@@ -1148,10 +1148,18 @@ struct Session::Impl
                                         "' is not the installed one, for topic '" +
           info.topic_name + "'");
     } else {
-      // A name announced twice is one conflict, whatever the
+      // A name or an id announced twice is one conflict, whatever the
       // directions ([CTL-13]): with one type the MCU would get its
-      // own publications back through the bridge.
+      // own publications back through the bridge, and with one id the
+      // router keys two types to the same route.
       for (const TopicInfo & seen : collected) {
+        if (seen.topic_id == info.topic_id) {
+          verdict = kTopicStatusNameConflict;
+          log(SessionLog::kError,
+                        "TOPIC refused: the topic id '" + std::to_string(info.topic_id) +
+              "' is announced twice");
+          break;
+        }
         if (seen.topic_name == info.topic_name) {
           verdict = kTopicStatusNameConflict;
           log(SessionLog::kError,

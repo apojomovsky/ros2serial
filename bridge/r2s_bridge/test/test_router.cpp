@@ -1107,6 +1107,47 @@ TEST_F(RouterNode, UnknownTypeTopicGetsNoRoute)
     EXPECT_TRUE(logged_has(fixture.logged(), "nope")) << "the refusal names the topic";
 }
 
+// covers: CTL-13
+TEST_F(RouterNode, DuplicateIdMixedDirectionsKeepsTheFirstRoute)
+{
+    RouterFixture fixture("dupid", remapped(), RouterParams{});
+    fixture.deliver_frame(kHelperControl, 0u, fixture.hello_two());
+    fixture.expect_topic_req(0u);
+    const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
+    fixture.deliver_frame(
+        kHelperControl, 1u,
+        helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", "battery"));
+    fixture.expect_topic_req(1u);
+    const std::array<std::uint8_t, 8> twist_hash = installed_hash("geometry_msgs/msg/Twist");
+    fixture.deliver_frame(
+        kHelperControl, 2u,
+        helper_topic(1u, kBattery, 0x01u, twist_hash.data(), "geometry_msgs/msg/Twist", "cmd_vel"));
+    bool refused = false;
+    for (const auto & unit : fixture.drain()) {
+      const std::vector<std::uint8_t> decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 5u && decoded[0] == kHelperControl && decoded[2] == 0x05u &&
+        decoded[3] == kBattery && decoded[4] == 0x03u)
+      {
+        refused = true;
+      }
+    }
+    EXPECT_TRUE(refused) << "the repeated id answers TOPIC_STATUS 3";
+    EXPECT_EQ(fixture.router().publisher_count(), 1u);
+    EXPECT_EQ(fixture.router().subscription_count(), 0u)
+      << "the repeated id gets no second route";
+    EXPECT_EQ(fixture.router().diagnostics().endpoint_creations, 1u)
+      << "one route made, so the scheduler holds one entry";
+    EXPECT_TRUE(logged_has(fixture.logged(), "announced twice")) << "the refusal names the repeat";
+    std::vector<float> received;
+    auto sub = fixture.node()->create_subscription<std_msgs::msg::Float32>(
+        "power/battery", rclcpp::QoS(10).best_effort(),
+    [&received](const std_msgs::msg::Float32 & msg) {received.push_back(msg.data);});
+    fixture.deliver_frame(kBattery, 0u, {0x00, 0x00, 0xC0, 0x3F});
+    rclcpp::spin_some(fixture.node());
+    ASSERT_EQ(received.size(), 1u) << "the first route still decodes its own type";
+    EXPECT_FLOAT_EQ(received[0], 1.5F);
+}
+
 // covers: CTL-13, SES-40
 TEST_F(RouterNode, AbsoluteTopicNamesAreRefused)
 {

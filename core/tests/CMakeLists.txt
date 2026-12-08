@@ -285,7 +285,7 @@ r2s_vector_test(vectors_time time vectors/time_check.c ${time_vectors})
 # The reenactment lives in vectors/session_check.c, next to each transcript.
 # The replay links the session build above, whose tick the transcripts pin, so
 # it cannot use the shared support library and registers by hand.
-set(R2S_SESSION_REPLAY_NAMES boot_handshake boot_wait_expiry duplicate_name_both_directions empty_topics
+set(R2S_SESSION_REPLAY_NAMES boot_handshake boot_wait_expiry duplicate_id_mixed_directions duplicate_name_both_directions empty_topics
                              link_timeout pub_sub_handshake reset_same_token reset_zero_token topic_retry
                              topic_retry_exhausted)
 set(R2S_SESSION_REPLAY_PATHS)
