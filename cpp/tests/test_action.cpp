@@ -58,6 +58,10 @@ struct msg_traits<Float32>
   {
     return s_float_hash;
   }
+  static constexpr uint16_t max_payload()
+  {
+    return 4u;
+  }
 };
 
 namespace action
@@ -76,6 +80,10 @@ struct traits<Spin>
   static const uint8_t * type_hash()
   {
     return s_action_hash;
+  }
+  static constexpr uint16_t max_payload()
+  {
+    return 4u;
   }
 };
 } // namespace action

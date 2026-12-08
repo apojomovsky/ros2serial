@@ -54,6 +54,10 @@ struct msg_traits<Float32>
   {
     return s_float32_hash;
   }
+  static constexpr uint16_t max_payload()
+  {
+    return 4u;
+  }
 };
 
 template<>
@@ -75,6 +79,10 @@ struct msg_traits<Twist>
   {
     return s_twist_hash;
   }
+  static constexpr uint16_t max_payload()
+  {
+    return 48u;
+  }
 };
 
 template<>
@@ -95,6 +103,10 @@ struct msg_traits<String>
   static const uint8_t * type_hash()
   {
     return s_string_hash;
+  }
+  static constexpr uint16_t max_payload()
+  {
+    return 9u;
   }
 };
 } // namespace r2s

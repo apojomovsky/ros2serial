@@ -460,6 +460,11 @@ public:
    */
   Publisher(Node & owner, const char *topic, QoS qos = QoS::BestEffort)
   {
+    /* A declaration the frame cannot hold fails here instead of failing
+     * every publish at run time. The topic frame is the payload with its
+     * four framing bytes (FRM-2). */
+    static_assert(msg_traits<T>::max_payload() + 4u <= R2S_MAX_FRAME,
+      "r2s::Publisher payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
     uint8_t id = 0xFFu;
 
     m_topic_id = 0xFFu;
@@ -552,6 +557,11 @@ public:
     Node & owner, const char *topic, void (*callback)(const T & msg),
     QoS qos = QoS::BestEffort)
   {
+    /* A declaration the frame cannot hold fails here instead of dropping
+     * every frame at run time. The topic frame is the payload with its
+     * four framing bytes (FRM-2). */
+    static_assert(msg_traits<T>::max_payload() + 4u <= R2S_MAX_FRAME,
+      "r2s::Subscription payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
     uint8_t id = 0xFFu;
 
     m_topic_id = 0xFFu;
