@@ -57,6 +57,10 @@ jobs:
       # is triaged through the scheduled failure reporter, not a blocked
       # publish.
       bigendian: false
+      # The TSan leg is advisory and schedule-only too: a first-run failure
+      # is triaged through the scheduled failure reporter, not a blocked
+      # publish.
+      tsan: false
 
   # The e2e isolation pairs in full: pull requests run them only when the
   # plan selects the nightly scope, so the tag runs the whole pairs here
