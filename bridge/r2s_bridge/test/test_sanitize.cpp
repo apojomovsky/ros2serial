@@ -18,7 +18,7 @@ TEST(Sanitize, EscapesControlBytes)
 {
   EXPECT_EQ(sanitize_device_text("hot\x1b" "[2Jcold"), "hot\\x1b[2Jcold");
   EXPECT_EQ(sanitize_device_text("bell\x07"), "bell\\x07");
-  EXPECT_EQ(sanitize_device_text("nul\x00" "byte", 64), "nul\\x00byte");
+  EXPECT_EQ(sanitize_device_text(std::string("nul\x00" "byte", 8u), 64), "nul\\x00byte");
   EXPECT_EQ(sanitize_device_text("plain text 123"), "plain text 123");
 }
 
@@ -33,7 +33,9 @@ TEST(Sanitize, PassesValidUtf8Through)
 TEST(Sanitize, ReplacesInvalidUtf8)
 {
   EXPECT_EQ(sanitize_device_text("bad\xff" "byte"), "bad\xef\xbf\xbd" "byte");
-  EXPECT_EQ(sanitize_device_text("\x80" "alone"), "\xef\xbf\xbd" "alone");
+  // A lone C1 byte is a control byte first, so it escapes instead of
+  // becoming the replacement character.
+  EXPECT_EQ(sanitize_device_text("\x80" "alone"), "\\x80alone");
 }
 
 // covers: LOG-5

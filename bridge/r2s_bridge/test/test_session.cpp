@@ -7364,8 +7364,14 @@ TEST(SessionDrops, ThrottlesRepeatedDropWarningsWhileCountingOn)
     }
     }
     EXPECT_LE(warnings, 2u) << "fifty drops warn at most twice in one interval";
-    fixture.advance_to(6000u);
-    fixture.deliver_frame(7u, 0u, std::vector<std::uint8_t>{0x04u, 0x31u, 0x01u, 0x09u});
+    // Heartbeats keep the link alive across the hold: without MCU traffic
+    // the link times out first and the re-emitted warning never comes.
+    for (int step = 0; step < 6; ++step) {
+    fixture.advance_to(static_cast<std::uint32_t>(1100 + step * 1000));
+    fixture.deliver_frame(kHeartbeat, static_cast<std::uint8_t>(step),
+      std::vector<std::uint8_t>(8u, 0u));
+    }
+    fixture.deliver_frame(7u, 0u, std::vector<std::uint8_t>{0x04u, 0x50u, 0x01u, 0x09u});
     bool accounted = false;
     for (const auto & line : logged) {
     if (line.second.find("49 similar") != std::string::npos) {

@@ -6411,7 +6411,13 @@ TEST_F(RouterNode, ThrottlesPackedPayloadDropWarningsWhileGapsStayExact)
     }
     }
     EXPECT_EQ(gaps, static_cast<std::uint32_t>(kDrops - 1)) << "every gap still counts";
-    fixture.advance(6000u);
+    // Heartbeats keep the link alive across the hold: without MCU traffic
+    // the link times out first and the re-emitted warning never comes.
+    for (int step = 0; step < 6; ++step) {
+    fixture.advance(1000u);
+    fixture.deliver_frame(4u, static_cast<std::uint8_t>(step),
+      std::vector<std::uint8_t>(8u, 0u));
+    }
     fixture.deliver_frame(kBattery, 100u, std::vector<std::uint8_t>{0x00u});
     bool accounted = false;
     for (const auto & line : fixture.logged()) {
