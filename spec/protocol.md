@@ -124,7 +124,7 @@ A system channel carries one message on a reserved `topic_id` (section 2, [FRM-3
 | Opcode | Name | Direction | Payload after the opcode |
 | --- | --- | --- | --- |
 | 0x01 | HELLO_REQ | host to MCU | `protocol_version u8` |
-| 0x02 | HELLO | MCU to host | `protocol_version u8, handshake_mode u8, session_token u32, max_frame u16, rx_capacity u16, tick_hz u32, features u8, topic_count u8`, then `node_name string` (full) or `node_name_hash u32` (compact) |
+| 0x02 | HELLO | MCU to host | `protocol_version u8, handshake_mode u8, session_token u32, max_frame u16, rx_capacity u16, tick_hz u32, features u8, topic_count u8, param_count u8, service_count u8, action_count u8`, then `node_name string` (full) or `node_name_hash u32` (compact) |
 | 0x03 | TOPIC_REQ | host to MCU | `index u8` |
 | 0x04 | TOPIC | MCU to host | `index u8, topic_id u8, flags u8, type_hash[8]`, then `type_name string, topic_name string` (full) or `topic_name_hash u32` (compact) |
 | 0x05 | TOPIC_STATUS | host to MCU | `topic_id u8, status u8` |
@@ -147,6 +147,7 @@ A system channel carries one message on a reserved `topic_id` (section 2, [FRM-3
 - [CTL-15] The topics of a handshake are requested and sent one at a time, so the MCU never needs a buffer larger than one TOPIC frame.
 - [CTL-16] The payload of each control opcode is the one the table above gives, in that order and with nothing between: the opcode byte, then the fields it lists, and a string as its varint length and bytes (section 5).
 - [CTL-17] A receiver MUST refuse ([SYS-5]) a HELLO whose features byte sets bit 6 or bit 7 without bit 3.
+- [CTL-18] A HELLO announces how many entries each walk holds: `topic_count` topics, `param_count` parameters, `service_count` services and `action_count` actions. Each count is at most 255, the range of its `u8`. A count MUST be 0 when its feature bit is clear: `param_count` with bit 2, `service_count` with bit 6 and `action_count` with bit 7. A receiver MUST refuse ([SYS-5]) a HELLO that breaks this rule. The host MUST NOT request an index at or past the announced count of its walk.
 
 ### 7.2 Time channel (ID 1)
 
@@ -230,6 +231,7 @@ The MCU sends on this channel; the host does not.
 - [PAR-8] A PARAM_SET and the PARAM_STATUS that answers it ride the reliable channel ([REL-2]) while CONNECTED. During HANDSHAKING a PARAM_STATUS that answers a PARAM_REQ is a plain reply under the requester's retry, never a reliable frame. A plain reply carries `rel_seq` 0.
 - [PAR-9] After READY the bridge declares each parameter as a ROS parameter and pushes values that differ from the declared defaults with SET. After every re-handshake it re-pushes the current values.
 - [PAR-10] In ANNOUNCING the MCU answers a PARAM_REQ the way [SES-2] answers a TOPIC_REQ, and ignores a SET the way [SES-3] describes. A SET never applies before CONNECTED.
+- [PAR-11] The parameter walk holds at most `param_count` DECLAREs ([CTL-18]), and at most 255. The host ends the walk at the first PARAM_STATUS with status 1, or when the next index reaches the announced count, whichever comes first. The host refuses a DECLARE whose index it already collected, and it never collects more than its `max_params` cap ([SES-44]). When the cap is reached the host abandons the walk and returns to HANDSHAKING.
 
 ### 7.7 Reliable-channel ack (ID 6)
 
@@ -264,6 +266,7 @@ The request-payload is the packed encoding (section 6) of the service's request 
 - [SVR-8] A client call with no RESPONSE within the call timeout reports the timeout to its caller and retires the `req_id` as [SVR-5] describes. The timeout is a build-time setting and defaults to 5000 ms.
 - [SVR-9] In ANNOUNCING the MCU answers a QUERY the way [SES-2] answers a TOPIC_REQ, and ignores a REQUEST the way [SES-3] describes. A client send while not CONNECTED fails with the not-connected error and sends nothing, reported like [ERR-3] code 5.
 - [SVR-10] While the link cannot take bytes, the host keeps at most one pending REQUEST per service index behind the outstanding one, with a newer REQUEST to the same index replacing the older in place and each replaced frame counted. A second MCU client send while one is outstanding fails with the busy error and sends nothing. Pending REQUEST frames drop on a return to HANDSHAKING, as [SES-33] control frames do.
+- [SVR-11] The service walk holds at most `service_count` DECLAREs ([CTL-18]), and at most 255. The host ends the walk at the first MCU STATUS with status 1, or when the next index reaches the announced count, whichever comes first. The host refuses a DECLARE whose index it already collected, and it never collects more than its `max_services` cap ([SES-44]). When the cap is reached the host abandons the walk and returns to HANDSHAKING.
 
 ### 7.9 Actions channel (ID 8)
 
@@ -290,6 +293,7 @@ The goal-payload, the feedback-payload and the result-payload are the packed enc
 - [ACT-7] The host walks the actions after the service walk and before READY: one QUERY per index, with a 200 ms timeout and at most 3 retries, mirroring [SES-16]. The MCU answers a QUERY for a known index with DECLARE and for an unknown index with STATUS 1 (unknown index). The host answers each DECLARE with STATUS: 0 for ok, 1 for unknown type, 2 for hash mismatch and 3 for name conflict, mirroring [CTL-13]. A receiver MUST refuse ([SYS-5]) a STATUS whose status is not one of those four. The first MCU STATUS with status 1 ends the walk. When the retries are spent without an answer, the host abandons the walk and returns to HANDSHAKING.
 - [ACT-8] Each action runs one goal at a time: IDLE takes a GOAL, EXECUTING runs it, CANCELING stops it, and a terminal RESULT returns it to IDLE. A GOAL that arrives while not IDLE is acked and answered busy without touching the active goal. A FEEDBACK sends only while EXECUTING or CANCELING; elsewhere it fails locally and sends nothing. A RESULT answers only the active goal.
 - [ACT-9] On a return to ANNOUNCING the MCU drops reliable state under [REL-5], so every action is IDLE again with `goal_seq` restarted at 0, and it never sends a RESULT for a pre-reset goal. A GOAL, CANCEL, FEEDBACK or terminal call while not CONNECTED fails with the not-connected error and sends nothing, reported like [ERR-3] code 5.
+- [ACT-10] The action walk holds at most `action_count` DECLAREs ([CTL-18]), and at most 255. The host ends the walk at the first MCU STATUS with status 1, or when the next index reaches the announced count, whichever comes first. The host refuses a DECLARE whose index it already collected, and it never collects more than its `max_actions` cap ([SES-44]). When the cap is reached the host abandons the walk and returns to HANDSHAKING.
 
 ## 8. Session
 
@@ -365,6 +369,8 @@ so unit and integration tests cover them and no vector does.
 - [SES-41] [host] The host refuses an announced name reserved for the ROS graph, for every endpoint kind and direction, with the kind's name-conflict STATUS verdict and an error log. The reserved names are `rosout`, `diagnostics`, `parameter_events`, `describe_parameters`, `get_parameter_types`, `get_parameters`, `list_parameters`, `set_parameters`, `set_parameters_atomically`, `get_loggers` and `set_logger_levels`, matched on the first name segment past an optional `~/`. The bridge's own `/diagnostics` publisher is created at startup and never depends on an announced name.
 - [SES-42] [host] When `names.allow` holds entries, the host serves only an announced endpoint matching one of them, and refuses any other with the kind's name-conflict STATUS verdict and an error log. Each entry is `<direction>:<name>:<type>` with direction `pub`, `sub`, `srv`, `cli` or `act`, naming the announced direction, name and type; an empty list allows everything. A malformed entry fails the bridge at startup with a precise error.
 - [SES-43] [host] The diagnostics snapshot lists every announced service and action with its verdict and route state, the way it lists every announced topic, so a refused name of any kind appears in /diagnostics.
+- [SES-44] [host] The host never collects more than its `max_params` parameters, `max_services` services and `max_actions` actions in one handshake. Each cap is at least 1 and at most 255. When a walk would collect past its cap, the host abandons the walk and returns to HANDSHAKING without sending READY.
+- [SES-45] [host] The host bounds every handshake by a total deadline of 10000 ms from the HELLO that started it. When the deadline passes before READY, the host abandons the walk and returns to HANDSHAKING without sending READY.
 
 ## 9. Codec descriptors (local)
 

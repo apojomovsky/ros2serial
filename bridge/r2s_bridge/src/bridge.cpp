@@ -51,6 +51,9 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   declare_parameter<int>("heartbeat_period_ms", 500);
   declare_parameter<int>("link_timeout_ms", 2000);
   declare_parameter<int>("max_resets_per_minute", 10);
+  declare_parameter<int>("max_params", 255);
+  declare_parameter<int>("max_services", 255);
+  declare_parameter<int>("max_actions", 255);
   declare_parameter<bool>("time_sync.enabled", true);
   declare_parameter<int>("time_sync.period_ms", 5000);
   declare_parameter<double>("rate_limit.default_hz", 0.0);
@@ -125,6 +128,9 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   link.link_timeout_ms = static_cast<int>(get_parameter("link_timeout_ms").as_int());
   link.max_resets_per_minute =
     static_cast<int>(get_parameter("max_resets_per_minute").as_int());
+  link.max_params = static_cast<int>(get_parameter("max_params").as_int());
+  link.max_services = static_cast<int>(get_parameter("max_services").as_int());
+  link.max_actions = static_cast<int>(get_parameter("max_actions").as_int());
   // The session refuses a period outside 1 to 5000 ms, because SES-25
   // needs a correction at least every 5 s.
   link.time_sync_enabled = get_parameter("time_sync.enabled").as_bool();

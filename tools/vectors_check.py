@@ -431,9 +431,19 @@ def check_payload(name: str, frame_name: str, payload: bytes, topic_id: int) -> 
             tick_hz = r.u32()
             if tick_hz < 1000 or tick_hz % 1000 or 1000000 % (tick_hz // 1000):
                 problems.append(f'{name}/payload: tick_hz is not 1000 times k')
-            if r.u8() & ~0xFF:
+            features = r.u8()
+            if features & ~0xFF:
                 problems.append(f'{name}/payload: the features byte has a reserved bit set')
             r.u8()  # topic count
+            param_count = r.u8()
+            service_count = r.u8()
+            action_count = r.u8()
+            if (
+                (param_count and not features & 0x04)
+                or (service_count and not features & 0x40)
+                or (action_count and not features & 0x80)
+            ):
+                problems.append(f'{name}/payload: a walk count is set without its feature bit')
             if mode == 0:
                 if not r.string():
                     problems.append(f'{name}/payload: the node name is empty')

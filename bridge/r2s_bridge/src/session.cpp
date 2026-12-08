@@ -116,6 +116,11 @@ constexpr std::int64_t kResetWindowMs = 60000;
 constexpr std::int64_t kResetHoldBaseMs = 1000;
 constexpr std::int64_t kResetHoldCapMs = 30000;
 
+// The total handshake deadline ([SES-45]): 10000 ms from the HELLO that
+// started it. A walk that answers every REQ still ends, since a faulty
+// device that never sends STATUS 1 cannot hold the handshake past this.
+constexpr std::int64_t kHandshakeTimeoutMs = 10000;
+
 // The services channel id and its opcodes (spec/protocol.md, 7.8).
 constexpr std::uint8_t kServicesTopic = 7u;
 constexpr std::uint8_t kSvcQuery = 0x01u;
@@ -220,7 +225,7 @@ QueuedFrame control_slot(std::uint8_t topic_id, const std::vector<std::uint8_t> 
 // The protocol's own frame limit ([FRM-9]).
 constexpr std::uint32_t kMaxFrameLimit = 65277u;
 
-// The payload a HELLO carries, after its opcode ([CTL-16]).
+// The payload a HELLO carries, after its opcode ([CTL-16], [CTL-18]).
 struct HelloFacts
 {
   std::uint8_t version = 0;
@@ -231,6 +236,9 @@ struct HelloFacts
   std::uint32_t tick_hz = 0;
   std::uint8_t features = 0;
   std::uint8_t topic_count = 0;
+  std::uint8_t param_count = 0;
+  std::uint8_t service_count = 0;
+  std::uint8_t action_count = 0;
   std::string node_name;
 };
 
@@ -371,6 +379,13 @@ struct Session::Impl
       throw std::invalid_argument(
           "r2s_bridge: time_sync.period_ms must be between 1 and 5000, got " +
                                         std::to_string(config.time_sync_period_ms));
+    }
+    if (config.max_params < 1 || config.max_params > 255 || config.max_services < 1 ||
+      config.max_services > 255 || config.max_actions < 1 || config.max_actions > 255)
+    {
+      throw std::invalid_argument(
+        "r2s_bridge: max_params, max_services and max_actions must each be between 1 "
+        "and 255");
     }
     next_open_ms = now_ms();
     try_open();
@@ -642,14 +657,15 @@ struct Session::Impl
     param_deadline_ms_ = now_ms() + kParamTimeoutMs;
   }
 
-  // The walk after the topic walk ([PAR-7]): REQ per index while the MCU
-  // announced parameters, the service walk at once when it did not.
+  // The walk after the topic walk ([PAR-7], [PAR-11]): REQ per index
+  // while the MCU announced parameters, the service walk at once when it
+  // did not or announced none.
   void start_param_walk()
   {
     awaiting_topic = false;
     awaiting_param_ = false;
     collected_params.clear();
-    if ((hello.features & kParamFeaturesBit) == 0u) {
+    if ((hello.features & kParamFeaturesBit) == 0u || hello.param_count == 0u) {
       start_service_walk();
       return;
     }
@@ -671,14 +687,15 @@ struct Session::Impl
     svc_deadline_ms_ = now_ms() + kSvcTimeoutMs;
   }
 
-  // The walk after the parameter walk ([SVR-7]): QUERY per index while the
-  // MCU announced services, the action walk at once when it did not.
+  // The walk after the parameter walk ([SVR-7], [SVR-11]): QUERY per
+  // index while the MCU announced services, the action walk at once when
+  // it did not or announced none.
   void start_service_walk()
   {
     awaiting_param_ = false;
     awaiting_svc_ = false;
     collected_services.clear();
-    if ((hello.features & kSvcFeaturesBit) == 0u) {
+    if ((hello.features & kSvcFeaturesBit) == 0u || hello.service_count == 0u) {
       start_action_walk();
       return;
     }
@@ -700,14 +717,15 @@ struct Session::Impl
     act_deadline_ms_ = now_ms() + kActTimeoutMs;
   }
 
-  // The walk after the service walk ([ACT-7]): QUERY per index while the
-  // MCU announced actions, READY at once when it did not.
+  // The walk after the service walk ([ACT-7], [ACT-10]): QUERY per
+  // index while the MCU announced actions, READY at once when it did not
+  // or announced none.
   void start_action_walk()
   {
     awaiting_svc_ = false;
     awaiting_act_ = false;
     collected_actions.clear();
-    if ((hello.features & kActFeaturesBit) == 0u) {
+    if ((hello.features & kActFeaturesBit) == 0u || hello.action_count == 0u) {
       finish_handshake();
       return;
     }
@@ -896,6 +914,7 @@ struct Session::Impl
     awaiting_param_ = false;
     awaiting_svc_ = false;
     awaiting_act_ = false;
+    handshake_start_ms_ = now_ms();
     requested_index = 0;
     retries = 0;
     collected.clear();
@@ -905,8 +924,19 @@ struct Session::Impl
     begin_handshake_wait();
   }
 
+  // A walk that would grow without bound ends at once: the handshake
+  // starts over instead of collecting past the cap ([SES-44], [PAR-11],
+  // [SVR-11], [ACT-10]).
+  void abandon_walk(const std::string & text)
+  {
+    log(SessionLog::kWarning, text + "; the handshake starts over");
+    restart_handshake();
+    send_hello_req();
+  }
+
   void start_topic_walk()
   {
+    handshake_start_ms_ = now_ms();
     requested_index = 0;
     retries = 0;
     collected.clear();
@@ -1016,7 +1046,9 @@ struct Session::Impl
     if (!reader.u8(facts.version) || !reader.u8(facts.mode) || !reader.u32(facts.token) ||
       !reader.u16(facts.max_frame) || !reader.u16(facts.rx_capacity) ||
       !reader.u32(facts.tick_hz) ||
-      !reader.u8(facts.features) || !reader.u8(facts.topic_count))
+      !reader.u8(facts.features) || !reader.u8(facts.topic_count) ||
+      !reader.u8(facts.param_count) || !reader.u8(facts.service_count) ||
+      !reader.u8(facts.action_count))
     {
       refuse_hello("HELLO refused: the payload is shorter than its fields");
       return false;
@@ -1037,6 +1069,13 @@ struct Session::Impl
       (facts.features & kReliableFeaturesBit) == 0u)
     {
       refuse_hello("HELLO refused: services without the reliable bit");
+      return false;
+    }
+    if (((facts.features & kParamFeaturesBit) == 0u && facts.param_count != 0u) ||
+      ((facts.features & kSvcFeaturesBit) == 0u && facts.service_count != 0u) ||
+      ((facts.features & kActFeaturesBit) == 0u && facts.action_count != 0u))
+    {
+      refuse_hello("HELLO refused: a walk count is set without its feature bit");
       return false;
     }
     if (!tick_hz_is_valid(facts.tick_hz)) {
@@ -1248,14 +1287,33 @@ struct Session::Impl
     switch (payload[0]) {
       case kParamDeclare: {
           // A DECLARE moves the walk to the next index and is never acked
-          // ([PAR-8]). The parameters layer keeps a parseable one.
-          if (state == SessionState::kHandshaking && awaiting_param_ && len >= 2u &&
-            payload[1] == param_index_)
-          {
+          // ([PAR-8]). The parameters layer keeps a parseable one. A
+          // repeated index is refused ([PAR-11]); anything off the
+          // requested index is ignored.
+          if (state == SessionState::kHandshaking && awaiting_param_ && len >= 2u) {
+            for (const ParamInfo & seen : collected_params) {
+              if (seen.index == payload[1]) {
+                log(SessionLog::kWarning, "PARAM refused: the index was already collected");
+                return;
+              }
+            }
+            if (payload[1] != param_index_) {
+              break;
+            }
+            // A walk past the cap abandons the walk instead ([SES-44]).
+            if (collected_params.size() >= static_cast<std::size_t>(config.max_params)) {
+              abandon_walk("PARAM refused: past the max_params cap");
+              break;
+            }
             collect_declare(payload, len);
             ++param_index_;
             param_retries_ = 0;
-            send_param_req();
+            if (param_index_ >= hello.param_count) {
+              awaiting_param_ = false;
+              start_service_walk();
+            } else {
+              send_param_req();
+            }
           }
           break;
         }
@@ -1286,7 +1344,12 @@ struct Session::Impl
       } else {
         ++param_index_;
         param_retries_ = 0;
-        send_param_req();
+        if (param_index_ >= hello.param_count) {
+          awaiting_param_ = false;
+          start_service_walk();
+        } else {
+          send_param_req();
+        }
       }
       return;
     }
@@ -1335,11 +1398,15 @@ struct Session::Impl
     collected_services.push_back(info);
   }
 
-  // One SVC_DECLARE answer ([SVR-7]): the entry is kept when it parses,
-  // named with the resolver's verdict, and answered with STATUS. The walk
-  // moves to the next index either way.
+  // One SVC_DECLARE answer ([SVR-7], [SVR-11]): the entry is kept when
+  // it parses, named with the resolver's verdict, and answered with
+  // STATUS. A walk past the cap abandons the walk instead ([SES-44]).
   void on_service_declare(const std::uint8_t *payload, std::uint16_t len)
   {
+    if (collected_services.size() >= static_cast<std::size_t>(config.max_services)) {
+      abandon_walk("SVC refused: past the max_services cap");
+      return;
+    }
     const std::size_t kept = collected_services.size();
     collect_svc_declare(payload, len);
     std::uint8_t verdict = kServiceStatusUnknownType;
@@ -1373,12 +1440,18 @@ struct Session::Impl
     flush();
     svc_index_ = static_cast<std::uint8_t>(index + 1u);
     svc_retries_ = 0;
-    send_svc_query();
+    if (svc_index_ >= hello.service_count) {
+      awaiting_svc_ = false;
+      start_action_walk();
+    } else {
+      send_svc_query();
+    }
   }
 
-  // The service walk's STATUS ([SVR-7]): 1 ends the walk at the index
-  // under request, anything else advances it. Plain replies under the
-  // requester's retry, never acked.
+  // The service walk's STATUS ([SVR-7], [SVR-11]): 1 ends the walk at the
+  // index under request, anything else advances it. The announced count
+  // ends the walk too. Plain replies under the requester's retry, never
+  // acked.
   void on_service_status(const std::uint8_t *payload, std::uint16_t len)
   {
     if (len != 4u) {
@@ -1393,7 +1466,12 @@ struct Session::Impl
     } else {
       ++svc_index_;
       svc_retries_ = 0;
-      send_svc_query();
+      if (svc_index_ >= hello.service_count) {
+        awaiting_svc_ = false;
+        start_action_walk();
+      } else {
+        send_svc_query();
+      }
     }
   }
 
@@ -1423,11 +1501,15 @@ struct Session::Impl
     collected_actions.push_back(info);
   }
 
-  // One ACT_DECLARE answer ([ACT-7]): the entry is kept when it parses,
-  // named with the resolver's verdict, and answered with STATUS. The walk
-  // moves to the next index either way.
+  // One ACT_DECLARE answer ([ACT-7], [ACT-10]): the entry is kept when
+  // it parses, named with the resolver's verdict, and answered with
+  // STATUS. A walk past the cap abandons the walk instead ([SES-44]).
   void on_action_declare(const std::uint8_t *payload, std::uint16_t len)
   {
+    if (collected_actions.size() >= static_cast<std::size_t>(config.max_actions)) {
+      abandon_walk("ACT refused: past the max_actions cap");
+      return;
+    }
     const std::size_t kept = collected_actions.size();
     collect_act_declare(payload, len);
     std::uint8_t verdict = kActionStatusUnknownType;
@@ -1461,12 +1543,18 @@ struct Session::Impl
     flush();
     act_index_ = static_cast<std::uint8_t>(index + 1u);
     act_retries_ = 0;
-    send_act_query();
+    if (act_index_ >= hello.action_count) {
+      awaiting_act_ = false;
+      finish_handshake();
+    } else {
+      send_act_query();
+    }
   }
 
-  // The action walk's STATUS ([ACT-7]): 1 ends the walk at the index
-  // under request, anything else advances it. Plain replies under the
-  // requester's retry, never acked.
+  // The action walk's STATUS ([ACT-7], [ACT-10]): 1 ends the walk at the
+  // index under request, anything else advances it. The announced count
+  // ends the walk too. Plain replies under the requester's retry, never
+  // acked.
   void on_action_status(const std::uint8_t *payload, std::uint16_t len)
   {
     if (len != 4u) {
@@ -1481,7 +1569,12 @@ struct Session::Impl
     } else {
       ++act_index_;
       act_retries_ = 0;
-      send_act_query();
+      if (act_index_ >= hello.action_count) {
+        awaiting_act_ = false;
+        finish_handshake();
+      } else {
+        send_act_query();
+      }
     }
   }
 
@@ -1698,9 +1791,18 @@ struct Session::Impl
     }
     switch (payload[0]) {
       case kSvcDeclare: {
-          if (state != SessionState::kHandshaking || !awaiting_svc_ || len < 2u ||
-            payload[1] != svc_index_)
-          {
+          if (state != SessionState::kHandshaking || !awaiting_svc_ || len < 2u) {
+            return;
+          }
+          // A repeated index is refused ([SVR-11]); anything off the
+          // requested index is ignored.
+          for (const ServiceInfo & seen : collected_services) {
+            if (seen.index == payload[1]) {
+              log(SessionLog::kWarning, "SVC refused: the index was already collected");
+              return;
+            }
+          }
+          if (payload[1] != svc_index_) {
             return;
           }
           on_service_declare(payload, len);
@@ -1782,9 +1884,18 @@ struct Session::Impl
     }
     switch (payload[0]) {
       case kActDeclare: {
-          if (state != SessionState::kHandshaking || !awaiting_act_ || len < 2u ||
-            payload[1] != act_index_)
-          {
+          if (state != SessionState::kHandshaking || !awaiting_act_ || len < 2u) {
+            return;
+          }
+          // A repeated index is refused ([ACT-10]); anything off the
+          // requested index is ignored.
+          for (const ActionInfo & seen : collected_actions) {
+            if (seen.index == payload[1]) {
+              log(SessionLog::kWarning, "ACT refused: the index was already collected");
+              return;
+            }
+          }
+          if (payload[1] != act_index_) {
             return;
           }
           on_action_declare(payload, len);
@@ -2307,6 +2418,14 @@ struct Session::Impl
           start_topic_walk();
           break;
         }
+        if (now - handshake_start_ms_ >= kHandshakeTimeoutMs) {
+          // The total handshake deadline ([SES-45]): a faulty device that
+          // answers every REQ still cannot hold the handshake past this.
+          log(SessionLog::kWarning, "handshake timed out; the handshake starts over");
+          restart_handshake();
+          send_hello_req();
+          break;
+        }
         if (awaiting_topic) {
           if (now >= topic_deadline_ms) {
             if (retries >= kTopicRetries) {
@@ -2467,6 +2586,7 @@ struct Session::Impl
   std::int64_t connected_ns_ = 0;
   std::int64_t next_hello_req_ms = 0;
   std::int64_t topic_deadline_ms = 0;
+  std::int64_t handshake_start_ms_ = 0;
   std::int64_t next_heartbeat_ms = 0;
   std::int64_t last_rx_ms = 0;
     // The PING schedule: the handshake's time for the warm window, the next

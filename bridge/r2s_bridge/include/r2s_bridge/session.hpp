@@ -181,6 +181,14 @@ struct SessionConfig
    * with exponential backoff instead of walking at once. At least 1.
    */
   int max_resets_per_minute = 10;
+  /// Walk caps (spec/protocol.md, [SES-44]).
+  /**
+   * The most DECLAREs the host collects in one handshake per walk.
+   * Each is at least 1 and at most 255.
+   */
+  int max_params = 255;
+  int max_services = 255;
+  int max_actions = 255;
   /// Time sync (spec/protocol.md, section 8.3).
   /**
    * PINGs after READY and the estimator behind the CORRECTIONs. A period

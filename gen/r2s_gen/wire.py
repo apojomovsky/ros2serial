@@ -28,7 +28,7 @@ FRAME_LIMIT = 65277
 
 # Fixed system-payload bytes before the variable part of each frame, from
 # the opcode tables in spec/protocol.md, sections 7.1, 7.2, 7.8 and 7.9.
-HELLO_FIXED = 17
+HELLO_FIXED = 20
 TOPIC_FIXED = 12
 SVC_DECLARE_FIXED = 11
 ACT_DECLARE_FIXED = 10
