@@ -726,19 +726,18 @@ void test_actions_host_ack_stops_the_retry(void)
   TEST_ASSERT_EQUAL_UINT16(6, fake_port_tx_frame_count());
 }
 
-/* covers: REL-2 */
-void test_actions_full_slots_hold_the_goal_for_retry(void)
+/* covers: REL-2, REL-8, REL-9, ACT-8 */
+void test_actions_full_slots_report_busy_without_answering(void)
 {
   /* GOAL rel 0, goal 0, order 5; RESULT rel 1, succeeded. */
   const uint8_t first[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x05u, 0x00u, 0x00u, 0x00u};
   const uint8_t result[] = {0x00u};
   /* GOAL rel 1, goal 1, order 6. */
   const uint8_t second[] = {0x04u, 0x01u, 0x01u, 0x00u, 0x06u, 0x00u, 0x00u, 0x00u};
-  /* A TX_BUSY report names the actions channel and the held action. */
+  const uint8_t ack_second[] = {0x08u, 0x01u};
+  /* A TX_BUSY report names the actions channel and the dropped goal. */
   const uint8_t busy[] = {0x06u, 0x08u, 0x01u, 0x00u, 0x00u};
-  const uint8_t ack_resp[] = {0x08u, 0x00u};
-  const uint8_t ack_result[] = {0x08u, 0x01u};
-  const uint8_t accepted[] = {0x05u, 0x02u, 0x01u, 0x00u};
+  const uint8_t heartbeat[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
 
   configure();
   resolve_walk();
@@ -748,34 +747,25 @@ void test_actions_full_slots_hold_the_goal_for_retry(void)
   TEST_ASSERT_EQUAL_INT8(R2S_OK,
     r2s_actions_result(0u, 0u, R2S_ACT_SUCCEEDED, result, sizeof result));
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(0));
-  /* A second past the busy window: the retry timer resends the
-   * outstanding response and the heartbeat goes out with it. */
+  /* A second past the busy window: a GOAL with both response slots full
+   * is acked, reported busy and dropped instead of answered, so the
+   * bridge call timeout answers it. */
   fake_port_advance(1000);
   fake_port_tx_clear();
   {
     const uint8_t retried[] = {0x05u, 0x00u, 0x00u, 0x00u};
-    const uint8_t heartbeat[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
 
     feed_host(8, 1, second, sizeof second);
     TEST_ASSERT_EQUAL_UINT8(1, g_goal_calls);
-    TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+    TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
     assert_tx(0, 8, 2, retried, sizeof retried);
     assert_tx(1, 4, 0, heartbeat, sizeof heartbeat);
-    assert_tx(2, 5, 0, busy, sizeof busy);
-    /* A held frame is not a refused one: the hold reports TX_BUSY but
-     * drops nothing. */
-    TEST_ASSERT_EQUAL_UINT16(0, r2s_framer_counters()->dropped_frames);
+    assert_tx(2, 6, 1, ack_second, sizeof ack_second);
+    assert_tx(3, 5, 0, busy, sizeof busy);
+    /* The dropped frame is counted, and the goal never runs. */
+    TEST_ASSERT_EQUAL_UINT16(1, r2s_framer_counters()->dropped_frames);
+    TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(0));
   }
-  /* The acks free both slots; the retried goal then runs at once. */
-  feed_host(6, 0, ack_resp, sizeof ack_resp);
-  feed_host(6, 1, ack_result, sizeof ack_result);
-  fake_port_tx_clear();
-  feed_host(8, 1, second, sizeof second);
-  TEST_ASSERT_EQUAL_UINT8(2, g_goal_calls);
-  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
-  assert_tx(1, 8, 4, accepted, sizeof accepted);
-  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
-  TEST_ASSERT_EQUAL_UINT8(1, r2s_actions_goal_seq(0));
 }
 
 /* covers: ACT-8 */
@@ -1121,20 +1111,17 @@ void test_actions_cancel_with_a_long_frame_is_refused(void)
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
 }
 
-/* covers: REL-2 */
-void test_actions_full_slots_hold_the_cancel_for_retry(void)
+/* covers: REL-2, REL-8, REL-9, ACT-8 */
+void test_actions_full_slots_report_busy_without_answering_cancel(void)
 {
   /* GOAL rel 0, goal 0, order 5. CANCEL rel 1, goal 0. */
   const uint8_t goal[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x05u, 0x00u, 0x00u, 0x00u};
   const uint8_t cancel[] = {0x06u, 0x01u, 0x00u};
+  const uint8_t ack_cancel[] = {0x08u, 0x01u};
   const uint8_t retried[] = {0x05u, 0x00u, 0x00u, 0x00u};
   const uint8_t heartbeat[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
   /* A TX_BUSY report names the actions channel without an action. */
   const uint8_t busy[] = {0x06u, 0x08u, 0x01u, 0x00u, 0xFFu};
-  const uint8_t ack_resp[] = {0x08u, 0x00u};
-  const uint8_t ack_filler[] = {0x08u, 0x01u};
-  const uint8_t accepted_cancel[] = {0x07u, 0x02u, 0x00u, 0x00u};
-  const uint8_t one[] = {0x00u};
 
   configure_three();
   resolve_walk();
@@ -1142,31 +1129,21 @@ void test_actions_full_slots_hold_the_cancel_for_retry(void)
   fake_port_tx_clear();
   feed_host(8, 0, goal, sizeof goal);
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_actions_answer_goal(1u, 5u, R2S_ACT_ACCEPTED));
-  /* A second past the busy window: the retry timer resends the
-   * outstanding response and the heartbeat goes out with it. */
+  /* A second past the busy window: a CANCEL with both response slots
+   * full is acked, reported busy and dropped instead of answered, so the
+   * bridge call timeout answers it. */
   fake_port_advance(1000);
   fake_port_tx_clear();
   feed_host(8, 1, cancel, sizeof cancel);
   TEST_ASSERT_EQUAL_UINT8(0, g_cancel_calls);
-  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
   assert_tx(0, 8, 2, retried, sizeof retried);
   assert_tx(1, 4, 0, heartbeat, sizeof heartbeat);
-  assert_tx(2, 5, 0, busy, sizeof busy);
-  /* A held frame is not a refused one: the hold reports TX_BUSY but
-   * drops nothing. */
-  TEST_ASSERT_EQUAL_UINT16(0, r2s_framer_counters()->dropped_frames);
-  /* The acks free both slots; the retried cancel then runs at once. */
-  feed_host(6, 0, ack_resp, sizeof ack_resp);
-  feed_host(6, 1, ack_filler, sizeof ack_filler);
-  fake_port_tx_clear();
-  feed_host(8, 1, cancel, sizeof cancel);
-  TEST_ASSERT_EQUAL_UINT8(1, g_cancel_calls);
-  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
-  assert_tx(1, 8, 4, accepted_cancel, sizeof accepted_cancel);
-  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_CANCELING, r2s_actions_state(0));
-  /* Feedback still flows while canceling. */
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_actions_feedback(0u, 0u, one, sizeof one));
-  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(2, 6, 1, ack_cancel, sizeof ack_cancel);
+  assert_tx(3, 5, 0, busy, sizeof busy);
+  /* The dropped frame is counted, and the goal keeps executing. */
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_framer_counters()->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
 }
 
 /* covers: ACT-8 */

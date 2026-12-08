@@ -338,6 +338,8 @@ set(R2S_SESSION_HOST_NAMES
   service_walk
   service_call
   service_after_giveup
+  service_request_busy
+  service_response_busy
   service_not_connected
   action_walk
   action_goal

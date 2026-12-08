@@ -912,14 +912,16 @@ void test_services_take_response_before_any_answer_is_empty(void)
     &len));
 }
 
-/* covers: SVR-4, SVR-5, REL-8 */
-void test_services_second_request_waits_for_the_take(void)
+/* covers: SVR-4, SVR-5, SVR-6, REL-8, REL-9 */
+void test_services_full_slot_answers_busy(void)
 {
   /* Two REQUESTs on rel 0 and 1, req 7 then 8, index 0. */
   const uint8_t first[] = {0x04u, 0x00u, 0x07u, 0x00u};
   const uint8_t second[] = {0x04u, 0x01u, 0x08u, 0x00u};
   const uint8_t ack0[] = {0x07u, 0x00u};
   const uint8_t ack1[] = {0x07u, 0x01u};
+  /* RESPONSE busy, rel 0, req 8. */
+  const uint8_t busy[] = {0x05u, 0x00u, 0x08u, 0x03u};
   uint8_t index = 0xFFu;
   uint8_t req_id = 0xFFu;
   uint8_t payload[8];
@@ -930,17 +932,98 @@ void test_services_second_request_waits_for_the_take(void)
   fake_port_tx_clear();
   feed_host(7, 0, first, sizeof first);
   feed_host(7, 1, second, sizeof second);
-  /* Both are acked, each on its own rel seq; the slot still holds
-   * the first. */
-  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  /* Both are acked, each on its own rel seq; the second finds the slot
+   * full, so it is answered busy instead of refused and dropped. */
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
   assert_tx(0, 6, 0, ack0, sizeof ack0);
   assert_tx(1, 6, 1, ack1, sizeof ack1);
+  assert_tx(2, 7, 0, busy, sizeof busy);
+  TEST_ASSERT_EQUAL_UINT16(0, r2s_framer_counters()->dropped_frames);
+  /* A retry of the busy rel is acked and dropped, not answered again:
+   * the busy answer consumed its rel seq. */
+  feed_host(7, 2, second, sizeof second);
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(3, 6, 2, ack1, sizeof ack1);
+  /* The take frees the slot, so a new call applies. */
   TEST_ASSERT_EQUAL_INT8(R2S_OK,
     r2s_service_take_request(&index, &req_id, payload, sizeof payload, &len));
   TEST_ASSERT_EQUAL_UINT8(7, req_id);
+  {
+    const uint8_t third[] = {0x04u, 0x02u, 0x09u, 0x00u};
+    const uint8_t ack2[] = {0x07u, 0x02u};
+
+    feed_host(7, 3, third, sizeof third);
+    TEST_ASSERT_EQUAL_UINT16(5, fake_port_tx_frame_count());
+    assert_tx(4, 6, 3, ack2, sizeof ack2);
+    TEST_ASSERT_EQUAL_INT8(R2S_OK,
+      r2s_service_take_request(&index, &req_id, payload, sizeof payload,
+      &len));
+    TEST_ASSERT_EQUAL_UINT8(9, req_id);
+  }
+}
+
+/* covers: REL-2, REL-8, REL-9, SVR-4 */
+void test_services_busy_answer_reports_busy_transmitter_when_blocked(void)
+{
+  /* The MCU client call leaves the MCU-to-host stream busy. */
+  const uint8_t call[] = {0x04u, 0x00u, 0x00u, 0x01u};
+  /* Two server REQUESTs on rel 0 and 1, req 7 then 8, index 0. */
+  const uint8_t first[] = {0x04u, 0x00u, 0x07u, 0x00u};
+  const uint8_t second[] = {0x04u, 0x01u, 0x08u, 0x00u};
+  const uint8_t ack0[] = {0x07u, 0x00u};
+  const uint8_t ack1[] = {0x07u, 0x01u};
+  const uint8_t ack_call[] = {0x07u, 0x00u};
+  const uint8_t empty[1] = {0u};
+  uint8_t req_id = 0xFFu;
+  uint8_t index = 0xFFu;
+  uint8_t status = 0xFFu;
+  uint8_t payload[8];
+  uint16_t len = 0xFFFFu;
+
+  configure();
+  connect();
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_service_call(1, NULL, 0, &req_id));
+  feed_host(7, 0, first, sizeof first);
+  feed_host(7, 1, second, sizeof second);
+  /* Both server REQUESTs are acked, but the busy answer cannot go out
+   * while the client call is outstanding: the frame is reported busy
+   * and counted, never silently lost. */
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(1, 6, 0, ack0, sizeof ack0);
+  assert_tx(2, 6, 1, ack1, sizeof ack1);
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_framer_counters()->dropped_frames);
+  /* A second past the busy window: the error flush reports the busy
+   * transmitter first, then the retry timer resends the outstanding call
+   * and the heartbeat goes out. */
+  fake_port_advance(1000);
+  fake_port_tx_clear();
+  {
+    const uint8_t heartbeat[] = {0x03u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x01u, 0x00u};
+    const uint8_t busy[] = {0x06u, 0x07u, 0x01u, 0x00u, 0x00u};
+
+    feed_host(4, 0, empty, 0);
+    TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+    assert_tx(0, 5, 0, busy, sizeof busy);
+    assert_tx(1, 7, 1, call, sizeof call);
+    assert_tx(2, 4, 0, heartbeat, sizeof heartbeat);
+    TEST_ASSERT_EQUAL_UINT16(1, r2s_framer_counters()->dropped_frames);
+  }
+  /* The host ack frees the stream and the take frees the slot, so the
+   * retry with the same rel applies: a refused frame is never stamped
+   * as last applied. */
+  feed_host(6, 0, ack_call, sizeof ack_call);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+    r2s_service_take_request(&index, &req_id, payload, sizeof payload, &len));
+  TEST_ASSERT_EQUAL_UINT8(7, req_id);
+  feed_host(7, 2, second, sizeof second);
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(3, 6, 2, ack1, sizeof ack1);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+    r2s_service_take_request(&index, &req_id, payload, sizeof payload, &len));
+  TEST_ASSERT_EQUAL_UINT8(8, req_id);
   TEST_ASSERT_EQUAL_UINT8(R2S_SVC_EMPTY,
-                            r2s_service_take_request(&index, &req_id, payload, sizeof payload,
-    &len));
+    r2s_service_take_response(&req_id, &status, payload, sizeof payload, &len));
 }
 
 /* covers: REL-2, REL-8, SVR-4, SVR-5 */

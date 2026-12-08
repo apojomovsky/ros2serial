@@ -37,6 +37,12 @@ def fresh() -> model.McuSession:
     return session
 
 
+def hb_payload(session: model.McuSession) -> bytes:
+    """Pack the heartbeat payload from the model's link counters (HB-7)."""
+    rx, crc, ovf, dropped = session.snapshot()['counters']
+    return struct.pack('<HHHH', rx, crc, ovf, dropped)
+
+
 def connect(session: model.McuSession, token: int = 0xAABBCCDD) -> None:
     """Run the handshake to CONNECTED, draining the TX after each step."""
     session.feed(wire(0, 0, bytes((model.OP_HELLO_REQ, model.PROTOCOL_VERSION))))
@@ -229,6 +235,46 @@ def test_duplicate_set_to_known_index_applies_once():
         model.encode_frame(6, 1, bytes((model.PARAM_CHANNEL, 5))),
     ]
     assert session.snapshot()['params'][0] == (model.PARAM_BOOL, 0)
+
+
+# covers: REL-2, REL-8, REL-9, PAR-8
+def test_third_set_overwrites_pending_and_reports_busy():
+    session = model.McuSession(topics=list(TOPICS), params=model_params())
+    session.reset(0)
+    assert session.take_tx() == [model.encode_frame(0, 0, HELLO_PAYLOAD)]
+    connect(session)
+    session.feed(wire(3, 0, bytes((model.OP_PARAM_SET, 0, 0, 0))))
+    session.spin()
+    session.feed(wire(3, 1, bytes((model.OP_PARAM_SET, 1, 2, 2)) + b'hi'))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 0, bytes((model.PARAM_CHANNEL, 0))),
+        model.encode_frame(3, 0, bytes((model.OP_PARAM_STATUS, 0, 0, model.PARAM_APPLIED))),
+        model.encode_frame(6, 1, bytes((model.PARAM_CHANNEL, 1))),
+    ]
+    # Both STATUS slots are full, so the third SET overwrites the pending
+    # one; the busy note fires instead of losing the verdict silently.
+    session.feed(wire(3, 2, bytes((model.OP_PARAM_SET, 2, 0, 1))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 2, bytes((model.PARAM_CHANNEL, 2))),
+    ]
+    assert session.snapshot()['params'][0] == (model.PARAM_BOOL, 1)
+    # The first ack releases the pending STATUS, now the third, with its
+    # own rel seq; the second verdict never reaches the wire.
+    session.feed(wire(6, 0, bytes((model.PARAM_CHANNEL, 0))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(3, 1, bytes((model.OP_PARAM_STATUS, 2, 0, model.PARAM_APPLIED))),
+    ]
+    session.feed(wire(6, 1, bytes((model.PARAM_CHANNEL, 2))))
+    session.spin()
+    assert session.take_tx() == []
+    session.advance_to(1000)
+    assert session.take_tx() == [
+        model.encode_frame(5, 0, bytes((model.ERR_TX_BUSY, model.PARAM_CHANNEL, 1, 0, 0))),
+        model.encode_frame(4, 0, hb_payload(session)),
+    ]
 
 
 # covers: SES-5
