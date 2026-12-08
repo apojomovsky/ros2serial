@@ -41,6 +41,16 @@ def _needs_host_lib():
 
 MAX_EXAMPLES = 30
 
+MAX_TICK = 0xFFFFFFFF
+
+# Start ticks the machine draws: zero, anywhere in the range, and values
+# near the wrap, so timer arithmetic crosses 2**32 in some examples.
+START_TICKS = st.one_of(
+    st.just(0),
+    st.integers(min_value=0, max_value=MAX_TICK),
+    st.sampled_from([0, 1, MAX_TICK - 2000, MAX_TICK - 1000, MAX_TICK - 1, MAX_TICK]),
+)
+
 VALID_MSS = [0, 1, 99, 100, 499, 500, 999, 1000, 1500, 1999, 2000, 2001, 5000]
 
 
@@ -66,9 +76,9 @@ class SessionMachine(RuleBasedStateMachine):
         self.name_value = b'hi'
         self.last_set: bytes | None = None
 
-    @initialize()
-    def boot(self) -> None:
-        self.pair.reset()
+    @initialize(tick=START_TICKS)
+    def boot(self, tick: int) -> None:
+        self.pair.reset(tick)
         self.host_seq = {0: 0, 3: 0, 4: 0, 6: 0, 17: 0}
         self.set_rel = 0
         self.status_rel = 0
@@ -199,9 +209,9 @@ class SessionMachine(RuleBasedStateMachine):
     def publish(self, value: float) -> None:
         self.pair.publish(value)
 
-    @rule()
-    def reboot(self) -> None:
-        self.pair.reset()
+    @rule(tick=START_TICKS)
+    def reboot(self, tick: int) -> None:
+        self.pair.reset(tick)
         self.host_seq = {0: 0, 3: 0, 4: 0, 6: 0, 17: 0}
         self.set_rel = 0
         self.status_rel = 0
