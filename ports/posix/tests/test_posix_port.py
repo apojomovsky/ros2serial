@@ -302,8 +302,8 @@ def test_hello_announces_firmware(tmp_path):
     assert hello['version'] == 4
     assert hello['mode'] == 0
     assert hello['token'] == 0, 'no token before the first READY'
-    assert hello['max_frame'] == 279
-    assert hello['rx_capacity'] == 279 + 279 // 254 + 1
+    assert hello['max_frame'] == 529
+    assert hello['rx_capacity'] == 529 + 529 // 254 + 1
     # covers: CTL-8
     assert hello['tick_hz'] == 1000
     # covers: CTL-10
