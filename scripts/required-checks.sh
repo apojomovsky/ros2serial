@@ -37,7 +37,7 @@ settings=$(mktemp) || {
   echo "required-checks: no temporary file for the settings" >&2
   exit 1
 }
-trap 'rm -f "$settings"' EXIT
+trap "rm -f $settings" EXIT
 ruleset=""
 for id in $ids; do
   if ! gh api "repos/$repo/rulesets/$id" >"$settings" 2>/dev/null; then

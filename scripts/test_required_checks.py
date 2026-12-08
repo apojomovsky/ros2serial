@@ -59,6 +59,8 @@ def write_tree(root):
                     'plan': {},
                     'lint': {},
                     'scripts': {'strategy': {'matrix': {'shard': [0, 1]}}},
+                    'bridge': {},
+                    'e2e-posix': {'strategy': {'matrix': {'rmw': ['rmw_a']}}},
                     'advisory': {'continue-on-error': True},
                     'caller': {'uses': './.github/workflows/other.yml'},
                 }
@@ -122,6 +124,8 @@ def test_each_job_shape_derives_its_check_names(tmp_path):
         'lint',
         'scripts (0)',
         'scripts (1)',
+        'bridge (jazzy)',
+        'e2e-posix (jazzy, rmw_a)',
         'commits',
         'merge-settings',
         'newlines',

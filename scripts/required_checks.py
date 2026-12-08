@@ -7,9 +7,9 @@ The master protection ruleset names every check that must pass before
 a merge. This module derives the same names from the workflow files,
 so a gate added in one place and missed in the other fails the drift
 gate instead of silently under-protecting master or blocking a merge.
-The farm matrix stays advisory by decision on #900, as do the nightly
-and release callers, which never report a bare check name on a pull
-request.
+The farm matrix stays advisory by decision on #900, the nightly caller
+never reports a bare check name on a pull request, and the path-gated
+release job is not an always-on gate, so all three stay out.
 """
 
 import argparse
