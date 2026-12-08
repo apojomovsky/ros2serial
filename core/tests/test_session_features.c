@@ -86,6 +86,9 @@ void test_services_only_hello_sets_services_and_reliable(void)
   expected[len++] = (uint8_t)((R2S_TICK_HZ >> 24u) & 0xFFu);
   expected[len++] = EXPECTED_FEATURES;
   expected[len++] = 0x01u;
+  expected[len++] = 0x00u;
+  expected[len++] = 0x00u;
+  expected[len++] = 0x00u;
   memcpy(expected + len, varint, varint_len);
   len = (uint16_t)(len + varint_len);
   memcpy(expected + len, name, name_len);

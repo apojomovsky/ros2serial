@@ -722,7 +722,7 @@ class McuSession:
             + self.max_frame.to_bytes(2, 'little')
             + self.rx_capacity.to_bytes(2, 'little')
             + self.tick_hz.to_bytes(4, 'little')
-            + bytes((self.features, len(self.topics)))
+            + bytes((self.features, len(self.topics), len(self.params), 0, 0))
             + varint_mod.encode(len(name))
             + name
         )

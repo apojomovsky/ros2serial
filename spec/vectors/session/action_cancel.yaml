@@ -5,7 +5,7 @@ name: action_cancel
 covers: [ACT-5, ACT-8]
 steps:
   - from: mcu
-    frame: "00 00 02 05 00 00 00 00 00 00 04 80 00 e8 03 00 00 cd 00 04 6e 6f 64 65 3a ad"
+    frame: "00 00 02 05 00 00 00 00 00 00 04 80 00 e8 03 00 00 cd 00 ff ff ff 04 6e 6f 64 65 05 fd"
     at_ms: 0
   - from: host
     frame: "03 00 01 00 34 3f"

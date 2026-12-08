@@ -89,7 +89,7 @@ def solicit_hello(port, seq):
     # COB-8: the receiver buffers the encoded bound of that same limit.
     assert int.from_bytes(payload[9:11], 'little') == MAX_FRAME + MAX_FRAME // 254 + 1
     assert payload[16] == len(TOPICS)
-    name, _ = read_string(payload, 17)
+    name, _ = read_string(payload, 20)
     assert name == NODE_NAME
 
 

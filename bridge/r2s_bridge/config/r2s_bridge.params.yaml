@@ -17,6 +17,9 @@ r2s_bridge:
     heartbeat_period_ms: 500
     link_timeout_ms: 2000
     max_resets_per_minute: 10
+    max_params: 255
+    max_services: 255
+    max_actions: 255
     time_sync:
       enabled: true
       period_ms: 5000
