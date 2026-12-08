@@ -3,16 +3,17 @@
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 # The avr end-to-end suite: scenarios 1 to 4 against the slice sketch,
-# scenario 12 against the flood sketch, scenario 14 against the service
-# example, scenario 16 against the action slice, and scenarios 17 to 19
-# against the custom-interface firmware, its runtime counterpart and the
-# custom X-macro sketch, on an emulated Uno and Mega, plus the baud matrix
-# (the scenario 2 flow gates per baud per board) under the first RMW only. It
-# stages the Arduino library at build time, compiles the sketches for both
-# boards with burst-sized serial rings, and runs every scenario under each
-# RMW. Builds go under R2S_BUILD_DIR, so the tree stays clean; the suite runs
-# this script for E2E=avr. R2S_RMWS, R2S_E2E_BOARDS and R2S_E2E_BAUDS narrow
-# their loops for a quicker iteration.
+# scenarios 6, 7, 9 and 10 on the Uno under the first RMW only, scenario
+# 12 against the flood sketch, scenario 14 against the service example,
+# scenario 16 against the action slice, and scenarios 17 to 19 against the
+# custom-interface firmware, its runtime counterpart and the custom X-macro
+# sketch, on an emulated Uno and Mega, plus the baud matrix (the scenario 2
+# flow gates per baud per board) under the first RMW only. It stages the
+# Arduino library at build time, compiles the sketches for both boards with
+# burst-sized serial rings, and runs every scenario under each RMW. Builds
+# go under R2S_BUILD_DIR, so the tree stays clean; the suite runs this
+# script for E2E=avr. R2S_RMWS, R2S_E2E_BOARDS and R2S_E2E_BAUDS narrow their
+# loops for a quicker iteration.
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$root" || exit 2
@@ -149,7 +150,10 @@ for baud in $build_bauds; do
     # traffic needs: the LookupTransform result is the largest frame it
     # sends, far below the bundle's joint-heavy worst case, which the slice
     # never announces. One action is all the slice serves.
-    slice_flags="-DR2S_WITH_ACTIONS -DR2S_MAX_FRAME=128 -DR2S_ACTION_MAX_COUNT=1"
+    # Scenario 9 reads the slice's log lines on /rosout, so the slice
+    # builds with the log channel; the other scenarios never observe
+    # /rosout, so the lines ride alongside their traffic unnoticed.
+    slice_flags="-DR2S_WITH_ACTIONS -DR2S_WITH_LOG -DR2S_MAX_FRAME=128 -DR2S_ACTION_MAX_COUNT=1"
     arduino-cli compile --fqbn "arduino:avr:$board" \
       --build-property "compiler.c.extra_flags=$extras $slice_flags" \
       --build-property "compiler.cpp.extra_flags=$slice_serial_flags -DR2S_BAUD=$baud $slice_flags" \
@@ -557,6 +561,63 @@ for rmw in $rmws; do
   fi
   if [ -n "$router" ]; then kill "$router" 2>/dev/null || true; wait "$router" 2>/dev/null || true; fi
 done
+
+# Scenarios 6, 7, 9 and 10 carry the reconnect, reset, log and
+# fault-injection coverage onto simavr (#847): the Uno under the first RMW
+# only, so the added wall clock stays a few minutes and the e2e-avr job
+# keeps its budget (#742). Like the baud matrix, this is one
+# representative leg per scenario, not the full board and RMW product.
+first_rmw=${rmws%% *}
+export RMW_IMPLEMENTATION=$first_rmw
+router=""
+if [ "$first_rmw" = rmw_zenoh_cpp ]; then
+  router=$(find "/opt/ros/$ROS_DISTRO" -name rmw_zenohd -type f 2>/dev/null | head -n 1)
+  [ -n "$router" ] || { echo "rmw_zenohd not found for $ROS_DISTRO"; status=1; }
+  if [ -n "$router" ]; then
+    router_config=$build/zenoh-router-$R2S_ZENOH_ROUTER_PORT.json5
+    session_config=$build/zenoh-session-$R2S_ZENOH_ROUTER_PORT.json5
+    printf '{\n  mode: "router",\n  scouting: { multicast: { enabled: false } },\n  listen: {\n    endpoints: ["tcp/127.0.0.1:%s"],\n  },\n}\n' "$R2S_ZENOH_ROUTER_PORT" >"$router_config"
+    printf '{\n  scouting: { multicast: { enabled: false } },\n  connect: {\n    endpoints: ["tcp/127.0.0.1:%s"],\n  },\n}\n' "$R2S_ZENOH_ROUTER_PORT" >"$session_config"
+    export ZENOH_ROUTER_CONFIG_URI=$router_config
+    export ZENOH_SESSION_CONFIG_URI=$session_config
+    "$router" >/dev/null 2>&1 &
+    router=$!
+    sleep 2
+    kill -0 "$router" 2>/dev/null || { echo "rmw_zenohd on port $R2S_ZENOH_ROUTER_PORT died"; status=1; router=""; }
+  fi
+fi
+if [ "$status" -eq 0 ]; then
+  export R2S_E2E_BOARD=uno
+  for scenario in 6 7 9 10; do
+    # Same R2S_E2E_SKIP contract as the main loop, matched on the avr file name.
+    case " ${R2S_E2E_SKIP:-} " in
+      *" test_scenario_${scenario}_avr "*) echo "skip test_scenario_${scenario}_avr (R2S_E2E_SKIP)" ;;
+      *)
+        scenario_log=$build/scenario-logs/uno.${first_rmw}.test_scenario_${scenario}_avr.log
+        # A first-attempt failure reruns the scenario once inside the
+        # helper; a recovery warns and lands in the flakes record, so a
+        # second failure still reads as a regression.
+        if r2s_rerun_scenario "test_scenario_${scenario}_avr board=uno rmw=$first_rmw" "$scenario_log" "$flakes_log" timeout 300 launch_test "tests/e2e/test_scenario_${scenario}_avr.py"; then
+          code=0
+        else
+          code=$?
+          status=1
+          # One line per failed scenario file, so a nonzero exit always
+          # names its cause even when the failure scrolled out of the tail.
+          line="e2e-failure: test_scenario_${scenario}_avr board=uno rmw=$first_rmw exit=$code"
+          [ "$code" -eq 124 ] && line="$line (timeout)"
+          echo "$line"
+          grep -E "^(FAIL|ERROR): |Processes under test stopped before tests completed|Process '.+' exited with [0-9]+" "$scenario_log" | head -20
+          echo "--- test_scenario_${scenario}_avr tail (board=uno rmw=$first_rmw) ---"
+          tail -30 "$scenario_log"
+          failures="$failures$line
+"
+        fi
+        ;;
+    esac
+  done
+fi
+if [ -n "$router" ]; then kill "$router" 2>/dev/null || true; wait "$router" 2>/dev/null || true; fi
 
 # The hardware check runs here beside the scenarios: its emulated case drives
 # the tool a person runs on a board, and the harness and the bridge install it
