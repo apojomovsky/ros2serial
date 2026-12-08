@@ -243,6 +243,44 @@ def test_a_missing_message_file_names_the_path(capsys, tmp_path):
     )
 
 
+def _write_raw_definition(root, kind, type_name, data):
+    """Write `data` bytes as the definition file of `type_name`, returning its path."""
+    package, _, name = type_name.partition(f'/{kind}/')
+    path = root / package / kind / f'{name}.{kind}'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+@pytest.mark.parametrize(
+    ('kind', 'type_name'),
+    [
+        ('msg', 'demo_msgs/msg/Note'),
+        ('srv', 'demo_srvs/srv/Spin'),
+        ('action', 'demo_actions/action/Spin'),
+    ],
+)
+def test_a_non_utf8_definition_reports_one_line(capsys, tmp_path, kind, type_name):
+    path = _write_raw_definition(
+        tmp_path / 'messages', kind, type_name, b'\xff\xfe not utf-8 \x00\n'
+    )
+    code, out, err = run(
+        capsys,
+        '--type',
+        type_name,
+        '--message',
+        '{}',
+        '--msg-path',
+        str(tmp_path / 'messages'),
+    )
+    assert code == 1
+    assert out == ''
+    assert err.count('\n') == 1
+    assert 'Traceback' not in err
+    assert str(path) in err
+    assert 'UTF-8' in err
+
+
 def test_without_pyyaml_names_the_missing_dependency(capsys, monkeypatch):
     monkeypatch.setitem(sys.modules, 'yaml', None)
     code, out, err = run(capsys, '--type', 'std_msgs/msg/Float32', '--message', '{data: 1.5}')
