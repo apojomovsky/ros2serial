@@ -387,7 +387,9 @@ public:
   {
     /* An exchange the frame cannot hold fails here instead of dropping
      * every goal at run time. A goal or result frame is the payload with
-     * its four header bytes and four framing bytes (FRM-2). */
+     * its four header bytes and four framing bytes; feedback carries
+     * three header bytes, so the worst part plus eight covers every
+     * exchange with one byte of margin on feedback (FRM-2). */
     static_assert(traits<T>::max_payload() + 8u <= R2S_MAX_FRAME,
       "r2s::action::Server payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
     m_index = detail::register_server(action_name, traits<T>::type_name(), traits<T>::type_hash(),

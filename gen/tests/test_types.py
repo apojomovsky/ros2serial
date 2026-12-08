@@ -770,6 +770,26 @@ def test_a_runtime_service_that_does_not_fit_fails_the_build_naming_the_type(tmp
         '    (void)res;\n'
         '}\n'
         'r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);\n'
+        'int main() { return 0; }\n',
+        encoding='utf-8',
+    )
+
+    fits = compile_cxx(library, sketch, ('-DR2S_WITH_SERVICES',))
+    small = compile_cxx(library, sketch, ('-DR2S_WITH_SERVICES', '-DR2S_MAX_FRAME=20'))
+
+    assert fits.returncode == 0, fits.stderr
+    assert small.returncode != 0
+    assert 'Trigger' in small.stderr
+    assert 'R2S_MAX_FRAME' in small.stderr
+
+
+def test_a_runtime_client_that_does_not_fit_fails_the_build_naming_the_type(tmp_path):
+    library = staged(tmp_path, bundle.bundle('jazzy'))
+    sketch = tmp_path / 'client.cpp'
+    sketch.write_text(
+        '#include <ros2serial.h>\n'
+        '#include <r2s/service.hpp>\n'
+        'r2s::Node node("frame_check");\n'
         'r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");\n'
         'int main() { return 0; }\n',
         encoding='utf-8',
