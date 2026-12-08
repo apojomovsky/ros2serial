@@ -7304,7 +7304,7 @@ TEST(SessionLog, EscapesTheNodeNameInTheConnectedLine)
       };
     Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig{}, events};
     fixture.advance_to(100);
-    fixture.deliver_frame(kControl, 0u, hello_with_name("mcu\x07box"));
+    fixture.deliver_frame(kControl, 0u, hello_with_name("mcu\x07" "box"));
     ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
     ASSERT_FALSE(logged.empty());
     EXPECT_EQ(logged.back().second, "connected: MCU node 'mcu\\x07box'");
