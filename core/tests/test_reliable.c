@@ -216,6 +216,52 @@ void test_reliable_duplicate_set_is_acked_not_applied(void)
   TEST_ASSERT_EQUAL_UINT8(0, r2s_params_get(0)->value.b);
 }
 
+/* covers: REL-8, REL-9, PAR-8 */
+void test_reliable_duplicate_set_while_full_leaves_pending_verdict(void)
+{
+  const uint8_t first[] = {0x03u, 0x00u, 0x00u, 0x00u};
+  const uint8_t second[] = {0x03u, 0x01u, 0x02u, 0x02u, 'h', 'i'};
+  /* Same rel seq, other value: a resent copy of the second SET. */
+  const uint8_t resend[] = {0x03u, 0x01u, 0x02u, 0x02u, 'b', 'y'};
+  const uint8_t ack_first[] = {0x03u, 0x00u};
+  const uint8_t ack_second[] = {0x03u, 0x01u};
+  const uint8_t first_status[] = {0x04u, 0x00u, 0x00u, 0x00u};
+  const uint8_t second_status[] = {0x04u, 0x01u, 0x02u, 0x00u};
+  /* The heartbeat carries the link counters from before the frame that
+   * triggers it: ready, two SETs, the resent copy and two acks, with no
+   * errors and no drops. */
+  const uint8_t heartbeat[] = {0x06u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
+  const uint8_t empty[1] = {0u};
+
+  configure();
+  connect();
+  fake_port_tx_clear();
+  feed_host(3, 0, first, sizeof first);
+  feed_host(3, 1, second, sizeof second);
+  /* Both STATUS slots are full. The resent copy is acked again and
+   * dropped: the value stays, the pending verdict stays, and no busy is
+   * noted, since nothing was refused. */
+  feed_host(3, 2, resend, sizeof resend);
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(0, 6, 0, ack_first, sizeof ack_first);
+  assert_tx(1, 3, 0, first_status, sizeof first_status);
+  assert_tx(2, 6, 1, ack_second, sizeof ack_second);
+  assert_tx(3, 6, 2, ack_second, sizeof ack_second);
+  TEST_ASSERT_EQUAL_STRING("hi", r2s_params_get(2)->value.s);
+  TEST_ASSERT_EQUAL_UINT16(0, r2s_framer_counters()->dropped_frames);
+  /* The first ack promotes the pending verdict intact. */
+  feed_host(6, 0, ack_first, sizeof ack_first);
+  TEST_ASSERT_EQUAL_UINT16(5, fake_port_tx_frame_count());
+  assert_tx(4, 3, 1, second_status, sizeof second_status);
+  /* Past the error window only the heartbeat answers: no busy report rides
+   * ahead of it, and the counters show no drop. */
+  feed_host(6, 1, ack_second, sizeof ack_second);
+  fake_port_advance(1000);
+  feed_host(4, 0, empty, 0);
+  TEST_ASSERT_EQUAL_UINT16(6, fake_port_tx_frame_count());
+  assert_tx(5, 4, 0, heartbeat, sizeof heartbeat);
+}
+
 /* covers: REL-2, REL-8, PAR-8 */
 void test_reliable_skipped_set_applies_after_a_giveup(void)
 {
