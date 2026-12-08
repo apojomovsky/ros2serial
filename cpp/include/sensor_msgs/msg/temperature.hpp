@@ -83,6 +83,13 @@ struct msg_traits<sensor_msgs::msg::Temperature>
     static const uint8_t hash[] = {0x72u, 0x51u, 0x4au, 0x14u, 0x12u, 0x6au, 0xb9u, 0xf8u};
     return hash;
   }
+
+  /* The largest encoded payload, in either float64 width: the
+   * declaration check in the runtime layer compares it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 41u;
+  }
 };
 
 } // namespace r2s
