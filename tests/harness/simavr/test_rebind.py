@@ -50,7 +50,7 @@ def solicit_hello(port, seq, want_count, want_token):
     assert int.from_bytes(payload[3:7], 'little') == want_token
     assert int.from_bytes(payload[7:9], 'little') == MAX_FRAME, 'announces the compiled limit'
     assert payload[16] == want_count
-    name, _ = read_string(payload, 17)
+    name, _ = read_string(payload, 20)
     assert name == NODE_NAME
 
 
