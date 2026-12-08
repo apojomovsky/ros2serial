@@ -67,7 +67,7 @@ rstage="$build/runtime"
 rm -rf "$rstage"
 mkdir -p "$rstage/src/r2s" "$rstage/obj" || status=1
 PYTHONPATH="$root/gen" python3 -m r2s_gen.cli bundle --distro jazzy --out "$rstage" || status=1
-cp "$root"/cpp/include/r2s/runtime.hpp "$rstage/src/r2s/" || status=1
+cp "$root"/cpp/include/r2s/runtime.hpp "$root"/cpp/include/r2s/dispatch.hpp "$rstage/src/r2s/" || status=1
 cp "$root"/core/include/r2s/*.h "$rstage/src/r2s/" || status=1
 cp "$root"/cpp/src/runtime.cpp "$rstage/" || status=1
 mapfile -t core_sources < <(ls "$root"/core/src/*.c | grep -v test_reset.c)

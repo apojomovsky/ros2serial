@@ -110,3 +110,47 @@ void test_test_reset_clears_the_transmitter(void)
   sent = fake_port_tx(&len);
   R2S_ASSERT_BYTES(expected, expected_len, sent, len, "frame after the reset");
 }
+
+void test_test_reset_clears_the_dispatch_depth(void)
+{
+  /* An entered dispatch must not survive the reset: the next spin serves. */
+  r2s_dispatch_enter();
+  TEST_ASSERT_TRUE(r2s_in_dispatch() != 0u);
+
+  r2s_test_reset();
+
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_in_dispatch());
+}
+
+void test_dispatch_enter_saturates_instead_of_wrapping(void)
+{
+  uint16_t i;
+
+  /* Past 255 nested enters the depth must still read busy, so a spin
+   * keeps refusing instead of slipping through a wrapped zero. */
+  for (i = 0u; i < 300u; i++) {
+    r2s_dispatch_enter();
+  }
+  TEST_ASSERT_TRUE(r2s_in_dispatch() != 0u);
+
+  r2s_test_reset();
+}
+
+void test_dispatch_exit_at_zero_leaves_the_link_idle(void)
+{
+  uint16_t i;
+
+  /* An unmatched exit must not wrap the depth: the next spin serves. */
+  r2s_dispatch_exit();
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_in_dispatch());
+
+  /* Saturating enters then the same count of exits must unwind to idle,
+   * not wedge busy on the lost count. */
+  for (i = 0u; i < 300u; i++) {
+    r2s_dispatch_enter();
+  }
+  for (i = 0u; i < 300u; i++) {
+    r2s_dispatch_exit();
+  }
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_in_dispatch());
+}

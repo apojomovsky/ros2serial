@@ -189,6 +189,7 @@ def test_stage_only_stages_the_library_and_reports_the_limits(tmp_path):
         'src/r2s_arduino_port.h',
         'src/runtime.cpp',
         'src/r2s/runtime.hpp',
+        'src/r2s/dispatch.hpp',
         'src/r2s/r2s_codec.h',
     ):
         assert (lib / name).is_file(), name
