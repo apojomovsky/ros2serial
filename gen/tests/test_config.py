@@ -23,6 +23,15 @@ topics:
 """
 
 
+@pytest.fixture(autouse=True)
+def _hermetic_ros_env(monkeypatch):
+    # Check builds the message repository, which warns on stderr when the
+    # sourced distro differs from the config one; scrub the sourcing so the
+    # golden errors below hold on every farm distro.
+    monkeypatch.delenv('AMENT_PREFIX_PATH', raising=False)
+    monkeypatch.delenv('ROS_DISTRO', raising=False)
+
+
 def write(path, text):
     path.write_text(text, encoding='utf-8')
     return path
