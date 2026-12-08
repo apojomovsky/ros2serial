@@ -9,6 +9,7 @@ it before any scenario, so a broken relay fails fast instead of mid-handshake.
 
 import io
 import os
+import pty
 import select
 import time
 import tty
@@ -240,6 +241,57 @@ class TestStop(unittest.TestCase):
         report = logged.getvalue()
         self.assertIn('mcu_to_host', report)
         self.assertIn('host_to_mcu', report)
+
+
+class TestPtyLink(unittest.TestCase):
+    def test_clean_flow_counts_bytes_both_ways(self):
+        first_master, first_slave = pty.openpty()
+        second_master, second_slave = pty.openpty()
+        first_port = os.ttyname(first_slave)
+        second_port = os.ttyname(second_slave)
+        os.close(first_slave)
+        os.close(second_slave)
+        link = relay.PtyLink(first_port, second_port)
+        link.start()
+        try:
+            payload = bytes(range(1, 256)) * 4
+            os.write(first_master, payload)
+            self.assertEqual(read_available(second_master), payload)
+            os.write(second_master, payload)
+            self.assertEqual(read_available(first_master), payload)
+            counts = link.counts()
+            self.assertEqual(counts['first_to_second'].bytes_in, len(payload))
+            self.assertEqual(counts['first_to_second'].bytes_out, len(payload))
+            self.assertEqual(counts['first_to_second'].dropped, 0)
+            self.assertEqual(counts['second_to_first'].bytes_in, len(payload))
+            self.assertEqual(counts['second_to_first'].bytes_out, len(payload))
+            self.assertEqual(counts['second_to_first'].dropped, 0)
+        finally:
+            os.close(first_master)
+            os.close(second_master)
+            link.stop()
+
+    def test_stop_reports_counters(self):
+        first_master, first_slave = pty.openpty()
+        second_master, second_slave = pty.openpty()
+        first_port = os.ttyname(first_slave)
+        second_port = os.ttyname(second_slave)
+        os.close(first_slave)
+        os.close(second_slave)
+        link = relay.PtyLink(first_port, second_port)
+        link.start()
+        try:
+            os.write(first_master, b'ping')
+            self.assertEqual(read_available(second_master), b'ping')
+        finally:
+            os.close(first_master)
+            os.close(second_master)
+        logged = io.StringIO()
+        with redirect_stderr(logged):
+            link.stop()
+        report = logged.getvalue()
+        self.assertIn('first_to_second', report)
+        self.assertIn('second_to_first', report)
 
 
 if __name__ == '__main__':
