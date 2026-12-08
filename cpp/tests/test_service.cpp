@@ -587,6 +587,38 @@ void test_service_spin_while_statically_dispatched_skips_the_pump(void)
   TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
 }
 
+/* A blocking call from inside a static dispatch refuses without sending:
+ * only the core depth is set there, but in_dispatch() reads it through
+ * the core flag, so the call refuses the same way as from a runtime
+ * callback. The refusal is reported, so the host sees why the client
+ * stayed silent. */
+void test_service_client_call_while_statically_dispatched_refuses_without_sending(void)
+{
+  r2s::Node node("svc");
+  r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
+  std_srvs::srv::Trigger::Request req;
+  std_srvs::srv::Trigger::Response res;
+  /* code 6, services, one occurrence, client 0. */
+  const uint8_t report[] = {0x06u, 0x07u, 0x01u, 0x00u, 0x00u};
+
+  memset(&req, 0, sizeof req);
+  memset(&res, 0, sizeof res);
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  r2s_dispatch_enter();
+  TEST_ASSERT_FALSE(trigger.call(req, res));
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+  r2s_dispatch_exit();
+  /* The busy report waits out its once-per-second limit, so a second of
+   * link time releases it on the next spin, ahead of the heartbeat the
+   * same spin releases. */
+  fake_port_advance(1000u);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 5u, 0u, report, sizeof report);
+}
+
 void test_service_destroyed_server_before_spin_ignores_its_request(void)
 {
   r2s::Node node("svc");
