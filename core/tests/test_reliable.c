@@ -238,8 +238,6 @@ void test_params_store_restores_each_scalar_type(void)
    * value would fold it into the stored bits. */
   static uint8_t guarded[9] = {0xFEu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
     0xA5u};
-  uint64_t fbits = 0u;
-
   wide_table[3].value.s = name_live;
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_params_configure(wide_table, 4));
   r2s_params_store(0u, boolean, sizeof boolean);
@@ -247,9 +245,9 @@ void test_params_store_restores_each_scalar_type(void)
   r2s_params_store(2u, floating, sizeof floating);
   r2s_params_store(3u, text, sizeof text);
   TEST_ASSERT_EQUAL_UINT8(0u, r2s_params_get(0u)->value.b);
-  TEST_ASSERT_EQUAL_INT64(-2, r2s_params_get(1u)->value.i);
-  memcpy(&fbits, &r2s_params_get(2u)->value.f, sizeof fbits);
-  TEST_ASSERT_EQUAL_UINT64(0x3FE0000000000000u, fbits);
+  /* No Unity 64-bit assert on 32-bit builds: compare directly. */
+  TEST_ASSERT_TRUE(r2s_params_get(1u)->value.i == -2);
+  TEST_ASSERT_TRUE(r2s_params_get(2u)->value.f == 0.5);
   TEST_ASSERT_EQUAL_STRING("hi", r2s_params_get(3u)->value.s);
 }
 
