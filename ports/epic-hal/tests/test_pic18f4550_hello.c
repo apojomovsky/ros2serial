@@ -16,10 +16,10 @@
 #include "r2s_pic18f4550_port.h"
 #include "r2s_pic18f4550_regs.h"
 
-/* The HELLO payload for node "demo" with no topics: 17 fixed bytes,
+/* The HELLO payload for node "demo" with no topics: 20 fixed bytes,
  * one varint length byte and the four name bytes, the same sum the
  * session bind checks before it announces. */
-#define HELLO_PAYLOAD_LEN 22u
+#define HELLO_PAYLOAD_LEN 25u
 
 #define CHECK(cond) \
   do { \

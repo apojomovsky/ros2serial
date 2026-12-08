@@ -101,9 +101,12 @@ static uint16_t hello_payload(uint8_t *out, uint32_t token, uint8_t topic_count)
   out[14] = (uint8_t)((R2S_TICK_HZ >> 24u) & 0xFFu);
   out[15] = features;
   out[16] = topic_count;
-  memcpy(out + 17u, varint, varint_len);
-  memcpy(out + 17u + varint_len, name, name_len);
-  len = (uint16_t)(17u + varint_len + name_len);
+  out[17] = 0u;
+  out[18] = 0u;
+  out[19] = 0u;
+  memcpy(out + 20u, varint, varint_len);
+  memcpy(out + 20u + varint_len, name, name_len);
+  len = (uint16_t)(20u + varint_len + name_len);
   return len;
 }
 

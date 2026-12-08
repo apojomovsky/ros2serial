@@ -32,7 +32,8 @@ namespace r2s_bridge
  * blocks in poll() on that condition's wakeup pipe and the link's
  * descriptor, and triggers the condition when the link has bytes or hung up.
  * The ready callback runs on the executor's thread, never on the helper's,
- * so the session keeps its single-threaded contract. A watch() of -1 keeps
+ * so the bridge keeps its one-callback-at-a-time discipline. A watch() of
+ * -1 keeps
  * the class inert, which is what a transport with no descriptor gets:
  * exactly the timer-only receive of before.
  */

@@ -128,8 +128,10 @@ std::vector<NameAllowEntry> parse_names_allow(
 
 /// Routes one link.
 /**
- * Single-threaded apart from the subscription callbacks, so one mutex
- * guards the pacer and the routes; the converter is thread-safe.
+ * Safe under multi-threaded executors: one recursive mutex guards the
+ * session, the pacer and the routes, held across every session call so
+ * the session's event handlers reenter on the same thread; the converter
+ * is thread-safe on its own lock.
  */
 class Router
 {
@@ -176,9 +178,9 @@ public:
    * The readiness wakeup's entry: the receive half alone, so a byte on a
    * quiet line costs its frames and nothing of the pacer, the repairs or
    * the diagnostics. One pass moves at most the session's bounded frames,
-   * bytes and time, then reports the remainder below. It shares the lock
-   * discipline of poll(), and both run on the executor's thread, never
-   * together.
+   * bytes and time, then reports the remainder below. It takes the same
+   * lock as poll(), so the two never interleave even on separate
+   * executor threads.
    *
    * \return Whether the link produced work; false means the executor may
    * sleep until the next readiness or timer.
@@ -200,8 +202,8 @@ public:
    * The ROS-side wakeup's entry: the takes, the pumps and the pacer drain,
    * so a message, call or goal on an idle link leaves on the kick instead
    * of the next timer pass. The timer still runs it as a backstop. It
-   * shares the lock discipline of poll(), and both run on the executor's
-   * thread, never together.
+   * takes the same lock as poll(), so the two never interleave even on
+   * separate executor threads.
    */
   void transmit();
 

@@ -358,6 +358,19 @@ if(BUILD_TESTING)
     r2s_bridge_component
     r2s_core::r2s_core_framing
     diagnostic_msgs::diagnostic_msgs__rosidl_typesupport_cpp)
+
+  # The bridge under a multi-threaded executor, proven against a pty: one
+  # shared callback group and intact traffic both ways.
+  ament_add_gtest(test_bridge_threading test/test_bridge_threading.cpp)
+  target_include_directories(test_bridge_threading PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
+  target_link_libraries(test_bridge_threading
+    r2s_bridge_component
+    r2s_bridge_test_support
+    r2s_core::r2s_core_framing
+    geometry_msgs::geometry_msgs__rosidl_typesupport_cpp
+    std_msgs::std_msgs__rosidl_typesupport_cpp
+    util)
 endif()
 
 ament_export_targets(export_r2s_bridge HAS_LIBRARY_TARGET)

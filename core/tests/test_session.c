@@ -120,9 +120,12 @@ static uint16_t hello_payload(uint8_t *out, uint32_t token, uint8_t topic_count)
   out[14] = (uint8_t)((R2S_TICK_HZ >> 24u) & 0xFFu);
   out[15] = EXPECTED_FEATURES;
   out[16] = topic_count;
-  memcpy(out + 17u, varint, varint_len);
-  memcpy(out + 17u + varint_len, name, name_len);
-  len = (uint16_t)(17u + varint_len + name_len);
+  out[17] = 0u;
+  out[18] = 0u;
+  out[19] = 0u;
+  memcpy(out + 20u, varint, varint_len);
+  memcpy(out + 20u + varint_len, name, name_len);
+  len = (uint16_t)(20u + varint_len + name_len);
   return len;
 }
 
@@ -266,6 +269,9 @@ void test_session_names_of_128_bytes_or_more_travel_whole(void)
   expected[n++] = (uint8_t)((R2S_TICK_HZ >> 24u) & 0xFFu);
   expected[n++] = EXPECTED_FEATURES;
   expected[n++] = 0x01u;
+  expected[n++] = 0x00u;
+  expected[n++] = 0x00u;
+  expected[n++] = 0x00u;
   n += r2s_varint_encode(200u, expected + n);
   memcpy(expected + n, big_node, 200u);
   n += 200u;
@@ -793,14 +799,13 @@ void test_session_a_huge_topic_name_changes_nothing(void)
 void test_session_without_a_configuration_announces_no_name_and_no_topics(void)
 {
   uint8_t expected[64];
-  uint16_t len;
 
   r2s_init();
   TEST_ASSERT_EQUAL_UINT8(0, r2s_connected());
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
-  len = hello_payload(expected, 0u, 0);
-  expected[17] = 0x00u;
-  assert_tx(0, 0, 0, expected, (uint16_t)(len - 4u));
+  hello_payload(expected, 0u, 0);
+  expected[20] = 0x00u;
+  assert_tx(0, 0, 0, expected, 21u);
 }
 
 /* A configuration without topics is valid: the node announces its name and

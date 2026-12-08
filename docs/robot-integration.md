@@ -65,6 +65,16 @@ namespaces. Each inclusion starts one bridge process. A component-based setup
 can instead load `r2s_bridge::Bridge` instances into a component container; each
 instance still owns one serial port. Never open the same port twice.
 
+## Component containers
+
+Every entity of a bridge instance lives on the node's default mutually
+exclusive callback group, so one instance is safe in any standard container:
+single-threaded (`component_container`), multi-threaded
+(`component_container_mt`) and isolated (`component_container_isolated`).
+A multi-threaded container runs at most one bridge callback at a time per
+instance; several instances in one container keep separate links, since
+each instance owns its serial port, its router and its session.
+
 ## Endpoint names
 
 Announce relative topic, service and action names in firmware, such as

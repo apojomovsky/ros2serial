@@ -48,7 +48,7 @@ def solicit_hello(port, seq):
     assert payload[2] == 0x00  # full handshake mode
     assert int.from_bytes(payload[3:7], 'little') == 0, 'no token before the first READY'
     assert payload[16] == len(TOPICS)
-    name, _ = read_string(payload, 17)
+    name, _ = read_string(payload, 20)
     assert name == NODE_NAME
 
 
