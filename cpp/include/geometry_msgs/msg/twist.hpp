@@ -81,6 +81,13 @@ struct msg_traits<geometry_msgs::msg::Twist>
     static const uint8_t hash[] = {0x9cu, 0x45u, 0xbfu, 0x16u, 0xfeu, 0x09u, 0x83u, 0xd8u};
     return hash;
   }
+
+  /* The largest encoded payload, in either float64 width: the
+   * declaration check in the runtime layer compares it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 48u;
+  }
 };
 
 } // namespace r2s

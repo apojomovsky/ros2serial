@@ -115,6 +115,13 @@ struct msg_traits<sensor_msgs::msg::JointState>
     static const uint8_t hash[] = {0xa1u, 0x3eu, 0xe3u, 0xa3u, 0x30u, 0xe3u, 0x46u, 0xc9u};
     return hash;
   }
+
+  /* The largest encoded payload, in either float64 width: the
+   * declaration check in the runtime layer compares it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 275u;
+  }
 };
 
 } // namespace r2s

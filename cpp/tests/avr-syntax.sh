@@ -100,6 +100,10 @@ template <> struct traits<Spin> {
         static const uint8_t hash[8] = {0x11u, 0x12u, 0x13u, 0x14u, 0x15u, 0x16u, 0x17u, 0x18u};
         return hash;
     }
+    static constexpr uint16_t max_payload()
+    {
+        return 4u;
+    }
 };
 } // namespace action
 } // namespace r2s
@@ -146,6 +150,10 @@ template <> struct traits<StaticSpin> {
     {
         static const uint8_t hash[8] = {0x11u, 0x12u, 0x13u, 0x14u, 0x15u, 0x16u, 0x17u, 0x18u};
         return hash;
+    }
+    static constexpr uint16_t max_payload()
+    {
+        return 4u;
     }
 };
 } // namespace action
