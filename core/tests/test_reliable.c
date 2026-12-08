@@ -583,7 +583,7 @@ void test_reliable_second_set_waits_behind_the_first(void)
   TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
 }
 
-/* covers: REL-2, REL-3, REL-8, REL-9, PAR-8 */
+/* covers: REL-2, REL-8, REL-9, PAR-8 */
 void test_reliable_third_set_overwrites_pending_and_reports_busy(void)
 {
   const uint8_t first[] = {0x03u, 0x00u, 0x00u, 0x00u};
@@ -632,7 +632,7 @@ void test_reliable_third_set_overwrites_pending_and_reports_busy(void)
   assert_tx(6, 4, 0, heartbeat, sizeof heartbeat);
 }
 
-/* covers: REL-2, REL-3, REL-8, REL-9, PAR-5, PAR-8 */
+/* covers: REL-2, REL-8, REL-9, PAR-5, PAR-8 */
 void test_reliable_refused_verdict_survives_a_new_set(void)
 {
   /* SET rel 0, index 0, false: the STATUS stays outstanding. */
