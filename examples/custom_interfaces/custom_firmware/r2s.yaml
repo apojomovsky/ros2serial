@@ -17,10 +17,6 @@ services:
 actions:
   - name: run
     type: custom_interfaces/action/Run
-# The topic walk sizes the frame from topic payloads and announces; a service
-# or action announce carries a longer type name, so the limit is raised here.
-limits:
-  max_frame: 64
 bounds:
   custom_interfaces/srv/Calibrate_Response.note: 16
   custom_interfaces/action/Run_Result.note: 16

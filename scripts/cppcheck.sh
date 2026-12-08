@@ -26,6 +26,10 @@ command -v cppcheck >/dev/null 2>&1 || { echo "cppcheck not found: run it in the
 
 flags=(--quiet --error-exitcode=1 --std=c99 --enable=warning,style,portability,performance
   --inline-suppr --suppress=missingIncludeSystem)
+# The firmware sources include their generated header, whose own frame floor
+# fires under the shared test frame: that floor is the generator's contract
+# with the firmware build, not a finding in the hand-written sources.
+flags+=(--suppress=preprocessorErrorDirective:ports/posix/src/r2s_generated.h)
 includes=(-I core/include -I core/tests/support -I core/tests/vendor/unity
   -I ports/common -I ports/posix/src)
 core=(core/src core/include core/tests)
