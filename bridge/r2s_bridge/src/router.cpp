@@ -5,7 +5,6 @@
 // and subscriptions under the announced names, paced host-to-MCU traffic,
 // and converted payloads both directions.
 #include "r2s_bridge/router.hpp"
-#include "r2s_bridge/sanitize.hpp"
 
 #include <algorithm>
 #include <array>
@@ -46,6 +45,7 @@
 
 #include "r2s_bridge/action_types.hpp"
 #include "r2s_bridge/converter.hpp"
+#include "r2s_bridge/sanitize.hpp"
 #include "r2s_bridge/server_waker.hpp"
 #include "r2s_bridge/service_types.hpp"
 #include "r2s_bridge/type_support.hpp"

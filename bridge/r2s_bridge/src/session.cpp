@@ -1732,7 +1732,8 @@ struct Session::Impl
       return;
     }
     if (svc_out_retries_ >= kRelRetries) {
-      log_drop("rel-svc-noack", SessionLog::kWarning, "no ack for the service frame; the frame is dropped");
+      log_drop("rel-svc-noack", SessionLog::kWarning,
+        "no ack for the service frame; the frame is dropped");
       ++reliable_dropped_;
       svc_out_active_ = false;
       promote_svc_pending();
@@ -1820,7 +1821,8 @@ struct Session::Impl
       return;
     }
     if (act_out_retries_ >= kRelRetries) {
-      log_drop("rel-act-noack", SessionLog::kWarning, "no ack for the action frame; the frame is dropped");
+      log_drop("rel-act-noack", SessionLog::kWarning,
+        "no ack for the action frame; the frame is dropped");
       ++reliable_dropped_;
       act_out_active_ = false;
       // A dropped frame ends that wire goal: a late answer names a seq
@@ -1894,11 +1896,13 @@ struct Session::Impl
             }
           }
           if (known == nullptr) {
-            log_drop("svc-unserved", SessionLog::kWarning, "SVC REQUEST for an unserved index is dropped");
+            log_drop("svc-unserved", SessionLog::kWarning,
+              "SVC REQUEST for an unserved index is dropped");
             return;
           }
           if (svc_mcu_req_active_) {
-            log_drop("svc-second", SessionLog::kWarning, "a second SVC REQUEST is dropped; the first is answered");
+            log_drop("svc-second", SessionLog::kWarning,
+              "a second SVC REQUEST is dropped; the first is answered");
             return;
           }
           svc_mcu_req_active_ = true;
@@ -2020,7 +2024,8 @@ struct Session::Impl
             }
           }
           if (known == nullptr) {
-            log_drop("act-feedback-unserved", SessionLog::kWarning, "ACT FEEDBACK for an unserved index is dropped");
+            log_drop("act-feedback-unserved", SessionLog::kWarning,
+              "ACT FEEDBACK for an unserved index is dropped");
             return;
           }
           if (events.action_feedback) {
@@ -2364,7 +2369,8 @@ struct Session::Impl
       return;
     }
     if (rel_out_retries_ >= kRelRetries) {
-      log_drop("rel-param-noack", SessionLog::kWarning, "no ack for the PARAM_SET; the SET is dropped");
+      log_drop("rel-param-noack", SessionLog::kWarning,
+        "no ack for the PARAM_SET; the SET is dropped");
       ++reliable_dropped_;
       rel_out_active_ = false;
       promote_pending();
