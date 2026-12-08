@@ -29,12 +29,13 @@ static struct
   uint8_t count;
   uint8_t table_in_flash;
   uint8_t verdict[R2S_SERVICE_MAX_COUNT];
-  /* The MCU-to-host stream of channel 7 (REL-2, REL-3, SVR-4): one frame
+  /* The MCU-to-host stream of channel 7 (REL-2, REL-8, SVR-4): one frame
    * outstanding with its timer and retries, one rel_seq stream. A second
    * send while one is outstanding fails busy, nothing queues. */
   uint8_t tx_seq;
   uint8_t rel_next;
-  uint8_t rx_expected;
+  uint8_t rx_rel_last;
+  uint8_t rx_rel_valid;
   uint8_t out_active;
   uint8_t out_rel;
   uint8_t out_retries;
@@ -261,7 +262,7 @@ static r2s_status_t send_frame(const uint8_t *payload, uint16_t payload_len)
 
 /* Streams one reliable frame and holds its bytes for the retransmit timer:
  * at most one reliable payload is outstanding per direction (REL-2). The
- * frame carries the next rel_seq of this direction's own stream (REL-3),
+ * frame carries the next rel_seq of this direction's own stream (REL-8),
  * which moves in lockstep with the host's under stop-and-wait. The rel_seq
  * is spent only when the frame goes out, so a busy transmitter leaves the
  * stream numbering whole. */
@@ -479,23 +480,24 @@ r2s_status_t r2s_service_take_response(
   return R2S_SVC_EMPTY;
 }
 
-/* Duplicates are acked and not applied: only the expected rel_seq applies
- * and advances the counter (REL-3). A REQUEST with the expected rel_seq
- * that arrives while the slot is full is held, not applied: it stays
- * unacked and the host's retry brings it back to a free slot (REL-8). */
+/* Every reliable frame is acked by the session, duplicates included: the
+ * payload applies at most once, so only a rel_seq past the last applied
+ * one applies (REL-8). A second REQUEST while the slot is full is refused
+ * after its ack, since a conforming peer never sends one. */
 int r2s_services_apply_request(
   uint8_t rel_seq, uint8_t index, uint8_t req_id, const uint8_t *payload,
   uint16_t len)
 {
   uint16_t i;
 
-  if (rel_seq != services.rx_expected) {
+  if (services.rx_rel_valid != 0u && rel_seq == services.rx_rel_last) {
     return 0;
   }
+  services.rx_rel_last = rel_seq;
+  services.rx_rel_valid = 1u;
   if (services.req_active != 0u) {
     return -1;
   }
-  services.rx_expected++;
   services.req_active = 1u;
   services.req_index = index;
   services.req_id = req_id;
@@ -514,10 +516,11 @@ int r2s_services_apply_response(
 {
   uint16_t i;
 
-  if (rel_seq != services.rx_expected) {
+  if (services.rx_rel_valid != 0u && rel_seq == services.rx_rel_last) {
     return 0;
   }
-  services.rx_expected++;
+  services.rx_rel_last = rel_seq;
+  services.rx_rel_valid = 1u;
   if (services.call_active == 0u || req_id != services.call_req) {
     return 0;
   }
@@ -569,7 +572,8 @@ void r2s_services_note_reconnect(void)
   /* A re-handshake drops all reliable state on both sides (REL-5). */
   services.tx_seq = 0u;
   services.rel_next = 0u;
-  services.rx_expected = 0u;
+  services.rx_rel_last = 0u;
+  services.rx_rel_valid = 0u;
   services.out_active = 0u;
   services.out_retries = 0u;
   services.req_active = 0u;
@@ -589,7 +593,8 @@ void r2s_services_test_reset(void)
   services.table_in_flash = 0u;
   services.tx_seq = 0u;
   services.rel_next = 0u;
-  services.rx_expected = 0u;
+  services.rx_rel_last = 0u;
+  services.rx_rel_valid = 0u;
   services.out_active = 0u;
   services.out_retries = 0u;
   services.req_active = 0u;

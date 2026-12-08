@@ -23,10 +23,10 @@ FLAGS = [0x00, 0x01, 0x00, 0x01]
 TOPICS = model_topics(FLAGS)
 
 # The boot HELLO for node "node" with the four topics above, written by
-# hand from section 7.1: opcode 02, version 4, full mode, zero token,
+# hand from section 7.1: opcode 02, version 5, full mode, zero token,
 # max_frame 512, rx_capacity 515, tick_hz 1000, features 0x02, count 4,
 # then the varint length and "node".
-HELLO_PAYLOAD = bytes.fromhex('02 04 00 00 00 00 00 00 02 03 02 e8 03 00 00 02 04 04 6e 6f 64 65')
+HELLO_PAYLOAD = bytes.fromhex('02 05 00 00 00 00 00 00 02 03 02 e8 03 00 00 02 04 04 6e 6f 64 65')
 
 
 def fresh() -> model.McuSession:
@@ -184,49 +184,51 @@ def test_declare_and_set_cover_float_and_writable_int():
     assert session.snapshot()['params'] == [(model.PARAM_F64, 2.5), (model.PARAM_I64, 8)]
 
 
-# covers: REL-2, REL-3, REL-8, PAR-8
-def test_third_set_waits_for_a_free_status_slot():
-    session = model.McuSession(topics=list(TOPICS), params=model_params())
-    session.reset(0)
-    session.take_tx()
+# covers: REL-8, PAR-8
+def test_duplicate_set_to_unknown_index_queues_one_status():
+    session = fresh()
     connect(session)
-    session.feed(wire(3, 0, bytes((model.OP_PARAM_SET, 0, 0, 0))))
-    session.spin()
-    session.feed(wire(3, 1, bytes((model.OP_PARAM_SET, 1, 2, 2)) + b'hi'))
+    session.feed(wire(3, 0, bytes((model.OP_PARAM_SET, 5, 0, 0))))
     session.spin()
     assert session.take_tx() == [
-        model.encode_frame(6, 0, bytes((model.PARAM_CHANNEL, 0))),
-        model.encode_frame(3, 0, bytes((model.OP_PARAM_STATUS, 0, 0, model.PARAM_APPLIED))),
-        model.encode_frame(6, 1, bytes((model.PARAM_CHANNEL, 1))),
+        model.encode_frame(6, 0, bytes((model.PARAM_CHANNEL, 5))),
+        model.encode_frame(3, 0, bytes((model.OP_PARAM_STATUS, 0, 0, model.PARAM_UNKNOWN_INDEX))),
     ]
-    # Both STATUS slots are full, so the third stays unacked and unapplied.
-    session.feed(wire(3, 2, bytes((model.OP_PARAM_SET, 2, 0, 1))))
+    session.feed(wire(3, 1, bytes((model.OP_PARAM_SET, 5, 0, 0))))
     session.spin()
-    assert session.take_tx() == []
-    assert session.snapshot()['params'][0] == (model.PARAM_BOOL, 0)
-    assert session.snapshot()['counters'][3] == 0
-    # The first ack releases the pending STATUS with its own rel seq.
+    assert session.take_tx() == [
+        model.encode_frame(6, 1, bytes((model.PARAM_CHANNEL, 5))),
+    ]
     session.feed(wire(6, 0, bytes((model.PARAM_CHANNEL, 0))))
     session.spin()
-    assert session.take_tx() == [
-        model.encode_frame(3, 1, bytes((model.OP_PARAM_STATUS, 1, 2, model.PARAM_APPLIED))),
-    ]
-    # The retry carries the next frame seq with the same rel seq.
-    session.feed(wire(3, 3, bytes((model.OP_PARAM_SET, 2, 0, 1))))
-    session.spin()
-    assert session.take_tx() == [
-        model.encode_frame(6, 2, bytes((model.PARAM_CHANNEL, 2))),
-    ]
-    assert session.snapshot()['params'][0] == (model.PARAM_BOOL, 1)
-    session.feed(wire(6, 1, bytes((model.PARAM_CHANNEL, 1))))
-    session.spin()
-    assert session.take_tx() == [
-        model.encode_frame(3, 2, bytes((model.OP_PARAM_STATUS, 2, 0, model.PARAM_APPLIED))),
-    ]
-    session.feed(wire(6, 2, bytes((model.PARAM_CHANNEL, 2))))
-    session.spin()
     assert session.take_tx() == []
-    assert session.snapshot()['params'][2] == (model.PARAM_STRING, b'hi')
+    session.feed(wire(3, 2, bytes((model.OP_PARAM_SET, 6, 0, 0))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 2, bytes((model.PARAM_CHANNEL, 6))),
+        model.encode_frame(3, 1, bytes((model.OP_PARAM_STATUS, 1, 0, model.PARAM_UNKNOWN_INDEX))),
+    ]
+
+
+# covers: REL-8, PAR-8
+def test_duplicate_set_to_known_index_applies_once():
+    session = model.McuSession(topics=list(TOPICS), params=model_params())
+    session.reset(0)
+    assert session.take_tx() == [model.encode_frame(0, 0, HELLO_PAYLOAD)]
+    connect(session)
+    session.feed(wire(3, 0, bytes((model.OP_PARAM_SET, 5, 0, 0))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 0, bytes((model.PARAM_CHANNEL, 5))),
+        model.encode_frame(3, 0, bytes((model.OP_PARAM_STATUS, 0, 0, model.PARAM_APPLIED))),
+    ]
+    assert session.snapshot()['params'][0] == (model.PARAM_BOOL, 0)
+    session.feed(wire(3, 1, bytes((model.OP_PARAM_SET, 5, 0, 1))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 1, bytes((model.PARAM_CHANNEL, 5))),
+    ]
+    assert session.snapshot()['params'][0] == (model.PARAM_BOOL, 0)
 
 
 # covers: SES-5

@@ -1,6 +1,6 @@
 # ros2serial protocol specification
 
-Version 0.5 (draft) · protocol version 4
+Version 0.5 (draft) · protocol version 5
 
 This document is normative. Every normative statement is a list item starting with an ID in brackets, such as `[FRM-1]`. Conformance vectors (`spec/vectors/`) and tests name the IDs they cover, and `tools/spec_coverage.py` fails on a rule no test claims, except one listed in `tools/spec_pending.txt` with the ticket that will cover it (`docs/01-testing.md`, section 3). IDs are never reused: a removed rule keeps its list item, with its text replaced by "Retired.", so the numbering has no gaps.
 
@@ -15,7 +15,7 @@ This version covers the conventions, the frame, the frame check, rCOBS, varints,
 Sizes are in bytes, and a byte is 8 bits. In this document and in the vectors, byte strings are written as lowercase hex byte pairs separated by single spaces, for example `10 02 01`.
 
 - [GEN-1] All multi-byte integers on the wire are little-endian.
-- [GEN-2] The protocol version described here is 4. Both sides announce it in the handshake.
+- [GEN-2] The protocol version described here is 5. Both sides announce it in the handshake.
 
 ## 2. Frame
 
@@ -227,7 +227,7 @@ The MCU sends on this channel; the host does not.
 - [PAR-5] A PARAM_STATUS `status` is 0 for applied, 1 for unknown index, 2 for bad type or length, 3 for read-only and 4 for out of range. Every other value is reserved. A receiver MUST refuse ([SYS-5]) a PARAM_STATUS whose status is not one of those five.
 - [PAR-6] A DECLARE carries the full name in both handshake modes.
 - [PAR-7] The host walks the parameters after the topic walk and before READY: one PARAM_REQ per index, with a 200 ms timeout and at most 3 retries, mirroring [SES-16]. The first PARAM_STATUS with status 1 (unknown index) ends the walk. When the retries are spent without an answer, the host abandons the walk and returns to HANDSHAKING.
-- [PAR-8] A PARAM_SET and the PARAM_STATUS that answers it ride the reliable channel ([REL-2]) while CONNECTED. A SET that arrives with the expected `rel_seq` while both STATUS slots are full is held under [REL-8]. During HANDSHAKING a PARAM_STATUS that answers a PARAM_REQ is a plain reply under the requester's retry, never a reliable frame. A plain reply carries `rel_seq` 0.
+- [PAR-8] A PARAM_SET and the PARAM_STATUS that answers it ride the reliable channel ([REL-2]) while CONNECTED. During HANDSHAKING a PARAM_STATUS that answers a PARAM_REQ is a plain reply under the requester's retry, never a reliable frame. A plain reply carries `rel_seq` 0.
 - [PAR-9] After READY the bridge declares each parameter as a ROS parameter and pushes values that differ from the declared defaults with SET. After every re-handshake it re-pushes the current values.
 - [PAR-10] In ANNOUNCING the MCU answers a PARAM_REQ the way [SES-2] answers a TOPIC_REQ, and ignores a SET the way [SES-3] describes. A SET never applies before CONNECTED.
 
@@ -235,12 +235,12 @@ The MCU sends on this channel; the host does not.
 
 - [REL-1] The payload is `channel u8, rel_seq u8`: the topic id and the `rel_seq` of the reliable frame received.
 - [REL-2] At most one reliable payload per direction is outstanding. The sender keeps the frame, retransmits it every 500 ms while no ack arrives, and after 3 retries drops it and counts it: on the host in diagnostics, on the MCU in `dropped_frames` ([HB-7]).
-- [REL-3] The receiver sends an ack for every reliable frame it can hold, duplicates included, and applies the payload at most once: it keeps the next expected `rel_seq` per channel per direction, 0 after each handshake. A frame that matches it applies and advances the counter; any other is acked and not applied. A frame the receiver cannot hold waits for the sender's retry instead ([REL-8]).
+- [REL-3] Retired.
 - [REL-4] A reliable frame carries the normal per-topic `seq` ([FRM-4], [FRM-5]). An ID 6 frame is never acked and never rides the reliable channel.
 - [REL-5] A re-handshake drops all reliable state on both sides; the `seq` counters restart anyway ([SES-11], [FRM-4]).
 - [REL-6] An ack goes out as soon as the link takes bytes. When the link cannot take bytes, the host keeps at most one pending ack per channel, with the newer replacing the older in place and each replaced frame counted. The MCU reports a busy transmitter the way [ERR-2] code 6 reports it.
 - [REL-7] A PARAM_REQ joins the [SES-33] slot list: at most one queued PARAM_REQ, with the newer replacing the older in place and keeping its `seq`. Pending SET frames queue behind the outstanding one with at most one per parameter index: a newer SET to the same index replaces the older in place and counts it. Pending reliable frames drop on a return to HANDSHAKING, as [SES-33] control frames do.
-- [REL-8] A receiver with no free slot leaves the expected frame unacked: when the expected `rel_seq` arrives but no slot is free for what it applies or answers, the receiver sends no ack and does not advance the expected `rel_seq`, and the sender's retry brings the frame back ([REL-2]). A held frame is not a refused one: only a busy-transmitter report notes it ([ERR-2]).
+- [REL-8] The receiver sends an ack for every reliable frame, duplicates included, and applies the payload at most once: it keeps the last applied `rel_seq` per channel per direction, with none kept after each handshake. A frame applies when its `rel_seq` differs from the last applied, or when none was applied since the handshake; it then becomes the last applied. A frame repeating the last applied is acked and not applied.
 
 ### 7.8 Services channel (ID 7)
 
@@ -257,7 +257,7 @@ The request-payload is the packed encoding (section 6) of the service's request 
 - [SVR-1] The payload of each services opcode is the one the table above gives, in that order and with nothing between: the opcode byte, then the fields it lists, and a string as its varint length and bytes (section 5).
 - [SVR-2] A `role` is 0 when the MCU serves the service and 1 when the MCU calls it. Every other value is reserved. A receiver MUST refuse ([SYS-5]) a DECLARE whose role is not one of those two.
 - [SVR-3] A DECLARE carries the full names in both handshake modes.
-- [SVR-4] A REQUEST and the RESPONSE that answers it ride the reliable channel ([REL-2]) while CONNECTED. A REQUEST that arrives with the expected `rel_seq` while the request slot is full is held under [REL-8]. The `rel_seq` stream of ID 7 is one stream per direction under [REL-3], shared by every service in that direction.
+- [SVR-4] A REQUEST and the RESPONSE that answers it ride the reliable channel ([REL-2]) while CONNECTED. The `rel_seq` stream of ID 7 is one stream per direction under [REL-8], shared by every service in that direction.
 - [SVR-5] A RESPONSE carries the `req_id` of the REQUEST it answers. Each side answers only the request outstanding under its own `req_id`, and retires the `req_id` when the RESPONSE goes out or when [SVR-8] fires. A RESPONSE for a retired or unknown `req_id` is acked and dropped.
 - [SVR-6] A RESPONSE `status` is 0 for ok, 1 for unknown service, 2 for bad payload and 3 for busy. Every other value is reserved. A receiver MUST refuse ([SYS-5]) a RESPONSE whose status is not one of those four. A RESPONSE with a nonzero status carries no response-payload.
 - [SVR-7] The host walks the services after the parameter walk and before READY: one QUERY per index, with a 200 ms timeout and at most 3 retries, mirroring [SES-16]. The MCU answers a QUERY for a known index with DECLARE and for an unknown index with STATUS 1 (unknown index). The host answers each DECLARE with STATUS: 0 for ok, 1 for unknown type, 2 for hash mismatch and 3 for name conflict, mirroring [CTL-13]. A receiver MUST refuse ([SYS-5]) a STATUS whose status is not one of those four. The first MCU STATUS with status 1 ends the walk. When the retries are spent without an answer, the host abandons the walk and returns to HANDSHAKING.
@@ -283,7 +283,7 @@ The goal-payload, the feedback-payload and the result-payload are the packed enc
 
 - [ACT-1] The payload of each actions opcode is the one the table above gives, in that order and with nothing between: the opcode byte, then the fields it lists, and a string as its varint length and bytes (section 5).
 - [ACT-2] A goal on the wire is its action index and its `goal_seq`: one `u8` sequence per action, 0 after each handshake. The bridge owns the ROS goal UUIDs and maps each one to an (action index, `goal_seq`) pair; the MCU never holds a UUID.
-- [ACT-3] A GOAL, a GOAL_RESP, a CANCEL, a CANCEL_RESP and a RESULT ride the reliable channel ([REL-2]) while CONNECTED. A GOAL or CANCEL that arrives with the expected `rel_seq` while both response slots are full is held under [REL-8]. The `rel_seq` stream of ID 8 is one stream per direction under [REL-3]. A FEEDBACK is best effort: it carries no `rel_seq`, it is never acked, and it is never retransmitted. A receiver MUST NOT expect an ack for a FEEDBACK.
+- [ACT-3] A GOAL, a GOAL_RESP, a CANCEL, a CANCEL_RESP and a RESULT ride the reliable channel ([REL-2]) while CONNECTED. The `rel_seq` stream of ID 8 is one stream per direction under [REL-8]. A FEEDBACK is best effort: it carries no `rel_seq`, it is never acked, and it is never retransmitted. A receiver MUST NOT expect an ack for a FEEDBACK.
 - [ACT-4] A GOAL_RESP `decision` is 0 for accepted, 1 for rejected, 2 for busy and 3 for unknown action. Every other value is reserved. A receiver MUST refuse ([SYS-5]) a GOAL_RESP whose decision is not one of those four.
 - [ACT-5] A CANCEL_RESP `decision` is 0 for accepted, 1 for rejected and 2 for unknown goal. Every other value is reserved. A receiver MUST refuse ([SYS-5]) a CANCEL_RESP whose decision is not one of those three.
 - [ACT-6] A RESULT `outcome` is 4 for succeeded, 5 for canceled and 6 for aborted, the terminal status codes of the ROS action. Every other value is reserved. A receiver MUST refuse ([SYS-5]) a RESULT whose outcome is not one of those three.

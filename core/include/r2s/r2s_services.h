@@ -277,19 +277,18 @@ void r2s_services_note_status(uint8_t index, uint8_t status);
  */
 void r2s_services_answer_query(uint8_t index);
 
-/// Applies one incoming REQUEST, or reports it held for the retry.
+/// Applies one incoming REQUEST the session already acked.
 /**
- * Only the expected rel_seq applies and advances the counter; any other is
- * reported duplicate [REL-3]. A REQUEST with the expected rel_seq that
- * arrives while the slot is full is reported held: the caller leaves it
- * unacked, and the sender's retry brings it back [REL-8].
+ * Only a rel_seq past the last applied one applies; a repeat of the last
+ * applied is reported duplicate [REL-8]. A second REQUEST while the slot
+ * is full is reported refused, since a conforming peer never sends one.
  *
  * \param[in] rel_seq the rel_seq the frame carried.
  * \param[in] index the served entry, already checked server-role.
  * \param[in] req_id the req_id the RESPONSE must echo.
  * \param[in] payload the packed request bytes.
  * \param[in] len how many bytes payload holds.
- * \return 1 stored, 0 duplicate, -1 held.
+ * \return 1 stored, 0 duplicate, -1 slot full.
  */
 int r2s_services_apply_request(
   uint8_t rel_seq, uint8_t index, uint8_t req_id, const uint8_t *payload,
@@ -297,7 +296,7 @@ int r2s_services_apply_request(
 
 /// Applies one incoming RESPONSE the session already acked.
 /**
- * Only the expected rel_seq advances the counter [REL-3]. A RESPONSE
+ * Only a rel_seq past the last applied one applies [REL-8]. A RESPONSE
  * answers only the call outstanding under its own req_id; any other is
  * acked and dropped [SVR-5].
  *

@@ -25,7 +25,7 @@ from r2s_gen.reference import rcobs as rcobs_mod
 from r2s_gen.reference import varint as varint_mod
 from r2s_gen.reference.errors import Rejected
 
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 HANDSHAKE_MODE_FULL = 0
 
 HELLO_REPEAT_MS = 1000
@@ -174,7 +174,7 @@ class McuSession:
         self.hb_seq = 0
         self.param_seq = 0
         self.ack_seq = 0
-        self.rx_rel_expected = 0
+        self.rx_rel_last: int | None = None
         self.tx_rel_next = 0
         self.rel_outstanding: bytes | None = None
         self.rel_outstanding_rel = 0
@@ -572,7 +572,7 @@ class McuSession:
         self.param_seq = (self.param_seq + 1) & MASK_8
 
     def _send_ack(self, channel: int, rel: int) -> None:
-        """One ack for the reliable frame received (REL-1, REL-3)."""
+        """One ack for the reliable frame received (REL-1, REL-8)."""
         self.tx.append(encode_frame(ACK_CHANNEL, self.ack_seq, bytes((channel, rel))))
         self.ack_seq = (self.ack_seq + 1) & MASK_8
 
@@ -614,11 +614,11 @@ class McuSession:
 
     def _on_params(self, payload: bytes) -> None:
         """
-        Handle one channel 3 frame (PAR-7, PAR-8, PAR-10, REL-1 to REL-4, REL-8).
+        Handle one channel 3 frame (PAR-7, PAR-8, PAR-10, REL-1, REL-2, REL-4, REL-8).
 
         A plain REQ answer in ANNOUNCING (PAR-10), a reliable SET exchange
-        while connected (PAR-8, REL-1 to REL-4). A SET in ANNOUNCING is
-        ignored like any other non-handshake frame.
+        while connected (PAR-8, REL-1, REL-2, REL-4, REL-8). A SET in
+        ANNOUNCING is ignored like any other non-handshake frame.
         """
         if self.state == ANNOUNCING:
             if len(payload) == 2 and payload[0] == OP_PARAM_REQ:
@@ -635,20 +635,19 @@ class McuSession:
         if len(payload) >= 3 and payload[0] == OP_PARAM_SET:
             rel, index = payload[1], payload[2]
             if index >= len(self.params):
-                code = PARAM_UNKNOWN_INDEX
-            else:
-                code = self._check_value(self.params[index], payload[3:])
-                if code is None:
-                    self._refuse()
-                    return
-            if rel != self.rx_rel_expected:
                 self._send_ack(PARAM_CHANNEL, rel)
+                if self.rx_rel_last is None or rel != self.rx_rel_last:
+                    self.rx_rel_last = rel
+                    self._queue_status(index, PARAM_UNKNOWN_INDEX)
                 return
-            if self.rel_outstanding is not None and self.rel_pending is not None:
-                self._note_error(ERR_TX_BUSY, PARAM_CHANNEL, index, 1)
+            code = self._check_value(self.params[index], payload[3:])
+            if code is None:
+                self._refuse()
                 return
             self._send_ack(PARAM_CHANNEL, rel)
-            self.rx_rel_expected = (self.rx_rel_expected + 1) & MASK_8
+            if self.rx_rel_last is not None and rel == self.rx_rel_last:
+                return
+            self.rx_rel_last = rel
             if code == PARAM_APPLIED:
                 self._store(index, payload[3:])
             self._queue_status(index, code)
@@ -678,7 +677,7 @@ class McuSession:
 
     def _drop_reliable(self) -> None:
         """Drop all reliable state on a re-handshake (REL-5)."""
-        self.rx_rel_expected = 0
+        self.rx_rel_last = None
         self.tx_rel_next = 0
         self.rel_outstanding = None
         self.rel_pending = None

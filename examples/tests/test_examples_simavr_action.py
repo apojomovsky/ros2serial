@@ -43,7 +43,7 @@ from r2s_gen.reference import messages
 from test_announce import read_string
 from test_echo import Harness
 
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 RUN_MS = ('--run-ms', '60000')
 ACTION_NODE = 'base_controller'
 ACTION_CHANNEL = 8
@@ -242,7 +242,7 @@ def test_goal_runs_to_succeeded_result():
             while True:
                 topic_id, payload = read_controlled(port, deadline)
                 if topic_id == ACK_CHANNEL:
-                    # The MCU acks the GOAL on the ack channel (REL-3).
+                    # The MCU acks the GOAL on the ack channel (REL-8).
                     assert bytes(payload) == bytes((ACTION_CHANNEL, 0x00)), (
                         f'unexpected ack {payload.hex()}'
                     )
