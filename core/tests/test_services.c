@@ -1677,9 +1677,9 @@ void test_services_busy_response_is_applied(void)
 /* covers: SVR-4, SVR-5, SVR-6 */
 void test_services_bad_frames_are_refused_and_counted(void)
 {
-  /* A short frame, a REQUEST for the client role, a second REQUEST while
-   * the slot is full, a RESPONSE with a reserved status and an unknown
-   * opcode: every one refused. */
+  /* A short frame, a REQUEST for the client role, a RESPONSE with a
+   * reserved status and an unknown opcode: every one refused. A second
+   * REQUEST while the slot is full answers busy instead (REL-9). */
   const uint8_t short_frame[] = {0x04u, 0x00u};
   const uint8_t client_call[] = {0x04u, 0x01u, 0x02u, 0x01u};
   const uint8_t first[] = {0x04u, 0x02u, 0x03u, 0x00u};
@@ -1697,10 +1697,25 @@ void test_services_bad_frames_are_refused_and_counted(void)
   feed_host(7, 3, second, sizeof second);
   feed_host(7, 4, reserved, sizeof reserved);
   feed_host(7, 5, unknown, sizeof unknown);
-  /* The two applied REQUESTs are acked; nothing else answers. */
-  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  /* The two applied REQUESTs are acked, then the busy answer; the four
+   * refused frames are counted. */
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  {
+    /* Topic 7, its third seq, RESPONSE, the boot rel seq, req 4, BUSY.
+     * The seq and rel bytes are the boot counters the earlier reliable
+     * frames spent, the way the existing tests hardcode them; the CRC
+     * tail belongs to the transmitter. */
+    static const uint8_t busy_prefix[] = {0x07u, 0x02u, 0x05u, 0x02u, 0x04u, 0x03u};
+    const uint8_t *busy_frame;
+    uint16_t busy_len = 0u;
+
+    busy_frame = fake_port_tx_frame(2, &busy_len);
+    TEST_ASSERT_NOT_NULL(busy_frame);
+    TEST_ASSERT_EQUAL_UINT16(9, busy_len);
+    TEST_ASSERT_EQUAL_MEMORY(busy_prefix, busy_frame, sizeof busy_prefix);
+  }
   count = r2s_framer_counters();
-  TEST_ASSERT_EQUAL_UINT16(5, count->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT16(4, count->dropped_frames);
 }
 
 /* covers: SVR-8 */
