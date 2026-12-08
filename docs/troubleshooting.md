@@ -61,7 +61,7 @@ The log shows this line once at error level, then at debug level while the
 same mismatch repeats:
 
 ```text
-HELLO refused: the MCU protocol version is 3, the host protocol version is 4
+HELLO refused: the MCU protocol version is 3, the host protocol version is 5
 ```
 
 `/diagnostics` carries the same text under `handshake refused` at level

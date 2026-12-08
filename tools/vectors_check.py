@@ -12,8 +12,10 @@ reference makes. Exits 1 with one line per problem, naming the file and the key 
 
 import json
 import math
+import re
 import struct
 import sys
+import tempfile
 from pathlib import Path
 
 import jsonschema
@@ -109,6 +111,10 @@ def check_file(path: Path, name: str, validators: dict) -> list[str]:
         rule = case.get('reject') if isinstance(case, dict) else None
         if isinstance(rule, str) and rule not in covers:
             lines.append(f"{name}: cases/{i}/reject: {rule} is not in the file's covers")
+    if isinstance(data, dict) and isinstance(data.get('rejects'), str):
+        rule = data['rejects']
+        if rule not in covers:
+            lines.append(f"{name}: rejects: {rule} is not in the file's covers")
     # Alternatives of a oneOf that fail on the same field report the same message.
     return list(dict.fromkeys(lines))
 
@@ -403,8 +409,8 @@ def check_payload(name: str, frame_name: str, payload: bytes, topic_id: int) -> 
         if layout == 'hello_req':
             if r.u8() != 0x01:
                 problems.append(f'{name}/payload: the opcode is not HELLO_REQ')
-            if r.u8() != 0x04:
-                problems.append(f'{name}/payload: the protocol version is not 4')
+            if r.u8() != 0x05:
+                problems.append(f'{name}/payload: the protocol version is not 5')
         elif layout == 'ready':
             if r.u8() != 0x06:
                 problems.append(f'{name}/payload: the opcode is not READY')
@@ -413,8 +419,8 @@ def check_payload(name: str, frame_name: str, payload: bytes, topic_id: int) -> 
         elif layout == 'hello':
             if r.u8() != 0x02:
                 problems.append(f'{name}/payload: the opcode is not HELLO')
-            if r.u8() != 0x04:
-                problems.append(f'{name}/payload: the protocol version is not 4')
+            if r.u8() != 0x05:
+                problems.append(f'{name}/payload: the protocol version is not 5')
             mode = r.u8()
             if mode not in (0, 1):
                 problems.append(f'{name}/payload: the handshake mode is neither full nor compact')
@@ -756,11 +762,117 @@ def check_float32_exact(name: str, data: dict) -> list[str]:
     return problems
 
 
+def _definitions_repository(definitions: dict) -> msgs.MessageRepository:
+    """A repository holding the vector's inline message definitions.
+
+    Each entry maps a canonical type name to its .msg text, laid out as a
+    message path, over the snapshots the default repository reads. The
+    directory lives under TMPDIR, so a check never writes beside the tree.
+    """
+    root = Path(tempfile.mkdtemp(prefix='r2s-vec-defs-'))
+    for type_name, text in definitions.items():
+        package, _, rest = type_name.partition('/msg/')
+        path = root / package / 'msg' / f'{rest}.msg'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = text if text.endswith('\n') else text + '\n'
+        path.write_text(text, encoding='utf-8')
+    return msgs.MessageRepository(msg_paths=[root])
+
+
+# A bounded inline field: `string<=N`, `T[<=N]` or `T[N]`, with its bound.
+# A fixed array has no bound to exceed, so only the first two forms count.
+_FIELD_BOUND = re.compile(r'^(?:string<=(\d+)|[^\s\[]+\[<=\s*(\d+)\])$')
+
+
+def _inline_bounds(text: str) -> list[int | None]:
+    """The bound of each field the inline definition holds, None when unbounded."""
+    bounds = []
+    for line in text.splitlines():
+        line = line.split('#', 1)[0].strip()
+        kind, space, rest = line.partition(' ')
+        if not space or '=' in rest:
+            continue
+        bound = None
+        found = _FIELD_BOUND.match(kind)
+        if found is not None:
+            bound = int(found.group(1) or found.group(2))
+        bounds.append(bound)
+    return bounds
+
+
+def _over_bound(definitions: dict, type_name: str, decoded) -> tuple[str, int, int] | None:
+    """The first (field, actual, bound) the decoded value exceeds, if any.
+
+    Strings decode to bytes and sequences to lists, so the length is the
+    count the payload carried.
+    """
+    bounds = _inline_bounds(definitions.get(type_name, ''))
+    for bound, (field, value) in zip(bounds, decoded.items(), strict=False):
+        if bound is not None and isinstance(value, (list, bytes, bytearray)):
+            if len(value) > bound:
+                return (field, len(value), bound)
+    return None
+
+
+def _check_reject(
+    name: str, data: dict, repository: msgs.MessageRepository, expected: bytes, narrow: bool
+) -> list[str]:
+    """Check a reject vector's payload breaks the rule its rejects names."""
+    rule = data['rejects']
+    if rule == 'ENC-16':
+        # The host holds no bounds, so the reference still decodes the
+        # payload: the inline definition's bound is what rejects it.
+        try:
+            decoded = messages.decode(repository, data['type'], expected, narrow=narrow)
+        except (
+            msgs.MessageError,
+            Rejected,
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+            OverflowError,
+            RecursionError,
+        ) as e:
+            return [f'{name}/payload: the reference does not decode it: {e}']
+        over = _over_bound(data.get('definitions') or {}, data['type'], decoded)
+        if over is not None:
+            return []
+        bounds = _inline_bounds((data.get('definitions') or {}).get(data['type'], ''))
+        for bound, value in zip(bounds, decoded.values(), strict=False):
+            if bound is not None and isinstance(value, (list, bytes, bytearray)):
+                return [
+                    f'{name}/payload: the count {len(value)} fits the bound of {bound}, '
+                    f'so rejects {rule} names the wrong rule'
+                ]
+        return [f'{name}/rejects: {rule} needs a bound in the inline definition']
+    try:
+        messages.decode(repository, data['type'], expected, narrow=narrow)
+    except Rejected as e:
+        if e.rule == rule:
+            return []
+        return [f'{name}/payload: the reference rejects it with {e.rule}, not {rule}']
+    except (
+        msgs.MessageError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        OverflowError,
+        RecursionError,
+    ) as e:
+        return [f'{name}/payload: the reference does not decode it: {e}']
+    return [f'{name}/payload: the reference accepts it, but rejects says {rule}']
+
+
 def check_message(name: str, data: dict) -> list[str]:
     """Check a message vector against the reference codec.
 
     The payload must be the one the reference makes from the vector's message,
-    so a vector cannot drift from the implementation that generates them.
+    so a vector cannot drift from the implementation that generates them. A
+    reject vector carries no message: its payload must break the rule its
+    rejects names instead. Inline definitions resolve custom types through a
+    throwaway repository over the snapshots.
     """
     try:
         expected = bytes.fromhex(data['payload'])
@@ -768,6 +880,14 @@ def check_message(name: str, data: dict) -> list[str]:
     except (KeyError, TypeError, ValueError):
         # The schema reports a field that is missing or out of range, so there
         # is nothing to add here.
+        return []
+    try:
+        repository = (
+            _definitions_repository(data['definitions'])
+            if isinstance(data.get('definitions'), dict)
+            else _MESSAGES
+        )
+    except (OSError, ValueError):
         return []
     try:
         exact = check_float32_exact(name, data)
@@ -781,9 +901,11 @@ def check_message(name: str, data: dict) -> list[str]:
         OverflowError,
     ):
         exact = []
+    if isinstance(data.get('rejects'), str):
+        return [*exact, *_check_reject(name, data, repository, expected, narrow)]
     # The encoder walks the same nested messages, so it meets the same cycle.
     try:
-        payload = messages.encode(_MESSAGES, data['type'], data['message'], narrow=narrow)
+        payload = messages.encode(repository, data['type'], data['message'], narrow=narrow)
     except (
         msgs.MessageError,
         Rejected,

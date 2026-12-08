@@ -41,8 +41,8 @@ base in the job summary.
 
 | firmware | flash | flash budget | RAM | RAM budget | stack | stack budget |
 | --- | --- | --- | --- | --- | --- | --- |
-| arduino_action/mega/arduino_action.ino.elf | 15284 | 18000 | 1533 | 1700 | 173 | 210 |
-| arduino_action/uno/arduino_action.ino.elf | 14912 | 17500 | 1533 | 1700 | 165 | 200 |
+| arduino_action/mega/arduino_action.ino.elf | 15314 | 18000 | 1534 | 1700 | 173 | 210 |
+| arduino_action/uno/arduino_action.ino.elf | 14942 | 17500 | 1534 | 1700 | 165 | 200 |
 | arduino_blink/esp32/arduino_blink.ino.elf | 278096 | 333400 | 75949 | 91100 | n/a | n/a |
 | arduino_blink/mega/arduino_blink.ino.elf | 9186 | 10800 | 1082 | 1300 | 16 | 32 |
 | arduino_blink/uno/arduino_blink.ino.elf | 8450 | 9900 | 1082 | 1300 | 13 | 32 |
@@ -61,8 +61,8 @@ base in the job summary.
 | arduino_range/esp32/arduino_range.ino.elf | 275572 | 330400 | 75637 | 90700 | n/a | n/a |
 | arduino_range/mega/arduino_range.ino.elf | 8836 | 10400 | 1073 | 1290 | 230 | 264 |
 | arduino_range/uno/arduino_range.ino.elf | 8486 | 9950 | 1073 | 1290 | 221 | 256 |
-| arduino_service/mega/arduino_service.ino.elf | 14062 | 16500 | 1246 | 1500 | 178 | 210 |
-| arduino_service/uno/arduino_service.ino.elf | 13710 | 16000 | 1246 | 1500 | 170 | 200 |
+| arduino_service/mega/arduino_service.ino.elf | 14098 | 16500 | 1247 | 1500 | 178 | 210 |
+| arduino_service/uno/arduino_service.ino.elf | 13746 | 16000 | 1247 | 1500 | 170 | 200 |
 | arduino_servo/esp32/arduino_servo.ino.elf | 286383 | 343300 | 77825 | 93400 | n/a | n/a |
 | arduino_servo/mega/arduino_servo.ino.elf | 9718 | 11400 | 1083 | 1320 | 16 | 32 |
 | arduino_servo/uno/arduino_servo.ino.elf | 9226 | 10900 | 1083 | 1320 | 13 | 32 |
@@ -77,9 +77,9 @@ base in the job summary.
 | arduino_xmacro_c/uno/arduino_xmacro_c.ino.elf | 11288 | 12000 | 1099 | 1250 | 13 | 32 |
 | arduino_xmacro_custom/mega/arduino_xmacro_custom.ino.elf | 8070 | 9800 | 532 | 650 | 150 | 180 |
 | arduino_xmacro_custom/uno/arduino_xmacro_custom.ino.elf | 7734 | 9400 | 532 | 650 | 141 | 170 |
-| ch32v_minimal/ch32v/ch32v_minimal.elf | 9700 | 11500 | 344 | 400 | n/a | n/a |
+| ch32v_minimal/ch32v/ch32v_minimal.elf | 9700 | 11500 | 344 | 440 | n/a | n/a |
 | cmake_minimal/hello_cmake | 10536 | 11200 | 372 | 400 | 184 | 224 |
-| custom_interfaces/custom_firmware.elf | 17168 | 20200 | 835 | 1020 | 320 | 350 |
+| custom_interfaces/custom_firmware.elf | 17192 | 20200 | 813 | 1020 | 312 | 350 |
 | rp2040/firmware.elf | 7659 | 9200 | 340 | 410 | n/a | n/a |
 | stm32/firmware.elf | 7263 | 8700 | 340 | 410 | n/a | n/a |
 

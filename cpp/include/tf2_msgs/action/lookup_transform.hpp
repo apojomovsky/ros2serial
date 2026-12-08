@@ -108,6 +108,13 @@ struct msg_traits<tf2_msgs::action::LookupTransform_Goal>
     static const uint8_t hash[] = {0x81u, 0x5eu, 0xfcu, 0x29u, 0x4au, 0xd1u, 0x7cu, 0x81u};
     return hash;
   }
+
+  /* The largest encoded payload, in either float64 width: the
+   * declaration check in the runtime layer compares it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 76u;
+  }
 };
 
 } // namespace r2s
@@ -183,6 +190,13 @@ struct msg_traits<tf2_msgs::action::LookupTransform_Result>
     static const uint8_t hash[] = {0x06u, 0x1du, 0x44u, 0x23u, 0xafu, 0x53u, 0x52u, 0xffu};
     return hash;
   }
+
+  /* The largest encoded payload, in either float64 width: the
+   * declaration check in the runtime layer compares it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 116u;
+  }
 };
 
 } // namespace r2s
@@ -251,6 +265,13 @@ struct msg_traits<tf2_msgs::action::LookupTransform_Feedback>
     static const uint8_t hash[] = {0x2du, 0xa0u, 0xb0u, 0x2fu, 0x99u, 0x0fu, 0x04u, 0x40u};
     return hash;
   }
+
+  /* The largest encoded payload, in either float64 width: the
+   * declaration check in the runtime layer compares it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 0u;
+  }
 };
 
 } // namespace r2s
@@ -302,6 +323,13 @@ struct traits<tf2_msgs::action::LookupTransform>
   static const uint8_t * type_hash()
   {
     return tf2_msgs::action::LookupTransform::type_hash();
+  }
+
+  /* The largest part payload, in either float64 width: the server
+   * declaration check compares it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 116u;
   }
 };
 

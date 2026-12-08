@@ -205,6 +205,11 @@ public:
   : m_callback(cb), m_index(0xFFu), m_pending(false), m_pending_status(R2S_SVC_OK),
     m_pending_req(0xFFu)
   {
+    /* A call the frame cannot hold fails here instead of dropping every
+     * request at run time. A call frame is the payload with its four
+     * header bytes and four framing bytes (FRM-2, SVR-1). */
+    static_assert(srv_traits<Request>::max_payload() + 8u <= R2S_MAX_FRAME,
+      "r2s::Service payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
     (void)owner;
     m_index = service::detail::register_server(name, srv_traits<Svc>::service_name(),
         srv_traits<Svc>::type_hash(), this, &dispatch_request, &dispatch_flush);
@@ -362,6 +367,11 @@ public:
   Client(Node & owner, const char *name)
   : m_owner(&owner), m_index(0xFFu)
   {
+    /* A call the frame cannot hold fails here instead of dropping every
+     * call at run time. A call frame is the payload with its four
+     * header bytes and four framing bytes (FRM-2, SVR-1). */
+    static_assert(srv_traits<Request>::max_payload() + 8u <= R2S_MAX_FRAME,
+      "r2s::Client payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
     m_index = service::detail::register_client(name, srv_traits<Svc>::service_name(),
         srv_traits<Svc>::type_hash());
   }

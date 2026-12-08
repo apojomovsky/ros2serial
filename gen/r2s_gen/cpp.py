@@ -22,6 +22,7 @@ from r2s_gen import descriptors
 from r2s_gen import emit
 from r2s_gen import escaping
 from r2s_gen import typehash
+from r2s_gen import wire
 from r2s_gen.bounds import ResolvedMessage
 from r2s_gen.msgs import MessageRepository
 
@@ -110,6 +111,9 @@ def emit_service_hpp(
     digest = typehash.service_hash(repository, service_name)
     hash_text = ', '.join(f'0x{byte:02x}u' for byte in bytes.fromhex(digest[len('RIHS01_') :])[:8])
     _, _, short = service_name.partition('/srv/')
+    worst = max(
+        _widest_payload(resolved, f'{service_name}{part}') for part in ('_Request', '_Response')
+    )
     guard = 'R2S_' + re.sub(r'\W', '_', service_name).upper() + '_HPP'
     lines = [
         f'/* {banner} */',
@@ -174,6 +178,13 @@ def emit_service_hpp(
         '  static const uint8_t * type_hash()',
         '  {',
         f'    return {cpp_type(service_name)}::type_hash();',
+        '  }',
+        '',
+        '  /* The largest part payload, in either float64 width: the client',
+        '   * and server declaration checks compare it. */',
+        '  static constexpr uint16_t max_payload()',
+        '  {',
+        f'    return {worst}u;',
         '  }',
         '};',
         '',
@@ -245,7 +256,7 @@ def emit_message_hpp(
     lines.append('')
     lines.extend(_layout_checks(message))
     lines.append('')
-    lines.extend(_trait(message, name, table, repository))
+    lines.extend(_trait(resolved, message, name, table, repository))
     lines.extend(['', '#endif', ''])
     return '\n'.join(lines)
 
@@ -296,11 +307,11 @@ def emit_action_hpp(
         lines.append('')
         lines.extend(_layout_checks(resolved[part]))
         lines.append('')
-        lines.extend(_trait(resolved[part], suffix(part), table, repository))
+        lines.extend(_trait(resolved, resolved[part], suffix(part), table, repository))
     lines.append('')
     lines.extend(_action_entity(canonical, repository))
     lines.append('')
-    lines.extend(_action_trait(canonical))
+    lines.extend(_action_trait(resolved, canonical))
     lines.extend(['', '#endif', ''])
     return '\n'.join(lines)
 
@@ -345,7 +356,7 @@ def _action_entity(action_type: str, repository: MessageRepository) -> list[str]
     ]
 
 
-def _action_trait(action_type: str) -> list[str]:
+def _action_trait(resolved: Mapping[str, ResolvedMessage], action_type: str) -> list[str]:
     """
     Emit the trait `r2s::action::Server<T>` reads, spelled on the action.
 
@@ -353,6 +364,10 @@ def _action_trait(action_type: str) -> list[str]:
     names, so the server takes it as a constructor argument.
     """
     package, _, short = _split(action_type)
+    worst = max(
+        _widest_payload(resolved, f'{action_type}{part}')
+        for part in ('_Goal', '_Result', '_Feedback')
+    )
     return [
         'namespace r2s',
         '{',
@@ -375,6 +390,13 @@ def _action_trait(action_type: str) -> list[str]:
         '  static const uint8_t * type_hash()',
         '  {',
         f'    return {package}::action::{short}::type_hash();',
+        '  }',
+        '',
+        '  /* The largest part payload, in either float64 width: the server',
+        '   * declaration check compares it. */',
+        '  static constexpr uint16_t max_payload()',
+        '  {',
+        f'    return {worst}u;',
         '  }',
         '};',
         '',
@@ -481,7 +503,14 @@ def _layout_checks(message: ResolvedMessage) -> list[str]:
     return lines
 
 
+def _widest_payload(resolved: Mapping[str, ResolvedMessage], type_name: str) -> int:
+    """Return the largest encoded payload of `type_name`, in either float64 width."""
+    memo: dict = {}
+    return max(wire.payload_size(resolved, type_name, narrow, memo) for narrow in (False, True))
+
+
 def _trait(
+    resolved: Mapping[str, ResolvedMessage],
     message: ResolvedMessage,
     name: str,
     table: descriptors.DescriptorTable,
@@ -528,6 +557,13 @@ def _trait(
         '  {',
         f'    static const uint8_t hash[] = {{{hash_text}}};',
         '    return hash;',
+        '  }',
+        '',
+        '  /* The largest encoded payload, in either float64 width: the',
+        '   * declaration check in the runtime layer compares it. */',
+        '  static constexpr uint16_t max_payload()',
+        '  {',
+        f'    return {_widest_payload(resolved, type_name)}u;',
         '  }',
         '};',
         '',

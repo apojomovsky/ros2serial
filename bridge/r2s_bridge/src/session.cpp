@@ -132,6 +132,15 @@ constexpr std::uint8_t kSvcBusy = 0x03u;
 constexpr std::int64_t kSvcTimeoutMs = 200;
 constexpr int kSvcRetries = 3;
 
+// One receive pass moves at most this many frames, this many decoded bytes
+// or this long, then reports the remainder for the next pass. The MCU
+// bounds its own spin_some the same way (R2S_SPIN_MAX_FRAMES per call); the
+// host's numbers are bigger, since one executor thread interleaves the
+// timers between passes instead of a bare loop.
+constexpr std::size_t kMaxFramesPerReceive = 32;
+constexpr std::size_t kMaxBytesPerReceive = 16384;
+constexpr std::int64_t kMaxReceiveNs = 2000000;
+
 // The actions channel id and its opcodes (spec/protocol.md, 7.9).
 constexpr std::uint8_t kActionsTopic = 8u;
 constexpr std::uint8_t kActQuery = 0x01u;
@@ -912,7 +921,7 @@ struct Session::Impl
     rel_next_ = 0;
     rel_next_svc_ = 0;
     rel_next_act_ = 0;
-    rel_expected_.clear();
+    rel_last_.clear();
     seq_params_ = 0;
     seq_svc_ = 0;
     seq_act_ = 0;
@@ -1139,10 +1148,18 @@ struct Session::Impl
                                         "' is not the installed one, for topic '" +
           info.topic_name + "'");
     } else {
-      // A name announced twice is one conflict, whatever the
+      // A name or an id announced twice is one conflict, whatever the
       // directions ([CTL-13]): with one type the MCU would get its
-      // own publications back through the bridge.
+      // own publications back through the bridge, and with one id the
+      // router keys two types to the same route.
       for (const TopicInfo & seen : collected) {
+        if (seen.topic_id == info.topic_id) {
+          verdict = kTopicStatusNameConflict;
+          log(SessionLog::kError,
+                        "TOPIC refused: the topic id '" + std::to_string(info.topic_id) +
+              "' is announced twice");
+          break;
+        }
         if (seen.topic_name == info.topic_name) {
           verdict = kTopicStatusNameConflict;
           log(SessionLog::kError,
@@ -1227,7 +1244,7 @@ struct Session::Impl
     collected_params.push_back(info);
   }
 
-  // The parameters channel ([PAR-7], [PAR-8], [REL-3]). Walk answers
+  // The parameters channel ([PAR-7], [PAR-8], [REL-8]). Walk answers
   // arrive while handshaking and are never acked; STATUS applies at most
   // once while connected, acked every time and reported to the
   // parameters layer through the param_status event.
@@ -1285,12 +1302,13 @@ struct Session::Impl
       return;
     }
     send_ack_frame(kParamsTopic, rel_seq);
-    std::uint8_t & expected = rel_expected_[kParamsTopic];
-    if (rel_seq == expected) {
-      ++expected;
-      if (events.param_status) {
-        events.param_status(index, status);
-      }
+    std::optional<std::uint8_t> & last = rel_last_[kParamsTopic];
+    if (last.has_value() && *last == rel_seq) {
+      return;
+    }
+    last = rel_seq;
+    if (events.param_status) {
+      events.param_status(index, status);
     }
   }
 
@@ -1677,7 +1695,7 @@ struct Session::Impl
     flush();
   }
 
-  // One incoming service frame ([SVR-4] to [SVR-7], [REL-3]). Walk answers
+  // One incoming service frame ([SVR-4] to [SVR-7], [REL-8]). Walk answers
   // arrive while handshaking and are never acked; REQUEST and RESPONSE
   // frames ride the reliable channel while connected, acked every time
   // and applied at most once.
@@ -1706,11 +1724,11 @@ struct Session::Impl
             return;
           }
           send_ack_frame(kServicesTopic, payload[1]);
-          std::uint8_t & expected = rel_expected_[kServicesTopic];
-          if (payload[1] != expected) {
+          std::optional<std::uint8_t> & last = rel_last_[kServicesTopic];
+          if (last.has_value() && *last == payload[1]) {
             return;
           }
-          ++expected;
+          last = payload[1];
           const std::uint8_t index = payload[3];
           const ServiceInfo * known = nullptr;
           for (const ServiceInfo & service : services_) {
@@ -1741,11 +1759,11 @@ struct Session::Impl
             return;
           }
           send_ack_frame(kServicesTopic, payload[1]);
-          std::uint8_t & expected = rel_expected_[kServicesTopic];
-          if (payload[1] != expected) {
+          std::optional<std::uint8_t> & last = rel_last_[kServicesTopic];
+          if (last.has_value() && *last == payload[1]) {
             return;
           }
-          ++expected;
+          last = payload[1];
           if (!svc_host_req_active_ || payload[2] != svc_host_req_) {
             return;
           }
@@ -1790,11 +1808,11 @@ struct Session::Impl
             return;
           }
           send_ack_frame(kActionsTopic, payload[1]);
-          std::uint8_t & expected = rel_expected_[kActionsTopic];
-          if (payload[1] != expected) {
+          std::optional<std::uint8_t> & last = rel_last_[kActionsTopic];
+          if (last.has_value() && *last == payload[1]) {
             return;
           }
-          ++expected;
+          last = payload[1];
           if (act_host_goals_.count(payload[2]) == 0u) {
             return;
           }
@@ -1809,11 +1827,11 @@ struct Session::Impl
             return;
           }
           send_ack_frame(kActionsTopic, payload[1]);
-          std::uint8_t & expected = rel_expected_[kActionsTopic];
-          if (payload[1] != expected) {
+          std::optional<std::uint8_t> & last = rel_last_[kActionsTopic];
+          if (last.has_value() && *last == payload[1]) {
             return;
           }
-          ++expected;
+          last = payload[1];
           if (act_host_cancels_.count(payload[2]) == 0u) {
             return;
           }
@@ -1853,11 +1871,11 @@ struct Session::Impl
             return;
           }
           send_ack_frame(kActionsTopic, payload[1]);
-          std::uint8_t & expected = rel_expected_[kActionsTopic];
-          if (payload[1] != expected) {
+          std::optional<std::uint8_t> & last = rel_last_[kActionsTopic];
+          if (last.has_value() && *last == payload[1]) {
             return;
           }
-          ++expected;
+          last = payload[1];
           if (events.action_result) {
             events.action_result(payload[2], payload[3],
               std::vector<std::uint8_t>(payload + 4u, payload + len));
@@ -2371,20 +2389,41 @@ struct Session::Impl
   }
 
   // The receive half both entrants run: bytes in, frames handled, the
-  // queue flushed, a dead link closed. Returns whether anything moved.
+  // queue flushed, a dead link closed. One pass moves at most the bounded
+  // frames, bytes or time above, then reports the remainder, so a flooded
+  // link never holds the executor past its timers. Returns whether anything
+  // moved.
   bool drain()
   {
     bool worked = false;
+    more_pending_ = false;
     flush();
     if (reader) {
+      const std::int64_t start_ns = now_ns();
+      std::size_t frames = 0;
+      std::size_t bytes = 0;
       Frame frame;
-      while (reader && reader->poll(frame)) {
+      for (;;) {
+        if (frames >= kMaxFramesPerReceive || bytes >= kMaxBytesPerReceive ||
+          now_ns() - start_ns >= kMaxReceiveNs)
+        {
+          more_pending_ = true;
+          break;
+        }
+        if (!reader->poll(frame)) {
+          break;
+        }
         worked = true;
+        ++frames;
+        bytes += frame.size;
         on_frame(frame);
         reader->release();
         flush();
+        // A close inside the loop already dropped the reader.
+        if (!reader) {
+          break;
+        }
       }
-      // A close inside the loop already dropped the reader.
       if (reader && reader->link_faulted()) {
         close_link();
         return true;
@@ -2418,6 +2457,9 @@ struct Session::Impl
 
   std::unique_ptr<Transport> transport;
   std::unique_ptr<FrameReader> reader;
+  // Whether the last receive pass stopped on its bound with work left.
+  // receive_pending() reports it until the next pass runs.
+  bool more_pending_ = false;
     // The frames the link has not taken yet, oldest first, with their total
     // encoded size. The front frame may be partially written.
   std::deque<QueuedFrame> queue_;
@@ -2552,7 +2594,7 @@ struct Session::Impl
   std::uint8_t rel_next_ = 0;
   std::uint8_t rel_next_svc_ = 0;
   std::uint8_t rel_next_act_ = 0;
-  std::map<std::uint8_t, std::uint8_t> rel_expected_;
+  std::map<std::uint8_t, std::optional<std::uint8_t>> rel_last_;
   std::uint32_t reliable_dropped_ = 0;
   std::uint32_t reliable_replaced_ = 0;
 
@@ -2987,6 +3029,11 @@ void Session::poll()
 bool Session::receive()
 {
   return impl_->receive();
+}
+
+bool Session::receive_pending() const
+{
+  return impl_->more_pending_;
 }
 
 }  // namespace r2s_bridge

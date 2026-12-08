@@ -175,13 +175,25 @@ public:
   /**
    * The readiness wakeup's entry: the receive half alone, so a byte on a
    * quiet line costs its frames and nothing of the pacer, the repairs or
-   * the diagnostics. It shares the lock discipline of poll(), and both run
-   * on the executor's thread, never together.
+   * the diagnostics. One pass moves at most the session's bounded frames,
+   * bytes and time, then reports the remainder below. It shares the lock
+   * discipline of poll(), and both run on the executor's thread, never
+   * together.
    *
    * \return Whether the link produced work; false means the executor may
    * sleep until the next readiness or timer.
    */
   bool receive();
+
+  /// Whether the last receive pass stopped on its bound with work left.
+  /**
+   * True until the next receive() or poll() runs. The node re-arms its
+   * wakeup while this holds, so the remainder is picked up without waiting
+   * for new bytes.
+   *
+   * \return True when another receive pass is owed.
+   */
+  bool receive_pending() const;
 
   /// Serves what arrived from ROS and runs no link timers.
   /**

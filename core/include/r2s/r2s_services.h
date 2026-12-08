@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #include "r2s/r2s.h"
+#include "r2s/r2s_tx.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -75,6 +76,14 @@ extern "C" {
 #ifndef R2S_SVC_CALL_TIMEOUT_MS
 #define R2S_SVC_CALL_TIMEOUT_MS 5000u
 #endif
+
+/// The frame payload a REQUEST or RESPONSE may carry [SVR-1].
+/**
+ * The four leading bytes travel as the frame's own, so the caller's bytes
+ * stop here. The generator sizes R2S_MAX_FRAME past it, and a sketch fails
+ * here naming the service when a build flag shrinks the frame below it.
+ */
+#define SVC_MAX_CALL_PAYLOAD (R2S_MAX_FRAME - R2S_TX_OVERHEAD - 4u)
 
 /// One service: the ROS type and service names, the role the MCU plays.
 /**
@@ -270,9 +279,9 @@ void r2s_services_answer_query(uint8_t index);
 
 /// Applies one incoming REQUEST the session already acked.
 /**
- * Only the expected rel_seq applies and advances the counter; any other is
- * reported duplicate [REL-3]. A second REQUEST while the slot is full is
- * reported refused, since a conforming peer never sends one.
+ * Only a rel_seq past the last applied one applies; a repeat of the last
+ * applied is reported duplicate [REL-8]. A second REQUEST while the slot
+ * is full is reported refused, since a conforming peer never sends one.
  *
  * \param[in] rel_seq the rel_seq the frame carried.
  * \param[in] index the served entry, already checked server-role.
@@ -287,7 +296,7 @@ int r2s_services_apply_request(
 
 /// Applies one incoming RESPONSE the session already acked.
 /**
- * Only the expected rel_seq advances the counter [REL-3]. A RESPONSE
+ * Only a rel_seq past the last applied one applies [REL-8]. A RESPONSE
  * answers only the call outstanding under its own req_id; any other is
  * acked and dropped [SVR-5].
  *
