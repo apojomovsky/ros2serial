@@ -104,6 +104,56 @@ def test_every_job_a_pull_request_runs_is_read_only():
     assert not bad, 'a pull request reaches past read: ' + ', '.join(bad)
 
 
+def environment_of(job):
+    """The environment name a job runs in, whatever shape it takes."""
+    environment = job.get('environment', '')
+    if isinstance(environment, dict):
+        return environment.get('name', '')
+    return environment
+
+
+def test_the_publish_job_runs_in_the_release_environment():
+    """Only the publish job may read the release credential, so it alone
+    names the approval-gated release environment."""
+    doc = workflow()
+    assert environment_of(doc['jobs']['publish']) == 'release'
+    others = sorted(
+        name for name, job in doc['jobs'].items() if name != 'publish' and 'environment' in job
+    )
+    assert not others, 'another job enters the release environment: ' + ', '.join(others)
+
+
+def test_only_the_publish_job_references_the_environment_secrets():
+    """The App ID and private key live as release environment secrets, so
+    only the publish job running in that environment may reference them."""
+    doc = workflow()
+    users = sorted(name for name, job in doc['jobs'].items() if 'secrets.' in str(job))
+    assert users == ['publish'], 'the credential reaches past publish: ' + ', '.join(users)
+    refs = sorted(
+        set(re.findall(r'secrets\.([A-Za-z_][A-Za-z0-9_]*)', str(doc['jobs']['publish'])))
+    )
+    assert refs == ['R2S_RELEASE_APP_ID', 'R2S_RELEASE_APP_PRIVATE_KEY'], refs
+
+
+def test_the_publish_job_mints_a_per_run_installation_token():
+    """The credential is an App installation token minted per run for this
+    repository, and the release creation spends that token."""
+    doc = workflow()
+    job = publish_of(doc)
+    minted = [
+        step
+        for step in job['steps']
+        if str(step.get('uses', '')).startswith('actions/create-github-app-token@')
+    ]
+    assert len(minted) == 1, 'the publish job mints no installation token'
+    token_id = minted[0].get('id')
+    assert token_id, 'the mint step carries no id for the release step to spend'
+    (create,) = [step for step in job['steps'] if 'gh release create' in str(step.get('run', ''))]
+    assert (create.get('env') or {}).get(
+        'GH_TOKEN'
+    ) == '${{ steps.' + token_id + '.outputs.token }}'
+
+
 def test_the_publish_job_runs_only_for_a_version_tag_after_the_build():
     """The publish job adds nothing: it waits for the read-only build and
     runs for a version tag alone, never for a dry run."""
