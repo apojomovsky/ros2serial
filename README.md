@@ -35,7 +35,7 @@ USB CDC), ESP32-C3 (USB CDC) and the other ports are built in CI, which
 proves they compile, not that they run on hardware. Real
 board results are recorded on [Real-board
 validation](docs/hardware-validation.md) as the maintainer fills them in.
-The current wire format is protocol v4, and it is not frozen: it may change
+The current wire format is protocol v5, and it is not frozen: it may change
 between releases. Use matching firmware and host packages from the same
 checkout.
 

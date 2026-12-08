@@ -158,7 +158,7 @@ class SessionMachine(RuleBasedStateMachine):
 
     @rule()
     def param_set_future(self) -> None:
-        """Send a rel seq neither side expects: acked by both, applied by neither."""
+        """Send a rel seq past a dropped one: acked by both, applied by both."""
         self.pair.feed_frame(3, self._seq(3), bytes((PARAM_SET, (self.set_rel + 5) & 0xFF, 0, 0)))
 
     @rule()
@@ -224,7 +224,7 @@ class SessionMachine(RuleBasedStateMachine):
 # covers: SES-1, SES-2, SES-3, SES-4, SES-5, SES-6, SES-7, SES-8, SES-9, SES-10, SES-11
 # covers: FRM-6, FRM-7, FRM-8, FRM-12, FRM-14, FRM-15
 # covers: SYS-5, CTL-16, HB-2, HB-3, HB-4, HB-5, HB-6, HB-7
-# covers: REL-1, REL-2, REL-3, REL-4, REL-5, PAR-1, PAR-2, PAR-3, PAR-4, PAR-5, PAR-6, PAR-8
+# covers: REL-1, REL-2, REL-4, REL-5, REL-8, PAR-1, PAR-2, PAR-3, PAR-4, PAR-5, PAR-6, PAR-8
 def test_session_matches_model():
     run_state_machine_as_test(
         SessionMachine,
@@ -382,7 +382,7 @@ def _send_ack(pair: Pair, seq: int, rel: int) -> None:
     pair.feed_frame(6, seq, bytes((model.PARAM_CHANNEL, rel)))
 
 
-# covers: PAR-3, PAR-4, PAR-5, PAR-8, REL-1, REL-3, REL-4
+# covers: PAR-3, PAR-4, PAR-5, PAR-8, REL-1, REL-8, REL-4
 def test_set_verdicts_cover_every_type_rule():
     pair = Pair()
     handshake(pair)

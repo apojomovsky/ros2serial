@@ -358,6 +358,7 @@ The SCRIPTS scope runs in CI as one job per shard over the collected node ids, s
 | Core contract | Every vector in `spec/vectors/` through the C code | Unity runner generated from YAML | Every PR |
 | Core sanitizers | Unit tests under ASan and UBSan | clang | Every PR |
 | Bridge sanitizers | Bridge gtests under ASan and UBSan, with LSan suppressions for leaks outside this repository in `bridge/lsan_suppressions.txt` | `scripts/bridge-test.sh` with `R2S_BRIDGE_SANITIZE=1` | Every PR, jazzy leg only |
+| Bridge thread sanitizer | The threaded bridge tests under TSan, with suppressions for races outside this repository in `bridge/tsan_suppressions.txt`; advisory only, because TSan disables ASLR for itself through personality(ADDR_NO_RANDOMIZE), which the default Docker seccomp profile denies, so the leg cannot start reliably in containers (#800) | `scripts/bridge-test.sh` with `R2S_SANITIZE=thread` | Nightly, jazzy leg only |
 | Core model-based | Session against the Python model through `libr2s_host` | hypothesis + ctypes | Every PR (bounded), longer nightly |
 | Coverage and spec coverage | Line, branch, spec IDs, error paths | gcovr, coverage.py, `tools/spec_coverage.py` | Every PR |
 | Mutation testing | Core, C++ layer, generator, bridge logic | Mull, mutmut (R13) | Nightly |

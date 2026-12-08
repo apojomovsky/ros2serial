@@ -173,7 +173,7 @@ void test_params_req_for_unknown_index_answers_status_1_plain(void)
   assert_tx(1, 3, 0, status, sizeof status);
 }
 
-/* covers: REL-1, REL-3, REL-4, PAR-8 */
+/* covers: REL-1, REL-8, REL-4, PAR-8 */
 void test_reliable_set_applies_and_reports_with_ack(void)
 {
   /* SET rel 0, index 0, false. */
@@ -194,7 +194,7 @@ void test_reliable_set_applies_and_reports_with_ack(void)
   TEST_ASSERT_EQUAL_UINT8(0, r2s_params_get(0)->value.b);
 }
 
-/* covers: REL-3 */
+/* covers: REL-8 */
 void test_reliable_duplicate_set_is_acked_not_applied(void)
 {
   const uint8_t set[] = {0x03u, 0x00u, 0x00u, 0x00u};
@@ -216,19 +216,31 @@ void test_reliable_duplicate_set_is_acked_not_applied(void)
   TEST_ASSERT_EQUAL_UINT8(0, r2s_params_get(0)->value.b);
 }
 
-/* covers: REL-3 */
-void test_reliable_future_set_is_acked_not_applied(void)
+/* covers: REL-2, REL-8, PAR-8 */
+void test_reliable_skipped_set_applies_after_a_giveup(void)
 {
-  const uint8_t set[] = {0x03u, 0x05u, 0x00u, 0x00u};
-  const uint8_t ack[] = {0x03u, 0x05u};
+  /* SET rel 0, index 0, false. */
+  const uint8_t first[] = {0x03u, 0x00u, 0x00u, 0x00u};
+  /* SET rel 2, index 0, true: rel 1 never arrived, so the sender gave it up. */
+  const uint8_t next[] = {0x03u, 0x02u, 0x00u, 0x01u};
+  const uint8_t ack_first[] = {0x03u, 0x00u};
+  const uint8_t ack_next[] = {0x03u, 0x02u};
+  const uint8_t next_status[] = {0x04u, 0x01u, 0x00u, 0x00u};
 
   configure();
   connect();
   fake_port_tx_clear();
-  feed_host(3, 0, set, sizeof set);
-  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
-  assert_tx(0, 6, 0, ack, sizeof ack);
+  feed_host(3, 0, first, sizeof first);
+  feed_host(3, 1, next, sizeof next);
+  /* The skipped SET applies: acked on its own rel seq, with the value stored
+   * and its STATUS queued behind the first one. */
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(2, 6, 1, ack_next, sizeof ack_next);
   TEST_ASSERT_EQUAL_UINT8(1, r2s_params_get(0)->value.b);
+  /* The first ack releases the pending STATUS with its own rel seq. */
+  feed_host(6, 2, ack_first, sizeof ack_first);
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(3, 3, 1, next_status, sizeof next_status);
 }
 
 /* covers: REL-2, REL-4, HB-7 */
@@ -623,7 +635,7 @@ void test_params_announcing_answers_non_handshake_frames_with_hello(void)
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
 }
 
-/* covers: REL-2, REL-3 */
+/* covers: REL-2, REL-8 */
 void test_reliable_ack_for_old_rel_leaves_the_outstanding_set(void)
 {
   const uint8_t set[] = {0x03u, 0x00u, 0x00u, 0x00u};

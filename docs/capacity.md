@@ -47,11 +47,11 @@ the refresh can only correct the stamp's own banners.
 | frame | route | entity | RAM per entity | flash per entity |
 | --- | --- | --- | --- | --- |
 | 128 | xmacro | publisher | 12.4 | 65.4 |
-| 128 | xmacro | subscription | 12.4 | 122.7 |
+| 128 | xmacro | subscription | 12.4 | 121.3 |
 | 128 | runtime | publisher | 32.4 | 68.7 |
 | 128 | runtime | subscription | 44.4 | 46.8 |
 | 325 | xmacro | publisher | 12.4 | 65.4 |
-| 325 | xmacro | subscription | 12.4 | 122.8 |
+| 325 | xmacro | subscription | 12.4 | 121.4 |
 | 325 | runtime | publisher | 32.4 | 68.7 |
 | 325 | runtime | subscription | 44.4 | 46.8 |
 
@@ -60,11 +60,11 @@ the refresh can only correct the stamp's own banners.
 | frame | route | entity | RAM per entity | flash per entity |
 | --- | --- | --- | --- | --- |
 | 128 | xmacro | publisher | 12.4 | 64.4 |
-| 128 | xmacro | subscription | 12.4 | 127.3 |
+| 128 | xmacro | subscription | 12.4 | 125.9 |
 | 128 | runtime | publisher | 32.4 | 68.5 |
 | 128 | runtime | subscription | 44.4 | 50.8 |
 | 325 | xmacro | publisher | 12.4 | 64.5 |
-| 325 | xmacro | subscription | 12.4 | 127.5 |
+| 325 | xmacro | subscription | 12.4 | 126.1 |
 | 325 | runtime | publisher | 32.4 | 68.5 |
 | 325 | runtime | subscription | 44.4 | 50.8 |
 
@@ -74,14 +74,14 @@ The runtime route serving `std_srvs/srv/Trigger` at 64-byte frames, the cap the 
 
 | board | services | flash | RAM |
 | --- | --- | --- | --- |
-| Uno | 0 | 6526 | 693 |
-| Uno | 1 | 12430 | 801 |
-| Uno | 2 | 12646 | 854 |
-| Uno | 4 | 12646 | 958 |
-| Mega | 0 | 6864 | 693 |
-| Mega | 1 | 12790 | 801 |
-| Mega | 2 | 13010 | 854 |
-| Mega | 4 | 13018 | 958 |
+| Uno | 0 | 6554 | 694 |
+| Uno | 1 | 12490 | 802 |
+| Uno | 2 | 12706 | 855 |
+| Uno | 4 | 12706 | 959 |
+| Mega | 0 | 6892 | 694 |
+| Mega | 1 | 12850 | 802 |
+| Mega | 2 | 13070 | 855 |
+| Mega | 4 | 13078 | 959 |
 
 Uno: 52.3 bytes of RAM per service, and 16 fit the RAM left by the allowance (fitted, not built).
 Mega: 52.3 bytes of RAM per service, and 133 fit the RAM left by the allowance (fitted, not built).

@@ -22,7 +22,7 @@ from test_announce import read_unit
 from test_echo import Harness
 
 NODE_NAME = 'static_base'
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 BATTERY_TOPIC_ID = 16
 CMD_VEL_TOPIC_ID = 17
 TOPICS = (

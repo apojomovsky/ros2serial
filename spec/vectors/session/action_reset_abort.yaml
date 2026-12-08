@@ -5,7 +5,7 @@ name: action_reset_abort
 covers: [ACT-9, ACT-2]
 steps:
   - from: mcu
-    frame: "00 00 02 04 00 00 00 00 00 00 04 80 00 e8 03 00 00 cd 00 04 6e 6f 64 65 56 9a"
+    frame: "00 00 02 05 00 00 00 00 00 00 04 80 00 e8 03 00 00 cd 00 04 6e 6f 64 65 3a ad"
     at_ms: 0
   - from: host
     frame: "03 00 01 00 34 3f"
@@ -56,11 +56,11 @@ steps:
     frame: "06 00 08 00 7b 86"
     at_ms: 400
   - from: mcu
-    frame: "00 00 02 04 00 02 00 00 00 00 04 80 00 e8 03 00 00 cd 00 04 6e 6f 64 65 d5 b4"
+    frame: "00 00 02 05 00 02 00 00 00 00 04 80 00 e8 03 00 00 cd 00 04 6e 6f 64 65 b9 83"
     at_ms: 3000
     note: "reset after the link timeout: new token, rel_seq and goal_seq restart"
   - from: host
-    frame: "00 00 01 04 dd 5c"
+    frame: "00 00 01 05 54 4d"
     at_ms: 3000
   - from: host
     frame: "03 00 01 00 34 3f"

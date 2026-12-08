@@ -372,7 +372,36 @@ void test_actions_second_goal_is_busy_and_leaves_the_active_goal(void)
   TEST_ASSERT_EQUAL_UINT8(0, r2s_actions_goal_seq(0));
 }
 
-/* covers: REL-3 */
+/* covers: REL-8 */
+void test_actions_goal_after_a_giveup_applies(void)
+{
+  /* GOAL rel 0, goal 0, order 5; then GOAL rel 2, goal 1, order 6: rel 1
+   * never arrived, so the sender gave it up. */
+  const uint8_t first[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x05u, 0x00u, 0x00u, 0x00u};
+  const uint8_t next[] = {0x04u, 0x02u, 0x01u, 0x00u, 0x06u, 0x00u, 0x00u, 0x00u};
+  const uint8_t next_ack[] = {0x08u, 0x02u};
+  const uint8_t busy[] = {0x05u, 0x01u, 0x01u, 0x02u};
+  const uint8_t host_ack[] = {0x08u, 0x00u};
+
+  configure();
+  resolve_walk();
+  connect();
+  fake_port_tx_clear();
+  feed_host(8, 0, first, sizeof first);
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+  feed_host(6, 0, host_ack, sizeof host_ack);
+  /* The skipped GOAL applies: acked on its own rel seq, and answered busy
+   * without touching the active goal. */
+  feed_host(8, 1, next, sizeof next);
+  TEST_ASSERT_EQUAL_UINT8(1, g_goal_calls);
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(2, 6, 1, next_ack, sizeof next_ack);
+  assert_tx(3, 8, 2, busy, sizeof busy);
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_actions_goal_seq(0));
+}
+
+/* covers: REL-8 */
 void test_actions_duplicate_goal_is_acked_not_applied(void)
 {
   const uint8_t goal[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x05u, 0x00u, 0x00u, 0x00u};
@@ -1159,7 +1188,7 @@ void test_actions_cancel_for_an_unknown_goal_seq_answers_unknown(void)
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
 }
 
-/* covers: REL-3 */
+/* covers: REL-2 */
 void test_actions_ack_without_a_match_is_ignored(void)
 {
   const uint8_t empty[1] = {0u};
