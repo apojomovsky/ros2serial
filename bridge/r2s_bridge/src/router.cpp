@@ -1264,7 +1264,6 @@ struct Router::Impl
     auto callback = [this, index = route.info.index](
       std::shared_ptr<rmw_request_id_t> header,
       rclcpp::GenericService::SharedRequest request) {
-        std::lock_guard<std::recursive_mutex> guard(mutex);
         on_ros_request(index, std::move(header), std::move(request));
       };
     route.service = rclcpp::create_generic_service(node_services_.base, node_services_.services,

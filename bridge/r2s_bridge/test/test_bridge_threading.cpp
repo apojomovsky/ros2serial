@@ -12,7 +12,6 @@
 #include <unistd.h>
 
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -73,18 +72,6 @@ public:
   int master() const
   {
     return master_;
-  }
-
-  void write_all(const std::vector<std::uint8_t> & bytes)
-  {
-    std::size_t offset = 0;
-    while (offset < bytes.size()) {
-      const ssize_t done = ::write(master_, bytes.data() + offset, bytes.size() - offset);
-      if (done <= 0) {
-        throw std::runtime_error(std::string("pty write failed: ") + std::strerror(errno));
-      }
-      offset += static_cast<std::size_t>(done);
-    }
   }
 
 private:
@@ -313,6 +300,15 @@ TEST_F(BridgeThreading, BidirectionalTrafficUnderMultiThreadedExecutor)
   }
   executor.cancel();
   spinner.join();
+
+  // The routes the handshake created join the same group: the bridge
+  // still owns exactly one mutually exclusive group with traffic flowing.
+  const auto base = bridge->get_node_base_interface();
+  std::vector<rclcpp::CallbackGroup::SharedPtr> groups;
+  base->for_each_callback_group(
+    [&groups](rclcpp::CallbackGroup::SharedPtr group) {groups.push_back(group);});
+  ASSERT_EQ(groups.size(), 1u) << "the routes join the one shared group";
+  EXPECT_EQ(groups.front(), base->get_default_callback_group());
 
   std::vector<float> snapshot;
   {
