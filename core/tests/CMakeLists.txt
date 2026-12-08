@@ -330,16 +330,19 @@ set(R2S_SESSION_HOST_NAMES
   time_sync
   version_mismatch
   param_walk
+  param_walk_bounded
   param_walk_retry
   param_set_reliable
   param_set_giveup
   param_set_after_giveup
   param_rehandshake
   service_walk
+  service_walk_bounded
   service_call
   service_after_giveup
   service_not_connected
   action_walk
+  action_walk_bounded
   action_goal
   action_after_giveup
   action_cancel

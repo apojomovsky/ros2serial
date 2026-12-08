@@ -278,12 +278,12 @@ static inline int handshake(
   std::string name;
 
   CHECK(transact(tap, spin, 0u, seq++, hello_req, sizeof hello_req, 0x02u, reply, offset) == 0);
-  CHECK(reply.size() >= 17u);
+  CHECK(reply.size() >= 20u);
   CHECK(reply[1] == R2S_EXAMPLE_PROTOCOL_VERSION);
   count = reply[16];
   CHECK(count > 0u);
   {
-    size_t at = 17u;
+    size_t at = 20u;
 
     CHECK(read_string(reply, at, name));
     CHECK(name == node_name);

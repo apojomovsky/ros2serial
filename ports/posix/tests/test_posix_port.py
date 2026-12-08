@@ -103,13 +103,13 @@ def take_string(payload, pos):
 
 
 def parse_hello(payload):
-    """The HELLO fields in [CTL-16] order, after the opcode."""
+    """The HELLO fields in [CTL-16] and [CTL-18] order, after the opcode."""
     assert payload[0] == HELLO_OP, f'expected HELLO, got opcode {payload[0]:#04x}'
     token = int.from_bytes(payload[3:7], 'little')
     max_frame = int.from_bytes(payload[7:9], 'little')
     rx_capacity = int.from_bytes(payload[9:11], 'little')
     tick_hz = int.from_bytes(payload[11:15], 'little')
-    node, end = take_string(payload, 17)
+    node, end = take_string(payload, 20)
     assert end == len(payload), 'bytes after the node name'
     return {
         'version': payload[1],
@@ -120,6 +120,9 @@ def parse_hello(payload):
         'tick_hz': tick_hz,
         'features': payload[15],
         'count': payload[16],
+        'param_count': payload[17],
+        'service_count': payload[18],
+        'action_count': payload[19],
         'node': node,
     }
 
