@@ -109,6 +109,7 @@ R2S_FIELD_CHECK(geometry_msgs__msg__Twist, angular, angular);
 
 #include <float.h>
 
+#include "r2s/r2s.h"
 #include "r2s/r2s_error.h"
 #include "r2s/r2s_framer.h"
 #include "r2s/r2s_session.h"
@@ -227,7 +228,9 @@ void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, u
             r2s_framer_count_refused();
             return;
         }
+        r2s_dispatch_enter();
         r2s_on_cmd_vel(&r2s_rx_buf.cmd_vel);
+        r2s_dispatch_exit();
         return;
       }
     default: {

@@ -408,6 +408,7 @@ def core_units(root):
         (str(root / 'src' / 'r2s_bundled.c'), 'cc', 'c99'),
         (str(CORE_SRC / 'codec.c'), 'cc', 'c99'),
         (str(CORE_SRC / 'varint.c'), 'cc', 'c99'),
+        (str(CORE_SRC / 'dispatch.c'), 'cc', 'c99'),
     ]
 
 

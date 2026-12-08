@@ -46,9 +46,38 @@ void r2s_init(void);
 
 /// Pulls bytes, answers the host, sends heartbeats and watches the link.
 /**
- * Up to R2S_SPIN_MAX_FRAMES frames per call, then the timers.
+ * Up to R2S_SPIN_MAX_FRAMES frames per call, then the timers. Returns
+ * at once while a user callback runs: the framer still holds the frame
+ * being dispatched, so a nested poll would redeliver it.
  */
 void r2s_spin_some(void);
+
+/// Enters a user callback.
+/**
+ * The dispatch calls it around every handler it invokes, so a spin
+ * from inside a callback refuses instead of re-entering the core.
+ * Calls nest: each enter needs its own exit, and callbacks must return
+ * normally rather than throwing, so an exit is never skipped. The depth
+ * saturates at 255 instead of wrapping, so excess enters keep refusing
+ * spins instead of reading idle.
+ */
+void r2s_dispatch_enter(void);
+
+/// Leaves a user callback.
+/**
+ * Clears one level of the entered depth, so the next spin serves again.
+ * An exit with no enter is ignored, so a missed enter cannot wedge the
+ * link.
+ */
+void r2s_dispatch_exit(void);
+
+/// True while a user callback runs on this link.
+/**
+ * The dispatches enter it around every handler they invoke.
+ *
+ * \return Nonzero while the entered depth is not zero.
+ */
+uint8_t r2s_in_dispatch(void);
 
 /// Nonzero while the handshake completed and user traffic may flow.
 /**
@@ -530,6 +559,11 @@ uint8_t r2s_time_synced(void);
  * Host test builds only, so each test starts from the same place.
  */
 void r2s_test_reset(void);
+/// Resets the dispatch depth for host test builds.
+/**
+ * The same reset, as r2s_test_reset() calls it.
+ */
+void r2s_dispatch_test_reset(void);
 #endif
 
 #if defined(R2S_WITH_LOG) && defined(R2S_TESTING)

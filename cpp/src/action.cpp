@@ -187,6 +187,9 @@ void pump_lost_goals(void)
     thunk = reg.lost_thunk[i];
     record = reg.lost_record[i];
     if (thunk != nullptr && record != nullptr) {
+      /* The thunk ends in the server's lost callback, so the flag covers
+       * it: a spin or a blocking call from inside refuses. */
+      r2s::detail::dispatch_guard guard;
       thunk(record);
     }
   }

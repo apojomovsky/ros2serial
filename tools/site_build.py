@@ -215,6 +215,12 @@ PAGES = (
         'Security policy',
         'Report a vulnerability privately.',
     ),
+    Page(
+        'docs/releasing.md',
+        'releasing.html',
+        'Release policy',
+        'Distros, cadence, versions and artifacts.',
+    ),
     Page('LICENSE', 'license.html', 'License', 'The MIT terms.'),
 )
 
