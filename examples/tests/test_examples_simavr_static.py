@@ -309,8 +309,11 @@ def test_custom_xmacro_reading_counts_up():
                 read_data(port, deadline, 16),
             )
             # The counter travels in order with the temperature derived
-            # from it, so the reader proves it decoded both fields.
+            # from it, so the reader proves it decoded both fields. A TOPIC
+            # walk then proves the link stayed error-free: the handshake
+            # spent control seqs 0 to 3, so the walk continues at 4.
             assert second['status'] == first['status'] + 1
             for reading in (first, second):
                 assert abs(reading['temperature'] - reading['status'] / 10.0) < 1e-6
+            read_topic(port, 0, 4, CUSTOM_TOPICS, strict=True, data=(16,))
     assert harness.stop() == 0
