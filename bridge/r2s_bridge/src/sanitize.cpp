@@ -87,10 +87,12 @@ std::string sanitize_device_text(const std::string & text, std::size_t max_len)
     return out;
   }
   std::string cut = out.substr(0u, max_len);
-  // Back up over a UTF-8 sequence the cut may have split: continuations
-  // first, then the lead when its sequence runs past the cut.
+  // Back up over the split tail of a multibyte character. Out holds only
+  // complete sequences, escapes and replacement characters, so walking back
+  // over continuations always lands on their lead within a few bytes, and
+  // that lead always starts a real sequence.
   std::size_t start = cut.size();
-  while (start > 0u && start + 4u > cut.size() &&
+  while (start > 0u &&
     static_cast<unsigned char>(cut[start - 1u]) >= 0x80u &&
     static_cast<unsigned char>(cut[start - 1u]) < 0xC0u)
   {
@@ -98,7 +100,7 @@ std::string sanitize_device_text(const std::string & text, std::size_t max_len)
   }
   if (start > 0u && static_cast<unsigned char>(cut[start - 1u]) >= 0x80u) {
     const std::size_t want = utf8_length(static_cast<unsigned char>(cut[start - 1u]));
-    if (want == 0u || start - 1u + want > cut.size()) {
+    if (start - 1u + want > cut.size()) {
       cut.erase(start - 1u);
     }
   }

@@ -84,6 +84,15 @@ TEST(Sanitize, ReplacesATruncatedSequenceAtTheEnd)
 TEST(Sanitize, ReplacesAnInvalidContinuationByte)
 {
   EXPECT_EQ(sanitize_device_text("\xc2" "A"), "\xef\xbf\xbd" "A");
+  EXPECT_EQ(sanitize_device_text("\xc2" "\xc0"), "\xef\xbf\xbd" "\xef\xbf\xbd");
+}
+
+// covers: LOG-5
+TEST(Sanitize, PassesValidBoundaryLeadsThrough)
+{
+  EXPECT_EQ(sanitize_device_text("\xe0\xa0\x80"), "\xe0\xa0\x80");
+  EXPECT_EQ(sanitize_device_text("\xed\x9f\xbf"), "\xed\x9f\xbf");
+  EXPECT_EQ(sanitize_device_text("\xf4\x8f\xbf\xbe"), "\xf4\x8f\xbf\xbe");
 }
 
 // covers: LOG-5

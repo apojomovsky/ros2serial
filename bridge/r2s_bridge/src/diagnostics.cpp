@@ -152,9 +152,13 @@ diagnostic_msgs::msg::DiagnosticArray diagnostics_message(
     status.level = diagnostic_msgs::msg::DiagnosticStatus::WARN;
   }
   status.message = snapshot.link_state;
-  std::string mcu_node_name = snapshot.mcu_node_name.empty() ?
-    "not available" :
-    sanitize_device_text(snapshot.mcu_node_name);
+  // A missing handshake leaves no name; a device-supplied one passes the
+  // sanitiser ([LOG-5]). An if keeps the call out of a ternary arm, whose
+  // extra edges no test can cover.
+  std::string mcu_node_name = "not available";
+  if (!snapshot.mcu_node_name.empty()) {
+    mcu_node_name = sanitize_device_text(snapshot.mcu_node_name);
+  }
   add_value(status, "mcu node name", mcu_node_name);
   add_value(status, "session token", std::to_string(snapshot.session_token));
   add_value(status, "resets", std::to_string(snapshot.resets));
