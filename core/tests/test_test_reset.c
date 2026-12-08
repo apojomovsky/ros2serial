@@ -80,3 +80,17 @@ void test_test_reset_clears_the_dispatch_depth(void)
 
   TEST_ASSERT_EQUAL_UINT8(0u, r2s_in_dispatch());
 }
+
+void test_dispatch_enter_saturates_instead_of_wrapping(void)
+{
+  uint16_t i;
+
+  /* Past 255 nested enters the depth must still read busy, so a spin
+   * keeps refusing instead of slipping through a wrapped zero. */
+  for (i = 0u; i < 300u; i++) {
+    r2s_dispatch_enter();
+  }
+  TEST_ASSERT_TRUE(r2s_in_dispatch() != 0u);
+
+  r2s_test_reset();
+}

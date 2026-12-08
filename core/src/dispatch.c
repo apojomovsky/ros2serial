@@ -10,7 +10,10 @@ static uint8_t depth;
 
 void r2s_dispatch_enter(void)
 {
-  depth++;
+  /* A wrapped depth would read idle, so the counter saturates. */
+  if (depth < 255u) {
+    depth++;
+  }
 }
 
 void r2s_dispatch_exit(void)
