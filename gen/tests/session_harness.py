@@ -123,7 +123,7 @@ class Pair:
 
     def reset(self, tick: int = 0) -> None:
         """Reboot both sides at `tick` and compare the boot HELLO."""
-        self.host.reset()
+        self.host.reset(tick)
         self.model.reset(tick)
         self.tick = tick
         self.check('reset')
