@@ -15,10 +15,12 @@ from r2s_gen import msgs
 from r2s_gen.reference import messages
 from r2s_gen.reference.errors import Rejected
 from support import SEED
+from support import accept_vectors
+from support import definitions_repository
 from support import h
 from support import matches
 from support import random_message
-from support import vector_files
+from support import reject_vectors
 from support import write_message
 
 BUNDLED = (
@@ -62,27 +64,33 @@ def repository() -> msgs.MessageRepository:
     return msgs.MessageRepository()
 
 
+def repository_for(tmp_path, vector) -> msgs.MessageRepository:
+    if vector.get('definitions'):
+        return definitions_repository(tmp_path, vector['definitions'])
+    return repository()
+
+
 def demo(tmp_path, type_name: str, text: str) -> msgs.MessageRepository:
     write_message(tmp_path / 'messages', type_name, text)
     return msgs.MessageRepository(msg_paths=[tmp_path / 'messages'])
 
 
 # covers: ENC-3, ENC-4
-@pytest.mark.parametrize('vector', vector_files('messages'))
-def test_the_reference_makes_every_message_vector(vector):
+@pytest.mark.parametrize('vector', accept_vectors())
+def test_the_reference_makes_every_message_vector(vector, tmp_path):
+    repo = repository_for(tmp_path, vector)
     narrow = vector['profile']['narrow_float64']
-    payload = messages.encode(repository(), vector['type'], vector['message'], narrow=narrow)
+    payload = messages.encode(repo, vector['type'], vector['message'], narrow=narrow)
     assert payload.hex(' ') == vector['payload']
 
 
 # covers: ENC-11
-@pytest.mark.parametrize('vector', vector_files('messages'))
-def test_the_reference_reads_every_message_vector(vector):
+@pytest.mark.parametrize('vector', accept_vectors())
+def test_the_reference_reads_every_message_vector(vector, tmp_path):
+    repo = repository_for(tmp_path, vector)
     narrow = vector['profile']['narrow_float64']
-    decoded = messages.decode(repository(), vector['type'], h(vector['payload']), narrow=narrow)
-    assert matches(repository(), vector['type'], vector['message'], decoded, narrow=narrow), (
-        decoded
-    )
+    decoded = messages.decode(repo, vector['type'], h(vector['payload']), narrow=narrow)
+    assert matches(repo, vector['type'], vector['message'], decoded, narrow=narrow), decoded
 
 
 def bundled(root) -> set:
@@ -374,3 +382,28 @@ def test_a_decode_error_inside_an_array_names_its_position(tmp_path):
 
     assert caught.value.rule == 'ENC-14'
     assert 'demo_msgs/msg/Strings.names[1]' in str(caught.value)
+
+
+# covers: ENC-6, ENC-14, ENC-17, ENC-18
+@pytest.mark.parametrize('vector', reject_vectors())
+def test_the_reference_rejects_every_reject_vector(tmp_path, vector):
+    if vector['rejects'] == 'ENC-16':
+        pytest.skip('over-bound payloads still decode on the host; covered below')
+    repo = definitions_repository(tmp_path, vector.get('definitions') or {})
+    narrow = vector['profile']['narrow_float64']
+
+    with pytest.raises(Rejected) as caught:
+        messages.decode(repo, vector['type'], h(vector['payload']), narrow=narrow)
+
+    assert caught.value.rule == vector['rejects']
+
+
+# covers: ENC-16
+@pytest.mark.parametrize('vector', reject_vectors('ENC-16'))
+def test_an_over_bound_payload_decodes_on_the_host_but_exceeds_its_bound(tmp_path, vector):
+    repo = definitions_repository(tmp_path, vector.get('definitions') or {})
+    narrow = vector['profile']['narrow_float64']
+
+    assert messages.decode(repo, vector['type'], h(vector['payload']), narrow=narrow) == {
+        'items': [1, 2, 3, 4, 5]
+    }

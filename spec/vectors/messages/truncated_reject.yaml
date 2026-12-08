@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+# A payload ending after the bool, with the uint16 missing its two bytes,
+# which a receiver must drop (ENC-17).
+name: truncated_reject
+covers: [ENC-17]
+type: vec_msgs/msg/Pair
+profile: {narrow_float64: false}
+definitions:
+  vec_msgs/msg/Pair: |
+    bool first
+    uint16 second
+payload: "01 02"
+rejects: ENC-17
