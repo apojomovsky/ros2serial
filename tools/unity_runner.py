@@ -21,13 +21,19 @@ functions) for vectors, rather than against the generated runner.
 """
 
 import json
-import os
 import re
-import struct
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'gen'))
+
+from r2s_gen import bounds as _bounds  # noqa: E402
+from r2s_gen import descriptors as _descriptors  # noqa: E402
+from r2s_gen import emit as _emit  # noqa: E402
+from r2s_gen import msgs as _msgs  # noqa: E402
 
 # A definition, not a prototype: the body's brace follows the signature.
 TEST_FN = re.compile(r'^void\s+(test_\w+)\s*\(\s*void\s*\)\s*\{', re.MULTILINE)
@@ -124,467 +130,209 @@ def _hex_field(where: str, prefix: str, field: str, case: dict) -> tuple[str, st
     return _blob(prefix, field, data, case[field])
 
 
-KNOWN_MESSAGE_TYPES = (
-    'std_msgs/msg/Float32',
-    'geometry_msgs/msg/Twist',
-    'sensor_msgs/msg/Range',
-    'sensor_msgs/msg/Imu',
-    'sensor_msgs/msg/JointState',
-    'geometry_msgs/msg/TransformStamped',
-    'tf2_msgs/msg/TFMessage',
-)
+# The bounds the C runner's tables give the snapshot types with unbounded
+# fields, mirroring core/tests/support/handwritten.c: the vectors were
+# reviewed against those bounds, so the generated tables decode them all.
+_MESSAGE_BOUNDS = {
+    'std_msgs/msg/Header.frame_id': 24,
+    'sensor_msgs/msg/JointState.name': [4, 12],
+    'sensor_msgs/msg/JointState.position': 4,
+    'sensor_msgs/msg/JointState.velocity': 4,
+    'sensor_msgs/msg/JointState.effort': 4,
+    'geometry_msgs/msg/TransformStamped.child_frame_id': 24,
+    'tf2_msgs/msg/TFMessage.transforms': 4,
+}
 
-# The struct sizes of the test build the images below must match, padding
-# included: LP64 with 8-byte doubles, or m32 where doubles align to 4. The C
-# tables read their offsets from the structs, so they follow both; the images
-# here name each ABI's layout outright. R2S_VECTOR_ABI selects it, defaulting
-# to the 64-bit host; the core CMake sets it from its own -m32 flag.
-_VECTOR_ABI = os.environ.get('R2S_VECTOR_ABI', 'lp64')
-
-if _VECTOR_ABI == 'lp64':
-    RANGE_STRUCT_SIZE = 60
-    IMU_STRUCT_SIZE = 336
-    JOINT_STATE_STRUCT_SIZE = 216
-    TRANSFORM_STAMPED_STRUCT_SIZE = 120
-    TF_MESSAGE_STRUCT_SIZE = 488
-    IMU_ORIENTATION = 40
-    IMU_ORI_COV = 72
-    IMU_ANG_VEL = 144
-    IMU_ANG_COV = 168
-    IMU_LIN_ACC = 240
-    IMU_LIN_COV = 264
-    JOINT_STATE_NAME = 36
-    JOINT_STATE_NAME_N = 88
-    JOINT_STATE_POSITION = 96
-    JOINT_STATE_POSITION_N = 128
-    JOINT_STATE_VELOCITY = 136
-    JOINT_STATE_VELOCITY_N = 168
-    JOINT_STATE_EFFORT = 176
-    JOINT_STATE_EFFORT_N = 208
-elif _VECTOR_ABI == 'm32':
-    RANGE_STRUCT_SIZE = 60
-    IMU_STRUCT_SIZE = 332
-    JOINT_STATE_STRUCT_SIZE = 200
-    TRANSFORM_STAMPED_STRUCT_SIZE = 120
-    TF_MESSAGE_STRUCT_SIZE = 484
-    IMU_ORIENTATION = 36
-    IMU_ORI_COV = 68
-    IMU_ANG_VEL = 140
-    IMU_ANG_COV = 164
-    IMU_LIN_ACC = 236
-    IMU_LIN_COV = 260
-    JOINT_STATE_NAME = 36
-    JOINT_STATE_NAME_N = 88
-    JOINT_STATE_POSITION = 92
-    JOINT_STATE_POSITION_N = 124
-    JOINT_STATE_VELOCITY = 128
-    JOINT_STATE_VELOCITY_N = 160
-    JOINT_STATE_EFFORT = 164
-    JOINT_STATE_EFFORT_N = 196
-else:
-    raise VectorError(f'R2S_VECTOR_ABI is {_VECTOR_ABI!r}, not lp64 or m32')
-
-# The byte order the message struct images pack multi-byte values in. The
-# wire stays little-endian while a struct holds its values in the target's
-# own order, so the images name native bytes on a big-endian target
-# ([DSC-34]). R2S_VECTOR_ORDER selects it, defaulting to little-endian; the
-# core CMake sets it from its target.
-_VECTOR_ORDER = os.environ.get('R2S_VECTOR_ORDER', 'little')
-if _VECTOR_ORDER not in ('little', 'big'):
-    raise VectorError(f'R2S_VECTOR_ORDER is {_VECTOR_ORDER!r}, not little or big')
-_STRUCT_PREFIX = '<' if _VECTOR_ORDER == 'little' else '>'
-
-# The bounds the handwritten tables give the new types: a vector that exceeds
-# them is a bug in the vector, since the tables cannot decode it.
-FRAME_ID_BOUND = 24
-NAME_COUNT_BOUND = 4
-NAME_STRING_BOUND = 12
-ARRAY_BOUND = 4
-
-# The tf closure lays out the same on both ABIs: the header ends at 36, the
-# child frame id runs 36 to 60, and the transform follows at 64 with its
-# rotation 24 past it. Only the TFMessage tail padding differs, which the
-# per-ABI sizes above carry.
-STAMPED_CHILD = 36
-STAMPED_TRANSFORM = 64
-TRANSFORM_ROTATION = 24
-STAMPED_STRIDE = 120
-TF_TRANSFORMS_N = 480
-CHILD_FRAME_ID_BOUND = 24
-TRANSFORMS_COUNT_BOUND = 4
+_ELEMENT_BYTES = {
+    'bool': 1,
+    'byte': 1,
+    'char': 1,
+    'uint8': 1,
+    'int8': 1,
+    'uint16': 2,
+    'int16': 2,
+    'uint32': 4,
+    'int32': 4,
+    'float32': 4,
+    'uint64': 8,
+    'int64': 8,
+    'float64': 8,
+}
 
 
-def _pack_int(where: str, value: object, width: int, signed: bool) -> bytes:
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise VectorError(f'{where}: expected an integer, not {value!r}')
-    try:
-        return int(value).to_bytes(width, _VECTOR_ORDER, signed=signed)
-    except OverflowError:
-        raise VectorError(f'{where}: {value!r} does not fit {width} bytes') from None
+def _message_definitions(docs: list[tuple[str, dict]]) -> dict[str, tuple[str, str]]:
+    """Every inline definition of the message vectors, by type, with its file.
 
-
-def _put_int(
-    image: bytearray, offset: int, where: str, value: object, width: int, signed: bool
-) -> None:
-    image[offset : offset + width] = _pack_int(where, value, width, signed)
-
-
-def _narrow_bytes(where: str, value: object) -> bytes:
-    """The little-endian binary32 of a value on a narrow topic ([ENC-11]):
-    a finite value too large for binary32 becomes an infinity of the same
-    sign. These are wire bytes, so they stay little-endian on every target."""
-    if isinstance(value, dict):
-        return _float_bytes(where, value, 4)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise VectorError(f'{where}: expected a number or {{bits: ...}}, not {value!r}')
-    number = float(value)
-    try:
-        return struct.pack('<f', number)
-    except OverflowError:
-        return struct.pack('<f', float('inf') if number > 0 else float('-inf'))
-
-
-def _put_float(
-    image: bytearray, offset: int, where: str, value: object, width: int, narrow_decode: bool
-) -> None:
-    if width == 8 and narrow_decode:
-        narrow = _narrow_bytes(where, value)
-        image[offset : offset + 8] = struct.pack(
-            f'{_STRUCT_PREFIX}d', struct.unpack('<f', narrow)[0]
-        )
-    else:
-        image[offset : offset + width] = _float_bytes(where, value, width)
-
-
-def _put_string(image: bytearray, offset: int, where: str, value: object, bound: int) -> None:
-    if not isinstance(value, str):
-        raise VectorError(f'{where}: expected a string, not {value!r}')
-    try:
-        raw = value.encode('ascii')
-    except UnicodeEncodeError:
-        raise VectorError(f'{where}: {value!r} is not ASCII') from None
-    if len(raw) > bound:
-        raise VectorError(f'{where}: {value!r} exceeds the bound of {bound}')
-    image[offset : offset + len(raw)] = raw
-    image[offset + len(raw)] = 0
-
-
-def _put_time(image: bytearray, offset: int, where: str, message: dict) -> None:
-    stamp = message['stamp']
-    _put_int(image, offset, f'{where}.sec', stamp['sec'], 4, True)
-    _put_int(image, offset + 4, f'{where}.nanosec', stamp['nanosec'], 4, False)
-
-
-def _put_header(image: bytearray, offset: int, where: str, message: dict) -> None:
-    _put_time(image, offset, f'{where}.stamp', message)
-    _put_string(image, offset + 8, f'{where}.frame_id', message['frame_id'], FRAME_ID_BOUND)
-
-
-def _put_vector3(
-    image: bytearray, offset: int, where: str, message: dict, narrow_decode: bool
-) -> None:
-    for i, axis in enumerate(('x', 'y', 'z')):
-        _put_float(image, offset + 8 * i, f'{where}.{axis}', message[axis], 8, narrow_decode)
-
-
-def _put_quaternion(
-    image: bytearray, offset: int, where: str, message: dict, narrow_decode: bool
-) -> None:
-    for i, axis in enumerate(('x', 'y', 'z', 'w')):
-        _put_float(image, offset + 8 * i, f'{where}.{axis}', message[axis], 8, narrow_decode)
-
-
-def _put_float64_array(
-    image: bytearray,
-    offset: int,
-    where: str,
-    values: object,
-    bound: int,
-    narrow_decode: bool,
-) -> None:
-    if not isinstance(values, list):
-        raise VectorError(f'{where}: expected a list, not {values!r}')
-    if len(values) > bound:
-        raise VectorError(f'{where}: {len(values)} elements exceed the bound of {bound}')
-    for i, value in enumerate(values):
-        _put_float(image, offset + 8 * i, f'{where}[{i}]', value, 8, narrow_decode)
-
-
-def _put_string_array(
-    image: bytearray,
-    offset: int,
-    count_offset: int,
-    where: str,
-    values: object,
-    bound: int,
-    string_bound: int,
-) -> None:
-    if not isinstance(values, list):
-        raise VectorError(f'{where}: expected a list, not {values!r}')
-    if len(values) > bound:
-        raise VectorError(f'{where}: {len(values)} elements exceed the bound of {bound}')
-    for i, value in enumerate(values):
-        _put_string(image, offset + (string_bound + 1) * i, f'{where}[{i}]', value, string_bound)
-    _put_int(image, count_offset, where, len(values), 1, False)
-
-
-def _put_float64_sequence(
-    image: bytearray,
-    offset: int,
-    count_offset: int,
-    where: str,
-    values: object,
-    bound: int,
-    narrow_decode: bool,
-) -> None:
-    _put_float64_array(image, offset, where, values, bound, narrow_decode)
-    _put_int(image, count_offset, where, len(values), 1, False)
-
-
-def _struct_range(where: str, message: dict, image: bytearray, narrow_decode: bool) -> None:
-    _put_header(image, 0, f'{where}.header', message['header'])
-    _put_int(image, 36, f'{where}.radiation_type', message['radiation_type'], 1, False)
-    for i, field in enumerate(('field_of_view', 'min_range', 'max_range', 'range', 'variance')):
-        _put_float(image, 40 + 4 * i, f'{where}.{field}', message[field], 4, False)
-
-
-def _struct_imu(where: str, message: dict, image: bytearray, narrow_decode: bool) -> None:
-    _put_header(image, 0, f'{where}.header', message['header'])
-    _put_quaternion(
-        image, IMU_ORIENTATION, f'{where}.orientation', message['orientation'], narrow_decode
-    )
-    _put_float64_array(
-        image,
-        IMU_ORI_COV,
-        f'{where}.orientation_covariance',
-        message['orientation_covariance'],
-        9,
-        narrow_decode,
-    )
-    _put_vector3(
-        image, IMU_ANG_VEL, f'{where}.angular_velocity', message['angular_velocity'], narrow_decode
-    )
-    _put_float64_array(
-        image,
-        IMU_ANG_COV,
-        f'{where}.angular_velocity_covariance',
-        message['angular_velocity_covariance'],
-        9,
-        narrow_decode,
-    )
-    _put_vector3(
-        image,
-        IMU_LIN_ACC,
-        f'{where}.linear_acceleration',
-        message['linear_acceleration'],
-        narrow_decode,
-    )
-    _put_float64_array(
-        image,
-        IMU_LIN_COV,
-        f'{where}.linear_acceleration_covariance',
-        message['linear_acceleration_covariance'],
-        9,
-        narrow_decode,
-    )
-
-
-def _put_transform(
-    image: bytearray, offset: int, where: str, message: dict, narrow_decode: bool
-) -> None:
-    _put_vector3(image, offset, f'{where}.translation', message['translation'], narrow_decode)
-    _put_quaternion(
-        image, offset + TRANSFORM_ROTATION, f'{where}.rotation', message['rotation'], narrow_decode
-    )
-
-
-def _put_transform_stamped(
-    image: bytearray, offset: int, where: str, message: dict, narrow_decode: bool
-) -> None:
-    _put_header(image, offset, f'{where}.header', message['header'])
-    _put_string(
-        image,
-        offset + STAMPED_CHILD,
-        f'{where}.child_frame_id',
-        message['child_frame_id'],
-        CHILD_FRAME_ID_BOUND,
-    )
-    _put_transform(
-        image,
-        offset + STAMPED_TRANSFORM,
-        f'{where}.transform',
-        message['transform'],
-        narrow_decode,
-    )
-
-
-def _struct_tf_message(where: str, message: dict, image: bytearray, narrow_decode: bool) -> None:
-    transforms = message['transforms']
-    if not isinstance(transforms, list):
-        raise VectorError(f'{where}: transforms is a list, not {transforms!r}')
-    if len(transforms) > TRANSFORMS_COUNT_BOUND:
-        raise VectorError(
-            f'{where}: {len(transforms)} transforms exceed the bound of {TRANSFORMS_COUNT_BOUND}'
-        )
-    for index, stamped in enumerate(transforms):
-        _put_transform_stamped(
-            image, index * STAMPED_STRIDE, f'{where}.transforms[{index}]', stamped, narrow_decode
-        )
-    _put_int(image, TF_TRANSFORMS_N, where, len(transforms), 1, False)
-
-
-def _struct_joint_state(where: str, message: dict, image: bytearray, narrow_decode: bool) -> None:
-    _put_header(image, 0, f'{where}.header', message['header'])
-    _put_string_array(
-        image,
-        JOINT_STATE_NAME,
-        JOINT_STATE_NAME_N,
-        f'{where}.name',
-        message['name'],
-        NAME_COUNT_BOUND,
-        NAME_STRING_BOUND,
-    )
-    _put_float64_sequence(
-        image,
-        JOINT_STATE_POSITION,
-        JOINT_STATE_POSITION_N,
-        f'{where}.position',
-        message['position'],
-        ARRAY_BOUND,
-        narrow_decode,
-    )
-    _put_float64_sequence(
-        image,
-        JOINT_STATE_VELOCITY,
-        JOINT_STATE_VELOCITY_N,
-        f'{where}.velocity',
-        message['velocity'],
-        ARRAY_BOUND,
-        narrow_decode,
-    )
-    _put_float64_sequence(
-        image,
-        JOINT_STATE_EFFORT,
-        JOINT_STATE_EFFORT_N,
-        f'{where}.effort',
-        message['effort'],
-        ARRAY_BOUND,
-        narrow_decode,
-    )
-
-
-def _struct_image(
-    where: str, type_name: str, message: dict, narrow_decode: bool, fill: int
-) -> bytes:
-    """The C struct image of a message: zeros fill padding on encode, while a
-    decode image keeps the 0xA5 the check prefills wherever the interpreter
-    writes nothing."""
-    if type_name == 'sensor_msgs/msg/Range':
-        image = bytearray([fill]) * RANGE_STRUCT_SIZE
-        _struct_range(where, message, image, narrow_decode)
-    elif type_name == 'sensor_msgs/msg/Imu':
-        image = bytearray([fill]) * IMU_STRUCT_SIZE
-        _struct_imu(where, message, image, narrow_decode)
-    elif type_name == 'sensor_msgs/msg/JointState':
-        image = bytearray([fill]) * JOINT_STATE_STRUCT_SIZE
-        _struct_joint_state(where, message, image, narrow_decode)
-    elif type_name == 'geometry_msgs/msg/TransformStamped':
-        image = bytearray([fill]) * TRANSFORM_STAMPED_STRUCT_SIZE
-        _put_transform_stamped(image, 0, where, message, narrow_decode)
-    elif type_name == 'tf2_msgs/msg/TFMessage':
-        image = bytearray([fill]) * TF_MESSAGE_STRUCT_SIZE
-        _struct_tf_message(where, message, image, narrow_decode)
-    else:
-        raise VectorError(f'{where}: no struct layout for {type_name}')
-    return bytes(image)
-
-
-def _float_bytes(where: str, value: object, width: int) -> bytes:
-    """The struct bytes of a message float: a number or `{bits: ...}`."""
-    prefix = _STRUCT_PREFIX
-    if isinstance(value, dict):
-        bits = value.get('bits')
-        if (
-            not isinstance(bits, str)
-            or len(bits) != 2 * width
-            or any(digit not in '0123456789abcdefABCDEF' for digit in bits)
-        ):
-            raise VectorError(
-                f'{where}: bits are {2 * width} hex digits of a binary{8 * width} pattern'
-            )
-        raw = bytes.fromhex(bits)
-        return raw[::-1] if _VECTOR_ORDER == 'little' else raw
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise VectorError(f'{where}: expected a number or {{bits: ...}}, not {value!r}')
-    number = float(value)
-    try:
-        packed = struct.pack(f'{prefix}f' if width == 4 else f'{prefix}d', number)
-    except OverflowError:
-        raise VectorError(f'{where}: {value!r} does not fit binary{8 * width}') from None
-    if width == 4 and struct.unpack(f'{prefix}f', packed)[0] != number:
-        raise VectorError(f'{where}: {value!r} is not exactly representable in binary32')
-    return packed
-
-
-def _messages_case(where: str, prefix: str, case: dict) -> tuple[str, str]:
-    """A message vector's record: its type, narrow flag, payload and struct bytes.
-
-    The struct bytes come in two blobs: `encode` holds the message the vector
-    states, and `decode` holds what the payload decodes to. They differ only on
-    a narrow topic, where the payload's binary32 widens to the binary64 beside
-    it. A type the C core does not know is a runner error, not a silent skip.
+    A type defined twice with different bytes is a bug in the vectors, so it
+    fails here rather than silently keeping one copy.
     """
-    for required in ('type', 'profile', 'message', 'payload'):
-        if required not in case:
-            raise VectorError(f'{where}: a message vector needs {required}')
-    type_name = case['type']
-    if type_name not in KNOWN_MESSAGE_TYPES:
-        raise VectorError(f'{where}: the C runner knows {KNOWN_MESSAGE_TYPES}, not {type_name}')
-    profile = case['profile']
-    if not isinstance(profile, dict) or not isinstance(profile.get('narrow_float64', False), bool):
-        raise VectorError(f'{where}: profile.narrow_float64 is a bool')
-    narrow = profile.get('narrow_float64', False)
-    payload = _bytes(where, 'payload', case.get('payload'))
-    try:
-        message = case['message']
-        if type_name == 'std_msgs/msg/Float32':
-            if len(payload) != 4:
-                raise VectorError(f'{where}: a Float32 payload is 4 bytes')
-            blobs = [_float_bytes(f'{where}.data', message['data'], 4)]
-            encode = decode = b''.join(blobs)
-        elif type_name == 'geometry_msgs/msg/Twist':
-            parts = [
-                _float_bytes(f'{where}.{group}.{axis}', message[group][axis], 8)
-                for group in ('linear', 'angular')
-                for axis in ('x', 'y', 'z')
-            ]
-            encode = b''.join(parts)
-            if narrow:
-                if len(payload) != 24:
-                    raise VectorError(f'{where}: a narrow Twist payload is 24 bytes')
-                decode = b''.join(
-                    struct.pack(
-                        f'{_STRUCT_PREFIX}d', struct.unpack('<f', payload[i * 4 : (i + 1) * 4])[0]
-                    )
-                    for i in range(6)
+    definitions: dict[str, tuple[str, str]] = {}
+    for where, doc in docs:
+        raw = doc.get('definitions') or {}
+        if not isinstance(raw, dict):
+            raise VectorError(f'{where}: definitions map type names to .msg text')
+        for type_name, text in raw.items():
+            if not isinstance(text, str):
+                raise VectorError(f'{where}: the definition of {type_name} is not text')
+            if type_name in definitions and definitions[type_name][1] != text:
+                raise VectorError(
+                    f'{where}: {type_name} is already defined differently '
+                    f'by {definitions[type_name][0]}'
                 )
-            else:
-                if len(payload) != 48:
-                    raise VectorError(f'{where}: a Twist payload is 48 bytes')
-                decode = encode
-        else:
-            encode = _struct_image(where, type_name, message, False, 0x00)
-            decode = _struct_image(where, type_name, message, narrow, 0xA5)
-    except (KeyError, TypeError, AttributeError) as caught:
-        raise VectorError(
-            f'{where}: the message is not a mapping for {type_name}: {caught}'
-        ) from caught
-    p_def, p = _blob(prefix, 'payload', payload, case['payload'])
-    e_def, e_expr = _array(f'{prefix}_encode', encode)
-    d_def, d_expr = _array(f'{prefix}_decode', decode)
-    e = f'{e_expr}, {len(encode)}u'
-    d = f'{d_expr}, {len(decode)}u'
-    return p_def + e_def + d_def, f'{_c_string(type_name)}, {1 if narrow else 0}u, {p}, {e}, {d}'
+            definitions.setdefault(type_name, (where, text))
+    return definitions
+
+
+def _message_repository(definitions: dict[str, tuple[str, str]]) -> _msgs.MessageRepository:
+    """A repository with every inline definition laid over the snapshots."""
+    root = Path(tempfile.mkdtemp(prefix='r2s-vec-defs-'))
+    for type_name, (_, text) in definitions.items():
+        package, sep, name = type_name.partition('/msg/')
+        if not sep or not package or not name or '/' in name:
+            raise VectorError(f'{definitions[type_name][0]}: {type_name} is not a msg type name')
+        path = root / package / 'msg' / f'{name}.msg'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text if text.endswith('\n') else text + '\n', encoding='utf-8')
+    return _msgs.MessageRepository(msg_paths=[root])
+
+
+def _message_table(
+    docs: list[tuple[str, dict]],
+) -> tuple[dict[str, _bounds.ResolvedMessage], _descriptors.DescriptorTable]:
+    """The resolved types and the descriptor table the vectors decode with.
+
+    Roots are the vector types in file order, with the inline definitions
+    laid over the snapshots; the table is what r2s-gen emits for a firmware
+    with the same types and bounds. A message the types do not resolve names
+    the vectors, not a single file, since any of them may pull it in.
+    """
+    try:
+        repository = _message_repository(_message_definitions(docs))
+        roots = [doc['type'] for _, doc in docs]
+        resolved: dict[str, _bounds.ResolvedMessage] = {}
+        for (where, _), root in zip(docs, roots, strict=True):
+            try:
+                resolved.update(_bounds.resolve(repository, [root], _MESSAGE_BOUNDS))
+            except _msgs.MessageError as e:
+                raise VectorError(f'{where}: {e}') from None
+        return resolved, _descriptors.build(resolved, roots)
+    except _msgs.MessageError as e:
+        raise VectorError(f'message vectors: {e}') from None
+
+
+def _element_upper(
+    resolved: dict[str, _bounds.ResolvedMessage],
+    field: _bounds.ResolvedField,
+    seen: frozenset,
+) -> int:
+    """A conservative upper bound for one field's struct storage, in bytes."""
+    kind = field.type_name
+    if kind in _ELEMENT_BYTES:
+        size = _ELEMENT_BYTES[kind]
+    elif kind == 'string':
+        size = (field.string_bound or 0) + 1
+    else:
+        size = _type_upper(resolved, kind, seen)
+    if not field.is_array:
+        return size
+    if field.is_sequence:
+        return field.array_bound * size + 2
+    return field.array_bound * size
+
+
+def _type_upper(
+    resolved: dict[str, _bounds.ResolvedMessage], type_name: str, seen: frozenset = frozenset()
+) -> int:
+    """A conservative upper bound for one type's struct size, in bytes.
+
+    Every field adds its storage plus 8 bytes of alignment slack, and the
+    struct adds 8 more for its tail: no message field aligns past 8 bytes,
+    so the estimate never falls short.
+    """
+    if type_name in seen:
+        raise VectorError(f'message vectors: recursive type {type_name}')
+    message = resolved[type_name]
+    total = 0
+    for field in message.fields:
+        total += _element_upper(resolved, field, seen | {type_name})
+    return total + 8 * len(message.fields) + 8
+
+
+def _messages_runner(files: list[Path], check: str) -> str:
+    """One runner for every message vector file, with tables from the generator.
+
+    The generated structs and descriptor tables are emitted into the runner
+    itself, so the C check decodes every vector, bundled or custom, with the
+    same bytes a firmware build holds. Each record carries its type's index,
+    the narrow flag, the payload and the rejecting rule, if any.
+    """
+    docs = []
+    for path in files:
+        doc = yaml.safe_load(path.read_text(encoding='utf-8'))
+        if not isinstance(doc, dict):
+            raise VectorError(f'{path}: expected a mapping')
+        docs.append((str(path), doc))
+    for where, doc in docs:
+        if not isinstance(doc.get('type'), str):
+            raise VectorError(f'{where}: a message vector needs a type name')
+    resolved, table = _message_table(docs)
+    words = 1
+    for type_name in table.index_of:
+        words = max(words, (_type_upper(resolved, type_name) + 7) // 8)
+    out_size = 1
+    defs = []
+    names = []
+    for where, doc in docs:
+        stem = Path(where).stem
+        prefix = f'v_{_ident(stem)}'
+        name = f'test_messages_{_ident(stem)}'
+        if name in names:
+            raise VectorError(f'{where}: another file already produces {name}')
+        for required in ('type', 'profile', 'payload'):
+            if required not in doc:
+                raise VectorError(f'{where}: a message vector needs {required}')
+        if ('message' in doc) == ('rejects' in doc):
+            raise VectorError(
+                f'{where}: a message vector carries a message or rejects, not both or neither'
+            )
+        type_name = doc['type']
+        if not isinstance(type_name, str) or type_name not in table.index_of:
+            raise VectorError(f'{where}: {type_name!r} is not a type the generated table holds')
+        profile = doc['profile']
+        if not isinstance(profile, dict) or not isinstance(profile.get('narrow_float64'), bool):
+            raise VectorError(f'{where}: profile.narrow_float64 is a bool')
+        narrow = profile.get('narrow_float64', False)
+        payload = _bytes(where, 'payload', doc.get('payload'))
+        out_size = max(out_size, len(payload) or 1)
+        rejects = doc.get('rejects')
+        if rejects is not None and not (isinstance(rejects, str) and SPEC_ID.fullmatch(rejects)):
+            raise VectorError(f'{where}: rejects must be a spec ID such as ENC-6')
+        rule = 'NULL' if rejects is None else _c_string(rejects)
+        covers = doc.get('covers')
+        covers_text = ' '.join(covers) if isinstance(covers, list) else ''
+        p_def, p = _blob(prefix, 'payload', payload, doc['payload'])
+        defs.append(
+            f'{p_def}static const r2s_vec_messages_t {prefix} = '
+            f'{{{_c_string(where)}, {_c_string(covers_text)}, {_c_string(type_name)}, '
+            f'{1 if narrow else 0}u, {p}, {table.index_of[type_name]}u, {rule}}};\n'
+            f'static void {name}(void)\n{{\n    r2s_vec_check_messages(&{prefix});\n}}\n'
+        )
+        names.append(name)
+    structs = _emit.emit_types(resolved, max_nest=table.max_nest)
+    tables = _descriptors.emit_c(table).replace('#include "r2s_generated.h"\n', '')
+    sources = ', '.join(Path(where).name for where, _ in docs)
+    prelude = (
+        f'{HEADER}/* message vectors from {sources}. */\n#include "unity.h"\n'
+        '#include "vectors.h"\n'
+        '#include "r2s/r2s_codec.h"\n\n'
+        f'{structs}\n{tables}\n'
+        'const r2s_codec_table_t R2S_VEC_TABLE = {\n'
+        '  r2s_type_records, R2S_TYPE_COUNT, r2s_field_entries, R2S_FIELD_COUNT,\n'
+        '};\n'
+        f'uint64_t r2s_vec_storage[{words}u];\n'
+        f'uint8_t r2s_vec_out[{out_size}u];\n\n'
+    )
+    return _main(names, prelude + '\n'.join(defs), check)
 
 
 def _case(kind: str, where: str, prefix: str, case: dict) -> tuple[str, str]:
@@ -603,9 +351,6 @@ def _case(kind: str, where: str, prefix: str, case: dict) -> tuple[str, str]:
             return definition, f'{blob}, {_c_string(text)}, {crc}u'
         definition, blob = _hex_field(where, prefix, 'data', case)
         return definition, f'{blob}, NULL, {crc}u'
-    if kind == 'messages':
-        # A message vector is one file for one message: its own fields are the case.
-        return _messages_case(where, prefix, case)
     # A reject case has no decoded side; its record carries the rule's ID instead of NULL.
     if kind == 'frames':
         topic_id, seq = case.get('topic_id'), case.get('seq')
@@ -733,12 +478,16 @@ def _time_case(where: str, prefix: str, doc: dict, case: dict) -> tuple[str, str
 def vector_runner(kind: str, files: list[Path], check: str = 'vectors') -> str:
     if kind not in KINDS:
         raise VectorError(f'unknown vector kind {kind!r}; the runner supports {", ".join(KINDS)}')
+    if kind == 'messages':
+        # Message vectors share one descriptor table built from the
+        # generator, so they run through one builder, not one case each.
+        return _messages_runner(files, check)
     defs, names = [], []
     for path in files:
         doc = yaml.safe_load(path.read_text(encoding='utf-8'))
         if not isinstance(doc, dict):
             raise VectorError(f'{path}: expected a mapping')
-        if kind in ('frames', 'messages', 'session'):
+        if kind in ('frames', 'session'):
             cases = [doc]
         elif isinstance(doc.get('cases'), list):
             cases = doc['cases']
@@ -746,7 +495,7 @@ def vector_runner(kind: str, files: list[Path], check: str = 'vectors') -> str:
             raise VectorError(f'{path}: expected a mapping with a cases list')
         covers = ' '.join(doc.get('covers') or [])
         for i, case in enumerate(cases):
-            one_file = kind in ('frames', 'messages', 'session')
+            one_file = kind in ('frames', 'session')
             where = str(path) if one_file else f'{path} case {i}'
             prefix = f'v_{_ident(path.stem)}' if one_file else f'v_{_ident(path.stem)}_{i}'
             name = (
