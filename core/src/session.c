@@ -567,9 +567,13 @@ static void promote_status(uint32_t now)
 
 /* Holds the STATUS for the retransmit timer: at most one reliable payload
  * is outstanding per direction (REL-2). The STATUS carries the next rel_seq
- * of this direction's own stream (REL-8), which moves in lockstep with the
- * host's under stop-and-wait. A second applied SET waits behind the first;
- * a conforming host never fills that slot. */
+ * of this direction's own stream (REL-8), which moves with the host's own
+ * stream instead of in lockstep with it. A second verdict waits behind the
+ * first; a third overwrites the pending one, unless the pending verdict is
+ * refused and the new one applied: an applied verdict needs no wire, while
+ * a refused one reports the failure, so the applied verdict waits instead.
+ * Either way the busy transmitter reports the full slot, since a verdict
+ * must not be lost silently (REL-9). */
 static void queue_status(uint8_t index, uint8_t status, uint32_t now)
 {
   uint8_t payload[REL_STATUS_LEN];
@@ -589,14 +593,21 @@ static void queue_status(uint8_t index, uint8_t status, uint32_t now)
       session.rel_out_payload[i] = payload[i];
     }
     (void)send_status_now(session.rel_out_payload, now);
-  } else {
+  } else if (session.rel_pending_active == 0u ||
+    session.rel_pending_payload[3] == R2S_PARAM_APPLIED || status != R2S_PARAM_APPLIED)
+  {
     uint8_t i;
 
+    if (session.rel_pending_active != 0u) {
+      r2s_error_note(R2S_ERROR_TX_BUSY, 3u, index, 1u);
+    }
     session.rel_pending_active = 1u;
     session.rel_pending_rel = status_rel;
     for (i = 0u; i < REL_STATUS_LEN; i++) {
       session.rel_pending_payload[i] = payload[i];
     }
+  } else {
+    r2s_error_note(R2S_ERROR_TX_BUSY, 3u, index, 1u);
   }
 }
 
@@ -904,12 +915,20 @@ static void on_services(const uint8_t *payload, uint16_t len, uint32_t now)
           return;
         }
         send_ack(7u, payload[1]);
-        /* The frame was acked above; a full slot is refused and counted
-         * after it, since a conforming peer never sends one. */
+        /* A full slot answers busy instead of refusing and dropping the
+         * frame: the caller gets a definite answer and can retry with a
+         * new call (REL-9). A busy answer that goes out consumes its
+         * rel_seq; one the link cannot take leaves it applicable instead,
+         * and a busy transmitter report notes the loss. */
         if (r2s_services_apply_request(payload[1], payload[3], payload[2], payload + 4u,
           (uint16_t)(len - 4u)) < 0)
         {
-          refuse();
+          if (r2s_service_send_response(payload[2], R2S_SVC_BUSY, NULL, 0u) != R2S_OK) {
+            r2s_error_note(R2S_ERROR_TX_BUSY, 7u, payload[3], 1u);
+            refuse();
+            return;
+          }
+          r2s_services_note_consumed(payload[1]);
         }
         return;
       }

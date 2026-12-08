@@ -578,12 +578,14 @@ class McuSession:
 
     def _queue_status(self, index: int, status: int) -> None:
         """
-        Hold the STATUS for the retransmit timer (REL-2).
+        Hold the STATUS for the retransmit timer (REL-2, REL-9).
 
         At most one reliable payload is outstanding per direction. The STATUS
         carries the next rel_seq of this direction's own stream, which moves in
-        lockstep with the host's under stop-and-wait. A second applied SET
-        waits behind the first.
+        lockstep with the host's under stop-and-wait. A third SET with both
+        slots full is still applied; its verdict overwrites the pending one
+        unless the pending verdict is refused and the new one applied, and
+        the full slot is reported busy instead of losing a verdict silently.
         """
         rel = self.tx_rel_next
         self.tx_rel_next = (self.tx_rel_next + 1) & MASK_8
@@ -592,9 +594,17 @@ class McuSession:
             self.rel_outstanding = payload
             self.rel_outstanding_rel = rel
             self._send_status()
-        else:
+        elif (
+            self.rel_pending is None
+            or self.rel_pending[3] == PARAM_APPLIED
+            or status != PARAM_APPLIED
+        ):
+            if self.rel_pending is not None:
+                self._note_error(ERR_TX_BUSY, PARAM_CHANNEL, index, 1)
             self.rel_pending = payload
             self.rel_pending_rel = rel
+        else:
+            self._note_error(ERR_TX_BUSY, PARAM_CHANNEL, index, 1)
 
     def _send_status(self) -> None:
         """Send the outstanding STATUS out with the next frame seq (REL-4)."""
@@ -614,7 +624,7 @@ class McuSession:
 
     def _on_params(self, payload: bytes) -> None:
         """
-        Handle one channel 3 frame (PAR-7, PAR-8, PAR-10, REL-1, REL-2, REL-4, REL-8).
+        Handle one channel 3 frame (PAR-7, PAR-8, PAR-10, REL-1, REL-2, REL-4, REL-8, REL-9).
 
         A plain REQ answer in ANNOUNCING (PAR-10), a reliable SET exchange
         while connected (PAR-8, REL-1, REL-2, REL-4, REL-8). A SET in
