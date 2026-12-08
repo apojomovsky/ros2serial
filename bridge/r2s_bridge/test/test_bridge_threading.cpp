@@ -291,7 +291,8 @@ TEST_F(BridgeThreading, BidirectionalTrafficUnderMultiThreadedExecutor)
           cmd_vel_seq = frame[1];
           cmd_vel_first = false;
         } else {
-          cmd_vel_seq_ok = cmd_vel_seq_ok && (frame[1] == static_cast<std::uint8_t>(cmd_vel_seq + 1u));
+          const std::uint8_t expect = static_cast<std::uint8_t>(cmd_vel_seq + 1u);
+          cmd_vel_seq_ok = cmd_vel_seq_ok && (frame[1] == expect);
           cmd_vel_seq = frame[1];
           cmd_vel_payload_ok = cmd_vel_payload_ok && (payload == cmd_vel_payload);
         }
