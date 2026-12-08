@@ -730,6 +730,59 @@ void test_reliable_refused_verdict_survives_a_new_set(void)
   assert_tx(6, 4, 0, heartbeat, sizeof heartbeat);
 }
 
+/* covers: REL-2, REL-8, REL-9, PAR-5, PAR-8 */
+void test_reliable_refused_verdict_overwritten_by_a_new_refusal(void)
+{
+  /* SET rel 0, index 0, false: the STATUS stays outstanding. */
+  const uint8_t first[] = {0x03u, 0x00u, 0x00u, 0x00u};
+  /* SET rel 1, read-only index 1, 8 bytes: refused, still pending. */
+  const uint8_t refused[] = {0x03u, 0x01u, 0x01u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u};
+  /* SET rel 2, read-only index 1 again: refused again. */
+  const uint8_t refused_again[] = {0x03u, 0x02u, 0x01u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+    0x00u, 0x00u};
+  const uint8_t ack_first[] = {0x03u, 0x00u};
+  const uint8_t ack_second[] = {0x03u, 0x01u};
+  const uint8_t ack_third[] = {0x03u, 0x02u};
+  const uint8_t first_status[] = {0x04u, 0x00u, 0x00u, 0x00u};
+  const uint8_t refused_status[] = {0x04u, 0x02u, 0x01u, 0x03u};
+  /* A TX_BUSY report names the parameters channel and the SET index. The
+   * heartbeat carries the link counters: six host frames by then. */
+  const uint8_t busy[] = {0x06u, 0x03u, 0x01u, 0x00u, 0x01u};
+  const uint8_t heartbeat[] = {0x06u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
+  const uint8_t empty[1] = {0u};
+
+  configure();
+  connect();
+  fake_port_tx_clear();
+  feed_host(3, 0, first, sizeof first);
+  feed_host(3, 1, refused, sizeof refused);
+  /* Both STATUS slots are full with a refused verdict pending, so the new
+   * refusal overwrites it and the busy report notes the full slot. The
+   * first warning is lost, but never silently: both are reported busy. */
+  feed_host(3, 2, refused_again, sizeof refused_again);
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(0, 6, 0, ack_first, sizeof ack_first);
+  assert_tx(1, 3, 0, first_status, sizeof first_status);
+  assert_tx(2, 6, 1, ack_second, sizeof ack_second);
+  assert_tx(3, 6, 2, ack_third, sizeof ack_third);
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_params_get(0)->value.b);
+  TEST_ASSERT_EQUAL_UINT16(0, r2s_framer_counters()->dropped_frames);
+  /* The first ack releases the pending STATUS, now the second refusal. */
+  feed_host(6, 0, ack_first, sizeof ack_first);
+  TEST_ASSERT_EQUAL_UINT16(5, fake_port_tx_frame_count());
+  assert_tx(4, 3, 1, refused_status, sizeof refused_status);
+  feed_host(6, 1, ack_third, sizeof ack_third);
+  TEST_ASSERT_EQUAL_UINT16(5, fake_port_tx_frame_count());
+  /* A second past the busy window surfaces the busy report with the
+   * heartbeat. */
+  fake_port_advance(1000);
+  feed_host(4, 0, empty, 0);
+  TEST_ASSERT_EQUAL_UINT16(7, fake_port_tx_frame_count());
+  assert_tx(5, 5, 0, busy, sizeof busy);
+  assert_tx(6, 4, 0, heartbeat, sizeof heartbeat);
+}
+
 /* covers: PAR-3 */
 void test_params_string_set_applies_and_rejects_nul(void)
 {
