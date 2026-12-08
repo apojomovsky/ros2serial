@@ -47,11 +47,11 @@ the refresh can only correct the stamp's own banners.
 | frame | route | entity | RAM per entity | flash per entity |
 | --- | --- | --- | --- | --- |
 | 128 | xmacro | publisher | 12.4 | 65.4 |
-| 128 | xmacro | subscription | 12.4 | 121.3 |
+| 128 | xmacro | subscription | 12.4 | 121.2 |
 | 128 | runtime | publisher | 32.4 | 68.7 |
 | 128 | runtime | subscription | 44.4 | 46.8 |
 | 325 | xmacro | publisher | 12.4 | 65.4 |
-| 325 | xmacro | subscription | 12.4 | 121.4 |
+| 325 | xmacro | subscription | 12.4 | 121.3 |
 | 325 | runtime | publisher | 32.4 | 68.7 |
 | 325 | runtime | subscription | 44.4 | 46.8 |
 
@@ -60,11 +60,11 @@ the refresh can only correct the stamp's own banners.
 | frame | route | entity | RAM per entity | flash per entity |
 | --- | --- | --- | --- | --- |
 | 128 | xmacro | publisher | 12.4 | 64.4 |
-| 128 | xmacro | subscription | 12.4 | 125.9 |
+| 128 | xmacro | subscription | 12.4 | 125.8 |
 | 128 | runtime | publisher | 32.4 | 68.5 |
 | 128 | runtime | subscription | 44.4 | 50.8 |
 | 325 | xmacro | publisher | 12.4 | 64.5 |
-| 325 | xmacro | subscription | 12.4 | 126.1 |
+| 325 | xmacro | subscription | 12.4 | 125.9 |
 | 325 | runtime | publisher | 32.4 | 68.5 |
 | 325 | runtime | subscription | 44.4 | 50.8 |
 
