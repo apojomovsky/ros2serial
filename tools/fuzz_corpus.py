@@ -49,6 +49,20 @@ CODEC_TYPE = {
     'tf2_msgs/msg/TFMessage': 20,
 }
 
+# Custom vectors head the record their payload decodes as, which the seed
+# probe checks: the integers vectors head their own record, and a rejects
+# payload heads the same-length record of plain integers that decodes it.
+VECTOR_HEAD = {
+    'bool_reject': 12,
+    'trailing_reject': 13,
+    'truncated_reject': 13,
+    'string_nul_reject': 11,
+    'bounded_over_reject': 6,
+    'sequence_256': 8,
+    'integers_min': 21,
+    'integers_max': 21,
+}
+
 
 def _hex(text):
     return bytes.fromhex(text)
@@ -95,24 +109,30 @@ def _codec_payloads():
     payloads = []
     for path in sorted((VECTORS / 'messages').glob('*.yaml')):
         doc = yaml.safe_load(path.read_text())
-        payloads.append((doc['type'], doc['profile']['narrow_float64'], _hex(doc['payload'])))
+        payloads.append(
+            (path.stem, doc['type'], doc['profile']['narrow_float64'], _hex(doc['payload']))
+        )
     for stem in ('twist_full', 'twist_narrow', 'float32_full', 'float32_narrow'):
         doc = yaml.safe_load((VECTORS / 'frames' / f'{stem}.yaml').read_text())
         kind = 'geometry_msgs/msg/Twist' if stem.startswith('twist') else 'std_msgs/msg/Float32'
-        payloads.append((kind, 'narrow' in stem, _hex(doc['payload'])))
+        payloads.append((stem, kind, 'narrow' in stem, _hex(doc['payload'])))
     return payloads
 
 
 def _codec():
     seeds = {}
     counts: dict[str, int] = {}
-    for type_name, narrow, payload in _codec_payloads():
-        if type_name not in CODEC_TYPE:
+    for stem, type_name, narrow, payload in _codec_payloads():
+        if stem in VECTOR_HEAD:
+            index = VECTOR_HEAD[stem]
+        elif type_name in CODEC_TYPE:
+            index = CODEC_TYPE[type_name]
+        else:
             raise KeyError(f'no codec seed type for {type_name}')
-        stem = type_name.split('/')[-1].lower() + ('_narrow' if narrow else '')
-        head = bytes((CODEC_TYPE[type_name], 1 if narrow else 0))
-        seeds[f'vector_{stem}_{counts.get(stem, 0)}'] = head + payload
-        counts[stem] = counts.get(stem, 0) + 1
+        name = type_name.split('/')[-1].lower() + ('_narrow' if narrow else '')
+        head = bytes((index, 1 if narrow else 0))
+        seeds[f'vector_{name}_{counts.get(name, 0)}'] = head + payload
+        counts[name] = counts.get(name, 0) + 1
     return seeds
 
 
