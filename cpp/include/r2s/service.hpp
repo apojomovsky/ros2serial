@@ -273,6 +273,10 @@ private:
         self->stage_answer(req_id, R2S_SVC_BAD_PAYLOAD);
         return;
     }
+    /* Each request starts from a fresh answer: the same object serves
+     * every callback, so fields the callback leaves alone would carry
+     * the previous answer. */
+    self->m_res = Response{};
     /* The flag covers the callback alone: the decode above reaches no
      * user code, so a spin or a blocking call it makes refuses. */
     {
