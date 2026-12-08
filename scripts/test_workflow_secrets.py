@@ -134,10 +134,12 @@ def pr_reachable_jobs():
     for name in sorted(files):
         doc = docs[name]
         if 'pull_request' in triggers(doc):
+            # A job confined to tags never runs on a pull request, the same
+            # edge the call analysis below already skips for reusable calls.
             found.extend(
                 (name, job_name, job)
                 for job_name, job in (doc.get('jobs') or {}).items()
-                if not runs_from_base_only(job)
+                if 'refs/tags/' not in str(job.get('if', '')) and not runs_from_base_only(job)
             )
         else:
             callers = pr_callers(docs, files, name)
@@ -216,6 +218,10 @@ def test_a_secret_bearing_job_checks_out_the_base_commit():
     ]
     assert holders, 'the trusted-context check went missing instead of moving'
     for name, job_name, job in holders:
+        # A job confined to tags never runs branch code, so a secret there
+        # is as confined as one checked out from the base commit.
+        if 'refs/tags/' in str(job.get('if', '')):
+            continue
         if runs_from_base_only(job):
             continue
         if 'pull_request' in triggers(docs[name]):

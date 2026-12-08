@@ -10,8 +10,9 @@ publishes nowhere else. Only publishing needs write access, and only for a
 version tag: the build job stays read-only so dry runs on pull requests and
 dispatches build and upload without a write scope, and the publish job only
 downloads the built artifact. This test pins that contract: the tag trigger,
-the dry-run path without publishing, the GITHUB_TOKEN scoped to the publish
-job, and no personal token or PyPI step.
+the dry-run path without publishing, the per-run App installation token
+readable only by the publish job through the release environment, and no
+personal token or PyPI step.
 """
 
 import re
@@ -104,6 +105,83 @@ def test_every_job_a_pull_request_runs_is_read_only():
     assert not bad, 'a pull request reaches past read: ' + ', '.join(bad)
 
 
+def environment_of(job):
+    """The environment name a job runs in, whatever shape it takes."""
+    environment = job.get('environment', '')
+    if isinstance(environment, dict):
+        return environment.get('name', '')
+    return environment
+
+
+def test_the_publish_job_runs_in_the_release_environment():
+    """Only the publish job may read the release credential, so it alone
+    names the approval-gated release environment."""
+    doc = workflow()
+    assert environment_of(doc['jobs']['publish']) == 'release'
+    others = sorted(
+        name for name, job in doc['jobs'].items() if name != 'publish' and 'environment' in job
+    )
+    assert not others, 'another job enters the release environment: ' + ', '.join(others)
+
+
+APP_SECRETS = ('R2S_RELEASE_APP_ID', 'R2S_RELEASE_APP_PRIVATE_KEY')
+
+
+def secret_refs(job):
+    """The secret names one job references."""
+    return sorted(set(re.findall(r'secrets\.([A-Za-z_][A-Za-z0-9_]*)', str(job))))
+
+
+def test_only_the_publish_job_references_the_environment_secrets():
+    """The App ID and private key live as release environment secrets, so
+    only the publish job running in that environment may reference them."""
+    doc = workflow()
+    users = sorted(name for name, job in doc['jobs'].items() if 'secrets.' in str(job))
+    assert users == ['publish'], 'the credential reaches past publish: ' + ', '.join(users)
+    assert secret_refs(doc['jobs']['publish']) == sorted(APP_SECRETS)
+
+
+def test_no_other_workflow_reads_the_release_environment_or_its_secrets():
+    """The environment gates its secrets per workflow file, so no job in any
+    other workflow may name the release environment or the App secrets."""
+    others = sorted(
+        f'{path.name}.{name}'
+        for path in sorted((ROOT / '.github' / 'workflows').glob('*.yml'))
+        if path.name != 'release.yml'
+        for name, job in (
+            yaml.safe_load(path.read_text(encoding='utf-8')).get('jobs') or {}
+        ).items()
+        if environment_of(job) == 'release'
+        or any(secret in secret_refs(job) for secret in APP_SECRETS)
+    )
+    assert not others, 'the credential reaches past release.yml publish: ' + ', '.join(others)
+
+
+def test_the_publish_job_mints_a_per_run_installation_token():
+    """The credential is an App installation token minted per run for this
+    repository, and the release creation spends that token. The mint step
+    passes only the App credential: any scope input would widen the token
+    past this repository, so the step takes none."""
+    doc = workflow()
+    job = publish_of(doc)
+    minted = [
+        step
+        for step in job['steps']
+        if str(step.get('uses', '')).startswith('actions/create-github-app-token@')
+    ]
+    assert len(minted) == 1, 'the publish job mints no installation token'
+    token_id = minted[0].get('id')
+    assert token_id, 'the mint step carries no id for the release step to spend'
+    assert set(minted[0].get('with') or {}) == {
+        'app-id',
+        'private-key',
+    }, minted[0].get('with')
+    (create,) = [step for step in job['steps'] if 'gh release create' in str(step.get('run', ''))]
+    assert (create.get('env') or {}).get(
+        'GH_TOKEN'
+    ) == '${{ steps.' + token_id + '.outputs.token }}'
+
+
 def test_the_publish_job_runs_only_for_a_version_tag_after_the_build():
     """The publish job adds nothing: it waits for the read-only build and
     runs for a version tag alone, never for a dry run."""
@@ -170,10 +248,12 @@ def test_a_pull_request_dry_run_still_builds_and_uploads_the_artifacts():
     assert 'upload-artifact' in uses, 'the dry run builds but uploads nothing'
 
 
-def test_the_release_uses_the_built_in_token_and_publishes_nowhere_else():
+def test_the_release_spends_a_per_run_token_and_publishes_nowhere_else():
+    """The publish step spends the token the same run minted, never a
+    long-lived personal token, and the release goes to GitHub alone."""
     text = WORKFLOW.read_text(encoding='utf-8')
-    assert 'secrets.' not in text
-    assert 'github.token' in text
+    assert 'R2S_RELEASE_TOKEN' not in text
+    assert 'github.token' not in text
     runs = '\n'.join(
         str(step.get('run', ''))
         for job in (build_of(workflow()), publish_of(workflow()))
