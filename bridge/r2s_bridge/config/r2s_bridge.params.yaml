@@ -17,6 +17,9 @@ r2s_bridge:
     heartbeat_period_ms: 500
     link_timeout_ms: 2000
     max_resets_per_minute: 10
+    max_params: 255
+    max_services: 255
+    max_actions: 255
     time_sync:
       enabled: true
       period_ms: 5000
@@ -29,3 +32,6 @@ r2s_bridge:
     qos_depth: 10
     # Per-topic host endpoint QoS naming the announced topic: add a qos key
     # with overrides: ["battery=reliable"] to set one topic reliable.
+    # Announced endpoints the bridge serves, as "<direction>:<name>:<type>"
+    # with direction pub, sub, srv, cli or act: add a names key with
+    # allow: ["pub:battery:std_msgs/msg/Float32"] to serve only that topic.

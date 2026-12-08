@@ -28,6 +28,7 @@
 #include "r2s/r2s_codec.h"
 #include "r2s/r2s_error.h"
 #include "r2s/r2s_framer.h"
+#include "r2s/dispatch.hpp"
 
 /* An AVR board cannot carry the bundle's frames beside the channel's own
  * buffers: the action sketch caps the frame at 128, and a bigger frame
@@ -151,6 +152,45 @@ void note_bound(void);
  * \return The channel's scratch buffer, R2S_MAX_FRAME bytes.
  */
 uint8_t * scratch_buffer(void);
+/// Remembers one server's lost-goal callback for the pump below.
+/**
+ * The server's constructor calls it, so a goal the link drops finds
+ * the callback that reports it. An index the registry never handed
+ * out is ignored.
+ *
+ * \param[in] index the server's registry index.
+ * \param[in] record the server reaching its own handle.
+ * \param[in] on_lost the thunk running the server's lost callback.
+ */
+void set_lost_callback(uint8_t index, void *record, void (*on_lost)(void *));
+/// Marks the goal at index accepted, so the pump watches it.
+/**
+ * The dispatch calls it once the core starts EXECUTING, so a later
+ * return to IDLE without a terminal call reads as a lost goal.
+ *
+ * \param[in] index the server's registry index.
+ * \param[in] goal_seq the goal the core started.
+ */
+void note_accepted(uint8_t index, uint8_t goal_seq);
+/// Marks the goal at index finished through a terminal call.
+/**
+ * The handle calls it when the core takes the result, so the pump
+ * never reports a goal the sketch itself finished. A seq the record
+ * does not hold is ignored.
+ *
+ * \param[in] index the server's registry index.
+ * \param[in] goal_seq the goal the result answered.
+ */
+void note_terminal(uint8_t index, uint8_t goal_seq);
+/// Runs each lost goal's callback once.
+/**
+ * Runs inside the node's spin, after the core served the link: a
+ * watched goal the core no longer runs was dropped by a link loss or
+ * a reset, so its callback runs and the watch clears. A goal the
+ * sketch finished through a terminal call never reaches the
+ * callback.
+ */
+void pump_lost_goals(void);
 } // namespace detail
 
 template<typename T>
@@ -217,6 +257,27 @@ public:
     return m_canceling;
   }
 
+  /// True while the core still runs this handle's goal.
+  /**
+   * False before the first accept, after each terminal call, and
+   * after a link loss or a reset dropped the goal, so a sketch that
+   * drives an actuator stops it instead of running past the host.
+   * The handle tracks the accepted goal seq, so a new goal after a
+   * reconnect reads active again.
+   *
+   * \return Whether the core runs this handle's goal.
+   */
+  bool is_active() const
+  {
+    if (m_index == 0xFFu) {
+      return false;
+    }
+    if (r2s_actions_state(m_index) == R2S_ACT_IDLE) {
+      return false;
+    }
+    return r2s_actions_goal_seq(m_index) == m_seq;
+  }
+
   /// Ends the running goal as succeeded.
   /**
    * Fails while the goal is not running, sending nothing.
@@ -267,6 +328,7 @@ private:
     uint8_t *scratch = detail::scratch_buffer();
     r2s_codec_out_t out = {scratch, R2S_MAX_FRAME, 0u, 0u};
     uint8_t field = 0xFFu;
+    r2s_status_t rc;
 
     if (r2s_codec_encode(msg_traits<typename T::Result>::table(),
                              msg_traits<typename T::Result>::type_index(), &msg, R2S_ACTION_NARROW,
@@ -275,7 +337,11 @@ private:
     {
       return R2S_ERR_BOUNDS;
     }
-    return r2s_actions_result(m_index, m_seq, outcome, scratch, out.len);
+    rc = r2s_actions_result(m_index, m_seq, outcome, scratch, out.len);
+    if (rc == R2S_OK) {
+      detail::note_terminal(m_index, m_seq);
+    }
+    return rc;
   }
 
   const typename T::Goal *m_goal;
@@ -290,12 +356,19 @@ template<typename T>
  * Mirrors rclcpp_action::Server. The constructor registers the action
  * against the core table; the handle_goal callback answers each new goal,
  * handle_cancel answers each cancel, and handle_accepted receives the
- * running goal. Capture-less lambdas convert to the function pointers the
+ * running goal. The optional lost callback reports a goal the link
+ * dropped, so the sketch stops the work the handle no longer tracks.
+ * Capture-less lambdas convert to the function pointers the
  * callbacks take. Every server shares the channel's one scratch buffer,
  * which feedback and results encode into. One object owns one registry
  * record, so copies and moves would share it: both are deleted.
  * Destroying it clears its record; after the first spin that also sets
- * the registration error. Sketches declare it at file scope.
+ * the registration error. Sketches declare it at file scope. The
+ * callbacks must not spin the node or make a blocking call: the dispatch
+ * releases the frame only after the handler returns, so a nested spin
+ * would redeliver the same goal, and a blocking call never returns. A
+ * spin_some from inside one returns at once, and a blocking service
+ * call refuses.
  *
  * \tparam T the action type this server serves.
  */
@@ -308,18 +381,29 @@ public:
    * \param[in] goal_cb the callback answering each new goal.
    * \param[in] cancel_cb the callback answering each cancel.
    * \param[in] accepted_cb the callback receiving the running goal.
+   * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
    */
   Server(
     const char *action_name, GoalResponse (*goal_cb)(const typename T::Goal & msg),
     CancelResponse (*cancel_cb)(const typename T::Goal & msg),
-    void (*accepted_cb)(ServerGoalHandle<T> & handle))
-  : m_index(0xFFu), m_goal_cb(goal_cb), m_cancel_cb(cancel_cb), m_accepted_cb(accepted_cb)
+    void (*accepted_cb)(ServerGoalHandle<T> & handle),
+    void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr)
+  : m_index(0xFFu), m_goal_cb(goal_cb), m_cancel_cb(cancel_cb), m_accepted_cb(accepted_cb),
+    m_lost_cb(lost_cb)
   {
+    /* An exchange the frame cannot hold fails here instead of dropping
+     * every goal at run time. A goal or result frame is the payload with
+     * its four header bytes and four framing bytes; feedback carries
+     * three header bytes, so the worst part plus eight covers every
+     * exchange with one byte of margin on feedback (FRM-2). */
+    static_assert(traits<T>::max_payload() + 8u <= R2S_MAX_FRAME,
+      "r2s::action::Server payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
     m_index = detail::register_server(action_name, traits<T>::type_name(), traits<T>::type_hash(),
           this,
                                           &dispatch_goal, &dispatch_cancel);
     m_handle.m_goal = &m_goal;
     m_handle.m_index = m_index;
+    detail::set_lost_callback(m_index, this, &dispatch_lost);
   }
 
   /// No copies: one server answers one action.
@@ -353,6 +437,22 @@ public:
     return m_index;
   }
 
+  /// Reports a dropped goal through this callback instead.
+  /**
+   * The static rows cannot name the constructor's lost callback, so
+   * they call this from setup instead. A null callback skips the
+   * report; the watch still clears. The callback must not spin the
+   * node or make a blocking call: it runs inside the node's spin, so
+   * a nested spin would dispatch further frames re-entrantly, and a
+   * blocking call never returns.
+   *
+   * \param[in] lost_cb the callback reporting the dropped goal, or null to skip it.
+   */
+  void on_lost(void (*lost_cb)(ServerGoalHandle<T> & handle))
+  {
+    m_lost_cb = lost_cb;
+  }
+
 private:
   static void dispatch_goal(
     void *record, uint8_t index, uint8_t goal_seq, const uint8_t *payload,
@@ -380,7 +480,14 @@ private:
     }
     /* The enumerators ride along by name, not value: the wire decision
      * for accepted is 0, while the enum reads like rclcpp. */
-    GoalResponse decision = self->m_goal_cb(self->m_goal);
+    GoalResponse decision;
+
+    /* The flag covers the callbacks alone: the decode above reaches no
+     * user code, so a spin or a blocking call they make refuses. */
+    {
+      r2s::detail::dispatch_guard guard;
+      decision = self->m_goal_cb(self->m_goal);
+    }
     uint8_t wire = (decision ==
       GoalResponse::ACCEPT_AND_EXECUTE) ? R2S_ACT_ACCEPTED : R2S_ACT_REJECTED;
     if (r2s_actions_answer_goal(index, goal_seq, wire) != R2S_OK) {
@@ -389,14 +496,23 @@ private:
     if (decision == GoalResponse::ACCEPT_AND_EXECUTE) {
       self->m_handle.m_seq = goal_seq;
       self->m_handle.m_canceling = false;
-      self->m_accepted_cb(self->m_handle);
+      detail::note_accepted(index, goal_seq);
+      {
+        r2s::detail::dispatch_guard guard;
+        self->m_accepted_cb(self->m_handle);
+      }
     }
   }
 
   static void dispatch_cancel(void *record, uint8_t index, uint8_t goal_seq)
   {
     Server<T> *self = static_cast<Server<T> *>(record);
-    CancelResponse decision = self->m_cancel_cb(self->m_goal);
+    CancelResponse decision;
+
+    {
+      r2s::detail::dispatch_guard guard;
+      decision = self->m_cancel_cb(self->m_goal);
+    }
     uint8_t wire =
       (decision == CancelResponse::ACCEPT) ? R2S_ACT_CANCEL_ACCEPTED : R2S_ACT_CANCEL_REJECTED;
 
@@ -408,10 +524,23 @@ private:
     }
   }
 
+  static void dispatch_lost(void *record)
+  {
+    Server<T> *self = static_cast<Server<T> *>(record);
+
+    /* A dropped goal is neither running nor canceling: the cancel flag
+     * clears with the watch, so the handle reads quiet on every field. */
+    self->m_handle.m_canceling = false;
+    if (self->m_lost_cb != nullptr) {
+      self->m_lost_cb(self->m_handle);
+    }
+  }
+
   uint8_t m_index;
   GoalResponse (*m_goal_cb)(const typename T::Goal & msg);
   CancelResponse (*m_cancel_cb)(const typename T::Goal & msg);
   void (*m_accepted_cb)(ServerGoalHandle<T> & handle);
+  void (*m_lost_cb)(ServerGoalHandle<T> & handle);
   typename T::Goal m_goal;
   ServerGoalHandle<T> m_handle;
 };

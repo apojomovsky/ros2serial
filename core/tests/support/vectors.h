@@ -11,6 +11,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "r2s/r2s_codec.h"
+
 typedef struct
 {
   const char *where;
@@ -72,11 +74,15 @@ typedef struct
   const uint8_t *payload;
   uint16_t payload_len;
   const char *payload_hex;
-  const uint8_t *encode;   /* the struct bytes the vector's message holds */
-  uint16_t encode_len;
-  const uint8_t *decode;   /* the struct bytes the payload decodes to */
-  uint16_t decode_len;
+  uint16_t type_index;   /* the type's index in R2S_VEC_TABLE, built from r2s-gen */
+  const char *rejects;   /* the rule that drops the payload, or NULL */
 } r2s_vec_messages_t;
+
+/* The descriptor table the message runner builds from r2s-gen, with room to
+ * decode every vector: the runner defines them, the check below uses them. */
+extern const r2s_codec_table_t R2S_VEC_TABLE;
+extern uint64_t r2s_vec_storage[];
+extern uint8_t r2s_vec_out[];
 
 /* One step of a handshake transcript: which side sent it, at which
  * millisecond, and the wire bytes with the delimiter. */

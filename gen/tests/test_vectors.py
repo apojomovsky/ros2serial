@@ -10,6 +10,7 @@ import pytest
 import yaml
 from r2s_gen import cli
 from support import vector_files
+from support import write_definitions
 from support import write_message
 
 HEX = re.compile(r'^$|^[0-9a-f]{2}( [0-9a-f]{2})*$')
@@ -32,11 +33,18 @@ def message_text(vector) -> str:
 
 
 # The S4a hand vectors: the subcommand reproduces the payload of each one.
+# A reject vector carries no message, so only the accept vectors run here.
 @pytest.mark.parametrize('vector', vector_files('messages'))
-def test_vectors_reproduces_every_hand_message_vector(capsys, vector):
+def test_vectors_reproduces_every_hand_message_vector(capsys, tmp_path, vector):
+    if 'rejects' in vector:
+        pytest.skip('a reject vector carries no message to encode')
     extra = ['--narrow'] if vector['profile']['narrow_float64'] else []
+    msg_path = []
+    if vector.get('definitions'):
+        root = write_definitions(tmp_path / 'definitions', vector['definitions'])
+        msg_path = ['--msg-path', str(root)]
     code, out, err = run(
-        capsys, '--type', vector['type'], '--message', message_text(vector), *extra
+        capsys, '--type', vector['type'], '--message', message_text(vector), *extra, *msg_path
     )
     assert code == 0, err
     assert out == vector['payload'] + '\n'
@@ -139,6 +147,26 @@ def test_an_unknown_type_names_itself_and_suggests_msg_path(capsys):
     assert err == (
         'r2s-gen: error: demo_msgs/msg/Foo: no message definition found; '
         'add its package to --msg-path or check the type name\n'
+    )
+
+
+def test_a_file_msg_path_is_an_error(capsys, tmp_path):
+    package = tmp_path / 'package.msg'
+    package.write_text('int32 value\n')
+    code, out, err = run(
+        capsys,
+        '--type',
+        'std_msgs/msg/Float32',
+        '--message',
+        '{data: 1.5}',
+        '--msg-path',
+        str(package),
+    )
+    assert code == 1
+    assert out == ''
+    assert err == (
+        f"r2s-gen: error: --msg-path: '{package}' is not a directory; "
+        'pass a directory holding message packages\n'
     )
 
 

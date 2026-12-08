@@ -86,6 +86,13 @@ struct msg_traits<tf2_msgs::msg::TFMessage>
     static const uint8_t hash[] = {0xe3u, 0x69u, 0xd0u, 0xf0u, 0x5au, 0x23u, 0xaeu, 0x52u};
     return hash;
   }
+
+  /* The largest encoded payload, in either float64 width: the
+   * declaration check in the runtime layer compares it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 99u;
+  }
 };
 
 } // namespace r2s

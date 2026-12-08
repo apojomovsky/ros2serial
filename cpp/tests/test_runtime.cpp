@@ -54,6 +54,10 @@ struct msg_traits<Float32>
   {
     return s_float32_hash;
   }
+  static constexpr uint16_t max_payload()
+  {
+    return 4u;
+  }
 };
 
 template<>
@@ -75,6 +79,10 @@ struct msg_traits<Twist>
   {
     return s_twist_hash;
   }
+  static constexpr uint16_t max_payload()
+  {
+    return 48u;
+  }
 };
 
 template<>
@@ -95,6 +103,10 @@ struct msg_traits<String>
   static const uint8_t * type_hash()
   {
     return s_string_hash;
+  }
+  static constexpr uint16_t max_payload()
+  {
+    return 9u;
   }
 };
 } // namespace r2s
@@ -548,6 +560,37 @@ void test_runtime_node_reports_the_connection_and_the_tick(void)
   TEST_ASSERT_TRUE(node.connected());
   fake_port_set_tick(1234u);
   TEST_ASSERT_EQUAL_UINT32(1234u, node.now());
+}
+
+static r2s::Node *s_spin_node;
+static uint8_t s_spin_calls;
+
+static void on_twist_spinning(const Twist & msg)
+{
+  s_got_twist = msg;
+  s_spin_calls++;
+  s_spin_node->spin_some();
+}
+
+/* A spin from inside a callback serves nothing: the frame being dispatched
+ * releases only after the handler returns, so a nested poll would
+ * redeliver the same frame. */
+void test_runtime_spin_from_a_callback_dispatches_the_frame_once(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Subscription<Twist> cmd_vel_sub(node, "cmd_vel", on_twist_spinning);
+  const Twist sent = {{1.5, -2.0, 0.5}, {1.0, -0.0, 3.0}};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+
+  s_spin_calls = 0u;
+  s_spin_node = &node;
+  node.spin_some();
+  handshake(1u);
+  len = twist_payload(payload, sent, 0u);
+  feed_host(FIRST_TOPIC_ID, 0u, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(1, s_spin_calls);
+  TEST_ASSERT_EQUAL_MEMORY(&sent, &s_got_twist, sizeof sent);
 }
 
 void test_runtime_destroyed_subscription_before_spin_receives_nothing(void)

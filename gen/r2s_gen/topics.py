@@ -7,9 +7,8 @@ C emission: the topic table, publish wrappers, dispatch and limits.
 `emit` holds the structs and `descriptors` the codec tables; this module holds
 everything the topic list adds. User topic IDs run from 16 in configuration
 order, each topic names its type by the descriptor index the depth-first walk
-fixed, and the frame limit covers the largest user payload plus the HELLO and
-TOPIC announcements the configuration sends. `generate` composes all three
-into the firmware's header and source pair.
+fixed, and the frame limit is the wire need `generate` shares with `bundle`.
+`generate` composes all three into the firmware's header and source pair.
 """
 
 from __future__ import annotations
@@ -22,8 +21,11 @@ from typing import TYPE_CHECKING
 
 from r2s_gen import descriptors
 from r2s_gen import emit
+from r2s_gen import escaping
 from r2s_gen import typehash
+from r2s_gen import wire
 from r2s_gen.bounds import ResolvedMessage
+from r2s_gen.escaping import c_identifier
 from r2s_gen.msgs import MessageError
 from r2s_gen.msgs import canonical_type_name
 from r2s_gen.version import __version__
@@ -35,8 +37,6 @@ if TYPE_CHECKING:
 FIRST_USER_TOPIC_ID = 16
 LAST_USER_TOPIC_ID = 255
 MAX_USER_TOPICS = LAST_USER_TOPIC_ID - FIRST_USER_TOPIC_ID + 1
-FRAME_OVERHEAD = 4
-FRAME_LIMIT = 65277
 DEFAULT_TOPIC_MAX_COUNT = 16
 
 _DIRECTION_FLAGS = {'pub': 0x00, 'sub': 0x01}
@@ -66,11 +66,6 @@ class TopicTable:
     entries: tuple[TopicEntry, ...]
     max_frame: int
     frame_need: int
-
-
-def c_identifier(name: str) -> str:
-    """Spell the topic name as a C identifier: ROS segments join with underscores."""
-    return name.replace('/', '_')
 
 
 _TAKEN = frozenset(
@@ -211,7 +206,13 @@ def build(
         )
         for position, topic in enumerate(config.topics)
     )
-    need = _frame_need(config, resolved, entries)
+    need = wire.frame_need(
+        config.node,
+        [(entry.type_name, entry.name, entry.flags & _NARROW_FLAG != 0) for entry in entries],
+        [(canonical_type_name(service.type_name), service.name) for service in config.services],
+        [(canonical_type_name(action.type_name), action.name) for action in config.actions],
+        resolved,
+    )
     return TopicTable(
         node=config.node,
         entries=entries,
@@ -234,78 +235,22 @@ def _hash(repository: MessageRepository, type_name: str) -> bytes:
     return bytes.fromhex(digest[len('RIHS01_') :])[:8]
 
 
-def _varint_len(value: int) -> int:
-    if value < 128:
-        return 1
-    if value < 16384:
-        return 2
-    return 3
-
-
-def _payload(resolved: Mapping[str, ResolvedMessage], name: str, narrow: bool, memo: dict) -> int:
-    """Return the largest wire payload of `name`: bounds, not values, set the size."""
-    key = (name, narrow)
-    if key not in memo:
-        memo[key] = sum(
-            _field_wire(resolved, field, narrow, memo) for field in resolved[name].fields
-        )
-    return memo[key]
-
-
-def _field_wire(resolved: Mapping[str, ResolvedMessage], field, narrow: bool, memo: dict) -> int:
-    if field.type_name == 'string':
-        element = _varint_len(field.string_bound) + field.string_bound
-    elif field.type_name in descriptors._ELEMENT_BYTES:
-        element = descriptors._ELEMENT_BYTES[field.type_name]
-        if field.type_name == 'float64' and narrow:
-            element = 4
-    else:
-        element = _payload(resolved, field.type_name, narrow, memo)
-    if not field.is_array:
-        return element
-    if not field.is_sequence:
-        return field.array_bound * element
-    return _varint_len(field.array_bound) + field.array_bound * element
-
-
-def _string_wire(text: str) -> int:
-    return _varint_len(len(text)) + len(text)
-
-
-def _frame_need(config: Config, resolved: Mapping[str, ResolvedMessage], entries: tuple) -> int:
-    """Return the minimum frame limit the configuration needs, overhead included."""
-    memo: dict = {}
-    configured = {
-        entry.name: (entry.type_name, entry.flags & _NARROW_FLAG != 0) for entry in entries
-    }
-    user = 0
-    for name in configured:
-        type_name, narrow = configured[name]
-        user = max(user, _payload(resolved, type_name, narrow, memo))
-    hello = 17 + _string_wire(config.node)
-    announced = max(
-        [hello]
-        + [12 + _string_wire(entry.type_name) + _string_wire(entry.name) for entry in entries]
-    )
-    return max(user, announced) + FRAME_OVERHEAD
-
-
 def _max_frame(config: Config, need: int, source: str) -> int:
     """Return the build's frame limit: the override wins once it covers the need."""
-    if need > FRAME_LIMIT:
+    if need > wire.FRAME_LIMIT:
         raise MessageError(
             f'{source}: topics',
             f'the configuration needs a max_frame of {need}, past the protocol limit '
-            f'of {FRAME_LIMIT}',
+            f'of {wire.FRAME_LIMIT}',
             'shrink a bound or split the topics',
         )
     override = config.max_frame
     if override is None:
         return need
-    if override > FRAME_LIMIT:
+    if override > wire.FRAME_LIMIT:
         raise MessageError(
             f'{source}: limits.max_frame',
-            f'max_frame {override} exceeds the protocol limit of {FRAME_LIMIT}',
+            f'max_frame {override} exceeds the protocol limit of {wire.FRAME_LIMIT}',
             'lower it',
         )
     if override < need:
@@ -495,8 +440,9 @@ def _string_chunks(content: str, cap: int) -> list:
 
 def _string_row(indent: str, content: str, last: str, limit: int = 100) -> list:
     """Split a table string row across lines: never touch the literal text."""
-    if len(f'{indent}"{content}"{last}') <= limit:
-        return [f'{indent}"{content}"{last}']
+    literal = escaping.c_string(content)
+    if len(f'{indent}{literal}{last}') <= limit:
+        return [f'{indent}{literal}{last}']
     cap = limit - len(indent) - 2
     final = cap - len(last)
     chunks: list = []
@@ -505,9 +451,10 @@ def _string_row(indent: str, content: str, last: str, limit: int = 100) -> list:
         head, rest = _string_chunks(rest, cap)
         chunks.append(head)
     chunks.append(rest)
-    rows = [f'{indent}"{chunks[0]}"']
-    rows.extend(f'{indent}"{chunk}"' for chunk in chunks[1:-1])
-    rows.append(f'{indent}"{chunks[-1]}"{last}')
+    escaped = [escaping.c_string(chunk)[1:-1] for chunk in chunks]
+    rows = [f'{indent}"{escaped[0]}"']
+    rows.extend(f'{indent}"{chunk}"' for chunk in escaped[1:-1])
+    rows.append(f'{indent}"{escaped[-1]}"{last}')
     return rows
 
 
@@ -601,18 +548,18 @@ def emit_h(table: TopicTable) -> str:
         )
     for entry in table.entries:
         if entry.direction == 'pub':
+            name = escaping.c_comment_text(entry.name)
             lines.extend(
                 [
                     '',
                     *_doc_lines(
                         [
-                            f'/* Publishes on {entry.name}. Fails with the not-connected error '
-                            'while',
+                            f'/* Publishes on {name}. Fails with the not-connected error while',
                             ' * announcing, with the rejected error when the host did not accept',
                             ' * the topic, and with the bounds error when the message does not',
                             ' * fit, sending nothing in each case. */',
                         ],
-                        f'Publishes on {entry.name}. Fails with the not-connected error while '
+                        f'Publishes on {name}. Fails with the not-connected error while '
                         'announcing, with the rejected error when the host did not accept '
                         'the topic, and with the bounds error when the message does not '
                         'fit, sending nothing in each case.',
@@ -627,16 +574,16 @@ def emit_h(table: TopicTable) -> str:
             )
     for entry in table.entries:
         if entry.direction == 'sub':
+            name = escaping.c_comment_text(entry.name)
             lines.extend(
                 [
                     '',
                     *_doc_lines(
                         [
-                            f'/* Handles {entry.name}; the application implements it. Dispatch '
-                            'calls',
+                            f'/* Handles {name}; the application implements it. Dispatch calls',
                             ' * it from r2s_spin_some(), never from inside a publish. */',
                         ],
-                        f'Handles {entry.name}; the application implements it. Dispatch calls '
+                        f'Handles {name}; the application implements it. Dispatch calls '
                         'it from r2s_spin_some(), never from inside a publish.',
                     ),
                     *_decl_lines(
@@ -665,6 +612,7 @@ def emit_c(table: TopicTable) -> str:
         '',
         '#include <float.h>',
         '',
+        '#include "r2s/r2s.h"',
         '#include "r2s/r2s_error.h"',
         '#include "r2s/r2s_framer.h"',
         '#include "r2s/r2s_session.h"',
@@ -858,11 +806,13 @@ def emit_c(table: TopicTable) -> str:
                     '            r2s_framer_count_refused();',
                     '            return;',
                     '        }',
+                    '        r2s_dispatch_enter();',
                     *_call_lines(
                         f'        r2s_on_{entry.c_name}(',
                         [f'&r2s_rx_buf.{entry.c_name}'],
                         ');',
                     ),
+                    '        r2s_dispatch_exit();',
                     '        return;',
                     '      }',
                 ]
@@ -925,9 +875,9 @@ def config_hash(loaded: Config) -> str:
 
 def banner(prefix: str, source: str, digest: str) -> str:
     """Render the file banner naming the generator version, the source config and its hash."""
+    safe = escaping.c_comment_text(source)
     return (
-        f'{prefix} Generated by r2s-gen {__version__} from {source} '
-        f'(config {digest}); do not edit.'
+        f'{prefix} Generated by r2s-gen {__version__} from {safe} (config {digest}); do not edit.'
     )
 
 

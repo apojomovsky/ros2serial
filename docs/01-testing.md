@@ -69,7 +69,7 @@ flowchart TB
 
 The likely flakes live at the upper levels, where timing is real. The time sync scenario judges stamps within a bound, and the shared CI host needs headroom above the default (the CI e2e jobs set a wider bound, and the isolation pairs skip that scenario). simavr runs at its own pace, so wall-clock sleeps never appear in tests. A timing-sensitive e2e scenario that passes locally and fails on CI is the classic signature.
 
-Rerun exactly the failing scope locally first. If it passes, rerun the failed CI job once. A second failure is a real bug: file it as an issue. Flaky tests are bugs, fixed at the root cause, never retried automatically, quarantined, or loosened.
+One retry policy covers every end-to-end run, local or CI: a failed scenario reruns once, inside run.sh and run-avr.sh. A recovery warns with e2e-flake and appends the scenario tag to the flakes.txt artifact, so the first-attempt failure is counted and visible. No workflow loops over a whole suite and no job reruns: a scenario that fails both attempts fails the run, and that second failure is a real bug to file as an issue. Unit and component tests never retry: a failure there is deterministic and fixed at the root cause, never quarantined or loosened.
 
 ## 1. Principles
 
@@ -220,6 +220,23 @@ cases:
 A reject case gives only the encoding and the ID of the rule that rejects it, which must be one of the file's `covers`. Each reject vector breaks exactly one rule, so every correct decoder names the same one.
 
 ```yaml
+# spec/vectors/messages/bool_reject.yaml: a payload a decoder must drop
+name: bool_reject
+covers: [ENC-6]
+type: vec_msgs/msg/Flag
+profile: {narrow_float64: false}
+definitions:
+  vec_msgs/msg/Flag: |
+    bool flag
+payload: "02"
+rejects: ENC-6
+```
+
+A reject message vector carries no `message`: its payload breaks the rule its `rejects` names, which must be one of the file's `covers`. The C check expects the matching codec status (`R2S_ERR_BOUNDS` for ENC-16, `R2S_ERR_DECODE` otherwise), the Python reference expects the matching `Rejected` rule, and the bridge converter expects the matching `ConvertFail`. The one exception is ENC-16: the host holds no bounds, so the reference still decodes the payload, and the check passes when the payload's count exceeds the inline bound.
+
+A vector whose type no snapshot holds defines it inline under `definitions`, mapping each custom type name to its .msg text. The Python reference resolves the same definitions, and the C runner builds its descriptor tables from them through r2s-gen, so custom types run the same decode and round-trip check as bundled ones.
+
+```yaml
 # spec/vectors/frames/float32_full.yaml
 name: float32_full
 covers: [ENC-3, FRM-4]
@@ -246,6 +263,8 @@ cases:
 - Session vectors (handshake transcripts as ordered lists of host and MCU frames) and time vectors (tick, correction and expected `r2s_now()` results, including wraparound and maximum drift) are produced by the reference, reviewed by hand once, then frozen.
 - Changing a frozen vector is a breaking wire change: it needs a protocol version decision recorded in the ticket.
 - `tools/vectors_check.py` validates every file against its schema.
+- The C message runner builds its descriptor tables from r2s-gen: the generated structs and tables are emitted into the runner itself, each record carries its type's index, and the check decodes the payload and encodes it back, or expects the rejecting status. No struct image is transcribed by hand, so every target decodes with its own sizes, offsets and byte order.
+- `tools/spec_coverage.py` prints per-implementation decode coverage: each of VAR-2, VAR-3, VAR-4, ENC-6, ENC-14, ENC-16, ENC-17 and ENC-18 is proven by the C core, the Python reference and the bridge converter, through their own tests and through the shared vectors each consumes. The C and Python runners read the message and varint vectors; the bridge reads the message vectors and proves the varint rules through its own tests.
 
 ### 5.6 The core's host test harness
 
@@ -258,6 +277,7 @@ The core's host tests run on Unity, vendored unchanged at `core/tests/vendor/uni
 - **One ctest entry per test function.** A generated runner runs one named test when given its name, and CMake registers each test function separately, so `ctest --schedule-random` runs every test alone, in a fresh process, in a random order. Vector runners stay one entry per kind: their checks hold no state.
 - **Reset by convention.** A stateful core module keeps its state in one static struct and defines `r2s_<module>_test_reset()` under `R2S_TESTING`; `r2s_test_reset()` calls each, and Unity's `setUp` calls it with `fake_port_reset()` before every test.
 - **Configurations as builds.** One CMake project, configured once per CI configuration by `scripts/core-test.sh`: gcc and clang optimized, gcc `-m32`, clang with ASan and UBSan, and gcc with coverage held to the floors of section 6.
+- **One pinned interpreter.** Every core configure passes `-DPython3_EXECUTABLE` with the path `scripts/r2s-python.sh` prints: `R2S_PYTHON_EXECUTABLE` when set, else the first `python3` on `PATH` that imports the project's modules. CMake would otherwise pick the newest interpreter it finds, so a newer user install without those modules would shadow the build. To build with another interpreter, export `R2S_PYTHON_EXECUTABLE` to its path; `make` forwards it into the dev image.
 
 ### 5.7 Oracles
 
@@ -324,7 +344,7 @@ The SCRIPTS scope runs in CI as one job per shard over the collected node ids, s
 
 ## 8. Keeping the tests honest
 
-- **Flaky tests are bugs.** A test that fails without a code change gets an issue and is fixed at the root cause. Tests are never retried automatically, skipped or quarantined to get green (the ground rule in `AGENTS.md`).
+- **Flaky tests are bugs.** A test that fails without a code change gets an issue and is fixed at the root cause. Only the end-to-end runners retry, and only once per scenario with the recovery counted in flakes.txt; unit and component tests are never retried automatically, skipped or quarantined to get green (the ground rule in `AGENTS.md`).
 - **Tests are reviewed first.** The reviewer agent and the maintainer read the tests before the code: do they cover the ticket's acceptance criteria, the boundaries and the error paths, and would they fail if the code was wrong?
 - **Golden files and vectors change only on purpose.** A diff in either is called out in the PR body with the reason.
 - **Fakes are tested.** The fake port, fake transport, manual clock and posix virtual MCU have their own tests against the real components' contracts.
@@ -338,6 +358,7 @@ The SCRIPTS scope runs in CI as one job per shard over the collected node ids, s
 | Core contract | Every vector in `spec/vectors/` through the C code | Unity runner generated from YAML | Every PR |
 | Core sanitizers | Unit tests under ASan and UBSan | clang | Every PR |
 | Bridge sanitizers | Bridge gtests under ASan and UBSan, with LSan suppressions for leaks outside this repository in `bridge/lsan_suppressions.txt` | `scripts/bridge-test.sh` with `R2S_BRIDGE_SANITIZE=1` | Every PR, jazzy leg only |
+| Bridge thread sanitizer | The threaded bridge tests under TSan, with suppressions for races outside this repository in `bridge/tsan_suppressions.txt`; advisory only, because TSan disables ASLR for itself through personality(ADDR_NO_RANDOMIZE), which the default Docker seccomp profile denies, so the leg cannot start reliably in containers (#800) | `scripts/bridge-test.sh` with `R2S_SANITIZE=thread` | Nightly, jazzy leg only |
 | Core model-based | Session against the Python model through `libr2s_host` | hypothesis + ctypes | Every PR (bounded), longer nightly |
 | Coverage and spec coverage | Line, branch, spec IDs, error paths | gcovr, coverage.py, `tools/spec_coverage.py` | Every PR |
 | Mutation testing | Core, C++ layer, generator, bridge logic | Mull, mutmut (R13) | Nightly |
@@ -391,29 +412,29 @@ directly above it. The check skips the example without compiling it:
 
 ## 10. Key end-to-end scenarios
 
-In `tests/e2e/`, each a launch_testing test parameterized by MCU backend (posix, simavr, hardware) and registration path:
+In `tests/e2e/`, each a launch_testing test parameterized by registration path, on the backends its tag names (posix, avr, or both; scenario 5 runs as a bridge component test instead, and none runs on hardware yet):
 
-1. Handshake completes within 3 s of the MCU's HELLO, as the bridge reports it; `ros2 topic list` shows the announced topics within a further generous timeout.
-2. MCU publishes Float32 at 50 Hz for 10 s; the host receives at least 99% with correct values.
-3. Host publishes Twist; the MCU echoes it on a test topic; values match after the narrow round trip. The handshake reads from bridge state within 3 s and the echo topics wait on the graph within a further generous timeout, so discovery never spends the echo budget.
-4. Launch remapping and namespace apply to the MCU's topics.
-5. A type hash mismatch rejects only that topic, with an error naming the type. The bridge component tests cover this one; no end-to-end scenario runs it.
-6. Unplug (close the pty) and replug: CONNECTED again within `boot_wait_ms` + 3 s without restarting the bridge.
-7. MCU reset: detected within 500 ms (HELLO in reply to a heartbeat), re-handshake follows; publishers are kept when the table is unchanged.
-8. Time sync: with a simulated MCU clock off by 5000 ppm, the median of the ten least delayed of at least fifty stamps in a ten second window stays within R2S_SYNC_BOUND_NS nanoseconds of host time after the initial burst. The judge ranks stamps by lag, never by error magnitude: a probe reads the clock late, never early, so an all-stamp median measures the host scheduler as much as the MCU clock, and ranking by error lets a real error hide behind starved samples. The scenario judges up to three windows and the run passes when any window lands within the bound: under CPU contention the corrections let the clock read milliseconds ahead for seconds and then pull it back, so one such window cannot fail the run, while a clock genuinely off by milliseconds fails every window. The bound defaults to 5000000 for the shared host; the nightly lone suite runs scenario 8 alone against the strict 1000000 instead, rerunning the suite once before the job may fail. The concurrent isolation pairs skip this scenario through R2S_E2E_SKIP; the standalone legs keep judging it.
-9. Log messages at each level appear on `/rosout` with the right severity and logger name.
-10. Fault injection at 1% byte corruption: no crash, the counters match the injected faults, and delivery recovers on the next frame.
-11. A subscribed message that exceeds a bound is dropped, and the bridge logs the topic and the field path.
-12. Link saturation: the MCU publishes more than the link carries; publishes return `R2S_ERR_TX_BUSY`, no frame is corrupted, and the counters report it.
-13. Parameters: the bridge declares the MCU's parameters as its own ROS parameters after the handshake; a ROS parameter set reaches the MCU over the reliable channel, and a re-handshake re-pushes the current values.
-14. Services: a ROS call to the MCU's service returns the MCU's answer, and the MCU's call to a ROS service returns its answer. On posix the C firmware and the C++ services firmware serve it, so both run the scenario and the runtime and static C++ legs skip it; on avr the service example firmware runs it.
-15. Actions on posix: a ROS action goal reaches the MCU's spin action and comes back, both ends. A second goal while one runs is rejected, a cancel ends canceled, and a disconnect and an MCU reset mid-goal each abort the goal. Only the C firmware serves actions, so every other leg skips this scenario.
-16. Actions on avr: the same goal round trip on the emulated slice, with feedback and the result, a rejected second goal, a cancel, and abort on disconnect and reset.
-17. Custom interfaces on avr: an interface package's own message, service and action reach a firmware built from the generated static API. The MCU's message arrives with its fields decoded, a ROS call to the firmware's service returns the firmware's answer, and a ROS goal reaches its action, sends feedback and returns a result, while a cancel ends a goal canceled. The firmware is the custom-interface example, generated by `r2s-gen` from the package beside it, so the types on the wire are the package's, not the bundled snapshot's.
-18. Custom interfaces through the runtime route on avr: the same interface package's message, service and action reach a firmware that registers them with `r2s::Publisher`, `r2s::Service` and `r2s::action::Server`, over a type library `r2s-gen types` emits. The four exchanges of scenario 17 run again, so both routes reach the bridge with the same custom interface, and the sketch hand-writes no action struct and no `r2s::action::traits`.
-19. Custom interfaces through the X-macro route on avr: the same package's message reaches a firmware that names it in an `R2S_TOPICS` row, with the library `r2s-gen types` emits from that package. The message arrives with its fields decoded and the counter in order, so the route announces and encodes it as the static route does.
-20. QoS override on posix: with `qos.overrides` naming `battery` reliable, a default reliable subscriber receives the best-effort MCU topic's flow in every posix leg, Zenoh included.
-21. Two links in one process on posix: two Bridge components share one container in separate namespaces, each framing only its own firmware's flow; each bridge reports its own firmware's node name and counts no cross-link CRC errors.
+1. [posix, avr] Handshake completes within 3 s of the MCU's HELLO, as the bridge reports it; `ros2 topic list` shows the announced topics within a further generous timeout.
+2. [posix, avr] MCU publishes Float32 at 50 Hz for 10 s; the host receives at least 99% with correct values.
+3. [posix, avr] Host publishes Twist; the MCU echoes it on a test topic; values match after the narrow round trip. The handshake reads from bridge state within 3 s and the echo topics wait on the graph within a further generous timeout, so discovery never spends the echo budget.
+4. [posix, avr] Launch remapping and namespace apply to the MCU's topics.
+5. [component] A type hash mismatch rejects only that topic, with an error naming the type. The bridge component tests cover this one; no end-to-end scenario runs it.
+6. [posix, avr] Unplug (close the pty) and replug: CONNECTED again within `boot_wait_ms` + 3 s without restarting the bridge. The avr leg runs one board under the first RMW only, so the added wall clock stays within the e2e-avr budget.
+7. [posix, avr] MCU reset: detected within 500 ms (HELLO in reply to a heartbeat), re-handshake follows; publishers are kept when the table is unchanged. The avr leg runs one board under the first RMW only, so the added wall clock stays within the e2e-avr budget.
+8. [posix] Time sync: with a simulated MCU clock off by 5000 ppm, the median of the ten least delayed of at least fifty stamps in a ten second window stays within R2S_SYNC_BOUND_NS nanoseconds of host time after the initial burst. The judge ranks stamps by lag, never by error magnitude: a probe reads the clock late, never early, so an all-stamp median measures the host scheduler as much as the MCU clock, and ranking by error lets a real error hide behind starved samples. The scenario judges up to three windows and the run passes when a majority of the windows lands within the bound: under CPU contention the corrections let the clock read milliseconds ahead for seconds and then pull it back, so one such window cannot fail the run, while a clock genuinely off by milliseconds fails every window. The bound defaults to 5000000 for the shared host; the nightly lone suite runs scenario 8 alone against the strict 1000000 instead, rerunning a failed scenario once before the job may fail. The concurrent isolation pairs skip this scenario through R2S_E2E_SKIP; the standalone legs keep judging it.
+9. [posix, avr] Log messages at each level appear on `/rosout` with the right severity and logger name. The avr leg runs one board under the first RMW only, so the added wall clock stays within the e2e-avr budget.
+10. [posix, avr] Fault injection at 1% byte corruption: no crash, the counters match the injected faults, and delivery recovers on the next frame. The avr leg runs one board under the first RMW only, so the added wall clock stays within the e2e-avr budget.
+11. [posix] A subscribed message that exceeds a bound is dropped, and the bridge logs the topic and the field path.
+12. [posix, avr] Link saturation: the MCU publishes more than the link carries; publishes return `R2S_ERR_TX_BUSY`, no frame is corrupted, and the counters report it.
+13. [posix] Parameters: the bridge declares the MCU's parameters as its own ROS parameters after the handshake; a ROS parameter set reaches the MCU over the reliable channel, and a re-handshake re-pushes the current values.
+14. [posix, avr] Services: a ROS call to the MCU's service returns the MCU's answer, and the MCU's call to a ROS service returns its answer. On posix the C firmware and the C++ services firmware serve it, so both run the scenario and the runtime and static C++ legs skip it; on avr the service example firmware runs it.
+15. [posix] Actions on posix: a ROS action goal reaches the MCU's spin action and comes back, both ends. A second goal while one runs is rejected, a cancel ends canceled, and a disconnect and an MCU reset mid-goal each abort the goal. Only the C firmware serves actions, so every other leg skips this scenario.
+16. [avr] Actions on avr: the same goal round trip on the emulated slice, with feedback and the result, a rejected second goal, a cancel, and abort on disconnect and reset.
+17. [avr] Custom interfaces on avr: an interface package's own message, service and action reach a firmware built from the generated static API. The MCU's message arrives with its fields decoded, a ROS call to the firmware's service returns the firmware's answer, and a ROS goal reaches its action, sends feedback and returns a result, while a cancel ends a goal canceled. The firmware is the custom-interface example, generated by `r2s-gen` from the package beside it, so the types on the wire are the package's, not the bundled snapshot's.
+18. [avr] Custom interfaces through the runtime route on avr: the same interface package's message, service and action reach a firmware that registers them with `r2s::Publisher`, `r2s::Service` and `r2s::action::Server`, over a type library `r2s-gen types` emits. The four exchanges of scenario 17 run again, so both routes reach the bridge with the same custom interface, and the sketch hand-writes no action struct and no `r2s::action::traits`.
+19. [avr] Custom interfaces through the X-macro route on avr: the same package's message reaches a firmware that names it in an `R2S_TOPICS` row, with the library `r2s-gen types` emits from that package. The message arrives with its fields decoded and the counter in order, so the route announces and encodes it as the static route does.
+20. [posix] QoS override on posix: with `qos.overrides` naming `battery` reliable, a default reliable subscriber receives the best-effort MCU topic's flow in every posix leg, Zenoh included.
+21. [posix] Two links in one process on posix: two Bridge components share one container in separate namespaces, each framing only its own firmware's flow; each bridge reports its own firmware's node name and counts no cross-link CRC errors.
 
 These scenarios prove the system's user-visible goals. Edge cases of the parts they exercise are tested at the lower levels, not here.
 

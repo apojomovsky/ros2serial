@@ -34,7 +34,9 @@ mkdir -p "$build/core" "$build/scratch" || exit 1
 # The core unit and vector tests, built for s390x as the gcc config builds
 # them for the host, and run under the emulator: CMAKE_CROSSCOMPILING_EMULATOR
 # prefixes every ctest entry with qemu-s390x and its sysroot.
-cmake -S core -B "$build/core" -G Ninja \
+# The project's interpreter, named explicitly (see scripts/r2s-python.sh).
+r2s_python=$(bash "$root/scripts/r2s-python.sh") || exit 1
+cmake -S core -B "$build/core" -G Ninja -DPython3_EXECUTABLE="$r2s_python" \
   -DCMAKE_C_COMPILER=s390x-linux-gnu-gcc -DCMAKE_CXX_COMPILER=s390x-linux-gnu-g++ \
   -DCMAKE_BUILD_TYPE=MinSizeRel \
   "-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-s390x;-L;/usr/s390x-linux-gnu" \

@@ -69,6 +69,51 @@ void add_topic(
   }
   add_value(status, id_head + " mcu errors", errors);
 }
+
+const char * verdict_name(std::uint8_t verdict)
+{
+  if (verdict == 1u) {
+    return "unknown type";
+  } else if (verdict == 2u) {
+    return "hash mismatch";
+  } else if (verdict == 3u) {
+    return "name conflict";
+  }
+  return "ok";
+}
+
+void add_route(
+  diagnostic_msgs::msg::DiagnosticStatus & status, const std::string & head, bool missing,
+  const std::string & reason)
+{
+  if (missing) {
+    add_value(status, head + " route", "missing: " + reason);
+  } else {
+    add_value(status, head + " route", "ok");
+  }
+}
+
+void add_service(
+  diagnostic_msgs::msg::DiagnosticStatus & status,
+  const Router::ServiceDiagnostics & service)
+{
+  // The index heads the key the way the topic id does, so two announced
+  // services sharing one name still render distinct keys.
+  const std::string head =
+    "service " + std::to_string(service.index) + " " + service.service_name;
+  add_value(status, head + " direction", service.mcu_serves ? "server" : "client");
+  add_value(status, head + " status", verdict_name(service.status));
+  add_route(status, head, service.route_missing, service.route_error);
+}
+
+void add_action(
+  diagnostic_msgs::msg::DiagnosticStatus & status,
+  const Router::ActionDiagnostics & action)
+{
+  const std::string head = "action " + std::to_string(action.index) + " " + action.action_name;
+  add_value(status, head + " status", verdict_name(action.status));
+  add_route(status, head, action.route_missing, action.route_error);
+}
 }  // namespace
 
 diagnostic_msgs::msg::DiagnosticArray diagnostics_message(
@@ -88,7 +133,11 @@ diagnostic_msgs::msg::DiagnosticArray diagnostics_message(
   } else if (snapshot.link_state == "connected") {
     const bool degraded =
       std::any_of(snapshot.topics.begin(), snapshot.topics.end(),
-        [](const Router::TopicDiagnostics & topic) {return topic.route_missing;});
+        [](const Router::TopicDiagnostics & topic) {return topic.route_missing;}) ||
+      std::any_of(snapshot.services.begin(), snapshot.services.end(),
+        [](const Router::ServiceDiagnostics & service) {return service.route_missing;}) ||
+      std::any_of(snapshot.actions.begin(), snapshot.actions.end(),
+        [](const Router::ActionDiagnostics & action) {return action.route_missing;});
     status.level = degraded ? diagnostic_msgs::msg::DiagnosticStatus::WARN :
       diagnostic_msgs::msg::DiagnosticStatus::OK;
   } else if (snapshot.link_state == "disconnected") {
@@ -132,6 +181,12 @@ diagnostic_msgs::msg::DiagnosticArray diagnostics_message(
   }
   for (const Router::TopicDiagnostics & topic : snapshot.topics) {
     add_topic(status, topic);
+  }
+  for (const Router::ServiceDiagnostics & service : snapshot.services) {
+    add_service(status, service);
+  }
+  for (const Router::ActionDiagnostics & action : snapshot.actions) {
+    add_action(status, action);
   }
   // Until the first CORRECTION the keys stay put with no value, so a
   // consumer can rely on their names.

@@ -99,12 +99,15 @@ inline std::vector<std::uint8_t> helper_decode_unit(std::vector<std::uint8_t> un
   return {decoded, decoded + decoded_len};
 }
 
-// One HELLO payload: the fields of [CTL-16]. The token is the MCU's echo:
-// 0 before the host assigns one. The features default to none set ([CTL-2]).
+// One HELLO payload: the fields of [CTL-16] and [CTL-18]. The token is the
+// MCU's echo: 0 before the host assigns one. The features default to none
+// set ([CTL-2]). Walk counts default to the unbounded old shape: 255 when
+// their feature bit is set, 0 otherwise, so older tests keep walking.
 inline std::vector<std::uint8_t> helper_hello(
   std::uint32_t token, std::uint8_t topics,
   std::uint16_t max_frame = 512u, std::uint8_t features = 0x00u,
-  const std::string & node_name = "node")
+  const std::string & node_name = "node", std::uint8_t param_count = 0xFFu,
+  std::uint8_t service_count = 0xFFu, std::uint8_t action_count = 0xFFu)
 {
   std::vector<std::uint8_t> p{0x02u, R2S_PROTOCOL_VERSION, 0x00u};
   const auto put_le = [&p](std::uint32_t value, int bytes) {
@@ -118,6 +121,12 @@ inline std::vector<std::uint8_t> helper_hello(
   put_le(1000000u, 4);
   p.push_back(features);
   p.push_back(topics);
+  const auto bounded = [](std::uint8_t count, std::uint8_t bit, std::uint8_t feats) {
+      return (feats & bit) != 0u ? count : std::uint8_t{0u};
+    };
+  p.push_back(bounded(param_count, 0x04u, features));
+  p.push_back(bounded(service_count, 0x40u, features));
+  p.push_back(bounded(action_count, 0x80u, features));
   p.push_back(static_cast<std::uint8_t>(node_name.size()));
   p.insert(p.end(), node_name.begin(), node_name.end());
   return p;

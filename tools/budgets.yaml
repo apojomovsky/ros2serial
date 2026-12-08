@@ -63,7 +63,7 @@ firmware:
     stack: 350
   ch32v_minimal/ch32v/ch32v_minimal.elf:
     flash: 11500
-    ram: 400
+    ram: 440
   arduino_hello/uno/arduino_hello.ino.elf:
     flash: 11800
     ram: 1320

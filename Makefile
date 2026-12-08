@@ -118,7 +118,7 @@ fuzz: guard-main-clone cache-dir ## Fuzz each target for 60 s (TARGET=name and R
 size-report: guard-main-clone cache-dir ## Regenerate the flash, RAM and stack report
 	@$(call in_image,bash scripts/budgets-check.sh --report)
 
-bench-bridge: guard-main-clone cache-dir ## Measure the bridge's idle and 10 Hz CPU over a pty pair
+bench-bridge: guard-main-clone cache-dir ## Measure the bridge's idle and 10 Hz CPU plus full-rate throughput over a pty pair
 	@$(call in_image,bash benchmark/bridge/run.sh)
 
 bench-latency: guard-main-clone cache-dir ## Measure host-to-MCU latency over a pty pair

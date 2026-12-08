@@ -181,6 +181,10 @@ template<typename Svc>
  * one registry record, so copies and moves would share it: both are
  * deleted. Destroying it clears its record; after the first spin that
  * also sets the registration error. Sketches declare it at file scope.
+ * The callback must not spin the node or make a blocking call: the pump
+ * runs inside the node's spin, so a nested spin would dispatch further
+ * frames re-entrantly, and a blocking call never returns. A spin_some
+ * from inside one returns at once, and a blocking service call refuses.
  *
  * \tparam Svc the service type this server serves.
  */
@@ -205,6 +209,11 @@ public:
   : m_callback(cb), m_index(0xFFu), m_pending(false), m_pending_status(R2S_SVC_OK),
     m_pending_req(0xFFu)
   {
+    /* A call the frame cannot hold fails here instead of dropping every
+     * request at run time. A call frame is the payload with its four
+     * header bytes and four framing bytes (FRM-2, SVR-1). */
+    static_assert(srv_traits<Request>::max_payload() + 8u <= R2S_MAX_FRAME,
+      "r2s::Service payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
     (void)owner;
     m_index = service::detail::register_server(name, srv_traits<Svc>::service_name(),
         srv_traits<Svc>::type_hash(), this, &dispatch_request, &dispatch_flush);
@@ -264,7 +273,12 @@ private:
         self->stage_answer(req_id, R2S_SVC_BAD_PAYLOAD);
         return;
     }
-    self->m_callback(self->m_req, self->m_res);
+    /* The flag covers the callback alone: the decode above reaches no
+     * user code, so a spin or a blocking call it makes refuses. */
+    {
+      r2s::detail::dispatch_guard guard;
+      self->m_callback(self->m_req, self->m_res);
+    }
     self->stage_answer(req_id, R2S_SVC_OK);
   }
 
@@ -362,6 +376,11 @@ public:
   Client(Node & owner, const char *name)
   : m_owner(&owner), m_index(0xFFu)
   {
+    /* A call the frame cannot hold fails here instead of dropping every
+     * call at run time. A call frame is the payload with its four
+     * header bytes and four framing bytes (FRM-2, SVR-1). */
+    static_assert(srv_traits<Request>::max_payload() + 8u <= R2S_MAX_FRAME,
+      "r2s::Client payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
     m_index = service::detail::register_client(name, srv_traits<Svc>::service_name(),
         srv_traits<Svc>::type_hash());
   }
@@ -387,13 +406,17 @@ public:
   /// Calls the service once, waiting for its answer.
   /**
    * Spins the node while it waits, so the sketch keeps serving its own
-   * services meanwhile. Fails without sending when the message does not
+   * services meanwhile. Never call it from inside a callback: the
+   * dispatch releases its frame only after the handler returns, so a
+   * blocking call there would spin on the same frame. Such a call
+   * refuses without sending and reports the busy service on the error
+   * channel. Otherwise fails without sending when the message does not
    * encode, the link is down, or another call is still outstanding.
    *
    * \param[in] req the request to send.
    * \param[out] res the answer, valid only when the call returns true.
-   * \return True with the host's ok answer, false on refusal, timeout or
-   * disconnect.
+   * \return True with the host's ok answer, false on refusal, timeout,
+   * disconnect, or a call from inside a callback.
    */
   bool call(const Request & req, Response & res)
   {
@@ -405,6 +428,14 @@ public:
     uint8_t status = 0xFFu;
     uint16_t len = 0u;
 
+    if (detail::in_dispatch()) {
+      /* A blocking call from inside a callback would spin on the frame
+       * being dispatched, redelivering it: refuse without sending and
+       * report the busy service, the way the core reports a call the
+       * channel cannot take. */
+      r2s_error_note(R2S_ERROR_TX_BUSY, 7u, m_index, 1u);
+      return false;
+    }
     if (r2s_codec_encode(msg_traits<Request>::table(), msg_traits<Request>::type_index(), &req,
                             R2S_SERVICE_NARROW, &out, &field) != R2S_OK)
     {

@@ -23,10 +23,13 @@ FLAGS = [0x00, 0x01, 0x00, 0x01]
 TOPICS = model_topics(FLAGS)
 
 # The boot HELLO for node "node" with the four topics above, written by
-# hand from section 7.1: opcode 02, version 4, full mode, zero token,
-# max_frame 512, rx_capacity 515, tick_hz 1000, features 0x02, count 4,
-# then the varint length and "node".
-HELLO_PAYLOAD = bytes.fromhex('02 04 00 00 00 00 00 00 02 03 02 e8 03 00 00 02 04 04 6e 6f 64 65')
+# hand from section 7.1: opcode 02, version 5, full mode, zero token,
+# max_frame 512, rx_capacity 515, tick_hz 1000, features 0x02, topic
+# count 4, no parameters, services or actions, then the varint length
+# and "node".
+HELLO_PAYLOAD = bytes.fromhex(
+    '02 05 00 00 00 00 00 00 02 03 02 e8 03 00 00 02 04 00 00 00 04 6e 6f 64 65'
+)
 
 
 def fresh() -> model.McuSession:
@@ -182,6 +185,184 @@ def test_declare_and_set_cover_float_and_writable_int():
     )
     session.spin()
     assert session.snapshot()['params'] == [(model.PARAM_F64, 2.5), (model.PARAM_I64, 8)]
+
+
+# covers: REL-8, PAR-8
+def test_duplicate_set_to_unknown_index_queues_one_status():
+    session = fresh()
+    connect(session)
+    session.feed(wire(3, 0, bytes((model.OP_PARAM_SET, 5, 0, 0))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 0, bytes((model.PARAM_CHANNEL, 5))),
+        model.encode_frame(3, 0, bytes((model.OP_PARAM_STATUS, 0, 0, model.PARAM_UNKNOWN_INDEX))),
+    ]
+    session.feed(wire(3, 1, bytes((model.OP_PARAM_SET, 5, 0, 0))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 1, bytes((model.PARAM_CHANNEL, 5))),
+    ]
+    session.feed(wire(6, 0, bytes((model.PARAM_CHANNEL, 0))))
+    session.spin()
+    assert session.take_tx() == []
+    session.feed(wire(3, 2, bytes((model.OP_PARAM_SET, 6, 0, 0))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 2, bytes((model.PARAM_CHANNEL, 6))),
+        model.encode_frame(3, 1, bytes((model.OP_PARAM_STATUS, 1, 0, model.PARAM_UNKNOWN_INDEX))),
+    ]
+
+
+# The boot HELLO with the three handwritten parameters: features 0x0E,
+# topic count 4, parameter count 3, no services or actions.
+HELLO_PAYLOAD_PARAMS = bytes.fromhex(
+    '02 05 00 00 00 00 00 00 02 03 02 e8 03 00 00 0e 04 03 00 00 04 6e 6f 64 65'
+)
+
+
+# covers: REL-8, PAR-8
+def test_duplicate_set_to_known_index_applies_once():
+    session = model.McuSession(topics=list(TOPICS), features=0x0E, params=model_params())
+    session.reset(0)
+    assert session.take_tx() == [model.encode_frame(0, 0, HELLO_PAYLOAD_PARAMS)]
+    connect(session)
+    session.feed(wire(3, 0, bytes((model.OP_PARAM_SET, 5, 0, 0))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 0, bytes((model.PARAM_CHANNEL, 5))),
+        model.encode_frame(3, 0, bytes((model.OP_PARAM_STATUS, 0, 0, model.PARAM_APPLIED))),
+    ]
+    assert session.snapshot()['params'][0] == (model.PARAM_BOOL, 0)
+    session.feed(wire(3, 1, bytes((model.OP_PARAM_SET, 5, 0, 1))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 1, bytes((model.PARAM_CHANNEL, 5))),
+    ]
+    assert session.snapshot()['params'][0] == (model.PARAM_BOOL, 0)
+
+
+# covers: REL-2, REL-8, REL-9, PAR-8
+def test_third_set_overwrites_pending_and_reports_busy():
+    session = model.McuSession(topics=list(TOPICS), features=0x0E, params=model_params())
+    session.reset(0)
+    assert session.take_tx() == [model.encode_frame(0, 0, HELLO_PAYLOAD_PARAMS)]
+    connect(session)
+    session.feed(wire(3, 0, bytes((model.OP_PARAM_SET, 0, 0, 0))))
+    session.spin()
+    session.feed(wire(3, 1, bytes((model.OP_PARAM_SET, 1, 2, 2)) + b'hi'))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 0, bytes((model.PARAM_CHANNEL, 0))),
+        model.encode_frame(3, 0, bytes((model.OP_PARAM_STATUS, 0, 0, model.PARAM_APPLIED))),
+        model.encode_frame(6, 1, bytes((model.PARAM_CHANNEL, 1))),
+    ]
+    # Both STATUS slots are full, so the third SET overwrites the pending
+    # one; the busy note fires instead of losing the verdict silently.
+    session.feed(wire(3, 2, bytes((model.OP_PARAM_SET, 2, 0, 1))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 2, bytes((model.PARAM_CHANNEL, 2))),
+    ]
+    assert session.snapshot()['params'][0] == (model.PARAM_BOOL, 1)
+    # The first ack releases the pending STATUS, now the third, with its
+    # own rel seq; the second verdict never reaches the wire.
+    session.feed(wire(6, 0, bytes((model.PARAM_CHANNEL, 0))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(3, 1, bytes((model.OP_PARAM_STATUS, 2, 0, model.PARAM_APPLIED))),
+    ]
+    session.feed(wire(6, 1, bytes((model.PARAM_CHANNEL, 2))))
+    session.spin()
+    assert session.take_tx() == []
+    session.advance_to(1000)
+    rx, crc, ovf, dropped = session.snapshot()['counters']
+    assert session.take_tx() == [
+        model.encode_frame(5, 0, bytes((model.ERR_TX_BUSY, model.PARAM_CHANNEL, 1, 0, 0))),
+        model.encode_frame(4, 0, struct.pack('<HHHH', rx, crc, ovf, dropped)),
+    ]
+
+
+# covers: REL-2, REL-8, REL-9, PAR-5, PAR-8
+def test_refused_verdict_survives_a_new_set():
+    session = model.McuSession(topics=list(TOPICS), features=0x0E, params=model_params())
+    session.reset(0)
+    assert session.take_tx() == [model.encode_frame(0, 0, HELLO_PAYLOAD_PARAMS)]
+    connect(session)
+    session.feed(wire(3, 0, bytes((model.OP_PARAM_SET, 0, 0, 0))))
+    session.spin()
+    session.feed(wire(3, 1, bytes((model.OP_PARAM_SET, 1, 1, 0)) + bytes(7)))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 0, bytes((model.PARAM_CHANNEL, 0))),
+        model.encode_frame(3, 0, bytes((model.OP_PARAM_STATUS, 0, 0, model.PARAM_APPLIED))),
+        model.encode_frame(6, 1, bytes((model.PARAM_CHANNEL, 1))),
+    ]
+    # Both STATUS slots are full with a refused verdict pending, so the
+    # applied SET waits instead of overwriting it; the busy note fires.
+    session.feed(wire(3, 2, bytes((model.OP_PARAM_SET, 2, 0, 1))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 2, bytes((model.PARAM_CHANNEL, 2))),
+    ]
+    assert session.snapshot()['params'][0] == (model.PARAM_BOOL, 1)
+    # The first ack releases the refused verdict first, in order.
+    session.feed(wire(6, 0, bytes((model.PARAM_CHANNEL, 0))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(
+            3, 1, bytes((model.OP_PARAM_STATUS, 1, 1, model.PARAM_READONLY_STATUS))
+        ),
+    ]
+    session.feed(wire(6, 1, bytes((model.PARAM_CHANNEL, 1))))
+    session.spin()
+    assert session.take_tx() == []
+    session.advance_to(1000)
+    rx, crc, ovf, dropped = session.snapshot()['counters']
+    assert session.take_tx() == [
+        model.encode_frame(5, 0, bytes((model.ERR_TX_BUSY, model.PARAM_CHANNEL, 1, 0, 0))),
+        model.encode_frame(4, 0, struct.pack('<HHHH', rx, crc, ovf, dropped)),
+    ]
+
+
+# covers: REL-2, REL-8, REL-9, PAR-5, PAR-8
+def test_refused_verdict_overwritten_by_a_new_refusal():
+    session = model.McuSession(topics=list(TOPICS), features=0x0E, params=model_params())
+    session.reset(0)
+    assert session.take_tx() == [model.encode_frame(0, 0, HELLO_PAYLOAD_PARAMS)]
+    connect(session)
+    session.feed(wire(3, 0, bytes((model.OP_PARAM_SET, 0, 0, 0))))
+    session.spin()
+    session.feed(wire(3, 1, bytes((model.OP_PARAM_SET, 1, 1, 0)) + bytes(7)))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 0, bytes((model.PARAM_CHANNEL, 0))),
+        model.encode_frame(3, 0, bytes((model.OP_PARAM_STATUS, 0, 0, model.PARAM_APPLIED))),
+        model.encode_frame(6, 1, bytes((model.PARAM_CHANNEL, 1))),
+    ]
+    # Both STATUS slots are full with a refused verdict pending, so the new
+    # refusal overwrites it; the busy note fires for the full slot.
+    session.feed(wire(3, 2, bytes((model.OP_PARAM_SET, 2, 1, 0)) + bytes(7)))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(6, 2, bytes((model.PARAM_CHANNEL, 2))),
+    ]
+    # The first ack releases the pending STATUS, now the second refusal.
+    session.feed(wire(6, 0, bytes((model.PARAM_CHANNEL, 0))))
+    session.spin()
+    assert session.take_tx() == [
+        model.encode_frame(
+            3, 1, bytes((model.OP_PARAM_STATUS, 2, 1, model.PARAM_READONLY_STATUS))
+        ),
+    ]
+    session.feed(wire(6, 1, bytes((model.PARAM_CHANNEL, 2))))
+    session.spin()
+    assert session.take_tx() == []
+    session.advance_to(1000)
+    rx, crc, ovf, dropped = session.snapshot()['counters']
+    assert session.take_tx() == [
+        model.encode_frame(5, 0, bytes((model.ERR_TX_BUSY, model.PARAM_CHANNEL, 1, 0, 1))),
+        model.encode_frame(4, 0, struct.pack('<HHHH', rx, crc, ovf, dropped)),
+    ]
 
 
 # covers: SES-5

@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #include "r2s/r2s.h"
+#include "r2s/r2s_tx.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -75,6 +76,14 @@ extern "C" {
 #ifndef R2S_SVC_CALL_TIMEOUT_MS
 #define R2S_SVC_CALL_TIMEOUT_MS 5000u
 #endif
+
+/// The frame payload a REQUEST or RESPONSE may carry [SVR-1].
+/**
+ * The four leading bytes travel as the frame's own, so the caller's bytes
+ * stop here. The generator sizes R2S_MAX_FRAME past it, and a sketch fails
+ * here naming the service when a build flag shrinks the frame below it.
+ */
+#define SVC_MAX_CALL_PAYLOAD (R2S_MAX_FRAME - R2S_TX_OVERHEAD - 4u)
 
 /// One service: the ROS type and service names, the role the MCU plays.
 /**
@@ -226,7 +235,8 @@ r2s_status_t r2s_service_take_request(
  * \param[in] len how many bytes payload holds.
  * \return R2S_OK on success, R2S_ERR_NOT_CONNECTED, R2S_ERR_TX_BUSY or
  * R2S_ERR_BOUNDS as above.
- * \pre req_id came from r2s_service_take_request() and is still unanswered.
+ * \pre req_id came from r2s_service_take_request() and is still unanswered,
+ * or names a REQUEST the full slot answers busy itself [REL-9].
  */
 r2s_status_t r2s_service_send_response(
   uint8_t req_id, uint8_t status, const uint8_t *payload,
@@ -270,9 +280,11 @@ void r2s_services_answer_query(uint8_t index);
 
 /// Applies one incoming REQUEST the session already acked.
 /**
- * Only the expected rel_seq applies and advances the counter; any other is
- * reported duplicate [REL-3]. A second REQUEST while the slot is full is
- * reported refused, since a conforming peer never sends one.
+ * Only a rel_seq past the last applied one applies; a repeat of the last
+ * applied is reported duplicate [REL-8]. A REQUEST with a new rel_seq that
+ * arrives while the slot is full is reported full without stamping it: the
+ * caller acks it and answers busy, and a later retry still differs from
+ * the last applied one [REL-9].
  *
  * \param[in] rel_seq the rel_seq the frame carried.
  * \param[in] index the served entry, already checked server-role.
@@ -285,9 +297,21 @@ int r2s_services_apply_request(
   uint8_t rel_seq, uint8_t index, uint8_t req_id, const uint8_t *payload,
   uint16_t len);
 
+/// Records a busy-answered REQUEST as the last applied one.
+/**
+ * The full-slot answer consumes the frame's rel_seq the way applying it
+ * would, so a duplicate of the busy rel is acked and dropped instead of
+ * answered again [REL-9]. The session calls this only after the busy
+ * RESPONSE went out; a busy answer that never leaves keeps its rel_seq
+ * applicable instead.
+ *
+ * \param[in] rel_seq the rel_seq the busy answer consumed.
+ */
+void r2s_services_note_consumed(uint8_t rel_seq);
+
 /// Applies one incoming RESPONSE the session already acked.
 /**
- * Only the expected rel_seq advances the counter [REL-3]. A RESPONSE
+ * Only a rel_seq past the last applied one applies [REL-8]. A RESPONSE
  * answers only the call outstanding under its own req_id; any other is
  * acked and dropped [SVR-5].
  *

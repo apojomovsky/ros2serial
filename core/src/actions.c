@@ -31,7 +31,8 @@ static struct
   uint8_t goal_seq[R2S_ACTION_MAX_COUNT];
   uint8_t status[R2S_ACTION_MAX_COUNT];
   uint8_t tx_seq_act;
-  uint8_t rx_rel_expected;
+  uint8_t rx_rel_last;
+  uint8_t rx_rel_valid;
   uint8_t tx_rel_next;
   uint8_t rel_out_active;
   uint8_t rel_out_rel;
@@ -244,7 +245,7 @@ static uint8_t response_slot_free(void)
 
 /* Holds one reliable response for the retransmit timer: opcode, rel_seq,
  * goal seq, verdict and the optional body. The response carries the next
- * rel_seq of this direction's own stream (REL-3), stamped here instead of
+ * rel_seq of this direction's own stream (REL-8), stamped here instead of
  * in each caller. Staging into the retry buffers keeps the stack flat. */
 static void queue_response(
   uint8_t op, uint8_t goal_seq, uint8_t tail, const uint8_t *body, uint16_t body_len,
@@ -536,23 +537,25 @@ static void on_exchange(const uint8_t *payload, uint16_t len, uint32_t now)
     goal_seq = payload[2];
     index = payload[3];
     /* Every reliable frame is acked, duplicates included, and the payload
-     * applies at most once: only the expected rel_seq applies and
-     * advances the counter (REL-3). */
-    if (rel != act.rx_rel_expected) {
+     * applies at most once: only a rel_seq past the last applied one
+     * applies (REL-8). */
+    if (act.rx_rel_valid != 0u && rel == act.rx_rel_last) {
       r2s_session_send_ack(8u, rel);
       return;
     }
-    /* The answer rides the same reliable stream: when both slots are
-     * full no answer can go out, so the frame stays unacked and the
-     * host's retry brings it back to a free slot (REL-2). Acking it
-     * first would consume the retry while the answer is lost. A held
-     * frame is not a refused one: only the TX_BUSY note reports it. */
+    /* Every reliable frame is acked (REL-8); when both response slots are
+     * full no answer can go out, so the frame is reported busy and dropped
+     * instead of answered, and the bridge call timeout answers the caller.
+     * A dropped frame is counted, but the last applied rel_seq is left
+     * alone so a retry can still apply (REL-9). */
+    r2s_session_send_ack(8u, rel);
     if (response_slot_free() == 0u) {
       r2s_error_note(R2S_ERROR_TX_BUSY, 8u, index, 1u);
+      r2s_framer_count_refused();
       return;
     }
-    r2s_session_send_ack(8u, rel);
-    act.rx_rel_expected++;
+    act.rx_rel_last = rel;
+    act.rx_rel_valid = 1u;
     if (index >= act.count || act.status[index] != R2S_ACT_STATUS_OK ||
       act.state[index] != R2S_ACT_IDLE)
     {
@@ -571,19 +574,21 @@ static void on_exchange(const uint8_t *payload, uint16_t len, uint32_t now)
     }
     rel = payload[1];
     goal_seq = payload[2];
-    if (rel != act.rx_rel_expected) {
+    if (act.rx_rel_valid != 0u && rel == act.rx_rel_last) {
       r2s_session_send_ack(8u, rel);
       return;
     }
-    /* As above: no answer can go out with both slots full, so the frame
-     * stays unacked for the host's retry. A held frame is not a
-     * refused one: only the TX_BUSY note reports it. */
+    /* As above: no answer can go out with both slots full, so the CANCEL
+     * is reported busy and dropped instead of dispatched, and the bridge
+     * call timeout answers the caller (REL-9). */
+    r2s_session_send_ack(8u, rel);
     if (response_slot_free() == 0u) {
       r2s_error_note(R2S_ERROR_TX_BUSY, 8u, 0xFFu, 1u);
+      r2s_framer_count_refused();
       return;
     }
-    r2s_session_send_ack(8u, rel);
-    act.rx_rel_expected++;
+    act.rx_rel_last = rel;
+    act.rx_rel_valid = 1u;
     index = find_goal(goal_seq);
     if (index == 0xFFu) {
       queue_response(R2S_ACT_OP_CANCEL_RESP, goal_seq, R2S_ACT_CANCEL_UNKNOWN_GOAL, NULL, 0u, now);
@@ -651,7 +656,8 @@ void r2s_actions_note_reset(void)
     act.status[i] = R2S_ACT_WALK_UNKNOWN;
   }
   act.tx_seq_act = 0u;
-  act.rx_rel_expected = 0u;
+  act.rx_rel_last = 0u;
+  act.rx_rel_valid = 0u;
   act.tx_rel_next = 0u;
   act.rel_out_active = 0u;
   act.rel_out_retries = 0u;

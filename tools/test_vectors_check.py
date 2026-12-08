@@ -374,9 +374,9 @@ name: hello
 covers: [FRM-1]
 topic_id: 0
 seq: 0
-payload: "02 04 01 11 22 33 44 00 04 80 00 e8 03 00 00 11 01 6e 6f 64 65"
-frame: "00 00 02 04 01 11 22 33 44 00 04 80 00 e8 03 00 00 11 01 6e 6f 64 65 81 55"
-wire: "01 01 02 04 01 11 22 33 44 08 04 80 03 e8 03 03 01 11 01 6e 6f 64 65 81 55 09 00"
+payload: "02 05 01 11 22 33 44 00 04 80 00 e8 03 00 00 11 01 00 00 00 6e 6f 64 65"
+frame: "00 00 02 05 01 11 22 33 44 00 04 80 00 e8 03 00 00 11 01 00 00 00 6e 6f 64 65 88 df"
+wire: "01 01 02 05 01 11 22 33 44 08 04 80 03 e8 03 03 01 11 01 03 01 01 6e 6f 64 65 88 df 07 00"
 """,
         'frames/compact_topic.yaml': """
 name: topic_compact
@@ -1256,4 +1256,105 @@ wire: "01 02 01 2a 1a 88 05 00"
         "frames/bad_name.yaml: name: ['ping'] is not of type 'string'",
         'frames/cycle.yaml: cyclic YAML alias',
         'frames/cycle_map.yaml: cyclic YAML alias',
+    ]
+
+
+def test_a_message_reject_vector_with_an_inline_definition_passes(tmp_path):
+    files = {
+        'messages/flag_reject.yaml': """
+name: flag_reject
+covers: [ENC-6]
+type: vec_msgs/msg/Flag
+profile: {narrow_float64: false}
+definitions:
+  vec_msgs/msg/Flag: "bool flag\\n"
+payload: "02"
+rejects: ENC-6
+"""
+    }
+    assert vectors_check.check_tree(make_tree(tmp_path, files)) == []
+
+
+def test_a_message_reject_rule_must_be_listed_in_covers(tmp_path):
+    files = {
+        'messages/flag_reject.yaml': """
+name: flag_reject
+covers: [ENC-17]
+type: vec_msgs/msg/Flag
+profile: {narrow_float64: false}
+definitions:
+  vec_msgs/msg/Flag: "bool flag\\n"
+payload: "02"
+rejects: ENC-6
+"""
+    }
+    assert vectors_check.check_tree(make_tree(tmp_path, files)) == [
+        "messages/flag_reject.yaml: rejects: ENC-6 is not in the file's covers"
+    ]
+
+
+def test_a_message_vector_with_both_message_and_rejects_is_rejected(tmp_path):
+    files = {
+        'messages/both.yaml': """
+name: both
+covers: [ENC-6]
+type: vec_msgs/msg/Flag
+profile: {narrow_float64: false}
+definitions:
+  vec_msgs/msg/Flag: "bool flag\\n"
+message: {flag: true}
+payload: "02"
+rejects: ENC-6
+"""
+    }
+    problems = vectors_check.check_tree(make_tree(tmp_path, files))
+    assert len(problems) == 1, problems
+    assert problems[0].startswith('messages/both.yaml'), problems
+
+
+def test_a_message_reject_payload_must_break_its_rule(tmp_path):
+    files = {
+        'messages/ok_bool.yaml': """
+name: ok_bool
+covers: [ENC-6]
+type: vec_msgs/msg/Flag
+profile: {narrow_float64: false}
+definitions:
+  vec_msgs/msg/Flag: "bool flag\\n"
+payload: "01"
+rejects: ENC-6
+"""
+    }
+    problems = vectors_check.check_tree(make_tree(tmp_path, files))
+    assert len(problems) == 1, problems
+    assert problems[0].startswith('messages/ok_bool.yaml/payload'), problems
+
+
+def test_an_over_bound_reject_needs_a_count_past_its_bound(tmp_path):
+    files = {
+        'messages/over.yaml': """
+name: over
+covers: [ENC-16]
+type: vec_msgs/msg/Small
+profile: {narrow_float64: false}
+definitions:
+  vec_msgs/msg/Small: "uint8[<=4] items\\n"
+payload: "05 01 02 03 04 05"
+rejects: ENC-16
+""",
+        'messages/within.yaml': """
+name: within
+covers: [ENC-16]
+type: vec_msgs/msg/Small
+profile: {narrow_float64: false}
+definitions:
+  vec_msgs/msg/Small: "uint8[<=4] items\\n"
+payload: "02 01 02"
+rejects: ENC-16
+""",
+    }
+    root = make_tree(tmp_path, files)
+    assert vectors_check.check_tree(root) == [
+        'messages/within.yaml/payload: the count 2 fits the bound of 4, '
+        'so rejects ENC-16 names the wrong rule'
     ]

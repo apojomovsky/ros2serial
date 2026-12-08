@@ -62,6 +62,19 @@ struct msg_traits<Ping>
 
     return hash;
   }
+  static constexpr uint16_t max_payload()
+  {
+    return 1u;
+  }
+};
+
+template<>
+struct srv_traits<Ping>
+{
+  static constexpr uint16_t max_payload()
+  {
+    return 1u;
+  }
 };
 
 namespace action
@@ -78,6 +91,10 @@ struct traits<PingAction>
     static const uint8_t hash[8] = {0x11u, 0x12u, 0x13u, 0x14u, 0x15u, 0x16u, 0x17u, 0x18u};
 
     return hash;
+  }
+  static constexpr uint16_t max_payload()
+  {
+    return 1u;
   }
 };
 } // namespace action

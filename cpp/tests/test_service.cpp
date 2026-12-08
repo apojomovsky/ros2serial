@@ -443,6 +443,182 @@ void test_service_client_call_refuses_while_disconnected(void)
   assert_tx(0, 5u, 0u, report, sizeof report);
 }
 
+static r2s::Client<std_srvs::srv::Trigger> *s_nested_client;
+static uint8_t s_nested_calls;
+static bool s_nested_result;
+
+static void on_float_for_call(const std_msgs::msg::Float32 & msg)
+{
+  std_srvs::srv::Trigger::Request req;
+  std_srvs::srv::Trigger::Response res;
+
+  (void)msg;
+  s_nested_calls++;
+  memset(&req, 0, sizeof req);
+  memset(&res, 0, sizeof res);
+  s_nested_result = s_nested_client->call(req, res);
+}
+
+/* A blocking call from inside a callback refuses without sending: it would
+ * spin on the frame being dispatched, redelivering it. The refusal is
+ * reported, so the host sees why the client stayed silent. */
+void test_service_client_call_from_a_callback_refuses_without_sending(void)
+{
+  r2s::Node node("svc");
+  r2s::Subscription<std_msgs::msg::Float32> float_sub(node, "float", &on_float_for_call);
+  r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
+  std_msgs::msg::Float32 sent;
+  static uint8_t payload[R2S_MAX_FRAME];
+  r2s_codec_out_t sink = {payload, (uint16_t)sizeof payload, 0u, 0u};
+  uint8_t field = 0xFFu;
+  /* code 6, services, one occurrence, client 0. */
+  const uint8_t report[] = {0x06u, 0x07u, 0x01u, 0x00u, 0x00u};
+
+  sent.data = 1.5f;
+  s_nested_calls = 0u;
+  s_nested_result = true;
+  s_nested_client = &trigger;
+  node.spin_some();
+  handshake(1u);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(r2s::msg_traits<std_msgs::msg::Float32>::table(),
+                                                     r2s::msg_traits<std_msgs::msg::Float32>::
+    type_index(),
+                                                     &sent, 0u, &sink, &field));
+  fake_port_tx_clear();
+  feed_host(16u, 0u, payload, sink.len);
+  TEST_ASSERT_EQUAL_UINT8(1, s_nested_calls);
+  TEST_ASSERT_FALSE(s_nested_result);
+  /* The busy report waits out its once-per-second limit, so a second of
+   * link time releases it on the next spin, ahead of the heartbeat the
+   * same spin releases. */
+  fake_port_advance(1000u);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 5u, 0u, report, sizeof report);
+}
+
+static r2s::Client<std_srvs::srv::Trigger> *s_service_nested_client;
+static uint8_t s_service_nested_calls;
+static bool s_service_nested_result;
+
+static void on_reset_calling(
+  const std_srvs::srv::Trigger::Request & req, std_srvs::srv::Trigger::Response & res)
+{
+  std_srvs::srv::Trigger::Request call_req;
+  std_srvs::srv::Trigger::Response call_res;
+
+  (void)req;
+  s_service_nested_calls++;
+  memset(&call_req, 0, sizeof call_req);
+  memset(&call_res, 0, sizeof call_res);
+  s_service_nested_result = s_service_nested_client->call(call_req, call_res);
+  res.success = 1u;
+  res.message[0] = 'o';
+  res.message[1] = 'k';
+  res.message[2] = '\0';
+}
+
+/* A blocking call from inside a service callback refuses the same way:
+ * the pump runs inside the node's spin, so waiting there never returns.
+ * The server still answers, and the refusal is reported. */
+void test_service_client_call_from_a_service_callback_refuses(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset_calling);
+  r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  /* RESPONSE rel 0, req 9, ok, success true and "ok". */
+  const uint8_t response[] = {0x05u, 0x00u, 0x09u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
+  /* code 6, services, one occurrence, client 1. */
+  const uint8_t report[] = {0x06u, 0x07u, 0x01u, 0x00u, 0x01u};
+
+  (void)battery;
+  s_service_nested_calls = 0u;
+  s_service_nested_result = true;
+  s_service_nested_client = &trigger;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  feed_host(7u, 0u, request, sizeof request);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_service_nested_calls);
+  TEST_ASSERT_FALSE(s_service_nested_result);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 6u, 0u, ack, sizeof ack);
+  assert_tx(1, 7u, 0u, response, sizeof response);
+  /* Ack the response before its retry timer fires, so the last spin
+   * below releases only the busy report and the heartbeat. */
+  queue_host(6u, 0u, ack, sizeof ack);
+  /* The busy report waits out its once-per-second limit, so a second of
+   * link time releases it on the next spin, ahead of the heartbeat the
+   * same spin releases. */
+  fake_port_advance(1000u);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(2, 5u, 0u, report, sizeof report);
+}
+
+/* A spin from inside a static dispatch refuses as a whole: the core
+ * depth the generated dispatch sets is visible to the runtime layer,
+ * so the service pump does not take the queued request either. */
+void test_service_spin_while_statically_dispatched_skips_the_pump(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
+
+  (void)battery;
+  s_reset_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  feed_host(7u, 0u, request, sizeof request);
+  r2s_dispatch_enter();
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(0, s_reset_calls);
+  r2s_dispatch_exit();
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+}
+
+/* A blocking call from inside a static dispatch refuses without sending:
+ * only the core depth is set there, but in_dispatch() reads it through
+ * the core flag, so the call refuses the same way as from a runtime
+ * callback. The refusal is reported, so the host sees why the client
+ * stayed silent. */
+void test_service_client_call_while_statically_dispatched_refuses_without_sending(void)
+{
+  r2s::Node node("svc");
+  r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
+  std_srvs::srv::Trigger::Request req;
+  std_srvs::srv::Trigger::Response res;
+  /* code 6, services, one occurrence, client 0. */
+  const uint8_t report[] = {0x06u, 0x07u, 0x01u, 0x00u, 0x00u};
+
+  memset(&req, 0, sizeof req);
+  memset(&res, 0, sizeof res);
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  r2s_dispatch_enter();
+  TEST_ASSERT_FALSE(trigger.call(req, res));
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+  r2s_dispatch_exit();
+  /* The busy report waits out its once-per-second limit, so a second of
+   * link time releases it on the next spin, ahead of the heartbeat the
+   * same spin releases. */
+  fake_port_advance(1000u);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 5u, 0u, report, sizeof report);
+}
+
 void test_service_destroyed_server_before_spin_ignores_its_request(void)
 {
   r2s::Node node("svc");

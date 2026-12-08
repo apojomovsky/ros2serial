@@ -521,6 +521,39 @@ TEST(QosOverrides, DuplicateTopicThrowsNamingTheEntry)
     }
 }
 
+// covers: SES-42
+TEST(NamesAllow, ParsesDirectionNameAndType)
+{
+    const auto parsed = parse_names_allow(
+    {"pub:battery:std_msgs/msg/Float32", "sub:cmd_vel:geometry_msgs/msg/Twist",
+      "srv:reset:std_srvs/srv/Trigger", "cli:trigger:std_srvs/srv/Trigger",
+      "act:spin:tf2_msgs/action/LookupTransform"});
+    ASSERT_EQ(parsed.size(), 5u);
+    EXPECT_EQ(parsed[0].direction, "pub");
+    EXPECT_EQ(parsed[0].name, "battery");
+    EXPECT_EQ(parsed[0].type, "std_msgs/msg/Float32");
+    EXPECT_EQ(parsed[4].direction, "act");
+    EXPECT_EQ(parsed[4].name, "spin");
+    EXPECT_EQ(parsed[4].type, "tf2_msgs/action/LookupTransform");
+}
+
+// covers: SES-42
+TEST(NamesAllow, MalformedEntriesThrowNamingTheEntry)
+{
+    for (const std::string & entry :
+    {"battery", "pub:battery", "pub:battery:std_msgs/msg/Float32:extra",
+      ":battery:std_msgs/msg/Float32", "pub::std_msgs/msg/Float32", "pub:battery:",
+      "fly:battery:std_msgs/msg/Float32", "pub:/battery:std_msgs/msg/Float32",
+      "pub:rosout:std_msgs/msg/String"}) {
+    try {
+      parse_names_allow({entry});
+      FAIL() << "entry should throw: " << entry;
+    } catch (const std::invalid_argument & error) {
+      EXPECT_NE(std::string(error.what()).find(entry), std::string::npos) << entry;
+    }
+    }
+}
+
 TEST_F(RouterNode, QosOverrideSetsPublisherReliabilitySes31)
 {
     RouterParams params;
@@ -1072,6 +1105,395 @@ TEST_F(RouterNode, UnknownTypeTopicGetsNoRoute)
     EXPECT_EQ(fixture.router().publisher_count(), 1u);
     EXPECT_EQ(fixture.router().subscription_count(), 0u) << "an unknown type gets no route";
     EXPECT_TRUE(logged_has(fixture.logged(), "nope")) << "the refusal names the topic";
+}
+
+// covers: CTL-13
+TEST_F(RouterNode, DuplicateIdMixedDirectionsKeepsTheFirstRoute)
+{
+    RouterFixture fixture("dupid", remapped(), RouterParams{});
+    fixture.deliver_frame(kHelperControl, 0u, fixture.hello_two());
+    fixture.expect_topic_req(0u);
+    const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
+    fixture.deliver_frame(
+        kHelperControl, 1u,
+        helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", "battery"));
+    fixture.expect_topic_req(1u);
+    const std::array<std::uint8_t, 8> twist_hash = installed_hash("geometry_msgs/msg/Twist");
+    fixture.deliver_frame(
+        kHelperControl, 2u,
+        helper_topic(1u, kBattery, 0x01u, twist_hash.data(), "geometry_msgs/msg/Twist", "cmd_vel"));
+    bool refused = false;
+    for (const auto & unit : fixture.drain()) {
+      const std::vector<std::uint8_t> decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 5u && decoded[0] == kHelperControl && decoded[2] == 0x05u &&
+        decoded[3] == kBattery && decoded[4] == 0x03u)
+      {
+        refused = true;
+      }
+    }
+    EXPECT_TRUE(refused) << "the repeated id answers TOPIC_STATUS 3";
+    EXPECT_EQ(fixture.router().publisher_count(), 1u);
+    EXPECT_EQ(fixture.router().subscription_count(), 0u)
+      << "the repeated id gets no second route";
+    EXPECT_EQ(fixture.router().diagnostics().endpoint_creations, 1u)
+      << "one route made, so the scheduler holds one entry";
+    EXPECT_TRUE(logged_has(fixture.logged(), "announced twice")) << "the refusal names the repeat";
+    std::vector<float> received;
+    auto sub = fixture.node()->create_subscription<std_msgs::msg::Float32>(
+        "power/battery", rclcpp::QoS(10).best_effort(),
+    [&received](const std_msgs::msg::Float32 & msg) {received.push_back(msg.data);});
+    fixture.deliver_frame(kBattery, 0u, {0x00, 0x00, 0xC0, 0x3F});
+    rclcpp::spin_some(fixture.node());
+    ASSERT_EQ(received.size(), 1u) << "the first route still decodes its own type";
+    EXPECT_FLOAT_EQ(received[0], 1.5F);
+}
+
+// covers: CTL-13, SES-40
+TEST_F(RouterNode, AbsoluteTopicNamesAreRefused)
+{
+    RouterFixture fixture("abstopic", remapped(), RouterParams{});
+    fixture.deliver_frame(kHelperControl, 0u, fixture.hello_two());
+    const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
+    // No drain between the two declares: each expect_topic_req drains the
+    // STATUS the previous declare answered, so one drain at the end sees
+    // both verdicts.
+    fixture.deliver_frame(
+        kHelperControl, 1u,
+        helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", "/abs1"));
+    fixture.deliver_frame(
+        kHelperControl, 2u,
+        helper_topic(1u, kCmdVel, 0x01u, float_hash.data(), "std_msgs/msg/Float32", "/abs2"));
+    bool refused_pub = false;
+    bool refused_sub = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 5u && decoded[0] == kHelperControl && decoded[2] == 0x05u) {
+        if (decoded[3] == kBattery && decoded[4] == 0x03u) {
+          refused_pub = true;
+        }
+        if (decoded[3] == kCmdVel && decoded[4] == 0x03u) {
+          refused_sub = true;
+        }
+      }
+    }
+    EXPECT_TRUE(refused_pub) << "an absolute publisher gets TOPIC_STATUS 3";
+    EXPECT_TRUE(refused_sub) << "an absolute subscription gets TOPIC_STATUS 3";
+    EXPECT_EQ(fixture.router().publisher_count(), 0u);
+    EXPECT_EQ(fixture.router().subscription_count(), 0u);
+    EXPECT_TRUE(logged_has(fixture.logged(), "announce a relative name"));
+    EXPECT_TRUE(logged_has(fixture.logged(), "remapping"));
+}
+
+// covers: CTL-13, SES-40
+TEST_F(RouterNode, EmptyTopicNameIsRefused)
+{
+    RouterFixture fixture("emptytopic", remapped(), RouterParams{});
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(7u, 1u, 512u));
+    fixture.expect_topic_req(0u);
+    const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
+    fixture.deliver_frame(
+        kHelperControl, 1u,
+        helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", ""));
+    bool refused = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 5u && decoded[0] == kHelperControl && decoded[2] == 0x05u &&
+        decoded[3] == kBattery && decoded[4] == 0x03u)
+      {
+        refused = true;
+      }
+    }
+    EXPECT_TRUE(refused) << "an empty name gets TOPIC_STATUS 3";
+    EXPECT_EQ(fixture.router().publisher_count(), 0u);
+    EXPECT_TRUE(logged_has(fixture.logged(), "announce a relative name"));
+}
+
+// covers: CTL-13, SES-40
+TEST_F(RouterNode, TildeTopicNameStaysAllowed)
+{
+    RouterFixture fixture("tildetopic", remapped(), RouterParams{});
+    fixture.deliver_frame(kHelperControl, 0u, fixture.hello_two());
+    fixture.expect_topic_req(0u);
+    const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
+    fixture.deliver_frame(
+        kHelperControl, 1u,
+        helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", "battery"));
+    fixture.expect_topic_req(1u);
+    fixture.deliver_frame(
+        kHelperControl, 2u,
+        helper_topic(1u, kCmdVel, 0x01u, float_hash.data(), "std_msgs/msg/Float32", "~/nv"));
+    fixture.drain();
+    EXPECT_EQ(fixture.router().publisher_count(), 1u);
+    EXPECT_EQ(fixture.router().subscription_count(), 1u);
+    EXPECT_EQ(topic_map(fixture.node()).count("/robot1/tildetopic/nv"), 1u)
+      << "a tilde name resolves under the node's namespace";
+}
+
+// covers: CTL-13, SES-41
+TEST_F(RouterNode, DenylistedTopicNameIsRefused)
+{
+    RouterFixture fixture("denytopic", remapped(), RouterParams{});
+    fixture.deliver_frame(kHelperControl, 0u, fixture.hello_two());
+    fixture.expect_topic_req(0u);
+    const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
+    fixture.deliver_frame(
+        kHelperControl, 1u,
+        helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", "battery"));
+    fixture.expect_topic_req(1u);
+    fixture.deliver_frame(
+        kHelperControl, 2u,
+        helper_topic(1u, kCmdVel, 0x01u, float_hash.data(), "std_msgs/msg/Float32", "rosout"));
+    bool refused = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 5u && decoded[0] == kHelperControl && decoded[2] == 0x05u &&
+        decoded[3] == kCmdVel && decoded[4] == 0x03u)
+      {
+        refused = true;
+      }
+    }
+    EXPECT_TRUE(refused) << "a denylisted topic gets TOPIC_STATUS 3";
+    EXPECT_EQ(topic_map(fixture.node()).count("/robot1/rosout"), 0u);
+    EXPECT_TRUE(logged_has(fixture.logged(), "reserved"));
+}
+
+// covers: CTL-13, SES-42
+TEST_F(RouterNode, AllowlistRefusesUnlistedTopics)
+{
+    RouterParams params;
+    params.names_allow = {{"pub", "battery", "std_msgs/msg/Float32"}};
+    RouterFixture fixture("allowtopic", remapped(), params);
+    fixture.deliver_frame(kHelperControl, 0u, fixture.hello_two());
+    fixture.expect_topic_req(0u);
+    const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
+    fixture.deliver_frame(
+        kHelperControl, 1u,
+        helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", "battery"));
+    fixture.expect_topic_req(1u);
+    const std::array<std::uint8_t, 8> twist_hash = installed_hash("geometry_msgs/msg/Twist");
+    fixture.deliver_frame(
+        kHelperControl, 2u,
+        helper_topic(1u, kCmdVel, 0x01u, twist_hash.data(), "geometry_msgs/msg/Twist", "cmd_vel"));
+    bool refused = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 5u && decoded[0] == kHelperControl && decoded[2] == 0x05u &&
+        decoded[3] == kCmdVel && decoded[4] == 0x03u)
+      {
+        refused = true;
+      }
+    }
+    EXPECT_TRUE(refused) << "an unlisted topic gets TOPIC_STATUS 3";
+    EXPECT_EQ(fixture.router().publisher_count(), 1u) << "a listed topic still routes";
+    EXPECT_EQ(fixture.router().subscription_count(), 0u);
+    EXPECT_TRUE(logged_has(fixture.logged(), "names.allow"));
+}
+
+// covers: SVR-7, SES-40
+TEST_F(RouterNode, AbsoluteServiceNameIsRefused)
+{
+    RouterFixture fixture("abssvc", remapped(), RouterParams{});
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0x4Cu));
+    fixture.deliver_frame(kHelperControl, 1u,
+      helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
+        "std_msgs/msg/Float32", "battery"));
+    fixture.deliver_frame(kParamsTopic, 0u, std::vector<std::uint8_t>{0x04u, 0x00u, 0x00u, 0x01u});
+    const std::array<std::uint8_t, 8> hash = installed_service_hash("std_srvs/srv/Trigger");
+    fixture.deliver_frame(kServicesTopic, 0u,
+      helper_service_declare(0u, 0x00u, hash.data(), "std_srvs/srv/Trigger", "/reset"));
+    fixture.deliver_frame(kServicesTopic, 1u,
+      std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x01u, 0x01u});
+    bool refused = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
+        decoded[2] == kHelperSvcStatus && decoded[4] == 0x00u && decoded[5] == 0x03u)
+      {
+        refused = true;
+      }
+    }
+    EXPECT_TRUE(refused) << "an absolute service gets SVC_STATUS 3";
+    const auto services = fixture.node()->get_service_names_and_types();
+    EXPECT_TRUE(services.find("/robot1/reset") == services.end());
+    EXPECT_TRUE(logged_has(fixture.logged(), "announce a relative name"));
+    EXPECT_TRUE(logged_has(fixture.logged(), "remapping"));
+}
+
+// covers: SVR-7, SES-41
+TEST_F(RouterNode, DenylistedServiceNameIsRefused)
+{
+    RouterFixture fixture("denysvc", remapped(), RouterParams{});
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0x4Cu));
+    fixture.deliver_frame(kHelperControl, 1u,
+      helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
+        "std_msgs/msg/Float32", "battery"));
+    fixture.deliver_frame(kParamsTopic, 0u, std::vector<std::uint8_t>{0x04u, 0x00u, 0x00u, 0x01u});
+    const std::array<std::uint8_t, 8> hash = installed_service_hash("std_srvs/srv/Trigger");
+    fixture.deliver_frame(kServicesTopic, 0u,
+      helper_service_declare(
+        0u, 0x00u, hash.data(), "std_srvs/srv/Trigger", "describe_parameters"));
+    fixture.deliver_frame(kServicesTopic, 1u,
+      std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x01u, 0x01u});
+    bool refused = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
+        decoded[2] == kHelperSvcStatus && decoded[4] == 0x00u && decoded[5] == 0x03u)
+      {
+        refused = true;
+      }
+    }
+    EXPECT_TRUE(refused) << "a denylisted service gets SVC_STATUS 3";
+    EXPECT_TRUE(logged_has(fixture.logged(), "reserved"));
+}
+
+// covers: SVR-7, SES-42
+TEST_F(RouterNode, AllowlistRefusesUnlistedServices)
+{
+    RouterParams params;
+    params.names_allow = {{"srv", "reset", "std_srvs/srv/Trigger"},
+      {"cli", "trigger", "std_srvs/srv/Trigger"}};
+    RouterFixture fixture("allowsvc", remapped(), params);
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0x4Cu));
+    fixture.deliver_frame(kHelperControl, 1u,
+      helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
+        "std_msgs/msg/Float32", "battery"));
+    fixture.deliver_frame(kParamsTopic, 0u, std::vector<std::uint8_t>{0x04u, 0x00u, 0x00u, 0x01u});
+    const std::array<std::uint8_t, 8> hash = installed_service_hash("std_srvs/srv/Trigger");
+    fixture.deliver_frame(kServicesTopic, 0u,
+      helper_service_declare(0u, 0x00u, hash.data(), "std_srvs/srv/Trigger", "reset"));
+    const std::array<std::uint8_t, 8> cam_hash =
+      installed_service_hash("sensor_msgs/srv/SetCameraInfo");
+    fixture.deliver_frame(kServicesTopic, 1u,
+      helper_service_declare(
+        1u, 0x01u, cam_hash.data(), "sensor_msgs/srv/SetCameraInfo", "trigger"));
+    fixture.deliver_frame(kServicesTopic, 2u,
+      helper_service_declare(2u, 0x01u, hash.data(), "std_srvs/srv/Trigger", "call"));
+    fixture.deliver_frame(kServicesTopic, 3u,
+      std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x03u, 0x01u});
+    bool refused_type = false;
+    bool refused_name = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
+        decoded[2] == kHelperSvcStatus && decoded[5] == 0x03u)
+      {
+        if (decoded[4] == 0x01u) {
+          refused_type = true;
+        }
+        if (decoded[4] == 0x02u) {
+          refused_name = true;
+        }
+      }
+    }
+    EXPECT_TRUE(refused_type) << "a type outside names.allow gets SVC_STATUS 3";
+    EXPECT_TRUE(refused_name) << "a name outside names.allow gets SVC_STATUS 3";
+    EXPECT_TRUE(logged_has(fixture.logged(), "names.allow"));
+    auto reset = fixture.node()->create_client<std_srvs::srv::Trigger>("reset");
+    EXPECT_TRUE(reset->wait_for_service(std::chrono::seconds(10)))
+      << "a listed service still routes";
+}
+
+// covers: ACT-7, SES-40
+TEST_F(RouterNode, AbsoluteActionNameIsRefused)
+{
+    RouterFixture fixture("absact", remapped(), RouterParams{});
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0xCCu));
+    fixture.deliver_frame(kHelperControl, 1u,
+      helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
+        "std_msgs/msg/Float32", "battery"));
+    fixture.deliver_frame(kParamsTopic, 0u, std::vector<std::uint8_t>{0x04u, 0x00u, 0x00u, 0x01u});
+    fixture.deliver_frame(kServicesTopic, 0u,
+      std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x00u, 0x01u});
+    const std::array<std::uint8_t, 8> hash =
+      installed_action_hash("tf2_msgs/action/LookupTransform");
+    fixture.deliver_frame(kHelperActions, 0u,
+      helper_action_declare(0u, hash.data(), "tf2_msgs/action/LookupTransform", "/spin"));
+    fixture.deliver_frame(kHelperActions, 1u,
+      std::vector<std::uint8_t>{kHelperActStatus, 0x00u, 0x01u, 0x01u});
+    bool refused = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 6u && decoded[0] == kHelperActions &&
+        decoded[2] == kHelperActStatus && decoded[4] == 0x00u && decoded[5] == 0x03u)
+      {
+        refused = true;
+      }
+    }
+    EXPECT_TRUE(refused) << "an absolute action gets ACT_STATUS 3";
+    EXPECT_TRUE(logged_has(fixture.logged(), "announce a relative name"));
+    EXPECT_TRUE(logged_has(fixture.logged(), "remapping"));
+    auto spin =
+      rclcpp_action::create_client<tf2_msgs::action::LookupTransform>(fixture.node(), "/spin");
+    EXPECT_FALSE(spin->wait_for_action_server(std::chrono::milliseconds(200)));
+}
+
+// covers: ACT-7, SES-42
+TEST_F(RouterNode, AllowlistRefusesUnlistedActions)
+{
+    RouterParams params;
+    params.names_allow = {{"act", "spin", "tf2_msgs/action/LookupTransform"}};
+    RouterFixture fixture("allowact", remapped(), params);
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0xCCu));
+    fixture.deliver_frame(kHelperControl, 1u,
+      helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
+        "std_msgs/msg/Float32", "battery"));
+    fixture.deliver_frame(kParamsTopic, 0u, std::vector<std::uint8_t>{0x04u, 0x00u, 0x00u, 0x01u});
+    fixture.deliver_frame(kServicesTopic, 0u,
+      std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x00u, 0x01u});
+    const std::array<std::uint8_t, 8> hash =
+      installed_action_hash("tf2_msgs/action/LookupTransform");
+    fixture.deliver_frame(kHelperActions, 0u,
+      helper_action_declare(0u, hash.data(), "tf2_msgs/action/LookupTransform", "spin"));
+    fixture.deliver_frame(kHelperActions, 1u,
+      helper_action_declare(1u, hash.data(), "tf2_msgs/action/LookupTransform", "spin2"));
+    fixture.deliver_frame(kHelperActions, 2u,
+      std::vector<std::uint8_t>{kHelperActStatus, 0x00u, 0x02u, 0x01u});
+    bool refused = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 6u && decoded[0] == kHelperActions &&
+        decoded[2] == kHelperActStatus && decoded[4] == 0x01u && decoded[5] == 0x03u)
+      {
+        refused = true;
+      }
+    }
+    EXPECT_TRUE(refused) << "an unlisted action gets ACT_STATUS 3";
+    EXPECT_TRUE(logged_has(fixture.logged(), "names.allow"));
+    auto spin =
+      rclcpp_action::create_client<tf2_msgs::action::LookupTransform>(fixture.node(), "spin");
+    EXPECT_TRUE(spin->wait_for_action_server(std::chrono::seconds(10)))
+      << "a listed action still routes";
+}
+
+// covers: ACT-7, SES-41
+TEST_F(RouterNode, DenylistedActionNameIsRefused)
+{
+    RouterFixture fixture("denyact", remapped(), RouterParams{});
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0xCCu));
+    fixture.deliver_frame(kHelperControl, 1u,
+      helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
+        "std_msgs/msg/Float32", "battery"));
+    fixture.deliver_frame(kParamsTopic, 0u, std::vector<std::uint8_t>{0x04u, 0x00u, 0x00u, 0x01u});
+    fixture.deliver_frame(kServicesTopic, 0u,
+      std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x00u, 0x01u});
+    const std::array<std::uint8_t, 8> hash =
+      installed_action_hash("tf2_msgs/action/LookupTransform");
+    fixture.deliver_frame(kHelperActions, 0u,
+      helper_action_declare(0u, hash.data(), "tf2_msgs/action/LookupTransform", "rosout"));
+    fixture.deliver_frame(kHelperActions, 1u,
+      std::vector<std::uint8_t>{kHelperActStatus, 0x00u, 0x01u, 0x01u});
+    bool refused = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 6u && decoded[0] == kHelperActions &&
+        decoded[2] == kHelperActStatus && decoded[4] == 0x00u && decoded[5] == 0x03u)
+      {
+        refused = true;
+      }
+    }
+    EXPECT_TRUE(refused) << "a denylisted action gets ACT_STATUS 3";
+    EXPECT_TRUE(logged_has(fixture.logged(), "reserved"));
 }
 
 TEST_F(RouterNode, BadBoolLoggedWithFieldPath)

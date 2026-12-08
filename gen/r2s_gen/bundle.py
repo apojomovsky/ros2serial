@@ -24,11 +24,12 @@ from r2s_gen import bounds
 from r2s_gen import cpp
 from r2s_gen import descriptors
 from r2s_gen import emit
+from r2s_gen import escaping
 from r2s_gen import layouts
 from r2s_gen import msgs
 from r2s_gen import static_api
-from r2s_gen import topics
 from r2s_gen import typehash
+from r2s_gen import wire
 from r2s_gen.bounds import ResolvedMessage
 from r2s_gen.msgs import MessageError
 from r2s_gen.version import __version__
@@ -372,11 +373,11 @@ def _library_properties(library: Library) -> str:
     """Render the Arduino library metadata for the bundle, AVR and ESP32."""
     lines = [
         _banner('#', library),
-        f'name={library.name}',
+        f'name={escaping.c_comment_text(library.name)}',
         f'version={__version__}',
         'author=ros2serial contributors',
         'maintainer=ros2serial contributors',
-        f'sentence={library.sentence}',
+        f'sentence={escaping.c_comment_text(library.sentence)}',
         f'paragraph={library.paragraph}',
         'category=Communication',
         'url=https://github.com/apojomovsky/ros2serial',
@@ -389,25 +390,22 @@ def _library_properties(library: Library) -> str:
 
 def _max_frame(library: Library) -> int:
     """Return the largest decoded frame a sketch sends or receives, overhead included."""
-    # The generator's own wire-size formula, so the bundle limit matches a
-    # generated firmware's for the same payloads.
-    memo: dict = {}
-    types = library.types
-    payload = max(
-        topics._payload(library.resolved, name, narrow, memo)
-        for name in types
-        for narrow in (False, True)
+    # The wire need over the carried types, so the bundle limit matches a
+    # generated firmware's for the same payloads. Channel names arrive with
+    # the sketch, so declares and announces size them with the allowance.
+    allowance = 'x' * NAME_ALLOWANCE
+    need = wire.frame_need(
+        allowance,
+        [(name, allowance, narrow) for name in library.types for narrow in (False, True)],
+        [(service, allowance) for service in library.services],
+        [(action, allowance) for action in library.actions],
+        library.resolved,
     )
-    largest_type = max(topics._string_wire(name) for name in types)
-    allowance = topics._string_wire('x' * NAME_ALLOWANCE)
-    announced = 12 + largest_type + allowance
-    hello = 17 + allowance
-    need = max(payload, announced, hello) + topics.FRAME_OVERHEAD
-    if need > topics.FRAME_LIMIT:
+    if need > wire.FRAME_LIMIT:
         raise MessageError(
             f'{library.digest}: the type list',
             f'the library needs a frame limit of {need}, past the protocol limit '
-            f'of {topics.FRAME_LIMIT}',
+            f'of {wire.FRAME_LIMIT}',
             'shrink a bound or split the types',
         )
     return need
@@ -441,10 +439,11 @@ def _bundled_h(
     ]
     header = '\n'.join(lines)
     section = [
-        "/* The bundle's frame limit: the largest payload any bundled type encodes,",
-        ' * in either float64 width, plus headroom for the hello and announce frames',
-        ' * of node and topic names to 31 characters. A longer name fails configure',
-        ' * with the bounds error instead of announcing a frame the firmware drops. */',
+        "/* The bundle's frame limit: the largest frame any bundled type moves,",
+        ' * in either float64 width, with the call and declare headers and',
+        ' * headroom for the hello and announce frames of node and topic names',
+        ' * to 31 characters. A longer name fails configure with the bounds',
+        ' * error instead of announcing a frame the firmware drops. */',
         '#ifndef R2S_MAX_FRAME',
         f'#define R2S_MAX_FRAME {_max_frame(library)}u',
         '#endif',
@@ -453,8 +452,9 @@ def _bundled_h(
     for name in library.types:
         cname = _cname(name)
         index = tables[name].index_of[name]
+        safe = escaping.c_comment_text(name)
         section += [
-            f'/* Bundle index, table and hash of {name}: the sketch header maps each',
+            f'/* Bundle index, table and hash of {safe}: the sketch header maps each',
             ' * row to these facts through its package scope maps, so an unknown type fails '
             'naming the row. */',
             f'#define R2S_BUNDLED_INDEX_{cname} {index}u',
@@ -524,10 +524,11 @@ def _config_h(library: Library, max_nest: int) -> str:
         ' * so the frame below stays as it is. */',
         '/* #define R2S_WITH_TIME */',
         '',
-        '/* The frame limit: the largest payload any carried type encodes, in',
-        ' * either float64 width, plus headroom for the hello and announce frames',
-        ' * of node and topic names to 31 characters. A longer name fails configure',
-        ' * with the bounds error instead of announcing a frame the firmware drops. */',
+        '/* The frame limit: the largest frame any carried type moves, in',
+        ' * either float64 width, with the call and declare headers and headroom',
+        ' * for the hello and announce frames of node and topic names to 31',
+        ' * characters. A longer name fails configure with the bounds error',
+        ' * instead of announcing a frame the firmware drops. */',
         '#ifndef R2S_MAX_FRAME',
         f'#define R2S_MAX_FRAME {_max_frame(library)}u',
         '#endif /* R2S_MAX_FRAME */',
@@ -631,7 +632,7 @@ def payload_sizes(library: Library) -> dict[str, int]:
     memo: dict = {}
     return {
         name: max(
-            topics._payload(library.resolved, name, narrow, memo) for narrow in (False, True)
+            wire.payload_size(library.resolved, name, narrow, memo) for narrow in (False, True)
         )
         for name in library.types
     }
@@ -655,6 +656,34 @@ def _payload_constants(library: Library) -> list[str]:
         package, kind, short = _kind(name)
         lines.extend(
             _wrapped_define(f'#define R2S_CTYPE_PAYLOAD_{package}__{kind}__{short}', f'{size}u')
+        )
+    return lines
+
+
+def _service_checks(library: Library) -> list[str]:
+    """
+    Emit one call check per carried service, naming the service it guards.
+
+    A call carries its payload behind four header bytes, so a request or a
+    response that outgrows the frame fails here instead of a frame the
+    firmware drops. The payload constants above feed both sides.
+    """
+    lines = [
+        '/* A service call fits its frame: the check mirrors SVC_MAX_CALL_PAYLOAD,',
+        ' * so a request or response that outgrows the limit fails here naming',
+        ' * the service. */',
+    ]
+    for service in library.services:
+        package, kind, short = _kind(service)
+        request = f'R2S_CTYPE_PAYLOAD_{package}__{kind}__{short}_Request'
+        response = f'R2S_CTYPE_PAYLOAD_{package}__{kind}__{short}_Response'
+        lines.extend(
+            [
+                f'typedef char r2s_svc_call_fits_{_cname(service)}[',
+                f'  ((SVC_MAX_CALL_PAYLOAD >= {request})',
+                f'   && (SVC_MAX_CALL_PAYLOAD >= {response})) ? 1 : -1];',
+                '',
+            ]
         )
     return lines
 
@@ -765,6 +794,8 @@ def _runtime_check(library: Library) -> list[str]:
     sizes = payload_sizes(library)
     largest = max(sizes.items(), key=lambda item: (item[1], item[0]))
     longest = max(sizes, key=len)
+    largest_name = escaping.c_string(largest[0])[1:-1]
+    longest_name = escaping.c_string(longest)[1:-1]
     return [
         '',
         '/* The runtime route compiles no X-macro rows, so no row check runs',
@@ -785,11 +816,11 @@ def _runtime_check(library: Library) -> list[str]:
         '{',
         '  static_assert(',
         '    FrameLimit >= frame_largest_payload + 4u,',
-        f'    "R2S_MAX_FRAME is below the {largest[1]} bytes {largest[0]} encodes");',
+        f'    "R2S_MAX_FRAME is below the {largest[1]} bytes {largest_name} encodes");',
         '  static_assert(',
         '    FrameLimit >= 12u + frame_varint_len(frame_longest_type_name)',
         '      + frame_longest_type_name + 4u,',
-        f'    "R2S_MAX_FRAME is below the frame announcing {longest}");',
+        f'    "R2S_MAX_FRAME is below the frame announcing {longest_name}");',
         '  typedef char ok;',
         '};',
         '} // namespace detail',
@@ -846,7 +877,10 @@ def _scope_maps(
         lines += [f'namespace R2S_MAP_{package}', '{', f'namespace {kind}', '{']
         for short, cname, index in entries:
             canonical = f'{package}/{kind}/{short}'
-            lines.append(f'/* {cpp.cpp_type(canonical)}: hash, table, index and wire name. */')
+            lines.append(
+                f'/* {escaping.c_comment_text(cpp.cpp_type(canonical))}: '
+                'hash, table, index and wire name. */'
+            )
             for byte_index, byte in enumerate(
                 _hash_bytes(library.repository, canonical).split(', ')
             ):
@@ -860,7 +894,7 @@ def _scope_maps(
                 lines.append(f'constexpr const r2s_codec_table_t *{short}_table =')
                 lines.append(f'  &r2s_bundled_table_{cname};')
             lines.append(f'constexpr uint16_t {short}_index = {index}u;')
-            lines.append(f'constexpr const char {short}_name[] = "{canonical}";')
+            lines.append(f'constexpr const char {short}_name[] = {escaping.c_string(canonical)};')
             if library.frame_checks:
                 lines.append(f'constexpr uint16_t {short}_payload = {sizes[canonical]}u;')
         lines += [f'}} // namespace {kind}', f'}} // namespace R2S_MAP_{package}', '']
@@ -887,7 +921,7 @@ def _c_type_aliases(
         ctype = f'{package}__{kind}__{short}'
         cname = _cname(name)
         index = tables[name].index_of[name]
-        lines.append(f'/* {ctype}: hash, table, index and wire name. */')
+        lines.append(f'/* {escaping.c_comment_text(ctype)}: hash, table, index and wire name. */')
         lines.extend(
             _wrapped_define(
                 f'#define R2S_CTYPE_HASH_{ctype}', _hash_bytes(library.repository, name)
@@ -897,7 +931,7 @@ def _c_type_aliases(
             _wrapped_define(f'#define R2S_CTYPE_TABLE_{ctype}', f'(&r2s_bundled_table_{cname})')
         )
         lines.extend(_wrapped_define(f'#define R2S_CTYPE_INDEX_{ctype}', f'{index}u'))
-        lines.extend(_wrapped_define(f'#define R2S_CTYPE_NAME_{ctype}', f'"{name}"'))
+        lines.extend(_wrapped_define(f'#define R2S_CTYPE_NAME_{ctype}', escaping.c_string(name)))
     return lines
 
 
@@ -1135,7 +1169,9 @@ def _sketch_h_c(
         '            r2s_framer_count_refused(); \\',
         '            return; \\',
         '        } \\',
+        '        r2s_dispatch_enter(); \\',
         '        CB(&r2s_rx_buf.ONAME); \\',
+        '        r2s_dispatch_exit(); \\',
         '        return; \\',
         '    }',
         '#define R2S_X_DISPATCH_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
@@ -1201,6 +1237,7 @@ def _sketch_h(
         ' * r2s_config.h already applied above, so these stay defaults. */',
         '#include "r2s_bundled.h"',
         '',
+        '#include "r2s/r2s.h"',
         '#include "r2s/r2s_codec.h"',
         '#include "r2s/r2s_error.h"',
         '#include "r2s/r2s_framer.h"',
@@ -1209,6 +1246,16 @@ def _sketch_h(
         '#include "r2s/r2s_topics.h"',
         '#include "r2s/r2s_tx.h"',
         '',
+        *(
+            [
+                '/* The call limit the service checks below compare against. */',
+                '#include "r2s/r2s_services.h"',
+                '',
+                *_service_checks(library),
+            ]
+            if library.frame_checks and library.services
+            else []
+        ),
         '/* Every header the library ships, so a topic row names its message',
         ' * with no include of its own. They come after the limits above, so',
         " * the limits stay the bundle's on every toolchain. */",
@@ -1437,7 +1484,9 @@ def _sketch_h(
         '            r2s_framer_count_refused(); \\',
         '            return; \\',
         '        } \\',
+        '        r2s_dispatch_enter(); \\',
         '        CB(r2s_rx_buf.ONAME); \\',
+        '        r2s_dispatch_exit(); \\',
         '        return; \\',
         '    }',
         '#define R2S_X_DISPATCH_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',

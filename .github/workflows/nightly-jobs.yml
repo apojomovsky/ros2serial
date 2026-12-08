@@ -33,6 +33,10 @@ on:
         description: Run the PIC18F4550 firmware in MPLAB SIM
         type: boolean
         default: true
+      tsan:
+        description: Run the threaded bridge tests under ThreadSanitizer
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -197,3 +201,24 @@ jobs:
       - name: Install Task
         run: sudo python3 scripts/install-task.py
       - run: task --concurrency 1 bigendian
+
+  # The threaded bridge tests under ThreadSanitizer (#800): the helpers
+  # beside the executor share state behind mutexes, and only ASan and UBSan
+  # ran before. Advisory, never required: TSan disables ASLR for itself
+  # through personality(ADDR_NO_RANDOMIZE), which Docker's default seccomp
+  # profile denies, so the leg cannot start reliably in our containers
+  # (docs/01-testing.md records this). The dev image is the jazzy one, so
+  # this is the jazzy leg. Nightly only: pull requests and releases never
+  # run it, and the pre-PR ritual never runs it either.
+  bridge-tsan:
+    if: ${{ inputs.tsan }}
+    runs-on: ubuntu-24.04
+    # The five threaded tests under TSan, plus the image floor.
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: ./.github/actions/dev-image
+      - run: make test BRIDGE=1
+        env:
+          R2S_SANITIZE: thread

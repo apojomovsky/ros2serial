@@ -103,13 +103,13 @@ def take_string(payload, pos):
 
 
 def parse_hello(payload):
-    """The HELLO fields in [CTL-16] order, after the opcode."""
+    """The HELLO fields in [CTL-16] and [CTL-18] order, after the opcode."""
     assert payload[0] == HELLO_OP, f'expected HELLO, got opcode {payload[0]:#04x}'
     token = int.from_bytes(payload[3:7], 'little')
     max_frame = int.from_bytes(payload[7:9], 'little')
     rx_capacity = int.from_bytes(payload[9:11], 'little')
     tick_hz = int.from_bytes(payload[11:15], 'little')
-    node, end = take_string(payload, 17)
+    node, end = take_string(payload, 20)
     assert end == len(payload), 'bytes after the node name'
     return {
         'version': payload[1],
@@ -120,6 +120,9 @@ def parse_hello(payload):
         'tick_hz': tick_hz,
         'features': payload[15],
         'count': payload[16],
+        'param_count': payload[17],
+        'service_count': payload[18],
+        'action_count': payload[19],
         'node': node,
     }
 
@@ -299,11 +302,11 @@ def test_hello_announces_firmware(tmp_path):
     with Firmware() as fw:
         _, _, payload = read_frame(fw.master, want=0)
         hello = parse_hello(payload)
-    assert hello['version'] == 4
+    assert hello['version'] == 5
     assert hello['mode'] == 0
     assert hello['token'] == 0, 'no token before the first READY'
-    assert hello['max_frame'] == 279
-    assert hello['rx_capacity'] == 279 + 279 // 254 + 1
+    assert hello['max_frame'] == 529
+    assert hello['rx_capacity'] == 529 + 529 // 254 + 1
     # covers: CTL-8
     assert hello['tick_hz'] == 1000
     # covers: CTL-10
@@ -591,8 +594,8 @@ def node_name_limit(max_frame):
     """Longest --node name fitting the HELLO entry: the same sum the core
     gate refuses, from the frame limit the firmware announces."""
     budget = max_frame - 4
-    limit = budget - 17 - 1
-    while limit > 0 and 17 + varint_len(limit) + limit > budget:
+    limit = budget - 20 - 1
+    while limit > 0 and 20 + varint_len(limit) + limit > budget:
         limit -= 1
     return limit
 

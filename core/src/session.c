@@ -139,13 +139,14 @@ static struct
   uint32_t last_nack_tick;
   uint8_t heard;
 #ifdef R2S_WITH_PARAMS
-  /* The reliable channel (REL-1 to REL-5): the frame seq of the parameter
-   * channel, the next expected SET rel_seq and the next STATUS one, and
-   * the outstanding STATUS with its timer and retries. A second applied
-   * SET waits in the pending slot while the first is outstanding; a
-   * conforming host never fills it. */
+  /* The reliable channel (REL-1, REL-2, REL-4, REL-5, REL-8): the frame
+   * seq of the parameter channel, the last applied SET rel_seq and the
+   * next STATUS one, and the outstanding STATUS with its timer and
+   * retries. A second applied SET waits in the pending slot while the
+   * first is outstanding; a conforming host never fills it. */
   uint8_t tx_seq_param;
-  uint8_t rx_rel_expected;
+  uint8_t rx_rel_last;
+  uint8_t rx_rel_valid;
   uint8_t tx_rel_next;
   uint8_t rel_out_active;
   uint8_t rel_out_rel;
@@ -186,11 +187,11 @@ static r2s_status_t bind(
   if (name_len > R2S_VARINT_MAX) {
     return R2S_ERR_BOUNDS;
   }
-  /* 17 fixed bytes, the length varint and the name: exact, so names of 128
+  /* 20 fixed bytes, the length varint and the name: exact, so names of 128
    * bytes or more, whose varint takes two bytes, fit exactly. The sums run
    * in 32 bits, because on a 16-bit size_t a name near 64 KB would wrap a
    * size_t sum back under the limit. */
-  if ((uint32_t)17u + (uint32_t)varint_len((uint16_t)name_len) + (uint32_t)name_len >
+  if ((uint32_t)20u + (uint32_t)varint_len((uint16_t)name_len) + (uint32_t)name_len >
     (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD))
   {
     return R2S_ERR_BOUNDS;
@@ -281,7 +282,8 @@ uint16_t r2s_session_rx_lost(uint8_t index)
 static void drop_reliable(void)
 {
   session.tx_seq_param = 0u;
-  session.rx_rel_expected = 0u;
+  session.rx_rel_last = 0u;
+  session.rx_rel_valid = 0u;
   session.tx_rel_next = 0u;
   session.rel_out_active = 0u;
   session.rel_out_retries = 0u;
@@ -405,12 +407,12 @@ static void put_string(const char *text)
   }
 }
 
-/* The HELLO payload is 17 fixed bytes, the name length varint and the name.
+/* The HELLO payload is 20 fixed bytes, the name length varint and the name.
  * configure() bounds the name, so the casts cannot truncate. */
 static uint16_t hello_len(void)
 {
   size_t name_len = strlen(session.node_name);
-  uint32_t len = (uint32_t)17u + (uint32_t)varint_len((uint16_t)name_len) + (uint32_t)name_len;
+  uint32_t len = (uint32_t)20u + (uint32_t)varint_len((uint16_t)name_len) + (uint32_t)name_len;
 
   return (uint16_t)len;
 }
@@ -429,6 +431,21 @@ static void send_hello(void)
   put_u32(R2S_TICK_HZ);
   put_byte(R2S_FEATURE_BITS);
   put_byte(r2s_topic_count());
+#ifdef R2S_WITH_PARAMS
+  put_byte(r2s_params_count());
+#else
+  put_byte(0u);
+#endif
+#ifdef R2S_WITH_SERVICES
+  put_byte(r2s_services_count());
+#else
+  put_byte(0u);
+#endif
+#ifdef R2S_WITH_ACTIONS
+  put_byte(r2s_actions_count());
+#else
+  put_byte(0u);
+#endif
   put_string(session.node_name);
   if (r2s_tx_end() == R2S_OK) {
     session.tx_seq_ctrl++;
@@ -565,9 +582,13 @@ static void promote_status(uint32_t now)
 
 /* Holds the STATUS for the retransmit timer: at most one reliable payload
  * is outstanding per direction (REL-2). The STATUS carries the next rel_seq
- * of this direction's own stream (REL-3), which moves in lockstep with the
- * host's under stop-and-wait. A second applied SET waits behind the first;
- * a conforming host never fills that slot. */
+ * of this direction's own stream (REL-8), which moves with the host's own
+ * stream instead of in lockstep with it. A second verdict waits behind the
+ * first; a third overwrites the pending one, unless the pending verdict is
+ * refused and the new one applied: an applied verdict needs no wire, while
+ * a refused one reports the failure, so the applied verdict waits instead.
+ * Either way the busy transmitter reports the full slot, since a verdict
+ * must not be lost silently (REL-9). */
 static void queue_status(uint8_t index, uint8_t status, uint32_t now)
 {
   uint8_t payload[REL_STATUS_LEN];
@@ -587,14 +608,21 @@ static void queue_status(uint8_t index, uint8_t status, uint32_t now)
       session.rel_out_payload[i] = payload[i];
     }
     (void)send_status_now(session.rel_out_payload, now);
-  } else {
+  } else if (session.rel_pending_active == 0u ||
+    session.rel_pending_payload[3] == R2S_PARAM_APPLIED || status != R2S_PARAM_APPLIED)
+  {
     uint8_t i;
 
+    if (session.rel_pending_active != 0u) {
+      r2s_error_note(R2S_ERROR_TX_BUSY, 3u, index, 1u);
+    }
     session.rel_pending_active = 1u;
     session.rel_pending_rel = status_rel;
     for (i = 0u; i < REL_STATUS_LEN; i++) {
       session.rel_pending_payload[i] = payload[i];
     }
+  } else {
+    r2s_error_note(R2S_ERROR_TX_BUSY, 3u, index, 1u);
   }
 }
 
@@ -775,13 +803,14 @@ static void on_params(const uint8_t *payload, uint16_t len, uint32_t now)
     }
   }
   /* Every reliable frame is acked, duplicates included, and the payload
-   * applied at most once: only the expected rel_seq applies and advances
-   * the counter (REL-3). */
+   * applied at most once: only a rel_seq past the last applied one applies
+   * (REL-8). */
   send_ack(3u, rel_seq);
-  if (rel_seq != session.rx_rel_expected) {
+  if (session.rx_rel_valid != 0u && rel_seq == session.rx_rel_last) {
     return;
   }
-  session.rx_rel_expected++;
+  session.rx_rel_last = rel_seq;
+  session.rx_rel_valid = 1u;
   if (code == R2S_PARAM_APPLIED) {
     r2s_params_store(index, payload + 3u, (uint16_t)(len - 3u));
   }
@@ -861,7 +890,7 @@ static void on_service_ack(const uint8_t *payload, uint16_t len, uint32_t now)
   r2s_services_note_ack(payload[1]);
 }
 
-/* The services channel (SVR-7, SVR-9, SVR-4 to SVR-6, REL-3). Walk answers
+/* The services channel (SVR-7, SVR-9, SVR-4 to SVR-6, REL-8). Walk answers
  * go out in ANNOUNCING; REQUEST and RESPONSE frames ride the reliable
  * channel while connected, acked every time and applied at most once. */
 static void on_services(const uint8_t *payload, uint16_t len, uint32_t now)
@@ -901,12 +930,20 @@ static void on_services(const uint8_t *payload, uint16_t len, uint32_t now)
           return;
         }
         send_ack(7u, payload[1]);
-        /* The frame was acked above; a full slot is refused and counted
-         * after it, since a conforming peer never sends one. */
+        /* A full slot answers busy instead of refusing and dropping the
+         * frame: the caller gets a definite answer and can retry with a
+         * new call (REL-9). A busy answer that goes out consumes its
+         * rel_seq; one the link cannot take leaves it applicable instead,
+         * and a busy transmitter report notes the loss. */
         if (r2s_services_apply_request(payload[1], payload[3], payload[2], payload + 4u,
           (uint16_t)(len - 4u)) < 0)
         {
-          refuse();
+          if (r2s_service_send_response(payload[2], R2S_SVC_BUSY, NULL, 0u) != R2S_OK) {
+            r2s_error_note(R2S_ERROR_TX_BUSY, 7u, payload[3], 1u);
+            refuse();
+            return;
+          }
+          r2s_services_note_consumed(payload[1]);
         }
         return;
       }
@@ -1197,6 +1234,11 @@ void r2s_spin_some(void)
   uint16_t too_large = 0u;
   uint8_t too_large_topic = 0xFFu;
 
+  /* A spin from inside a callback returns at once: the framer still holds
+   * the frame being dispatched, so a nested poll would redeliver it. */
+  if (r2s_in_dispatch() != 0u) {
+    return;
+  }
   while (n < R2S_SPIN_MAX_FRAMES && r2s_framer_poll(&frame) != 0u) {
     on_frame(&frame);
     r2s_framer_release();

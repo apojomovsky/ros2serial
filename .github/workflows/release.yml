@@ -3,16 +3,22 @@
 
 name: release
 
-# Releases from a maintainer's v* tag: build the Arduino library zip from
-# the G11 bundle and the Python sdist and wheel, and attach them to a GitHub
-# release. PlatformIO consumes the same zip, since it installs Arduino-format
-# libraries, so there is no separate PlatformIO package. A plain version tag
-# becomes a full release marked Latest, while a tag with a SemVer pre-release
-# suffix (as in v0.2.0-rc.1) becomes a pre-release.
+# Releases from a maintainer's v* tag: the build job compiles the Arduino
+# library zip from the G11 bundle and the Python sdist and wheel, and the
+# publish job attaches them to a GitHub release. PlatformIO consumes the
+# same zip, since it installs Arduino-format libraries, so there is no
+# separate PlatformIO package. A plain version tag becomes a full release
+# marked Latest, while a tag with a SemVer pre-release suffix (as in
+# v0.2.0-rc.1) becomes a pre-release. Only the publish job needs write
+# access, and only for a version tag: the build job stays read-only, so
+# pull requests touching this workflow or the artifact script, and manual
+# dispatches, run the same build without publishing. The publish job alone
+# runs in the release environment, whose approval gate and secrets hold the
+# release credential: a GitHub App installation token minted per run for
+# this repository, so no other job can read it. The tag is pushed by
+# hand once the milestone closes, never by this workflow.
 # Nothing is published elsewhere: no PyPI, no Arduino Library Manager, no
-# buildfarm. Pull requests touching this workflow or the artifact script, and
-# manual dispatches, run the same build without publishing. The tag is pushed
-# by hand once the milestone closes, never by this workflow.
+# buildfarm.
 on:
   push:
     tags: ["v*"]
@@ -54,6 +60,10 @@ jobs:
       # is triaged through the scheduled failure reporter, not a blocked
       # publish.
       bigendian: false
+      # The TSan leg is advisory and schedule-only too: a first-run failure
+      # is triaged through the scheduled failure reporter, not a blocked
+      # publish.
+      tsan: false
 
   # The e2e isolation pairs in full: pull requests run them only when the
   # plan selects the nightly scope, so the tag runs the whole pairs here
@@ -63,8 +73,12 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test NIGHTLY=1
         env:
@@ -79,17 +93,23 @@ jobs:
           path: isolation-logs/
           if-no-files-found: warn
 
-  release:
+  # The read-only build: pull requests touching this file and manual
+  # dispatches run it without publishing, and a tag runs it after the
+  # gates above. It carries no write scope, so branch code it runs never
+  # reaches past read.
+  build:
     needs: [nightly, e2e-isolation]
     # The gates only bind on a tag: a skipped caller (a pull request
-    # or a dispatch) still builds below, while a red one blocks the publish.
+    # or a dispatch) still builds below, while a red one blocks the build.
     if: always() && (needs.nightly.result == 'success' || needs.nightly.result == 'skipped') && (needs.e2e-isolation.result == 'success' || needs.e2e-isolation.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - name: Build the release artifacts
         run: make exec CMD='bash scripts/build-release-artifacts.sh --out dist'
@@ -111,10 +131,87 @@ jobs:
             found { print }
           ' CHANGELOG.md >notes.md
           [ -s notes.md ] || { echo "CHANGELOG.md has no section for $version"; exit 1; }
-      - name: Create the release
-        if: startsWith(github.ref, 'refs/tags/v') && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run == false)
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Upload the built artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          # Several paths, so the artifact roots at the checkout: the
+          # download restores dist/ and notes.md side by side.
+          name: release-artifacts
+          path: |
+            dist/*
+            notes.md
+          if-no-files-found: warn
+
+  # The only job with a write scope: it runs in the release environment,
+  # whose approval gate guards the App credential, mints a per-run
+  # installation token for this repository, downloads what the build
+  # uploaded, and attaches it to the release, running no repository
+  # script, so branch code never runs beside the token that can publish.
+  # It binds to a version tag with a green build, and a dry run never
+  # reaches it. Its first step refuses a tag off the release commit,
+  # before anything mints a token: the tag must name the release commit,
+  # an ancestor of origin/master that last changed VERSION with the
+  # release subject.
+  publish:
+    needs: [build]
+    if: startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run == false)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
+          # The guard reads ancestry and the VERSION history, so it needs
+          # the full history, not a shallow tag.
+          fetch-depth: 0
+      # Inline on purpose: a repository script here would run branch code
+      # beside the write token.
+      - name: Refuse a tag off the release commit
         run: |
-          flag=$(bash scripts/release-flags.sh "$GITHUB_REF_NAME")
+          tagged=$(git rev-parse "$GITHUB_REF_NAME^{commit}")
+          git merge-base --is-ancestor "$tagged" origin/master || {
+            echo "tag $GITHUB_REF_NAME points off master: only the release commit publishes"
+            exit 1
+          }
+          last=$(git log -1 --format=%H "$tagged" -- VERSION)
+          [ "$tagged" = "$last" ] || {
+            echo "tag $GITHUB_REF_NAME is not the commit that last changed VERSION: only the release commit publishes"
+            exit 1
+          }
+          version=${GITHUB_REF_NAME#v}
+          subject=$(git log -1 --format=%s "$tagged" -- VERSION)
+          case $subject in
+            "chore(release): v$version" | "chore(release): v$version "*) ;;
+            *)
+              echo "VERSION last changed by \"$subject\", not by a release commit: only the release commit publishes"
+              exit 1
+              ;;
+          esac
+      # Minted after the guard refuses a bad tag, so a bad tag never
+      # spends the App credential. The owner and repositories default to
+      # this repository, so the token never reaches past it. The App ID
+      # and private key are release environment secrets, readable only
+      # by this job.
+      - name: Mint the release installation token
+        id: release-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          app-id: ${{ secrets.R2S_RELEASE_APP_ID }}
+          private-key: ${{ secrets.R2S_RELEASE_APP_PRIVATE_KEY }}
+      - name: Download the built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: .
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+        run: |
+          case "$GITHUB_REF_NAME" in
+            *"-"*) flag=--prerelease ;;
+            *) flag=--latest ;;
+          esac
           gh release create "$GITHUB_REF_NAME" "$flag" --title "$GITHUB_REF_NAME" --notes-file notes.md dist/*
