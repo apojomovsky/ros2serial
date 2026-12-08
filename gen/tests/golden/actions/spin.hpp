@@ -77,6 +77,13 @@ struct msg_traits<demo_msgs::action::Spin_Goal>
     static const uint8_t hash[] = {0x52u, 0x48u, 0x28u, 0xe1u, 0xf5u, 0x6cu, 0xa3u, 0xe9u};
     return hash;
   }
+
+  /* The largest encoded payload, in either float64 width: the
+   * declaration check in the runtime layer compares it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 4u;
+  }
 };
 
 } // namespace r2s
@@ -151,6 +158,13 @@ struct msg_traits<demo_msgs::action::Spin_Result>
   {
     static const uint8_t hash[] = {0xeeu, 0x9du, 0x73u, 0xfau, 0x25u, 0x02u, 0x82u, 0x9du};
     return hash;
+  }
+
+  /* The largest encoded payload, in either float64 width: the
+   * declaration check in the runtime layer compares it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 17u;
   }
 };
 
@@ -233,6 +247,13 @@ struct msg_traits<demo_msgs::action::Spin_Feedback>
     static const uint8_t hash[] = {0x78u, 0xdfu, 0x82u, 0x93u, 0x8fu, 0xcbu, 0x6fu, 0x13u};
     return hash;
   }
+
+  /* The largest encoded payload, in either float64 width: the
+   * declaration check in the runtime layer compares it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 17u;
+  }
 };
 
 } // namespace r2s
@@ -284,6 +305,13 @@ struct traits<demo_msgs::action::Spin>
   static const uint8_t * type_hash()
   {
     return demo_msgs::action::Spin::type_hash();
+  }
+
+  /* The largest part payload, in either float64 width: the server
+   * declaration check compares it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 17u;
   }
 };
 
