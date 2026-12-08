@@ -1585,6 +1585,50 @@ TEST(SessionTopics, DuplicateNameAcrossDirectionsIsAConflict)
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
 }
 
+// covers: CTL-13
+TEST(SessionTopics, DuplicateIdAcrossDirectionsIsAConflict)
+{
+    std::vector<SessionLog> levels;
+    std::vector<std::string> texts;
+    SessionEvents events;
+    events.log = [&levels, &texts](SessionLog level, const std::string & text) {
+      levels.push_back(level);
+      texts.push_back(text);
+    };
+    Fixture fixture(
+    [](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig{}, events);
+    fixture.advance_to(10);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 2u));
+    fixture.drain_units();
+    fixture.deliver_frame(kControl, 1u, topic_payload(0u, 16u, "up"));
+    fixture.drain_units();
+    fixture.deliver_frame(kControl, 2u, topic_payload(1u, 16u, "down", 0x01u));
+    bool refused = false;
+    for (const auto & unit : fixture.drain_units()) {
+    const std::vector<std::uint8_t> decoded = decoded_unit(unit);
+    if (decoded.size() >= 5u && decoded[0] == kControl && decoded[2] == 0x05u &&
+      decoded[3] == 16u &&
+      decoded[4] == kTopicStatusNameConflict)
+    {
+      refused = true;
+    }
+    }
+    EXPECT_TRUE(refused) << "the second TOPIC_STATUS carries the conflict verdict";
+    ASSERT_EQ(fixture.session().topics().size(), 2u);
+    EXPECT_EQ(fixture.session().topics()[0].status, kTopicStatusOk);
+    EXPECT_EQ(fixture.session().topics()[1].status, kTopicStatusNameConflict);
+    EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+    bool logged = false;
+    for (std::size_t i = 0; i < levels.size(); ++i) {
+    if (levels[i] == SessionLog::kError &&
+      texts[i].find("announced twice") != std::string::npos)
+    {
+      logged = true;
+    }
+    }
+    EXPECT_TRUE(logged) << "the repeated id logs at error";
+}
+
 TEST(SessionTopics, AnUnknownTypeKeepsItsVerdictOverARepeatedName)
 {
     Fixture fixture([](const TopicInfo & info) {
