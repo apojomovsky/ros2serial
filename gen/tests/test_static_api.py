@@ -354,7 +354,7 @@ def compile_variant(tmp_path, bundle_root, decls, name, extra_sources):
         )
         assert compiled.returncode == 0, compiled.stderr
         objects.append(obj)
-    for source in (core_src() / 'codec.c', core_src() / 'varint.c'):
+    for source in (core_src() / 'codec.c', core_src() / 'varint.c', core_src() / 'dispatch.c'):
         obj = root / (source.stem + '.o')
         compiled = subprocess.run(
             [

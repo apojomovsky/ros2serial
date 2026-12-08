@@ -31,11 +31,18 @@ static const uint8_t s_float32_hash[8] = {0x71u, 0x70u, 0xd3u, 0xd8u, 0xf8u, 0x4
 
 static geometry_msgs::msg::Twist s_got_twist;
 static uint8_t s_got_calls;
+static uint8_t s_spin_calls;
+static bool s_nested_spin;
+static r2s::Node *s_spin_node;
 
 void on_twist(const geometry_msgs::msg::Twist & msg)
 {
   s_got_twist = msg;
   s_got_calls++;
+  if (s_nested_spin) {
+    s_spin_calls++;
+    s_spin_node->spin_some();
+  }
 }
 
 /* Queues bytes one at a time, spinning after each, as a slow link
@@ -294,4 +301,30 @@ void test_static_now_follows_the_port_tick(void)
   node.begin(port, 115200UL);
   fake_port_set_tick(1500u);
   TEST_ASSERT_EQUAL_UINT32(1500u, node.now());
+}
+
+/* A spin from inside a static callback serves nothing: the frame being
+ * dispatched releases only after the handler returns, so a nested poll
+ * would redeliver the same frame. */
+void test_static_spin_from_a_callback_dispatches_the_frame_once(void)
+{
+  const geometry_msgs::msg::Twist sent = {{1.5, -2.0, 0.5}, {1.0, -0.0, 3.0}};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+  r2s::Node node("base_controller");
+  StubPort port;
+
+  s_got_calls = 0u;
+  s_spin_calls = 0u;
+  s_nested_spin = true;
+  s_spin_node = &node;
+  node.begin(port, 115200UL);
+  node.spin_some();
+  handshake(2u);
+  len = twist_payload(payload, sent, 0u);
+  feed_host(17u, 0u, payload, len);
+  s_nested_spin = false;
+  TEST_ASSERT_EQUAL_UINT8(1, s_got_calls);
+  TEST_ASSERT_EQUAL_UINT8(1, s_spin_calls);
+  TEST_ASSERT_EQUAL_MEMORY(&sent, &s_got_twist, sizeof sent);
 }

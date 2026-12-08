@@ -128,6 +128,22 @@ def test_the_readme_names_the_protocol_version_the_wire_speaks():
     )
 
 
+def test_the_release_page_compatibility_table_names_the_current_protocol():
+    root = require_checkout()
+    page = root / 'docs' / 'releasing.md'
+    assert page.is_file(), 'docs/releasing.md: the release policy page is missing'
+    text = page.read_text(encoding='utf-8')
+    assert '## Compatibility' in text, (
+        'docs/releasing.md: the compatibility table lost its heading'
+    )
+    section = text[text.index('## Compatibility') :]
+    rows = re.findall(r'^\|\s*([^|]+?)\s*\|\s*(\d+)\s*\|', section, re.MULTILINE)
+    assert rows, 'docs/releasing.md: the compatibility table names no package row'
+    assert rows[-1][1] == str(PROTOCOL_VERSION), (
+        'docs/releasing.md: the newest compatibility row must name the current protocol version'
+    )
+
+
 def test_a_spec_that_is_not_utf8_fails(tmp_path, monkeypatch):
     bad = tmp_path / 'protocol.md'
     bad.write_bytes(b'The protocol version described here is 1\n\xff')

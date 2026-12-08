@@ -96,6 +96,6 @@ specs="--specs=nano.specs --specs=nosys.specs"
   $stage/firmware.c $stage/r2s_bluepill.c $stage/actions.c $stage/codec.c $stage/crc.c \
   $stage/error.c $stage/framer.c $stage/log.c $stage/params.c $stage/rcobs.c $stage/rx.c \
   $stage/services.c $stage/session.c $stage/time.c $stage/topics.c $stage/tx.c \
-  $stage/varint.c $stage/r2s_generated.c \
+  $stage/varint.c $stage/r2s_generated.c $stage/dispatch.c \
   -o "$out/firmware.elf" || exit 1
 echo "stm32 build: firmware at $out"
