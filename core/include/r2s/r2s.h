@@ -56,15 +56,15 @@ void r2s_spin_some(void);
 /**
  * The dispatch calls it around every handler it invokes, so a spin
  * from inside a callback refuses instead of re-entering the core.
- * Calls nest: each enter needs its own exit.
+ * Calls nest: each enter needs its own exit, and callbacks must return
+ * normally rather than throwing, so an exit is never skipped and the
+ * depth only ever reads 0 or 1.
  */
 void r2s_dispatch_enter(void);
 
 /// Leaves a user callback.
 /**
- * Clears one level of the depth r2s_dispatch_enter() set, so the next
- * spin serves again. Calls nest with their enters, like the RAII guard
- * the C++ layer builds on these two calls.
+ * Clears one level of the entered depth, so the next spin serves again.
  */
 void r2s_dispatch_exit(void);
 

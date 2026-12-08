@@ -90,6 +90,9 @@ static r2s::action::CancelResponse s_cancel_decision;
 static r2s::action::ServerGoalHandle<Spin> *s_handle;
 static uint8_t s_accepted_calls;
 static uint8_t s_lost_calls;
+static uint8_t s_lost_spinning_calls;
+static bool s_lost_saw_dispatch;
+static r2s::Node *s_lost_node;
 
 static r2s::action::GoalResponse on_goal(const Float32 & goal)
 {
@@ -115,6 +118,14 @@ static void on_lost(r2s::action::ServerGoalHandle<Spin> & handle)
 {
   (void)handle;
   s_lost_calls++;
+}
+
+static void on_lost_spinning(r2s::action::ServerGoalHandle<Spin> & handle)
+{
+  (void)handle;
+  s_lost_spinning_calls++;
+  s_lost_saw_dispatch = r2s::detail::in_dispatch() != 0u;
+  s_lost_node->spin_some();
 }
 
 static void reset_calls(void)
@@ -1010,4 +1021,44 @@ void test_action_new_goal_after_reconnect_runs_alone(void)
   TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->publish_feedback(feedback));
   node.spin_some();
   TEST_ASSERT_EQUAL_UINT8(1, s_lost_calls);
+}
+
+/* A spin from inside a lost callback refuses: the pump holds the dispatch
+ * flag across the server's lost callback, so a nested spin returns at
+ * once instead of re-entering the pump. */
+void test_action_spin_from_a_lost_callback_dispatches_nothing_twice(void)
+{
+  uint8_t payload[R2S_MAX_FRAME];
+  uint8_t frame[4 + R2S_MAX_FRAME];
+  const uint8_t goal_ack[] = {0x08u, 0x00u};
+  uint16_t len;
+  uint16_t i;
+  r2s::Node node("base_controller");
+  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted, on_lost_spinning);
+
+  s_lost_spinning_calls = 0u;
+  s_lost_saw_dispatch = false;
+  s_lost_node = &node;
+  reset_calls();
+  connect_resolved(node);
+  fake_port_tx_clear();
+  len = pack_float(5.0f, payload);
+  frame[0] = 0x04u;
+  frame[1] = 0x00u;
+  frame[2] = 0x00u;
+  frame[3] = 0x00u;
+  for (i = 0u; i < len; i++) {
+    frame[4u + i] = payload[i];
+  }
+  feed_host(8, 0, frame, (uint16_t)(4u + len));
+  feed_host(6, 0, goal_ack, sizeof goal_ack);
+  TEST_ASSERT_TRUE(s_handle->is_active());
+  r2s_test_reset();
+  node.spin_some();
+  TEST_ASSERT_FALSE(node.connected());
+  TEST_ASSERT_FALSE(s_handle->is_active());
+  TEST_ASSERT_EQUAL_UINT8(1, s_lost_spinning_calls);
+  TEST_ASSERT_TRUE(s_lost_saw_dispatch);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_lost_spinning_calls);
 }
