@@ -23,6 +23,15 @@ topics:
 """
 
 
+@pytest.fixture(autouse=True)
+def _hermetic_ros_env(monkeypatch):
+    # Check builds the message repository, which warns on stderr when the
+    # sourced distro differs from the config one; scrub the sourcing so the
+    # golden errors below hold on every farm distro.
+    monkeypatch.delenv('AMENT_PREFIX_PATH', raising=False)
+    monkeypatch.delenv('ROS_DISTRO', raising=False)
+
+
 def write(path, text):
     path.write_text(text, encoding='utf-8')
     return path
@@ -1306,3 +1315,111 @@ def test_no_golden_header_defines_a_macro_twice():
                         f'(lines {seen[key][0]} and {lineno})'
                     )
                 seen.setdefault(key, (lineno, body))
+
+
+def _assert_check_matches_generate(capsys, tmp_path, config_text, messages=None):
+    """Check and generate fail the same way; the config names both errors."""
+    path = write(tmp_path / 'r2s.yaml', config_text)
+    check_args = ['check', '--config', str(path)]
+    generate_args = ['generate', '--config', str(path), '--out', str(tmp_path / 'out')]
+    if messages is not None:
+        check_args += ['--msg-path', str(messages)]
+        generate_args += ['--msg-path', str(messages)]
+
+    assert cli.main(check_args) == 1
+    check_err = capsys.readouterr().err
+    assert cli.main(generate_args) == 1
+    generate_err = capsys.readouterr().err
+
+    assert check_err == generate_err
+    assert check_err.startswith('r2s-gen: error: ')
+
+
+def test_check_rejects_an_unbounded_string_in_a_service_response(capsys, tmp_path):
+    from support import write_service
+
+    messages = tmp_path / 'messages'
+    write_service(messages, 'demo_srvs/srv/Spin', 'int32 order\n---\nstring result\n')
+    config_text = (
+        'node: r2s_svc\ntopics:\n  - name: battery\n    type: std_msgs/msg/Float32\n'
+        '    direction: pub\nservices:\n  - name: reset\n    type: demo_srvs/srv/Spin\n'
+        '    role: server\n'
+    )
+
+    _assert_check_matches_generate(capsys, tmp_path, config_text, messages)
+
+    path = tmp_path / 'r2s.yaml'
+    assert cli.main(['check', '--config', str(path), '--msg-path', str(messages)]) == 1
+    assert 'unbounded string' in capsys.readouterr().err
+
+
+def test_check_rejects_a_missing_message_definition(capsys, tmp_path):
+    config_text = (
+        'node: base_controller\ntopics:\n  - name: battery\n'
+        '    type: demo_msgs/msg/Missing\n    direction: pub\n'
+    )
+
+    _assert_check_matches_generate(capsys, tmp_path, config_text)
+
+
+def test_check_rejects_an_unbounded_sequence(capsys, tmp_path):
+    from support import write_message
+
+    messages = tmp_path / 'messages'
+    write_message(messages, 'demo_msgs/msg/Label', 'int32[] values\n')
+    config_text = (
+        'node: base_controller\ntopics:\n  - name: label\n'
+        '    type: demo_msgs/msg/Label\n    direction: pub\n'
+    )
+
+    _assert_check_matches_generate(capsys, tmp_path, config_text, messages)
+
+
+def test_check_rejects_a_compact_handshake(capsys, tmp_path):
+    config_text = (
+        'node: r2s_posix\nhandshake: compact\ntopics:\n  - name: battery\n'
+        '    type: std_msgs/msg/Float32\n    direction: pub\n'
+    )
+
+    _assert_check_matches_generate(capsys, tmp_path, config_text)
+
+
+def test_check_rejects_an_empty_topic_list_like_generate(capsys, tmp_path):
+    _assert_check_matches_generate(capsys, tmp_path, 'node: r2s_posix\ntopics: []\n')
+
+
+def test_check_writes_no_files(tmp_path, capsys):
+    path = write(tmp_path / 'r2s.yaml', VALID)
+
+    assert cli.main(['check', '--config', str(path)]) == 0
+    assert capsys.readouterr().out == ''
+
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == ['r2s.yaml']
+
+
+def test_check_rejects_a_msg_path_that_is_not_a_directory(capsys, tmp_path):
+    path = write(tmp_path / 'r2s.yaml', VALID)
+    package = write(tmp_path / 'package.msg', 'int32 value\n')
+    missing = tmp_path / 'missing'
+
+    for bogus in (package, missing):
+        assert cli.main(['check', '--config', str(path), '--msg-path', str(bogus)]) == 1
+        err = capsys.readouterr().err
+        assert '--msg-path' in err
+        assert 'is not a directory' in err
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(path),
+                '--out',
+                str(tmp_path / 'out'),
+                '--msg-path',
+                str(package),
+            ]
+        )
+        == 1
+    )
+    assert '--msg-path' in capsys.readouterr().err

@@ -11,11 +11,11 @@ reference, so its output is what a message vector writes in `payload`.
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from r2s_gen import layouts
 from r2s_gen import msgs
 from r2s_gen.reference import messages
 
@@ -74,22 +74,8 @@ def run(args: argparse.Namespace) -> int:
 
 
 def _repository(args: argparse.Namespace) -> msgs.MessageRepository:
-    """Build the repository from the message paths, the sourced prefixes and the distro."""
-    prefixes = [
-        Path(entry) for entry in os.environ.get('AMENT_PREFIX_PATH', '').split(os.pathsep) if entry
-    ]
-    sourced = os.environ.get('ROS_DISTRO') or None
-    if not prefixes:
-        sourced = None
-    repository = msgs.MessageRepository(
-        msg_paths=args.msg_path,
-        ament_prefix_path=prefixes,
-        distro=args.distro,
-        sourced_distro=sourced,
-    )
-    for warning in repository.warnings:
-        print(f'r2s-gen: warning: {warning}', file=sys.stderr)
-    return repository
+    """Build the repository from the parsed arguments."""
+    return layouts.repository(args.msg_path, args.distro)
 
 
 def _read_message(spec: str) -> Mapping:

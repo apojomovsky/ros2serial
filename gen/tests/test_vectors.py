@@ -150,6 +150,26 @@ def test_an_unknown_type_names_itself_and_suggests_msg_path(capsys):
     )
 
 
+def test_a_file_msg_path_is_an_error(capsys, tmp_path):
+    package = tmp_path / 'package.msg'
+    package.write_text('int32 value\n')
+    code, out, err = run(
+        capsys,
+        '--type',
+        'std_msgs/msg/Float32',
+        '--message',
+        '{data: 1.5}',
+        '--msg-path',
+        str(package),
+    )
+    assert code == 1
+    assert out == ''
+    assert err == (
+        f"r2s-gen: error: --msg-path: '{package}' is not a directory; "
+        'pass a directory holding message packages\n'
+    )
+
+
 def test_a_type_without_a_package_names_the_expected_shapes(capsys):
     code, out, err = run(capsys, '--type', 'Float32', '--message', '{data: 1.5}')
     assert code == 1

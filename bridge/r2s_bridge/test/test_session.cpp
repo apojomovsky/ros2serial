@@ -425,6 +425,8 @@ std::vector<std::string> transcript_vectors()
     "service_not_connected.yaml",
     "service_call.yaml",
     "service_after_giveup.yaml",
+    "service_request_busy.yaml",
+    "service_response_busy.yaml",
     "action_walk.yaml",
     "action_walk_bounded.yaml",
     "action_goal.yaml",
@@ -4191,6 +4193,20 @@ TEST(ServiceReplay, ReplaysServiceAfterGiveup)
 {
   replay_service_resync("service_after_giveup.yaml", {{0u, 5u}, {0u, 7u}},
     {{0u, 0u, {0x01u, 0x02u, 'o', 'k'}}});
+}
+
+// covers: SVR-4, SVR-5, SVR-6, REL-2, REL-8, REL-9
+TEST(ServiceReplay, ReplaysServiceRequestBusy)
+{
+  // The bridge tracks one outstanding host call, so only the busy
+  // RESPONSE raises an event; the closing ok is still acked on the wire.
+  replay_service_resync("service_request_busy.yaml", {}, {{1u, 3u, {}}});
+}
+
+// covers: SVR-4, SVR-5, SVR-6, REL-2, REL-8, REL-9
+TEST(ServiceReplay, ReplaysServiceResponseBusy)
+{
+  replay_service_resync("service_response_busy.yaml", {{1u, 0u}}, {});
 }
 
 // The actions channel: the walk after the services, and the GOAL, CANCEL,

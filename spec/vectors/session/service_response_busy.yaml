@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+name: service_response_busy
+covers: [SVR-4, SVR-5, SVR-6, REL-2, REL-8, REL-9]
+# Exchange only, like service_call: the harness handshakes first, then
+# drives the host calls.
+steps:
+  - from: mcu
+    frame: "07 00 04 00 00 01 c4 77"
+    at_ms: 0
+    note: "MCU call: REQUEST rel 0, req 0, index 1, the empty Trigger request"
+  - from: host
+    frame: "06 00 07 00 b3 05"
+    at_ms: 0
+  - from: host
+    frame: "07 00 05 00 00 03 6d 48"
+    at_ms: 10
+    note: "ROS answer: RESPONSE rel 0, req 0, busy"
+  - from: mcu
+    frame: "06 00 07 00 b3 05"
+    at_ms: 10
