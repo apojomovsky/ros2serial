@@ -172,7 +172,7 @@ def test_the_publish_job_mints_a_per_run_installation_token():
     assert len(minted) == 1, 'the publish job mints no installation token'
     token_id = minted[0].get('id')
     assert token_id, 'the mint step carries no id for the release step to spend'
-    assert set((minted[0].get('with') or {})) == {
+    assert set(minted[0].get('with') or {}) == {
         'app-id',
         'private-key',
     }, minted[0].get('with')
