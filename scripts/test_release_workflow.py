@@ -10,8 +10,9 @@ publishes nowhere else. Only publishing needs write access, and only for a
 version tag: the build job stays read-only so dry runs on pull requests and
 dispatches build and upload without a write scope, and the publish job only
 downloads the built artifact. This test pins that contract: the tag trigger,
-the dry-run path without publishing, the GITHUB_TOKEN scoped to the publish
-job, and no personal token or PyPI step.
+the dry-run path without publishing, the per-run App installation token
+readable only by the publish job through the release environment, and no
+personal token or PyPI step.
 """
 
 import re
@@ -220,10 +221,12 @@ def test_a_pull_request_dry_run_still_builds_and_uploads_the_artifacts():
     assert 'upload-artifact' in uses, 'the dry run builds but uploads nothing'
 
 
-def test_the_release_uses_the_built_in_token_and_publishes_nowhere_else():
+def test_the_release_spends_a_per_run_token_and_publishes_nowhere_else():
+    """The publish step spends the token the same run minted, never a
+    long-lived personal token, and the release goes to GitHub alone."""
     text = WORKFLOW.read_text(encoding='utf-8')
-    assert 'secrets.' not in text
-    assert 'github.token' in text
+    assert 'R2S_RELEASE_TOKEN' not in text
+    assert 'github.token' not in text
     runs = '\n'.join(
         str(step.get('run', ''))
         for job in (build_of(workflow()), publish_of(workflow()))
