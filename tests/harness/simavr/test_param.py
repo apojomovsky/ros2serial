@@ -23,7 +23,7 @@ import serial
 from r2s_gen.reference import frames
 from test_echo import Harness
 
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 MAX_FRAME = 84
 DECLARE_GAIN = bytes.fromhex('02 00 02 00 04 67 61 69 6e 00 00 00 00 00 00 f8 3f')
 RUN_MS = ('--run-ms', '60000')

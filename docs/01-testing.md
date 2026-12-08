@@ -220,6 +220,23 @@ cases:
 A reject case gives only the encoding and the ID of the rule that rejects it, which must be one of the file's `covers`. Each reject vector breaks exactly one rule, so every correct decoder names the same one.
 
 ```yaml
+# spec/vectors/messages/bool_reject.yaml: a payload a decoder must drop
+name: bool_reject
+covers: [ENC-6]
+type: vec_msgs/msg/Flag
+profile: {narrow_float64: false}
+definitions:
+  vec_msgs/msg/Flag: |
+    bool flag
+payload: "02"
+rejects: ENC-6
+```
+
+A reject message vector carries no `message`: its payload breaks the rule its `rejects` names, which must be one of the file's `covers`. The C check expects the matching codec status (`R2S_ERR_BOUNDS` for ENC-16, `R2S_ERR_DECODE` otherwise), the Python reference expects the matching `Rejected` rule, and the bridge converter expects the matching `ConvertFail`. The one exception is ENC-16: the host holds no bounds, so the reference still decodes the payload, and the check passes when the payload's count exceeds the inline bound.
+
+A vector whose type no snapshot holds defines it inline under `definitions`, mapping each custom type name to its .msg text. The Python reference resolves the same definitions, and the C runner builds its descriptor tables from them through r2s-gen, so custom types run the same decode and round-trip check as bundled ones.
+
+```yaml
 # spec/vectors/frames/float32_full.yaml
 name: float32_full
 covers: [ENC-3, FRM-4]
@@ -246,6 +263,8 @@ cases:
 - Session vectors (handshake transcripts as ordered lists of host and MCU frames) and time vectors (tick, correction and expected `r2s_now()` results, including wraparound and maximum drift) are produced by the reference, reviewed by hand once, then frozen.
 - Changing a frozen vector is a breaking wire change: it needs a protocol version decision recorded in the ticket.
 - `tools/vectors_check.py` validates every file against its schema.
+- The C message runner builds its descriptor tables from r2s-gen: the generated structs and tables are emitted into the runner itself, each record carries its type's index, and the check decodes the payload and encodes it back, or expects the rejecting status. No struct image is transcribed by hand, so every target decodes with its own sizes, offsets and byte order.
+- `tools/spec_coverage.py` prints per-implementation decode coverage: each of VAR-2, VAR-3, VAR-4, ENC-6, ENC-14, ENC-16, ENC-17 and ENC-18 is proven by the C core, the Python reference and the bridge converter, through their own tests and through the shared vectors each consumes. The C and Python runners read the message and varint vectors; the bridge reads the message vectors and proves the varint rules through its own tests.
 
 ### 5.6 The core's host test harness
 
