@@ -8,12 +8,53 @@
 #include "frames.h"
 #include "r2s/r2s.h"
 #include "r2s/r2s_framer.h"
+#include "r2s/r2s_params.h"
+#include "r2s/r2s_session.h"
+#include "r2s/r2s_topics.h"
 #include "r2s/r2s_tx.h"
 #include "unity.h"
 
 void test_test_reset_is_callable_in_test_builds(void)
 {
   r2s_test_reset();
+}
+
+void test_test_reset_clears_the_session_link_state(void)
+{
+  r2s_session_advance_tx_seq(0);
+  r2s_session_advance_tx_seq(0);
+  r2s_test_reset();
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_session_tx_seq(0));
+}
+
+void test_test_reset_clears_the_params(void)
+{
+  static r2s_param_t one[] = {
+    {"led", R2S_PARAM_BOOL, 0u, 0u, {.b = 1u}, {.b = 0u}},
+  };
+
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_params_configure(one, 1));
+  TEST_ASSERT_EQUAL_UINT8(1u, r2s_params_count());
+
+  r2s_test_reset();
+
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_params_count());
+  TEST_ASSERT_NULL(r2s_params_get(0u));
+}
+
+void test_test_reset_clears_the_topics(void)
+{
+  static const r2s_topic_t one[] = {
+    {0x10u, 0x00u, {0u}, "t", "n"},
+  };
+
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_topics_configure_ram(one, 1));
+  TEST_ASSERT_EQUAL_UINT8(1u, r2s_topic_count());
+
+  r2s_test_reset();
+
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_topic_count());
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, r2s_topic_find(0x10u));
 }
 
 void test_test_reset_clears_the_framer(void)

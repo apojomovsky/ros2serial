@@ -147,6 +147,112 @@ void test_params_configure_refuses_a_table_it_cannot_announce(void)
   TEST_ASSERT_NULL(r2s_params_get(0));
 }
 
+/* covers: PAR-1, PAR-2 */
+void test_params_initial_string_at_bound_is_accepted(void)
+{
+  static char live[4];
+  static r2s_param_t at_bound[] = {
+    {"s", R2S_PARAM_STRING, 0u, 3u, {.s = "abc"}, {.s = NULL}},
+  };
+
+  at_bound[0].value.s = live;
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_params_configure(at_bound, 1));
+  TEST_ASSERT_EQUAL_UINT8(1u, r2s_params_count());
+}
+
+/* covers: PAR-1, PAR-2 */
+void test_params_declare_length_at_the_frame_bound_binds(void)
+{
+  static char big_name[502];
+  static char over_name[503];
+  static r2s_param_t fitting[] = {
+    {"", R2S_PARAM_BOOL, 0u, 0u, {.b = 1u}, {.b = 0u}},
+  };
+  static r2s_param_t over[] = {
+    {"", R2S_PARAM_BOOL, 0u, 0u, {.b = 1u}, {.b = 0u}},
+  };
+
+  memset(big_name, 'n', sizeof big_name - 1u);
+  big_name[sizeof big_name - 1u] = '\0';
+  memset(over_name, 'n', sizeof over_name - 1u);
+  over_name[sizeof over_name - 1u] = '\0';
+  fitting[0].name = big_name;
+  over[0].name = over_name;
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_params_configure(NULL, 0));
+  /* Four fixed bytes, the two-byte length varint, the name and one
+   * default byte fill the frame exactly. */
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_params_configure(fitting, 1));
+  TEST_ASSERT_EQUAL_UINT8(1u, r2s_params_count());
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_params_configure(NULL, 0));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_params_configure(over, 1));
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_params_count());
+}
+
+/* covers: PAR-7, PAR-8 */
+void test_params_access_past_count_reports_missing(void)
+{
+  configure();
+  TEST_ASSERT_NULL(r2s_params_get(3u));
+  TEST_ASSERT_EQUAL_INT(R2S_PARAM_UNKNOWN_INDEX, r2s_params_check_set(3u, NULL, 0u));
+  TEST_ASSERT_EQUAL_UINT16(0u, r2s_params_declare_len(3u));
+}
+
+/* covers: PAR-3, PAR-5 */
+void test_params_string_set_at_bound_applies(void)
+{
+  /* varint 7 and seven text bytes, then varint 8 and eight. */
+  const uint8_t at_bound[] = {0x07u, 'a', 'b', 'c', 'd', 'e', 'f', 'g'};
+  const uint8_t over[] = {0x08u, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'};
+
+  configure();
+  TEST_ASSERT_EQUAL_INT(R2S_PARAM_APPLIED, r2s_params_check_set(2u, at_bound, sizeof at_bound));
+  TEST_ASSERT_EQUAL_INT(R2S_PARAM_OUT_OF_RANGE, r2s_params_check_set(2u, over, sizeof over));
+}
+
+/* covers: PAR-3 */
+void test_params_string_value_followed_by_a_nul_applies(void)
+{
+  /* A NUL sits past the value, so a read past the value would mistake it
+   * for a NUL inside the text. */
+  static uint8_t framed[9] = {0x07u, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 0x00u};
+
+  configure();
+  TEST_ASSERT_EQUAL_INT(R2S_PARAM_APPLIED, r2s_params_check_set(2u, framed, 8u));
+}
+
+/* covers: PAR-3 */
+void test_params_store_restores_each_scalar_type(void)
+{
+  static char name_live[8];
+  static r2s_param_t wide_table[] = {
+    {"b", R2S_PARAM_BOOL, 0u, 0u, {.b = 1u}, {.b = 0u}},
+    {"i", R2S_PARAM_I64, 0u, 0u, {.i = 7}, {.i = 0}},
+    {"f", R2S_PARAM_F64, 0u, 0u, {.f = 1.5}, {.f = 0.0}},
+    {"s", R2S_PARAM_STRING, 0u, sizeof name_live - 1u, {.s = "ab"}, {.s = NULL}},
+  };
+  /* Little-endian wire bytes: false, -2, 0.5 and "hi". */
+  const uint8_t boolean[] = {0x00u};
+  const uint8_t floating[] = {0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xE0u, 0x3Fu};
+  const uint8_t text[] = {0x02u, 'h', 'i'};
+  /* The byte past the eight integer bytes is nonzero, so a read past the
+   * value would fold it into the stored bits. */
+  static uint8_t guarded[9] = {0xFEu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
+    0xA5u};
+  uint64_t fbits = 0u;
+
+  wide_table[3].value.s = name_live;
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_params_configure(wide_table, 4));
+  r2s_params_store(0u, boolean, sizeof boolean);
+  r2s_params_store(1u, guarded, 8u);
+  r2s_params_store(2u, floating, sizeof floating);
+  r2s_params_store(3u, text, sizeof text);
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_params_get(0u)->value.b);
+  TEST_ASSERT_EQUAL_INT64(-2, r2s_params_get(1u)->value.i);
+  memcpy(&fbits, &r2s_params_get(2u)->value.f, sizeof fbits);
+  TEST_ASSERT_EQUAL_UINT64(0x3FE0000000000000u, fbits);
+  TEST_ASSERT_EQUAL_STRING("hi", r2s_params_get(3u)->value.s);
+}
+
 /* covers: PAR-1, PAR-2, PAR-6, PAR-10 */
 void test_params_req_answers_declare_in_announcing(void)
 {
@@ -554,6 +660,86 @@ void test_params_f64_declare_streams_eight_bytes(void)
   TEST_ASSERT_EQUAL_INT(R2S_PARAM_BAD_TYPE_OR_LENGTH, r2s_params_check_set(0, short_value, 2));
   r2s_params_store(0, two_point_five, sizeof two_point_five);
   TEST_ASSERT_EQUAL_MEMORY(&want, &f64_table[0].value.f, sizeof want);
+}
+
+/* covers: REL-2 */
+void test_reliable_giveup_promotes_the_pending_status(void)
+{
+  const uint8_t first[] = {0x03u, 0x00u, 0x00u, 0x00u};
+  const uint8_t second[] = {0x03u, 0x01u, 0x02u, 0x02u, 'h', 'i'};
+  const uint8_t second_status[] = {0x04u, 0x01u, 0x02u, 0x00u};
+  const uint8_t empty[1] = {0u};
+
+  configure();
+  connect();
+  fake_port_tx_clear();
+  feed_host(3, 0, first, sizeof first);
+  feed_host(3, 1, second, sizeof second);
+  /* The first STATUS retries three times while the second waits behind it;
+   * the fed heartbeat keeps the link alive. */
+  for (uint16_t retry = 1u; retry <= 3u; retry++) {
+    fake_port_advance(500);
+    feed_host(4, (uint8_t)(retry - 1u), empty, 0);
+  }
+  TEST_ASSERT_EQUAL_UINT16(9, fake_port_tx_frame_count());
+  /* Spent: the drop moves the pending STATUS up, still on its rel seq. */
+  fake_port_advance(500);
+  feed_host(4, 3, empty, 0);
+  TEST_ASSERT_EQUAL_UINT16(11, fake_port_tx_frame_count());
+  assert_tx(9, 3, 4, second_status, sizeof second_status);
+}
+
+/* covers: REL-1, REL-4 */
+void test_reliable_ack_frees_the_stream_for_the_next_set(void)
+{
+  const uint8_t set[] = {0x03u, 0x00u, 0x00u, 0x00u};
+  const uint8_t ack[] = {0x03u, 0x00u};
+  const uint8_t next[] = {0x03u, 0x01u, 0x00u, 0x01u};
+  const uint8_t next_status[] = {0x04u, 0x01u, 0x00u, 0x00u};
+  const uint8_t next_ack[] = {0x03u, 0x01u};
+
+  configure();
+  connect();
+  fake_port_tx_clear();
+  feed_host(3, 0, set, sizeof set);
+  /* The ack clears the outstanding STATUS, so the next SET reports at
+   * once instead of waiting behind it. */
+  feed_host(6, 0, ack, sizeof ack);
+  feed_host(3, 1, next, sizeof next);
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(2, 6, 1, next_ack, sizeof next_ack);
+  assert_tx(3, 3, 1, next_status, sizeof next_status);
+}
+
+/* covers: PAR-5 */
+void test_reliable_bad_sets_are_refused_and_counted(void)
+{
+  const uint8_t short_set[] = {0x03u, 0x00u};
+  const uint8_t bool_range[] = {0x03u, 0x01u, 0x00u, 0x02u};
+  const r2s_framer_counters_t *count;
+
+  configure();
+  connect();
+  /* A short frame and a bool SET out of range: both refused with no
+   * answer, so only the boot HELLO went out. */
+  feed_host(3, 0, short_set, sizeof short_set);
+  feed_host(3, 1, bool_range, sizeof bool_range);
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  count = r2s_framer_counters();
+  TEST_ASSERT_EQUAL_UINT16(2, count->dropped_frames);
+}
+
+/* covers: PAR-7, PAR-8 */
+void test_reliable_param_req_at_the_count_answers_plain_status(void)
+{
+  const uint8_t req[] = {0x01u, 0x03u};
+  /* A plain reply under the request retry carries rel_seq 0. */
+  const uint8_t status[] = {0x04u, 0x00u, 0x03u, 0x01u};
+
+  configure();
+  feed_host(3, 0, req, sizeof req);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(1, 3, 0, status, sizeof status);
 }
 
 void test_reliable_second_set_waits_behind_the_first(void)
