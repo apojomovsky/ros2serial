@@ -172,6 +172,55 @@ def vector_files(kind: str, vectors_dir: Path | None = None) -> list:
     return [pytest.param(yaml.safe_load(path.read_text()), id=path.stem) for path in paths]
 
 
+def message_vectors(vectors_dir: Path | None = None) -> list:
+    """Every message vector file, as (path stem, document) pairs in file order."""
+    root = vectors_dir if vectors_dir is not None else VECTORS
+    paths = sorted((root / 'messages').glob('*.yaml')) if root.is_dir() else []
+    return [(path.stem, yaml.safe_load(path.read_text())) for path in paths]
+
+
+def accept_vectors(vectors_dir: Path | None = None) -> list:
+    """Every message vector without rejects, as pytest parameters named by the file."""
+    docs = [(stem, doc) for stem, doc in message_vectors(vectors_dir) if 'rejects' not in doc]
+    if not docs:
+        return _no_vector_params()
+    return [pytest.param(doc, id=stem) for stem, doc in docs]
+
+
+def reject_vectors(*rules: str, vectors_dir: Path | None = None) -> list:
+    """Every message vector whose rejects names one of rules, as pytest parameters.
+
+    With no rules, every message vector with rejects.
+    """
+    docs = [
+        (stem, doc)
+        for stem, doc in message_vectors(vectors_dir)
+        if (not rules and 'rejects' in doc) or doc.get('rejects') in rules
+    ]
+    if not docs:
+        return _no_vector_params()
+    return [pytest.param(doc, id=stem) for stem, doc in docs]
+
+
+def write_definitions(root: Path, definitions: Mapping[str, str]) -> Path:
+    """Lay out inline message definitions as a message path under root, and return root."""
+    for type_name, text in definitions.items():
+        package, _, name = type_name.partition('/msg/')
+        path = root / package / 'msg' / f'{name}.msg'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text if text.endswith('\n') else text + '\n', encoding='utf-8')
+    return root
+
+
+def definitions_repository(
+    tmp_path: Path, definitions: Mapping[str, str]
+) -> msgs.MessageRepository:
+    """A repository holding inline message definitions, over the snapshots."""
+    return msgs.MessageRepository(
+        msg_paths=[write_definitions(tmp_path / 'definitions', definitions)]
+    )
+
+
 def missing_vector_kinds(*kinds: str) -> list[str]:
     """Vector kinds with no directory here, empty in a full checkout."""
     return [kind for kind in kinds if not (VECTORS / kind).is_dir()]

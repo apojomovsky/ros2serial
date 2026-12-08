@@ -329,3 +329,73 @@ def test_a_base_spec_that_is_not_utf8_is_named(tmp_path):
     assert spec_coverage.check(root, base='HEAD').problems == [
         'spec/protocol.md at HEAD: unreadable (not UTF-8)'
     ]
+
+
+DECODE_SPEC = """# spec
+
+- [VAR-2] A decoder refuses it.
+- [VAR-3] A decoder refuses it.
+- [VAR-4] A decoder refuses it.
+- [ENC-6] A decoder refuses it.
+- [ENC-14] A decoder refuses it.
+- [ENC-16] A decoder refuses it.
+- [ENC-17] A decoder refuses it.
+- [ENC-18] A decoder refuses it.
+"""
+
+
+def decode_tree(root: Path, files: dict[str, str]) -> Path:
+    for name, text in {'spec/protocol.md': DECODE_SPEC, **files}.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    return root
+
+
+def test_shared_vectors_prove_the_implementations_that_consume_them(tmp_path):
+    root = decode_tree(
+        tmp_path,
+        {
+            'spec/vectors/messages/a.yaml': 'covers: [ENC-6]\n',
+            'spec/vectors/varint/b.yaml': 'covers: [VAR-2]\ncases: []\n',
+        },
+    )
+    covered = spec_coverage.impl_coverage(spec_coverage.check(root))
+    assert set(covered['ENC-6']) == {'core', 'python', 'bridge'}
+    assert all(covered['ENC-6'][impl] for impl in covered['ENC-6'])
+    assert [impl for impl, wheres in covered['VAR-2'].items() if wheres] == [
+        'core',
+        'python',
+    ]
+
+
+def test_each_implementation_proves_its_own_tests(tmp_path):
+    root = decode_tree(
+        tmp_path,
+        {
+            'core/tests/test_a.c': '/* covers: ENC-17 */\n',
+            'gen/tests/test_b.py': '# covers: ENC-14\n',
+            'bridge/r2s_bridge/test/test_c.cpp': '// covers: ENC-16\n',
+            'cpp/tests/test_d.cpp': '// covers: VAR-3\n',
+        },
+    )
+    covered = spec_coverage.impl_coverage(spec_coverage.check(root))
+    assert [impl for impl, wheres in covered['ENC-17'].items() if wheres] == ['core']
+    assert [impl for impl, wheres in covered['ENC-14'].items() if wheres] == ['python']
+    assert [impl for impl, wheres in covered['ENC-16'].items() if wheres] == ['bridge']
+    assert not any(covered['VAR-3'].values())
+
+
+def test_decode_coverage_skips_rules_the_spec_retires(tmp_path):
+    root = decode_tree(tmp_path, {'spec/vectors/messages/a.yaml': 'covers: []\n'})
+    (root / 'spec/protocol.md').write_text(
+        DECODE_SPEC.replace('- [ENC-6] A decoder refuses it.', '- [ENC-6] Retired.')
+    )
+    covered = spec_coverage.impl_coverage(spec_coverage.check(root))
+    assert 'ENC-6' not in covered
+
+
+def test_the_decode_summary_names_the_proving_implementations(tmp_path):
+    root = decode_tree(tmp_path, {'core/tests/test_a.c': '/* covers: ENC-17, ENC-6 */\n'})
+    summary = spec_coverage.impl_summary(spec_coverage.impl_coverage(spec_coverage.check(root)))
+    assert '  ENC-17: core\n' in summary
+    assert '  ENC-14: none\n' in summary

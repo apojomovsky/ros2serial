@@ -10,6 +10,7 @@ import pytest
 import yaml
 from r2s_gen import cli
 from support import vector_files
+from support import write_definitions
 from support import write_message
 
 HEX = re.compile(r'^$|^[0-9a-f]{2}( [0-9a-f]{2})*$')
@@ -32,11 +33,18 @@ def message_text(vector) -> str:
 
 
 # The S4a hand vectors: the subcommand reproduces the payload of each one.
+# A reject vector carries no message, so only the accept vectors run here.
 @pytest.mark.parametrize('vector', vector_files('messages'))
-def test_vectors_reproduces_every_hand_message_vector(capsys, vector):
+def test_vectors_reproduces_every_hand_message_vector(capsys, tmp_path, vector):
+    if 'rejects' in vector:
+        pytest.skip('a reject vector carries no message to encode')
     extra = ['--narrow'] if vector['profile']['narrow_float64'] else []
+    msg_path = []
+    if vector.get('definitions'):
+        root = write_definitions(tmp_path / 'definitions', vector['definitions'])
+        msg_path = ['--msg-path', str(root)]
     code, out, err = run(
-        capsys, '--type', vector['type'], '--message', message_text(vector), *extra
+        capsys, '--type', vector['type'], '--message', message_text(vector), *extra, *msg_path
     )
     assert code == 0, err
     assert out == vector['payload'] + '\n'
