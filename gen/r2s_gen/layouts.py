@@ -322,6 +322,13 @@ def run(args: argparse.Namespace) -> int:
 
 def repository(msg_paths: list[str], distro: str) -> msgs.MessageRepository:
     """Build the repository from the message paths, the sourced prefixes and the distro."""
+    for entry in msg_paths:
+        if not Path(entry).is_dir():
+            raise MessageError(
+                '--msg-path',
+                f"'{entry}' is not a directory",
+                'pass a directory holding message packages',
+            )
     prefixes = [
         Path(entry) for entry in os.environ.get('AMENT_PREFIX_PATH', '').split(os.pathsep) if entry
     ]
