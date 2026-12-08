@@ -454,6 +454,9 @@ jobs:
       # runs it: the schedule and the tag keep it, while only the long
       # fuzzing runs here.
       pic_sim: false
+      # The TSan leg is advisory and nightly-only: a pull request never
+      # runs it, and the scheduled run keeps it.
+      tsan: false
 
   # Blocking since #785: a broken example fails the pull request. A sketch
   # that cannot build yet skips by name with its ticket instead, through
