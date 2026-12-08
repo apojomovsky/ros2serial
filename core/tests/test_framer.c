@@ -194,6 +194,9 @@ void test_framer_accepts_a_frame_exactly_at_the_buffer_bound(void)
   static uint8_t payload[R2S_MAX_FRAME];
   r2s_frame_t frame;
   uint16_t len;
+  uint16_t overflow;
+  uint16_t too_large;
+  uint8_t topic;
 
   memset(payload, 0xaa, sizeof payload);
   len = r2s_test_frame(wire, 16, 0, payload, (uint16_t)(R2S_MAX_FRAME - 4u));
@@ -204,6 +207,9 @@ void test_framer_accepts_a_frame_exactly_at_the_buffer_bound(void)
   TEST_ASSERT_EQUAL_UINT16(R2S_MAX_FRAME, frame.len);
   TEST_ASSERT_EQUAL_UINT16(1, counters()->rx_frames);
   TEST_ASSERT_EQUAL_UINT16(0, counters()->dropped_frames);
+  /* An accepted frame reports no excess: the limit arm must not fire. */
+  r2s_framer_take_error_reports(&overflow, &too_large, &topic);
+  TEST_ASSERT_EQUAL_UINT16(0, too_large);
 }
 
 /* covers: FRM-12 */
