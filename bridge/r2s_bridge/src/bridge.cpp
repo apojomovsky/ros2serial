@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -32,9 +33,9 @@ namespace
 // the diagnostics period below. Anything that creates work re-arms it at
 // once, so an idle link sleeps instead of sampling on a period.
 constexpr std::chrono::microseconds kTimerFloor{1};
-// Diagnostics ride the poll timer instead of their own: the snapshot must
-// read on the thread that polls the router, whose session keeps no lock.
-// The deadline is wall-clock, so the period does not drift when polling slows.
+// Diagnostics ride the poll timer instead of their own: the poll reads the
+// snapshot under the router lock. The deadline is wall-clock, so the
+// period does not drift when polling slows.
 constexpr std::chrono::seconds kDiagnosticsPeriod{1};
 
 }  // namespace
@@ -150,36 +151,38 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
       }, clock_, ros_clock_,
         std::move(pacing), forward_log, std::move(link), forward_mcu_log,
       get_node_parameters_interface(), std::move(node_services));
+  // One group for every entity: the default mutually exclusive group the
+  // timer and the routes already share, so a multi-threaded executor
+  // still runs one bridge callback at a time.
+  const auto group = get_node_base_interface()->get_default_callback_group();
   // The transmit path is woken by ROS arrivals, not by the timer: the
-  // kick watches no descriptor and runs the transmit half on this same
-  // thread. The router is told before any route exists, so no callback
-  // can fire unkicked.
+  // kick watches no descriptor and runs the transmit half when the
+  // executor schedules it. The router is told before any route exists,
+  // so no callback can fire unkicked.
   kick_ = std::make_shared<LinkWaitable>(
     get_node_base_interface()->get_context(), [this]() {on_ros_work();});
-  kick_group_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
-  get_node_waitables_interface()->add_waitable(kick_, kick_group_);
+  get_node_waitables_interface()->add_waitable(kick_, group);
   kick_->watch(-1);
   router_->set_kick([this] {kick_->trigger();});
   diagnostics_hardware_id_ = serial.port;
   diagnostics_pub_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>("/diagnostics", 10);
   // The receive path is woken by the port, not by the timer: the waitable
   // watches the descriptor the session publishes on every open, and runs
-  // the receive half on this same thread. A link without a descriptor
-  // leaves it inert and the timer as the only reader, as before.
+  // the receive half when the executor schedules it. A link without a
+  // descriptor leaves it inert and the timer as the only reader, as before.
   link_ = std::make_shared<LinkWaitable>(
     get_node_base_interface()->get_context(), [this]() {on_readable();});
-  // Its own mutually exclusive group, which one executor thread serialises
-  // with everything else anyway: the group exists because the waitables
-  // interface requires one, not to run anything beside the timer.
-  link_group_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
-  get_node_waitables_interface()->add_waitable(link_, link_group_);
+  get_node_waitables_interface()->add_waitable(link_, group);
   link_->watch(link_fd_);
   arm_timer();
 }
 
 void Bridge::on_port(int fd)
 {
-  link_fd_ = fd;
+  {
+    std::lock_guard<std::mutex> guard(mutex_);
+    link_fd_ = fd;
+  }
   if (link_) {
     link_->watch(fd);
   }
@@ -251,7 +254,12 @@ void Bridge::arm_timer()
 std::optional<std::chrono::nanoseconds> Bridge::next_deadline() const
 {
   std::optional<std::chrono::nanoseconds> out = router_->next_deadline();
-  const std::chrono::nanoseconds diagnostics_due = last_diagnostics_ + kDiagnosticsPeriod;
+  std::chrono::nanoseconds last{0};
+  {
+    std::lock_guard<std::mutex> guard(mutex_);
+    last = last_diagnostics_;
+  }
+  const std::chrono::nanoseconds diagnostics_due = last + kDiagnosticsPeriod;
   if (!out.has_value() || diagnostics_due < *out) {
     out = diagnostics_due;
   }
@@ -286,11 +294,17 @@ void Bridge::poll()
   // snapshot feeds both the edge and the content, so they never disagree.
   const Router::Diagnostics snapshot = router_->diagnostics();
   const bool connected = snapshot.link_state == "connected";
-  const bool entered_or_left = connected != last_connected_;
-  last_connected_ = connected;
   const std::chrono::nanoseconds tick = clock_.now();
-  if (tick - last_diagnostics_ >= kDiagnosticsPeriod || entered_or_left) {
-    last_diagnostics_ = tick;
+  bool publish = false;
+  {
+    std::lock_guard<std::mutex> guard(mutex_);
+    publish = connected != last_connected_ || tick - last_diagnostics_ >= kDiagnosticsPeriod;
+    last_connected_ = connected;
+    if (publish) {
+      last_diagnostics_ = tick;
+    }
+  }
+  if (publish) {
     diagnostic_msgs::msg::DiagnosticArray message =
       diagnostics_message(snapshot, get_name(), diagnostics_hardware_id_);
     message.header.stamp = now();
