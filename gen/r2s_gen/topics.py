@@ -7,9 +7,8 @@ C emission: the topic table, publish wrappers, dispatch and limits.
 `emit` holds the structs and `descriptors` the codec tables; this module holds
 everything the topic list adds. User topic IDs run from 16 in configuration
 order, each topic names its type by the descriptor index the depth-first walk
-fixed, and the frame limit covers the largest user payload plus the HELLO and
-TOPIC announcements the configuration sends. `generate` composes all three
-into the firmware's header and source pair.
+fixed, and the frame limit is the wire need `generate` shares with `bundle`.
+`generate` composes all three into the firmware's header and source pair.
 """
 
 from __future__ import annotations
@@ -24,6 +23,7 @@ from r2s_gen import descriptors
 from r2s_gen import emit
 from r2s_gen import escaping
 from r2s_gen import typehash
+from r2s_gen import wire
 from r2s_gen.bounds import ResolvedMessage
 from r2s_gen.escaping import c_identifier
 from r2s_gen.msgs import MessageError
@@ -37,8 +37,6 @@ if TYPE_CHECKING:
 FIRST_USER_TOPIC_ID = 16
 LAST_USER_TOPIC_ID = 255
 MAX_USER_TOPICS = LAST_USER_TOPIC_ID - FIRST_USER_TOPIC_ID + 1
-FRAME_OVERHEAD = 4
-FRAME_LIMIT = 65277
 DEFAULT_TOPIC_MAX_COUNT = 16
 
 _DIRECTION_FLAGS = {'pub': 0x00, 'sub': 0x01}
@@ -208,7 +206,13 @@ def build(
         )
         for position, topic in enumerate(config.topics)
     )
-    need = _frame_need(config, resolved, entries)
+    need = wire.frame_need(
+        config.node,
+        [(entry.type_name, entry.name, entry.flags & _NARROW_FLAG != 0) for entry in entries],
+        [(canonical_type_name(service.type_name), service.name) for service in config.services],
+        [(canonical_type_name(action.type_name), action.name) for action in config.actions],
+        resolved,
+    )
     return TopicTable(
         node=config.node,
         entries=entries,
@@ -231,78 +235,22 @@ def _hash(repository: MessageRepository, type_name: str) -> bytes:
     return bytes.fromhex(digest[len('RIHS01_') :])[:8]
 
 
-def _varint_len(value: int) -> int:
-    if value < 128:
-        return 1
-    if value < 16384:
-        return 2
-    return 3
-
-
-def _payload(resolved: Mapping[str, ResolvedMessage], name: str, narrow: bool, memo: dict) -> int:
-    """Return the largest wire payload of `name`: bounds, not values, set the size."""
-    key = (name, narrow)
-    if key not in memo:
-        memo[key] = sum(
-            _field_wire(resolved, field, narrow, memo) for field in resolved[name].fields
-        )
-    return memo[key]
-
-
-def _field_wire(resolved: Mapping[str, ResolvedMessage], field, narrow: bool, memo: dict) -> int:
-    if field.type_name == 'string':
-        element = _varint_len(field.string_bound) + field.string_bound
-    elif field.type_name in descriptors._ELEMENT_BYTES:
-        element = descriptors._ELEMENT_BYTES[field.type_name]
-        if field.type_name == 'float64' and narrow:
-            element = 4
-    else:
-        element = _payload(resolved, field.type_name, narrow, memo)
-    if not field.is_array:
-        return element
-    if not field.is_sequence:
-        return field.array_bound * element
-    return _varint_len(field.array_bound) + field.array_bound * element
-
-
-def _string_wire(text: str) -> int:
-    return _varint_len(len(text)) + len(text)
-
-
-def _frame_need(config: Config, resolved: Mapping[str, ResolvedMessage], entries: tuple) -> int:
-    """Return the minimum frame limit the configuration needs, overhead included."""
-    memo: dict = {}
-    configured = {
-        entry.name: (entry.type_name, entry.flags & _NARROW_FLAG != 0) for entry in entries
-    }
-    user = 0
-    for name in configured:
-        type_name, narrow = configured[name]
-        user = max(user, _payload(resolved, type_name, narrow, memo))
-    hello = 17 + _string_wire(config.node)
-    announced = max(
-        [hello]
-        + [12 + _string_wire(entry.type_name) + _string_wire(entry.name) for entry in entries]
-    )
-    return max(user, announced) + FRAME_OVERHEAD
-
-
 def _max_frame(config: Config, need: int, source: str) -> int:
     """Return the build's frame limit: the override wins once it covers the need."""
-    if need > FRAME_LIMIT:
+    if need > wire.FRAME_LIMIT:
         raise MessageError(
             f'{source}: topics',
             f'the configuration needs a max_frame of {need}, past the protocol limit '
-            f'of {FRAME_LIMIT}',
+            f'of {wire.FRAME_LIMIT}',
             'shrink a bound or split the topics',
         )
     override = config.max_frame
     if override is None:
         return need
-    if override > FRAME_LIMIT:
+    if override > wire.FRAME_LIMIT:
         raise MessageError(
             f'{source}: limits.max_frame',
-            f'max_frame {override} exceeds the protocol limit of {FRAME_LIMIT}',
+            f'max_frame {override} exceeds the protocol limit of {wire.FRAME_LIMIT}',
             'lower it',
         )
     if override < need:

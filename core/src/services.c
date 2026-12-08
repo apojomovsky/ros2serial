@@ -18,10 +18,6 @@
 #include "r2s/r2s_varint.h"
 
 #ifdef R2S_WITH_SERVICES
-/* The frame payload a REQUEST or RESPONSE may carry: the four leading bytes
- * travel as the frame's own, so the caller's bytes stop here. */
-#define SVC_MAX_CALL_PAYLOAD (R2S_MAX_FRAME - R2S_TX_OVERHEAD - 4u)
-
 /* A reliable frame waits this long for its ack before it goes out again,
  * and is dropped after this many retries (REL-2). */
 #define SVC_REL_RETRY_MS 500u
