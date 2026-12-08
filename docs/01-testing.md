@@ -296,10 +296,10 @@ Coverage is a floor that catches untested code; mutation score is the measure of
 
 | Component | Line coverage | Branch coverage | Mutation score (nightly) |
 | --- | --- | --- | --- |
-| `core/` | 95% | 90% | 76% |
+| `core/` | 95% | 90% | 85% |
 | `cpp/` | 90% | 85% | 75% |
 | `gen/` (`r2s_gen`) | 95% | 90% | 80% |
-| `bridge/` (excluding the rclcpp shell) | 90% | 80% | 68% |
+| `bridge/` (excluding the rclcpp shell) | 90% | 80% | 70% |
 | `scripts/`, `tools/` | 80% | | |
 
 - **Spec coverage is 100%:** every spec ID has at least one test (`tools/spec_coverage.py`).
@@ -309,7 +309,7 @@ Coverage is a floor that catches untested code; mutation score is the measure of
 - A changed line in a generated file, or in a file the package does not measure, is ignored and reported as ignored, never silently dropped.
 - Branch coverage excludes compiler-generated exception edges: every gcovr measurement passes `--exclude-throw-branches`, so the arcs of calls that never throw in tests never enter the denominator.
 - Core, bridge and gen are judged per changed line and against their floors; the `cpp/` and `scripts/`/`tools/` floors are not gated yet. The base is still measured with the same command and reported next to the head figure, so the comparison stays honest.
-- The floors start at these values from the first ticket of each component, rather than being raised later: tests are written first, so there is no untested backlog to catch up on. The core and bridge mutation floors are interim since 2026-12-06 at the scores that nightly measured, until the ratchet ticket triages the survivors and restores them.
+- The floors start at these values from the first ticket of each component, rather than being raised later: tests are written first, so there is no untested backlog to catch up on. The core and bridge mutation floors returned to 85% and 70% with #926, which triaged the 2026-12-06 survivors.
 
 ## 7. When tests run
 
