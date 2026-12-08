@@ -124,21 +124,44 @@ def test_the_publish_job_runs_in_the_release_environment():
     assert not others, 'another job enters the release environment: ' + ', '.join(others)
 
 
+APP_SECRETS = ('R2S_RELEASE_APP_ID', 'R2S_RELEASE_APP_PRIVATE_KEY')
+
+
+def secret_refs(job):
+    """The secret names one job references."""
+    return sorted(set(re.findall(r'secrets\.([A-Za-z_][A-Za-z0-9_]*)', str(job))))
+
+
 def test_only_the_publish_job_references_the_environment_secrets():
     """The App ID and private key live as release environment secrets, so
     only the publish job running in that environment may reference them."""
     doc = workflow()
     users = sorted(name for name, job in doc['jobs'].items() if 'secrets.' in str(job))
     assert users == ['publish'], 'the credential reaches past publish: ' + ', '.join(users)
-    refs = sorted(
-        set(re.findall(r'secrets\.([A-Za-z_][A-Za-z0-9_]*)', str(doc['jobs']['publish'])))
+    assert secret_refs(doc['jobs']['publish']) == sorted(APP_SECRETS)
+
+
+def test_no_other_workflow_reads_the_release_environment_or_its_secrets():
+    """The environment gates its secrets per workflow file, so no job in any
+    other workflow may name the release environment or the App secrets."""
+    others = sorted(
+        f'{path.name}.{name}'
+        for path in sorted((ROOT / '.github' / 'workflows').glob('*.yml'))
+        if path.name != 'release.yml'
+        for name, job in (
+            yaml.safe_load(path.read_text(encoding='utf-8')).get('jobs') or {}
+        ).items()
+        if environment_of(job) == 'release'
+        or any(secret in secret_refs(job) for secret in APP_SECRETS)
     )
-    assert refs == ['R2S_RELEASE_APP_ID', 'R2S_RELEASE_APP_PRIVATE_KEY'], refs
+    assert not others, 'the credential reaches past release.yml publish: ' + ', '.join(others)
 
 
 def test_the_publish_job_mints_a_per_run_installation_token():
     """The credential is an App installation token minted per run for this
-    repository, and the release creation spends that token."""
+    repository, and the release creation spends that token. The mint step
+    passes only the App credential: any scope input would widen the token
+    past this repository, so the step takes none."""
     doc = workflow()
     job = publish_of(doc)
     minted = [
@@ -149,6 +172,10 @@ def test_the_publish_job_mints_a_per_run_installation_token():
     assert len(minted) == 1, 'the publish job mints no installation token'
     token_id = minted[0].get('id')
     assert token_id, 'the mint step carries no id for the release step to spend'
+    assert set((minted[0].get('with') or {})) == {
+        'app-id',
+        'private-key',
+    }, minted[0].get('with')
     (create,) = [step for step in job['steps'] if 'gh release create' in str(step.get('run', ''))]
     assert (create.get('env') or {}).get(
         'GH_TOKEN'
