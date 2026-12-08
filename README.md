@@ -208,6 +208,7 @@ see light. The format and both verdicts are documented in
 | Diagnose a board that does not connect | [Troubleshooting](docs/troubleshooting.md) |
 | Try the system without a board | [Without hardware](docs/without-hardware.md) |
 | See what was validated on real boards | [Real-board validation](docs/hardware-validation.md) |
+| See which distros releases support, and how versions work | [Release policy](docs/releasing.md) |
 
 ## Where it fits
 
