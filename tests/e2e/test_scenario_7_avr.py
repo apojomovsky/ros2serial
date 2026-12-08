@@ -3,22 +3,25 @@
 
 """Scenario 7 on avr: an MCU reset on simavr is detected and re-handshakes.
 
-Respawning the harness on the live link looks like a reset board: the new
-boot echoes session token 0, and the heartbeat it answers while the bridge
-is still connected announces the new handshake. The initial handshake first
-waits out the boot wait on the generous timeout, then runs the unchanged
-3 s budget from the later of the ready line and the boot wait end.
-Detection runs from the new harness's ready line with the heartbeat plus
-the diagnostics period plus margin; the re-handshake runs from detection
-with the scenario 1 budget. Publishers stay because the topic table is
-unchanged.
+The bridge opens the fault proxy's host port and a link shuttle joins the
+proxy's MCU port to the harness pty, so every byte still crosses the proxy
+in both directions. Resetting stops the harness and boots a fresh one while
+the proxy stays up, so the bridge never disconnects: the new boot echoes
+session token 0, and the heartbeat it answers while the bridge is still
+connected announces the new handshake. Killing the harness outright would
+close its pty and read as an unplug instead, which scenario 6 covers. The
+initial handshake first waits out the boot wait on the generous timeout,
+then runs the unchanged 3 s budget from the later of the ready line and
+the boot wait end. Detection runs from the new harness's ready line with
+the heartbeat plus the diagnostics period plus margin; the re-handshake
+runs from detection with the scenario 1 budget. Publishers stay because
+the topic table is unchanged.
 """
 
 import os
 import tempfile
 import time
 import unittest
-from pathlib import Path
 
 import launch_testing.markers
 import rclpy
@@ -27,6 +30,8 @@ from e2e_support import avr as avr_support
 from e2e_support import bridge as bridge_support
 from e2e_support import checks
 from e2e_support import teardown
+from e2e_support.fault_proxy import FaultProxy
+from e2e_support.relay import PtyLink
 from rclpy.qos import QoSProfile
 from rclpy.qos import ReliabilityPolicy
 from std_msgs.msg import Float32
@@ -47,44 +52,33 @@ FLOW_TIMEOUT = 10.0
 FLOW_SLACK = 2
 
 _SCRATCH = None
+_PROXY = None
 _LINK = None
-_SPAWNED = []
+_SPAWNED = None
 _PARAMS = None
 
 
 def _prepare():
-    global _SCRATCH, _LINK, _PARAMS
+    global _SCRATCH, _PROXY, _PARAMS
     _SCRATCH = tempfile.TemporaryDirectory(prefix='r2s-e2e-7-avr-')
-    _LINK = Path(_SCRATCH.name) / 'bridge_port'
+    _PROXY = FaultProxy()
+    _PROXY.start()
     _PARAMS = bridge_support.example_params_file()
-
-
-def _spawn_board():
-    # Every spawn boots a fresh harness; repointing the same link is a
-    # rebooted MCU with its session token back at 0.
-    for spawned in _SPAWNED:
-        spawned.stop()
-    _SPAWNED.clear()
-    board = os.environ.get('R2S_E2E_BOARD', 'uno')
-    spawned = avr_support.spawn(board)
-    if _LINK.is_symlink() or _LINK.exists():
-        _LINK.unlink()
-    os.symlink(spawned.pty, _LINK)
-    _SPAWNED.append(spawned)
-    spawned.ready_at = time.monotonic()
-    return spawned
 
 
 @launch_testing.markers.keep_alive
 def generate_test_description():
     _prepare()
-    _spawn_board()
-    return bridge_support.launch_bridge_only(str(_LINK), _PARAMS)
+    return bridge_support.launch_bridge_only(_PROXY.host_port, _PARAMS)
 
 
 def tearDownModule():
-    for spawned in _SPAWNED:
-        spawned.stop()
+    if _LINK is not None:
+        _LINK.stop()
+    if _SPAWNED is not None:
+        _SPAWNED.stop()
+    if _PROXY is not None:
+        _PROXY.stop()
     if _SCRATCH is not None:
         _SCRATCH.cleanup()
 
@@ -117,23 +111,28 @@ class TestScenario7Avr(unittest.TestCase):
         teardown.shutdown()
 
     def test_mcu_reset_is_detected_and_rehandshakes_keeping_publishers(self):
+        global _SPAWNED, _LINK
         node = rclpy.create_node('e2e_s7_avr_probe')
         try:
             bridge_support.wait_for_bridge(node)
-            # Matched before the handshake, so the wait below observes
-            # bridge state, not DDS discovery of the new topics.
+            # Matched before the harness boots, so the handshake wait below
+            # observes bridge state, not DDS discovery of the new topics.
             received = []
             node.create_subscription(DiagnosticArray, '/diagnostics', received.append, 10)
             deadline = time.monotonic() + bridge_support.HANDSHAKE_TIMEOUT
             while not received:
                 rclpy.spin_once(node, timeout_sec=0.5)
                 self.assertLess(time.monotonic(), deadline, 'no /diagnostics flow from the bridge')
-            received.clear()
-            spawned = _SPAWNED[-1]
+            _SPAWNED = avr_support.spawn(os.environ.get('R2S_E2E_BOARD', 'uno'))
+            # The harness pty is the firmware's own; the shuttle joins it
+            # to the proxy's MCU port, so every byte still crosses the
+            # proxy in both directions.
+            _LINK = PtyLink(_SPAWNED.pty, _PROXY.mcu_port)
+            _LINK.start()
             # The boot wait is the bridge's own delay before the handshake
             # starts, so it waits on the generous timeout and the 3 s
             # budget runs from the later of the ready line and its end.
-            link_ready_at = _wait_link_ready(node, received, spawned.ready_at)
+            link_ready_at = _wait_link_ready(node, received, _SPAWNED.ready_at)
             took = checks.wait_for_handshake(
                 received,
                 HANDSHAKE_TOPICS,
@@ -176,10 +175,18 @@ class TestScenario7Avr(unittest.TestCase):
                 node.get_publishers_info_by_topic('/battery'),
                 'no battery publisher before the reset',
             )
-            # Reset: a fresh harness on the same link is a rebooted MCU
-            # with its session token back at 0.
-            spawned = _spawn_board()
-            reset_at = spawned.ready_at
+            # Reset: a fresh harness behind the live proxy is a rebooted MCU
+            # with its session token back at 0. The link shuttle repoints to
+            # the new pty while the proxy holds the bridge's port open, so
+            # the boot HELLO lands while still connected and counts a reset
+            # instead of a clean reconnect.
+            _LINK.stop()
+            _LINK = None
+            _SPAWNED.stop()
+            _SPAWNED = avr_support.spawn(os.environ.get('R2S_E2E_BOARD', 'uno'))
+            _LINK = PtyLink(_SPAWNED.pty, _PROXY.mcu_port)
+            _LINK.start()
+            reset_at = _SPAWNED.ready_at
             # Detection: the link leaves connected, or the reset counter moves.
             while True:
                 rclpy.spin_once(node, timeout_sec=0.2)
