@@ -54,14 +54,63 @@ def test_the_scheduled_nightly_keeps_the_long_fuzzing():
             assert (job.get('with') or {}).get('fuzz', True) is True
 
 
-def test_the_reusable_workflow_holds_fuzzing_soak_mutation_big_endian_and_pic_sim():
+def test_the_reusable_workflow_holds_fuzzing_soak_mutation_big_endian_pic_sim_and_tsan():
     assert set(workflow(JOBS)['jobs']) == {
         'fuzz-long',
         'soak',
         'mutation',
         'big-endian',
         'pic-sim',
+        'bridge-tsan',
     }
+
+
+def tsan_job():
+    return workflow(JOBS)['jobs']['bridge-tsan']
+
+
+def test_the_tsan_leg_runs_unless_the_caller_turns_it_off():
+    doc = workflow(JOBS)
+    tsan = triggers(doc)['workflow_call']['inputs']['tsan']
+    assert (tsan['type'], tsan['default']) == ('boolean', True)
+    assert doc['jobs']['bridge-tsan'].get('if') == '${{ inputs.tsan }}'
+
+
+def test_the_scheduled_nightly_keeps_the_tsan_leg():
+    for job in workflow(NIGHTLY)['jobs'].values():
+        if 'nightly-jobs.yml' in str(job.get('uses', '')):
+            assert (job.get('with') or {}).get('tsan', True) is True
+
+
+def test_pr_ci_turns_the_tsan_leg_off():
+    job = ci_nightly_call()
+    assert (job.get('with') or {}).get('tsan') is False
+
+
+def test_the_release_call_skips_the_tsan_leg():
+    calls = [
+        job
+        for job in workflow(RELEASE)['jobs'].values()
+        if 'nightly-jobs.yml' in str(job.get('uses', ''))
+    ]
+    assert len(calls) == 1
+    assert (calls[0].get('with') or {}).get('tsan') is False
+
+
+def test_the_tsan_leg_is_advisory():
+    assert tsan_job().get('continue-on-error') is True
+
+
+def test_the_tsan_leg_runs_the_threaded_bridge_tests_in_the_dev_image():
+    steps = tsan_job()['steps']
+    assert any('./.github/actions/dev-image' in str(step.get('uses', '')) for step in steps)
+    runs = [step for step in steps if 'make test BRIDGE=1' in str(step.get('run', ''))]
+    assert len(runs) == 1
+    assert str(runs[0].get('env', {}).get('R2S_SANITIZE')) == 'thread'
+
+
+def test_make_forwards_the_tsan_switch_into_the_image():
+    assert 'R2S_SANITIZE' in pass_vars(), 'make drops R2S_SANITIZE before the container'
 
 
 def test_the_isolation_job_lives_in_ci_not_the_reusable_workflow():
