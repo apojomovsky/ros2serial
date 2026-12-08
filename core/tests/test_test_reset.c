@@ -136,6 +136,20 @@ void test_dispatch_enter_saturates_instead_of_wrapping(void)
   r2s_test_reset();
 }
 
+void test_dispatch_enter_at_capacity_stays_busy(void)
+{
+  uint16_t i;
+
+  /* The 256th enter is the one that would wrap a saturated counter back
+   * to zero: at exactly 256 enters the link must still read busy. */
+  for (i = 0u; i < 256u; i++) {
+    r2s_dispatch_enter();
+  }
+  TEST_ASSERT_TRUE(r2s_in_dispatch() != 0u);
+
+  r2s_test_reset();
+}
+
 void test_dispatch_exit_at_zero_leaves_the_link_idle(void)
 {
   uint16_t i;
