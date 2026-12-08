@@ -28,6 +28,10 @@
 #include "r2s/r2s_session.h"
 #include "r2s/r2s_topics.h"
 
+/* The dispatch flag the handlers run under; apart so a channel header
+ * reaches it without the message helpers below. */
+#include "r2s/dispatch.hpp"
+
 #ifdef ARDUINO
 #include "r2s_arduino_port.h"
 #endif
@@ -158,7 +162,12 @@ void dispatch_subscriber(
       r2s_framer_count_refused();
       return;
   }
-  sub->callback(*sub->storage);
+  /* The flag covers the handler alone: the decode above reaches no user
+   * code, so a spin or a blocking call it makes refuses. */
+  {
+    dispatch_guard guard;
+    sub->callback(*sub->storage);
+  }
 }
 
 /// Announces a publisher topic against the session.
@@ -233,6 +242,11 @@ void unregister_publisher(uint8_t topic_id);
  */
 void unregister_subscriber(uint8_t topic_id);
 /// Serves the link once.
+/**
+ * Returns at once while a user callback runs: the frame being dispatched
+ * releases only after its handler returns, so a nested poll would
+ * redeliver it.
+ */
 void spin(void);
 /// True when the firmware asked for something the runtime refused.
 /**
@@ -266,7 +280,9 @@ public:
   /// Runs the session.
   /**
    * The first call binds the topic table and starts the handshake, the
-   * later ones serve the link.
+   * later ones serve the link. A call from inside a callback returns at
+   * once: the frame being dispatched releases only after its handler
+   * returns, so a nested poll would redeliver it.
    */
   void spin_some();
 
@@ -512,7 +528,12 @@ template<typename T>
  * for the topic are refused instead of reaching a dead record;
  * destroying it after the first spin also sets the registration
  * error, since the announced topic outlives its handler. Sketches
- * declare it at file scope, next to the node.
+ * declare it at file scope, next to the node. The handler must not
+ * spin the node or make a blocking call: the dispatch releases the
+ * frame only after the handler returns, so a nested spin would
+ * redeliver the same message and a blocking call never returns. A
+ * spin_some from inside one returns at once, and a blocking service
+ * call refuses.
  *
  * \tparam T the message type this subscription receives.
  */

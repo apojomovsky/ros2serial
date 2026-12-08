@@ -64,7 +64,7 @@ cp ports/arduino/r2s_arduino_port.cpp ports/arduino/r2s_arduino_port.h "$stage/s
 # The action registry joins the staged library: the slice serves spin, so it
 # needs the layer beside the core. Without the actions flag the source stays
 # an empty translation unit, so the flood sketch below links unchanged.
-cp cpp/include/r2s/action.hpp "$stage/src/r2s/" || exit 1
+cp cpp/include/r2s/action.hpp cpp/include/r2s/dispatch.hpp "$stage/src/r2s/" || exit 1
 cp cpp/src/action.cpp "$stage/src/" || exit 1
 # The example sketches build against their own runtime library stage: the
 # bundle plus the core, the port glue and the runtime layers, staged the
@@ -79,7 +79,7 @@ cp core/include/r2s/*.h "$exstage/src/r2s/" || exit 1
 cp core/src/*.c "$exstage/src/" || exit 1
 rm -f "$exstage/src/test_reset.c"
 cp ports/arduino/r2s_arduino_port.cpp ports/arduino/r2s_arduino_port.h "$exstage/src/" || exit 1
-cp cpp/include/r2s/runtime.hpp cpp/include/r2s/service.hpp \
+cp cpp/include/r2s/runtime.hpp cpp/include/r2s/dispatch.hpp cpp/include/r2s/service.hpp \
   "$exstage/src/r2s/" || exit 1
 cp cpp/src/runtime.cpp cpp/src/service.cpp "$exstage/src/" || exit 1
 # The core never includes the bundled header, so the limits travel as -D
@@ -235,8 +235,8 @@ cp core/src/*.c "$runtime_custom_stage/src/" || exit 1
 rm -f "$runtime_custom_stage/src/test_reset.c"
 cp ports/arduino/r2s_arduino_port.cpp ports/arduino/r2s_arduino_port.h \
   "$runtime_custom_stage/src/" || exit 1
-cp cpp/include/r2s/runtime.hpp cpp/include/r2s/action.hpp cpp/include/r2s/service.hpp \
-  "$runtime_custom_stage/src/r2s/" || exit 1
+cp cpp/include/r2s/runtime.hpp cpp/include/r2s/dispatch.hpp cpp/include/r2s/action.hpp \
+  cpp/include/r2s/service.hpp "$runtime_custom_stage/src/r2s/" || exit 1
 cp cpp/src/runtime.cpp cpp/src/action.cpp cpp/src/service.cpp \
   "$runtime_custom_stage/src/" || exit 1
 # The library's own limits travel as -D flags, read the same way the slice's

@@ -17,6 +17,7 @@
  * r2s_config.h already applied above, so these stay defaults. */
 #include "r2s_bundled.h"
 
+#include "r2s/r2s.h"
 #include "r2s/r2s_codec.h"
 #include "r2s/r2s_error.h"
 #include "r2s/r2s_framer.h"
@@ -578,7 +579,9 @@ static r2s_rx_buf_t r2s_rx_buf;
             r2s_framer_count_refused(); \
             return; \
         } \
+        r2s_dispatch_enter(); \
         CB(&r2s_rx_buf.ONAME); \
+        r2s_dispatch_exit(); \
         return; \
     }
 #define R2S_X_DISPATCH_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription
@@ -1987,7 +1990,9 @@ static r2s_rx_buf_t r2s_rx_buf;
             r2s_framer_count_refused(); \
             return; \
         } \
+        r2s_dispatch_enter(); \
         CB(r2s_rx_buf.ONAME); \
+        r2s_dispatch_exit(); \
         return; \
     }
 #define R2S_X_DISPATCH_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription
