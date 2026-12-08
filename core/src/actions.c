@@ -543,16 +543,17 @@ static void on_exchange(const uint8_t *payload, uint16_t len, uint32_t now)
       r2s_session_send_ack(8u, rel);
       return;
     }
-    /* The answer rides the same reliable stream: when both slots are
-     * full no answer can go out, so the frame stays unacked and the
-     * host's retry brings it back to a free slot (REL-2). Acking it
-     * first would consume the retry while the answer is lost. A held
-     * frame is not a refused one: only the TX_BUSY note reports it. */
+    /* Every reliable frame is acked (REL-8); when both response slots are
+     * full no answer can go out, so the frame is reported busy and dropped
+     * instead of answered, and the bridge call timeout answers the caller.
+     * A dropped frame is counted, but the last applied rel_seq is left
+     * alone so a retry can still apply (REL-9). */
+    r2s_session_send_ack(8u, rel);
     if (response_slot_free() == 0u) {
       r2s_error_note(R2S_ERROR_TX_BUSY, 8u, index, 1u);
+      r2s_framer_count_refused();
       return;
     }
-    r2s_session_send_ack(8u, rel);
     act.rx_rel_last = rel;
     act.rx_rel_valid = 1u;
     if (index >= act.count || act.status[index] != R2S_ACT_STATUS_OK ||
@@ -577,14 +578,15 @@ static void on_exchange(const uint8_t *payload, uint16_t len, uint32_t now)
       r2s_session_send_ack(8u, rel);
       return;
     }
-    /* As above: no answer can go out with both slots full, so the frame
-     * stays unacked for the host's retry. A held frame is not a
-     * refused one: only the TX_BUSY note reports it. */
+    /* As above: no answer can go out with both slots full, so the CANCEL
+     * is reported busy and dropped instead of dispatched, and the bridge
+     * call timeout answers the caller (REL-9). */
+    r2s_session_send_ack(8u, rel);
     if (response_slot_free() == 0u) {
       r2s_error_note(R2S_ERROR_TX_BUSY, 8u, 0xFFu, 1u);
+      r2s_framer_count_refused();
       return;
     }
-    r2s_session_send_ack(8u, rel);
     act.rx_rel_last = rel;
     act.rx_rel_valid = 1u;
     index = find_goal(goal_seq);
