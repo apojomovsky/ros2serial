@@ -2351,7 +2351,7 @@ void * vec_field_get(void * memory, std::size_t index)
 
 void * vec_small_get(void * memory, std::size_t index)
 {
-  return &static_cast<VecSmall *>(memory)->items[index];
+  return &(static_cast<VecSmall *>(memory)->items[index]);
 }
 
 void vec_small_resize(void * memory, std::size_t size)
