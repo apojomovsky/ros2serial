@@ -7339,6 +7339,37 @@ TEST(SessionMcuLog, RateLimitsAFloodingSketchWithASuppressionSummary)
     EXPECT_EQ(lines.size(), 22u) << "the cap, one summary and the next line";
 }
 
+// covers: LOG-6
+TEST(SessionMcuLog, PassesEveryLineWhenTheCapIsZero)
+{
+    std::vector<std::pair<SessionLog, std::string>> lines;
+    SessionEvents events;
+    events.mcu_log = [&lines](SessionLog level, const std::string & text) {
+        lines.emplace_back(level, text);
+      };
+    SessionConfig config;
+    config.mcu_log_max_lines_per_sec = 0;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config, events};
+    for (int i = 0; i < 5; ++i) {
+    fixture.advance_to(static_cast<std::uint32_t>(i));
+    fixture.deliver_frame(2u, static_cast<std::uint8_t>(i), log_payload(20u, "loop"));
+    }
+    EXPECT_EQ(lines.size(), 5u) << "zero disables the limit, it drops nothing";
+    for (const auto & line : lines) {
+    EXPECT_EQ(line.second.find("suppressed"), std::string::npos) << line.second;
+    }
+}
+
+// covers: LOG-6
+TEST(SessionMcuLog, RefusesANegativeCap)
+{
+    SessionConfig config;
+    config.mcu_log_max_lines_per_sec = -1;
+    EXPECT_THROW(
+    (Fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config, SessionEvents()}),
+    std::invalid_argument);
+}
+
 // covers: SES-46
 TEST(SessionDrops, ThrottlesRepeatedDropWarningsWhileCountingOn)
 {

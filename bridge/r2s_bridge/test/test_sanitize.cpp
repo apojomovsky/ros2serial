@@ -55,6 +55,62 @@ TEST(Sanitize, EscapingIsIdempotent)
   EXPECT_EQ(sanitize_device_text(once), once);
 }
 
+// covers: LOG-5
+TEST(Sanitize, EscapesDel)
+{
+  EXPECT_EQ(sanitize_device_text("a\x7f" "b"), "a\\x7fb");
+}
+
+// covers: LOG-5
+TEST(Sanitize, PassesThreeAndFourByteSequencesThrough)
+{
+  EXPECT_EQ(sanitize_device_text("price \xe2\x82\xac" "9"), "price \xe2\x82\xac" "9");
+  EXPECT_EQ(sanitize_device_text("smile \xf0\x9f\x98\x80"), "smile \xf0\x9f\x98\x80");
+}
+
+// covers: LOG-5
+TEST(Sanitize, ReplacesALoneContinuationByte)
+{
+  EXPECT_EQ(sanitize_device_text("\xa0" "x"), "\xef\xbf\xbd" "x");
+}
+
+// covers: LOG-5
+TEST(Sanitize, ReplacesATruncatedSequenceAtTheEnd)
+{
+  EXPECT_EQ(sanitize_device_text("abc\xe2\x82"), "abc\xef\xbf\xbd" "\\x82");
+}
+
+// covers: LOG-5
+TEST(Sanitize, ReplacesAnInvalidContinuationByte)
+{
+  EXPECT_EQ(sanitize_device_text("\xc2" "A"), "\xef\xbf\xbd" "A");
+}
+
+// covers: LOG-5
+TEST(Sanitize, RejectsOverlongAndSurrogateSequences)
+{
+  EXPECT_EQ(
+    sanitize_device_text("\xe0\x80" "\xaf"), "\xef\xbf\xbd" "\\x80" "\xef\xbf\xbd");
+  EXPECT_EQ(
+    sanitize_device_text("\xed\xa0" "\x80"), "\xef\xbf\xbd" "\xef\xbf\xbd" "\\x80");
+  EXPECT_EQ(
+    sanitize_device_text("\xf0\x80" "\x80\xaf"),
+    "\xef\xbf\xbd" "\\x80" "\\x80" "\xef\xbf\xbd");
+  EXPECT_EQ(
+    sanitize_device_text("\xf4\x90" "\x80\x80"),
+    "\xef\xbf\xbd" "\\x90" "\\x80" "\\x80");
+}
+
+// covers: LOG-5
+TEST(Sanitize, TruncationBacksOverASplitSequence)
+{
+  EXPECT_EQ(sanitize_device_text("abcd\xe2\x82\xac", 5u), "abcd ...[truncated 3]");
+  EXPECT_EQ(
+    sanitize_device_text("\xc3\xa9" + std::string(300u, 'z'), 2u),
+    "\xc3\xa9 ...[truncated 300]");
+  EXPECT_EQ(sanitize_device_text("abc", 0u), " ...[truncated 3]");
+}
+
 // covers: SES-46
 TEST(DropThrottle, PassesTheFirstWarningThenHolds)
 {

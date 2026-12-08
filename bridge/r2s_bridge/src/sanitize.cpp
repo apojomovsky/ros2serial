@@ -52,11 +52,9 @@ std::string sanitize_device_text(const std::string & text, std::size_t max_len)
       ++i;
       continue;
     }
-    if (byte < 0x80u) {
-      out.push_back(text[i]);
-      ++i;
-      continue;
-    }
+    // Every surviving byte runs the length check, including ASCII with a
+    // want of 1: one path renders every printable byte, so no lead range
+    // stays untested.
     const std::size_t want = utf8_length(byte);
     bool valid = want != 0u && i + want <= text.size();
     for (std::size_t j = 1u; valid && j < want; ++j) {
