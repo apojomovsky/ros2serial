@@ -151,7 +151,7 @@ static int r2s_conformance_is_hello(
   uint16_t rx_capacity;
   uint32_t tick_hz;
 
-  if (payload_len != (uint16_t)(18u + name_len)) {
+  if (payload_len != (uint16_t)(21u + name_len)) {
     return 0;
   }
   if (payload[0] != 0x02u || payload[1] != R2S_PROTOCOL_VERSION) {
@@ -165,11 +165,12 @@ static int r2s_conformance_is_hello(
     ((uint32_t)payload[13] << 16u) | ((uint32_t)payload[14] << 24u);
   if (token != 0u || max_frame != (uint16_t)R2S_MAX_FRAME ||
     rx_capacity != (uint16_t)R2S_FRAMER_RX_CAPACITY || tick_hz != (uint32_t)R2S_TICK_HZ ||
-    payload[16] != 0u || payload[17] != (uint8_t)name_len)
+    payload[16] != 0u || payload[17] != 0u || payload[18] != 0u || payload[19] != 0u ||
+    payload[20] != (uint8_t)name_len)
   {
     return 0;
   }
-  return memcmp(payload + 18u, node, name_len) == 0;
+  return memcmp(payload + 21u, node, name_len) == 0;
 }
 
 /* True when buf holds exactly one frame, copied without its delimiter. */

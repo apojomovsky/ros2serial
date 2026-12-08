@@ -187,11 +187,11 @@ static r2s_status_t bind(
   if (name_len > R2S_VARINT_MAX) {
     return R2S_ERR_BOUNDS;
   }
-  /* 17 fixed bytes, the length varint and the name: exact, so names of 128
+  /* 20 fixed bytes, the length varint and the name: exact, so names of 128
    * bytes or more, whose varint takes two bytes, fit exactly. The sums run
    * in 32 bits, because on a 16-bit size_t a name near 64 KB would wrap a
    * size_t sum back under the limit. */
-  if ((uint32_t)17u + (uint32_t)varint_len((uint16_t)name_len) + (uint32_t)name_len >
+  if ((uint32_t)20u + (uint32_t)varint_len((uint16_t)name_len) + (uint32_t)name_len >
     (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD))
   {
     return R2S_ERR_BOUNDS;
@@ -407,12 +407,12 @@ static void put_string(const char *text)
   }
 }
 
-/* The HELLO payload is 17 fixed bytes, the name length varint and the name.
+/* The HELLO payload is 20 fixed bytes, the name length varint and the name.
  * configure() bounds the name, so the casts cannot truncate. */
 static uint16_t hello_len(void)
 {
   size_t name_len = strlen(session.node_name);
-  uint32_t len = (uint32_t)17u + (uint32_t)varint_len((uint16_t)name_len) + (uint32_t)name_len;
+  uint32_t len = (uint32_t)20u + (uint32_t)varint_len((uint16_t)name_len) + (uint32_t)name_len;
 
   return (uint16_t)len;
 }
@@ -431,6 +431,21 @@ static void send_hello(void)
   put_u32(R2S_TICK_HZ);
   put_byte(R2S_FEATURE_BITS);
   put_byte(r2s_topic_count());
+#ifdef R2S_WITH_PARAMS
+  put_byte(r2s_params_count());
+#else
+  put_byte(0u);
+#endif
+#ifdef R2S_WITH_SERVICES
+  put_byte(r2s_services_count());
+#else
+  put_byte(0u);
+#endif
+#ifdef R2S_WITH_ACTIONS
+  put_byte(r2s_actions_count());
+#else
+  put_byte(0u);
+#endif
   put_string(session.node_name);
   if (r2s_tx_end() == R2S_OK) {
     session.tx_seq_ctrl++;

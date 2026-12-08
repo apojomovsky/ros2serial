@@ -624,7 +624,7 @@ class McuSession:
 
     def _on_params(self, payload: bytes) -> None:
         """
-        Handle one channel 3 frame (PAR-7, PAR-8, PAR-10, REL-1, REL-2, REL-4, REL-8, REL-9).
+        Handle one channel 3 frame (PAR-7, PAR-8, PAR-10, REL-1, REL-2, REL-4, REL-8).
 
         A plain REQ answer in ANNOUNCING (PAR-10), a reliable SET exchange
         while connected (PAR-8, REL-1, REL-2, REL-4, REL-8). A SET in
@@ -732,7 +732,7 @@ class McuSession:
             + self.max_frame.to_bytes(2, 'little')
             + self.rx_capacity.to_bytes(2, 'little')
             + self.tick_hz.to_bytes(4, 'little')
-            + bytes((self.features, len(self.topics)))
+            + bytes((self.features, len(self.topics), len(self.params), 0, 0))
             + varint_mod.encode(len(name))
             + name
         )

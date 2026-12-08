@@ -150,12 +150,15 @@ std::vector<std::vector<std::uint8_t>> units_of(const std::vector<std::uint8_t> 
   return units;
 }
 
-// One HELLO payload: the fields of [CTL-16], with the defaults a compliant
-// MCU announces. The token is what the MCU echoes from RAM: 0 before the
-// host assigns one.
+// One HELLO payload: the fields of [CTL-16] and [CTL-18], with the defaults
+// a compliant MCU announces. The token is what the MCU echoes from RAM: 0
+// before the host assigns one. Walk counts default to 255 when their
+// feature bit is set, 0 otherwise, so older tests keep walking.
 std::vector<std::uint8_t> hello_payload(
   std::uint32_t token, std::uint8_t topics, std::uint8_t version = 5u,
-  std::uint8_t features = 0u, std::uint32_t tick_hz = 1000000u)
+  std::uint8_t features = 0u, std::uint32_t tick_hz = 1000000u,
+  std::uint8_t param_count = 0xFFu, std::uint8_t service_count = 0xFFu,
+  std::uint8_t action_count = 0xFFu)
 {
   std::vector<std::uint8_t> p{0x02u, version, 0x00u};
   const auto put_le = [&p](std::uint32_t value, int bytes) {
@@ -169,6 +172,12 @@ std::vector<std::uint8_t> hello_payload(
   put_le(tick_hz, 4);
   p.push_back(features);
   p.push_back(topics);
+  const auto bounded = [](std::uint8_t count, std::uint8_t bit, std::uint8_t feats) {
+      return (feats & bit) != 0u ? count : std::uint8_t{0u};
+    };
+  p.push_back(bounded(param_count, 0x04u, features));
+  p.push_back(bounded(service_count, 0x40u, features));
+  p.push_back(bounded(action_count, 0x80u, features));
   const std::string name = "node";
   p.push_back(static_cast<std::uint8_t>(name.size()));
   p.insert(p.end(), name.begin(), name.end());
@@ -412,12 +421,14 @@ std::vector<std::string> transcript_vectors()
     "param_set_after_giveup.yaml",
     "param_rehandshake.yaml",
     "service_walk.yaml",
+    "service_walk_bounded.yaml",
     "service_not_connected.yaml",
     "service_call.yaml",
+    "service_after_giveup.yaml",
     "service_request_busy.yaml",
     "service_response_busy.yaml",
-    "service_after_giveup.yaml",
     "action_walk.yaml",
+    "action_walk_bounded.yaml",
     "action_goal.yaml",
     "action_after_giveup.yaml",
     "action_cancel.yaml",
@@ -1574,6 +1585,50 @@ TEST(SessionTopics, DuplicateNameAcrossDirectionsIsAConflict)
     EXPECT_EQ(fixture.session().topics()[0].status, kTopicStatusOk);
     EXPECT_EQ(fixture.session().topics()[1].status, kTopicStatusNameConflict);
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+}
+
+// covers: CTL-13
+TEST(SessionTopics, DuplicateIdAcrossDirectionsIsAConflict)
+{
+    std::vector<SessionLog> levels;
+    std::vector<std::string> texts;
+    SessionEvents events;
+    events.log = [&levels, &texts](SessionLog level, const std::string & text) {
+      levels.push_back(level);
+      texts.push_back(text);
+    };
+    Fixture fixture(
+    [](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig{}, events);
+    fixture.advance_to(10);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 2u));
+    fixture.drain_units();
+    fixture.deliver_frame(kControl, 1u, topic_payload(0u, 16u, "up"));
+    fixture.drain_units();
+    fixture.deliver_frame(kControl, 2u, topic_payload(1u, 16u, "down", 0x01u));
+    bool refused = false;
+    for (const auto & unit : fixture.drain_units()) {
+    const std::vector<std::uint8_t> decoded = decoded_unit(unit);
+    if (decoded.size() >= 5u && decoded[0] == kControl && decoded[2] == 0x05u &&
+      decoded[3] == 16u &&
+      decoded[4] == kTopicStatusNameConflict)
+    {
+      refused = true;
+    }
+    }
+    EXPECT_TRUE(refused) << "the second TOPIC_STATUS carries the conflict verdict";
+    ASSERT_EQ(fixture.session().topics().size(), 2u);
+    EXPECT_EQ(fixture.session().topics()[0].status, kTopicStatusOk);
+    EXPECT_EQ(fixture.session().topics()[1].status, kTopicStatusNameConflict);
+    EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+    bool logged = false;
+    for (std::size_t i = 0; i < levels.size(); ++i) {
+    if (levels[i] == SessionLog::kError &&
+      texts[i].find("announced twice") != std::string::npos)
+    {
+      logged = true;
+    }
+    }
+    EXPECT_TRUE(logged) << "the repeated id logs at error";
 }
 
 TEST(SessionTopics, AnUnknownTypeKeepsItsVerdictOverARepeatedName)
@@ -3938,6 +3993,16 @@ TEST(ServiceReplay, ReplaysServiceWalk)
     [](const ServiceInfo &) {return kServiceStatusOk;});
 }
 
+// covers: CTL-18, SVR-11
+TEST(ServiceReplay, ReplaysServiceWalkBounded)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  replay_transcript(
+    std::string(R2S_SESSION_VECTOR_DIR) + "/service_walk_bounded.yaml", config,
+    [](const ServiceInfo &) {return kServiceStatusOk;});
+}
+
 // Replays one service-call transcript after the scripted handshake: the
 // transcript's host REQUEST goes out through send_service_request once
 // connected, and its host RESPONSE through send_service_response once the
@@ -4246,6 +4311,17 @@ TEST(ActionReplay, ReplaysActionWalk)
   config.time_sync_enabled = false;
   replay_transcript(
     std::string(R2S_SESSION_VECTOR_DIR) + "/action_walk.yaml", config,
+    [](const ServiceInfo &) {return kServiceStatusOk;},
+    [](const ActionInfo &) {return kActionStatusOk;});
+}
+
+// covers: CTL-18, ACT-10
+TEST(ActionReplay, ReplaysActionWalkBounded)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  replay_transcript(
+    std::string(R2S_SESSION_VECTOR_DIR) + "/action_walk_bounded.yaml", config,
     [](const ServiceInfo &) {return kServiceStatusOk;},
     [](const ActionInfo &) {return kActionStatusOk;});
 }
@@ -5992,6 +6068,396 @@ TEST(ServiceWalk, IgnoresADeclareWhileConnected)
   drain_decoded(fixture);
   fixture.deliver_frame(kHelperServices, 3u, svc_declare(0u, 0x00u, "reset"));
   EXPECT_TRUE(drain_decoded(fixture).empty());
+}
+
+// The bounded walks (spec/protocol.md, CTL-18, PAR-11, SVR-11, ACT-10,
+// SES-44, SES-45): the HELLO counts end each walk, caps and a total
+// deadline bound a faulty device, and a repeated index is refused.
+
+// One valid bool DECLARE for the bound tests below.
+std::vector<std::uint8_t> bound_param_declare(std::uint8_t index, const std::string & name)
+{
+  std::vector<std::uint8_t> p{kParamDeclare, index, 0x00u, 0x00u};
+  p.push_back(static_cast<std::uint8_t>(name.size()));
+  p.insert(p.end(), name.begin(), name.end());
+  p.push_back(0x01u);
+  return p;
+}
+
+// covers: CTL-18
+TEST(BoundWalk, RefusesHelloCountsWithoutFeatureBits)
+{
+  Fixture fixture;
+  fixture.advance_to(10);
+  auto hello = hello_payload(0x1000u, 1u, 5u, 0x00u, 1000000u, 0u, 0u, 0u);
+  hello[17] = 0x02u;
+  fixture.deliver_frame(kControl, 0u, hello);
+  EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
+  EXPECT_FALSE(fixture.session().seen_hello());
+}
+
+// covers: CTL-18, PAR-11
+TEST(BoundWalk, EndsTheParameterWalkAtTheAnnouncedCount)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x0Cu, 1000u, 1u, 0u, 0u));
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kParams, 0u, bound_param_declare(0u, "led"));
+  const auto units = drain_decoded(fixture);
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back()[2], 0x06u) << "READY goes out with no PARAM_REQ for index 1";
+  EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+  ASSERT_EQ(fixture.session().params().size(), 1u);
+}
+
+// covers: PAR-11, SES-44
+TEST(BoundWalk, CapsTheParameterWalkAndNeverReadies)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  config.max_params = 2;
+  std::vector<std::string> logs;
+  SessionEvents events;
+  events.log = [&logs](SessionLog, const std::string & text) {logs.push_back(text);};
+  Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config, events};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x0Cu, 1000u));
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kParams, 0u, bound_param_declare(0u, "a"));
+  fixture.deliver_frame(kParams, 1u, bound_param_declare(1u, "b"));
+  fixture.deliver_frame(kParams, 2u, bound_param_declare(2u, "c"));
+  const auto units = drain_decoded(fixture);
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back()[2], 0x01u) << "a HELLO_REQ restarts the walk past the cap";
+  EXPECT_EQ(fixture.session().state(), SessionState::kHandshaking);
+  EXPECT_TRUE(fixture.session().params().empty()) << "no READY commits the walk";
+  EXPECT_TRUE(
+    std::any_of(logs.begin(), logs.end(), [](const std::string & line) {
+      return line.find("max_params") != std::string::npos;
+    })) << "the cap refusal is logged";
+}
+
+// covers: PAR-11
+TEST(BoundWalk, RefusesAParameterDeclareWithARepeatedIndex)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  std::vector<std::string> logs;
+  SessionEvents events;
+  events.log = [&logs](SessionLog, const std::string & text) {logs.push_back(text);};
+  Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config, events};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x0Cu, 1000u));
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kParams, 0u, bound_param_declare(0u, "led"));
+  EXPECT_FALSE(drain_decoded(fixture).empty()) << "the first DECLARE earns its REQ";
+  fixture.deliver_frame(kParams, 1u, bound_param_declare(0u, "led"));
+  EXPECT_TRUE(drain_decoded(fixture).empty()) << "the repeated DECLARE earns no REQ";
+  fixture.deliver_frame(kParams, 2u, {kParamStatus, 0x00u, 0x01u, 0x01u});
+  EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+  ASSERT_EQ(fixture.session().params().size(), 1u) << "the repeat is not collected twice";
+  EXPECT_TRUE(
+    std::any_of(logs.begin(), logs.end(), [](const std::string & line) {
+      return line.find("already collected") != std::string::npos;
+    })) << "the repeat refusal is logged";
+}
+
+// covers: CTL-18, SVR-11
+TEST(BoundWalk, EndsTheServiceWalkAtTheAnnouncedCount)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  Fixture fixture{
+    [](const TopicInfo &) {return std::uint8_t{0};}, config, SessionEvents{},
+    [](const ServiceInfo &) {return kServiceStatusOk;}};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x48u, 1000u, 0u, 1u, 0u));
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kHelperServices, 0u, svc_declare(0u, 0x00u, "reset"));
+  const auto units = drain_decoded(fixture);
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back()[2], 0x06u) << "READY goes out with no QUERY for index 1";
+  EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+  ASSERT_EQ(fixture.session().services().size(), 1u);
+}
+
+// covers: SVR-11, SES-44
+TEST(BoundWalk, CapsTheServiceWalkAndNeverReadies)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  config.max_services = 2;
+  std::vector<std::string> logs;
+  SessionEvents events;
+  events.log = [&logs](SessionLog, const std::string & text) {logs.push_back(text);};
+  Fixture fixture{
+    [](const TopicInfo &) {return std::uint8_t{0};}, config, events,
+    [](const ServiceInfo &) {return kServiceStatusOk;}};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x48u, 1000u));
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kHelperServices, 0u, svc_declare(0u, 0x00u, "a"));
+  fixture.deliver_frame(kHelperServices, 1u, svc_declare(1u, 0x00u, "b"));
+  fixture.deliver_frame(kHelperServices, 2u, svc_declare(2u, 0x00u, "c"));
+  const auto units = drain_decoded(fixture);
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back()[2], 0x01u) << "a HELLO_REQ restarts the walk past the cap";
+  EXPECT_EQ(fixture.session().state(), SessionState::kHandshaking);
+  EXPECT_TRUE(fixture.session().services().empty()) << "no READY commits the walk";
+  EXPECT_TRUE(
+    std::any_of(logs.begin(), logs.end(), [](const std::string & line) {
+      return line.find("max_services") != std::string::npos;
+    })) << "the cap refusal is logged";
+}
+
+// covers: SVR-11
+TEST(BoundWalk, RefusesAServiceDeclareWithARepeatedIndex)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  std::vector<std::string> logs;
+  SessionEvents events;
+  events.log = [&logs](SessionLog, const std::string & text) {logs.push_back(text);};
+  Fixture fixture{
+    [](const TopicInfo &) {return std::uint8_t{0};}, config, events,
+    [](const ServiceInfo &) {return kServiceStatusOk;}};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x48u, 1000u));
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kHelperServices, 0u, svc_declare(0u, 0x00u, "reset"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kHelperServices, 1u, svc_declare(0u, 0x00u, "reset"));
+  EXPECT_TRUE(drain_decoded(fixture).empty()) << "the repeated DECLARE earns no QUERY";
+  fixture.deliver_frame(kHelperServices, 2u, {kHelperSvcStatus, 0x00u, 0x01u, 0x01u});
+  EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+  ASSERT_EQ(fixture.session().services().size(), 1u) << "the repeat is not collected twice";
+  EXPECT_TRUE(
+    std::any_of(logs.begin(), logs.end(), [](const std::string & line) {
+      return line.find("already collected") != std::string::npos;
+    })) << "the repeat refusal is logged";
+}
+
+// covers: CTL-18, ACT-10
+TEST(BoundWalk, EndsTheActionWalkAtTheAnnouncedCount)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  Fixture fixture{
+    [](const TopicInfo &) {return std::uint8_t{0};}, config, SessionEvents{},
+    [](const ServiceInfo &) {return kServiceStatusOk;},
+    [](const ActionInfo &) {return kActionStatusOk;}};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x88u, 1000u, 0u, 0u, 1u));
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kHelperActions, 0u, act_declare(0u, "spin"));
+  const auto units = drain_decoded(fixture);
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back()[2], 0x06u) << "READY goes out with no QUERY for index 1";
+  EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+  ASSERT_EQ(fixture.session().actions().size(), 1u);
+}
+
+// covers: ACT-10, SES-44
+TEST(BoundWalk, CapsTheActionWalkAndNeverReadies)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  config.max_actions = 2;
+  std::vector<std::string> logs;
+  SessionEvents events;
+  events.log = [&logs](SessionLog, const std::string & text) {logs.push_back(text);};
+  Fixture fixture{
+    [](const TopicInfo &) {return std::uint8_t{0};}, config, events,
+    ServiceResolver(), [](const ActionInfo &) {return kActionStatusOk;}};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x88u, 1000u));
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kHelperActions, 0u, act_declare(0u, "a"));
+  fixture.deliver_frame(kHelperActions, 1u, act_declare(1u, "b"));
+  fixture.deliver_frame(kHelperActions, 2u, act_declare(2u, "c"));
+  const auto units = drain_decoded(fixture);
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back()[2], 0x01u) << "a HELLO_REQ restarts the walk past the cap";
+  EXPECT_EQ(fixture.session().state(), SessionState::kHandshaking);
+  EXPECT_TRUE(fixture.session().actions().empty()) << "no READY commits the walk";
+  EXPECT_TRUE(
+    std::any_of(logs.begin(), logs.end(), [](const std::string & line) {
+      return line.find("max_actions") != std::string::npos;
+    })) << "the cap refusal is logged";
+}
+
+// covers: ACT-10
+TEST(BoundWalk, RefusesAnActionDeclareWithARepeatedIndex)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  std::vector<std::string> logs;
+  SessionEvents events;
+  events.log = [&logs](SessionLog, const std::string & text) {logs.push_back(text);};
+  Fixture fixture{
+    [](const TopicInfo &) {return std::uint8_t{0};}, config, events,
+    ServiceResolver(), [](const ActionInfo &) {return kActionStatusOk;}};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x88u, 1000u));
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kHelperActions, 0u, act_declare(0u, "spin"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kHelperActions, 1u, act_declare(0u, "spin"));
+  EXPECT_TRUE(drain_decoded(fixture).empty()) << "the repeated DECLARE earns no QUERY";
+  fixture.deliver_frame(kHelperActions, 2u, {kHelperActStatus, 0x00u, 0x01u, 0x01u});
+  EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+  ASSERT_EQ(fixture.session().actions().size(), 1u) << "the repeat is not collected twice";
+  EXPECT_TRUE(
+    std::any_of(logs.begin(), logs.end(), [](const std::string & line) {
+      return line.find("already collected") != std::string::npos;
+    })) << "the repeat refusal is logged";
+}
+
+// covers: SES-44
+TEST(BoundWalk, RefusesWalkCapsOutside1To255)
+{
+  ManualClock clock;
+  ManualClock ros;
+  FakeTransport transport;
+  const auto open = [&transport]() {return std::unique_ptr<Transport>(new Link(transport));};
+  const auto resolve = [](const TopicInfo &) {return std::uint8_t{0};};
+  for (int bad : {0, -1, 256, 1000}) {
+    SessionConfig params_cap;
+    params_cap.max_params = bad;
+    EXPECT_THROW(Session(params_cap, clock, ros, open, resolve),
+      std::invalid_argument) << "max_params " << bad;
+    SessionConfig services_cap;
+    services_cap.max_services = bad;
+    EXPECT_THROW(Session(services_cap, clock, ros, open, resolve),
+      std::invalid_argument) << "max_services " << bad;
+    SessionConfig actions_cap;
+    actions_cap.max_actions = bad;
+    EXPECT_THROW(Session(actions_cap, clock, ros, open, resolve),
+      std::invalid_argument) << "max_actions " << bad;
+  }
+  SessionConfig good;
+  EXPECT_NO_THROW(Session(good, clock, ros, open, resolve));
+}
+
+// covers: CTL-18, PAR-11, SVR-11, ACT-10
+TEST(BoundWalk, SkipsWalksWithZeroAnnouncedCounts)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0xCCu, 1000u, 0u, 0u, 0u));
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  const auto units = drain_decoded(fixture);
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back()[2], 0x06u) << "READY goes out with no walk REQ at all";
+  EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+}
+
+// covers: CTL-18
+TEST(BoundWalk, RefusesHelloServiceCountWithoutFeatureBit)
+{
+  Fixture fixture;
+  fixture.advance_to(10);
+  auto hello = hello_payload(0x1000u, 1u, 5u, 0x00u, 1000000u, 0u, 0u, 0u);
+  hello[18] = 0x02u;
+  fixture.deliver_frame(kControl, 0u, hello);
+  EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
+  EXPECT_FALSE(fixture.session().seen_hello());
+}
+
+// covers: CTL-18
+TEST(BoundWalk, RefusesHelloActionCountWithoutFeatureBit)
+{
+  Fixture fixture;
+  fixture.advance_to(10);
+  auto hello = hello_payload(0x1000u, 1u, 5u, 0x00u, 1000000u, 0u, 0u, 0u);
+  hello[19] = 0x02u;
+  fixture.deliver_frame(kControl, 0u, hello);
+  EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
+  EXPECT_FALSE(fixture.session().seen_hello());
+}
+
+// covers: PAR-11
+TEST(BoundWalk, EndsTheParameterWalkOnAppliedStatusAtTheAnnouncedCount)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x0Cu, 1000u, 1u, 0u, 0u));
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kParams, 0u, {kParamStatus, 0x00u, 0x00u, 0x00u});
+  const auto units = drain_decoded(fixture);
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back()[2], 0x06u) << "READY goes out with no REQ for index 1";
+  EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+}
+
+// covers: SVR-11
+TEST(BoundWalk, EndsTheServiceWalkOnAppliedStatusAtTheAnnouncedCount)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  Fixture fixture{
+    [](const TopicInfo &) {return std::uint8_t{0};}, config, SessionEvents{},
+    [](const ServiceInfo &) {return kServiceStatusOk;}};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x48u, 1000u, 0u, 1u, 0u));
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kHelperServices, 0u, {kHelperSvcStatus, 0x00u, 0x00u, 0x00u});
+  const auto units = drain_decoded(fixture);
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back()[2], 0x06u) << "READY goes out with no QUERY for index 1";
+  EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+}
+
+// covers: ACT-10
+TEST(BoundWalk, EndsTheActionWalkOnAppliedStatusAtTheAnnouncedCount)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  Fixture fixture{
+    [](const TopicInfo &) {return std::uint8_t{0};}, config, SessionEvents{},
+    ServiceResolver(), [](const ActionInfo &) {return kActionStatusOk;}};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x88u, 1000u, 0u, 0u, 1u));
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kHelperActions, 0u, {kHelperActStatus, 0x00u, 0x00u, 0x00u});
+  const auto units = drain_decoded(fixture);
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back()[2], 0x06u) << "READY goes out with no QUERY for index 1";
+  EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+}
+
+// covers: SES-45
+TEST(BoundWalk, AbandonsAnEndlessWalkAtTheHandshakeDeadline)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  config.heartbeat_period_ms = 3600000;
+  std::vector<std::string> logs;
+  SessionEvents events;
+  events.log = [&logs](SessionLog, const std::string & text) {logs.push_back(text);};
+  Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config, events};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x0Cu, 1000u));
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  for (std::uint32_t i = 0; i < 100u; ++i) {
+    fixture.deliver_frame(kParams, 0u, bound_param_declare(static_cast<std::uint8_t>(i), "p"));
+    fixture.advance_to((i + 1u) * 100u);
+  }
+  const auto units = drain_decoded(fixture);
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back()[2], 0x01u) << "a HELLO_REQ restarts the walk at the deadline";
+  EXPECT_EQ(fixture.session().state(), SessionState::kHandshaking);
+  EXPECT_TRUE(fixture.session().params().empty()) << "no READY commits the endless walk";
+  EXPECT_TRUE(
+    std::any_of(logs.begin(), logs.end(), [](const std::string & line) {
+      return line.find("handshake timed out") != std::string::npos;
+    })) << "the deadline is logged";
 }
 
 // covers: SVR-4
