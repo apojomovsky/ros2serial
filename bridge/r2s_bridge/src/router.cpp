@@ -5,6 +5,7 @@
 // and subscriptions under the announced names, paced host-to-MCU traffic,
 // and converted payloads both directions.
 #include "r2s_bridge/router.hpp"
+#include "r2s_bridge/sanitize.hpp"
 
 #include <algorithm>
 #include <array>
@@ -796,9 +797,29 @@ struct Router::Impl
            };
   }
 
+  // Every router line passes the sanitiser ([LOG-5]), the way the session
+  // funnel does: fixed host text is printable ASCII, so only device bytes
+  // change shape.
   void emit(SessionLog level, const std::string & text)
   {
-    sink(level, text);
+    sink(level, sanitize_device_text(text));
+  }
+
+  // A repeated data-path drop warning, throttled per key ([SES-46]). The
+  // first passes, repeats hold for the interval, and the re-emitted line
+  // accounts the suppressed ones, while every counter still increments
+  // per drop.
+  void emit_drop(const std::string & key, SessionLog level, const std::string & text)
+  {
+    const std::size_t missed = drop_throttle_.suppressed(key);
+    if (!drop_throttle_.allow(key, now_ms())) {
+      return;
+    }
+    std::string line = text;
+    if (missed > 0u) {
+      line += " (" + std::to_string(missed) + " similar dropped)";
+    }
+    emit(level, line);
   }
 
   // One announced name against the policy ([SES-40], [SES-41], [SES-42]).
@@ -2788,7 +2809,7 @@ struct Router::Impl
     } catch (const std::exception & error) {
       // A failed serialize (the middleware short under load) is a
       // dropped frame, never an abort: it names its topic and counts.
-      emit(SessionLog::kWarning,
+      emit_drop("serialize:" + route.info.topic_name, SessionLog::kWarning,
                  "topic '" + route.info.topic_name + "': failed to serialize (" + error.what() +
           ")");
       // The route exists: the table mutates only under the lock, and no
@@ -2799,9 +2820,10 @@ struct Router::Impl
     }
     // GCOVR_EXCL_STOP: the brace above runs only with the catch.
     if (result.fail != ConvertFail::kNone) {
-      emit(SessionLog::kWarning, "topic '" + route.info.topic_name + "': dropped packed payload (" +
-                                           fail_name(result.fail) + " at '" +
-                                           field_text(route.info.type_name, result.field) + "')");
+      emit_drop("packed:" + route.info.topic_name, SessionLog::kWarning,
+        "topic '" + route.info.topic_name + "': dropped packed payload (" +
+        fail_name(result.fail) + " at '" +
+        field_text(route.info.type_name, result.field) + "')");
       return;
     }
     rclcpp::SerializedMessage out(cdr.size());
@@ -2816,8 +2838,8 @@ struct Router::Impl
     } catch (const std::exception & error) {
       // A failed publish (a context shutting down under the poll loop)
       // is a dropped frame, never an abort: it names its topic and counts.
-      emit(SessionLog::kWarning,
-                 "topic '" + route.info.topic_name + "': failed to publish (" + error.what() + ")");
+      emit_drop("publish:" + route.info.topic_name, SessionLog::kWarning,
+        "topic '" + route.info.topic_name + "': failed to publish (" + error.what() + ")");
       // The route exists: the table mutates only under the lock, and no
       // handshake runs between the two guards on one callback group.
       std::lock_guard<std::recursive_mutex> guard(mutex);
@@ -2843,9 +2865,10 @@ struct Router::Impl
     const ConvertResult result = converter_.from_cdr(route.info.type_name, route.info.narrow(),
                                                          rcl.buffer, rcl.buffer_length, packed);
     if (result.fail != ConvertFail::kNone) {
-      emit(SessionLog::kWarning, "topic '" + route.info.topic_name + "': dropped ROS message (" +
-                                           fail_name(result.fail) + " at '" +
-                                           field_text(route.info.type_name, result.field) + "')");
+      emit_drop("rosmsg:" + route.info.topic_name, SessionLog::kWarning,
+        "topic '" + route.info.topic_name + "': dropped ROS message (" +
+        fail_name(result.fail) + " at '" +
+        field_text(route.info.type_name, result.field) + "')");
       return;
     }
     std::uint16_t limit = 0u;
@@ -2854,10 +2877,10 @@ struct Router::Impl
       limit = session_.mcu_max_frame();
     }
     if (packed.size() + 4u > limit) {
-      emit(SessionLog::kWarning, "topic '" + route.info.topic_name + "': ROS message packs to " +
-                                           std::to_string(packed.size() + 4u) +
-                                           " bytes, past the MCU max_frame " +
-          std::to_string(limit));
+      emit_drop("toobig:" + route.info.topic_name, SessionLog::kWarning,
+        "topic '" + route.info.topic_name + "': ROS message packs to " +
+        std::to_string(packed.size() + 4u) + " bytes, past the MCU max_frame " +
+        std::to_string(limit));
       return;
     }
     std::lock_guard<std::recursive_mutex> guard(mutex);
@@ -2888,6 +2911,9 @@ struct Router::Impl
   std::map<std::string, McuParam> mcu_params_;
   Converter converter_;
   Scheduler scheduler_;
+    // The per-key hold behind the repeated data-path drop warnings
+    // ([SES-46]).
+  DropThrottle drop_throttle_;
   std::map<std::uint8_t, Route> routes;
     // Repair attempts by topic id: array indexing cannot miss, so the
     // diagnostics snapshot below needs no fallback branch.

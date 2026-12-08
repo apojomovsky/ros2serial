@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <string>
 
+#include "r2s_bridge/sanitize.hpp"
+
 namespace r2s_bridge
 {
 namespace
@@ -27,8 +29,10 @@ void add_topic(
   const Router::TopicDiagnostics & topic)
 {
   // The id disambiguates two announced topics sharing one name: the
-  // snapshot lists refused topics too, so names alone collide.
-  const std::string head = "topic " + std::to_string(topic.topic_id) + " " + topic.topic_name;
+  // snapshot lists refused topics too, so names alone collide. The name is
+  // device-supplied, so it passes the sanitiser ([LOG-5]).
+  const std::string head = "topic " + std::to_string(topic.topic_id) + " " +
+    sanitize_device_text(topic.topic_name);
   add_value(status, head + " direction",
         topic.device_to_host ? "device to host" : "host to device");
   const char *verdict = "ok";
@@ -45,7 +49,7 @@ void add_topic(
   // until a repair poll heals it back to ok. The router records every
   // failed creation, so a missing route always carries its reason.
   if (topic.route_missing) {
-    add_value(status, head + " route", "missing: " + topic.route_error);
+    add_value(status, head + " route", "missing: " + sanitize_device_text(topic.route_error));
   } else {
     add_value(status, head + " route", "ok");
   }
@@ -59,7 +63,8 @@ void add_topic(
   // GCOVR_EXCL_BR_STOP
   // The id heads this key under #271's approved scheme, so two announced
   // topics sharing one name still render distinct keys.
-  const std::string id_head = "topic " + std::to_string(topic.topic_id) + " " + topic.topic_name;
+  const std::string id_head = "topic " + std::to_string(topic.topic_id) + " " +
+    sanitize_device_text(topic.topic_name);
   std::string errors;
   for (std::uint8_t code = 1u; code <= 6u; ++code) {
     if (code != 1u) {
@@ -87,7 +92,7 @@ void add_route(
   const std::string & reason)
 {
   if (missing) {
-    add_value(status, head + " route", "missing: " + reason);
+    add_value(status, head + " route", "missing: " + sanitize_device_text(reason));
   } else {
     add_value(status, head + " route", "ok");
   }
@@ -99,8 +104,8 @@ void add_service(
 {
   // The index heads the key the way the topic id does, so two announced
   // services sharing one name still render distinct keys.
-  const std::string head =
-    "service " + std::to_string(service.index) + " " + service.service_name;
+  const std::string head = "service " + std::to_string(service.index) + " " +
+    sanitize_device_text(service.service_name);
   add_value(status, head + " direction", service.mcu_serves ? "server" : "client");
   add_value(status, head + " status", verdict_name(service.status));
   add_route(status, head, service.route_missing, service.route_error);
@@ -110,7 +115,8 @@ void add_action(
   diagnostic_msgs::msg::DiagnosticStatus & status,
   const Router::ActionDiagnostics & action)
 {
-  const std::string head = "action " + std::to_string(action.index) + " " + action.action_name;
+  const std::string head = "action " + std::to_string(action.index) + " " +
+    sanitize_device_text(action.action_name);
   add_value(status, head + " status", verdict_name(action.status));
   add_route(status, head, action.route_missing, action.route_error);
 }
@@ -146,10 +152,9 @@ diagnostic_msgs::msg::DiagnosticArray diagnostics_message(
     status.level = diagnostic_msgs::msg::DiagnosticStatus::WARN;
   }
   status.message = snapshot.link_state;
-  std::string mcu_node_name = snapshot.mcu_node_name;
-  if (mcu_node_name.empty()) {
-    mcu_node_name = "not available";
-  }
+  std::string mcu_node_name = snapshot.mcu_node_name.empty() ?
+    "not available" :
+    sanitize_device_text(snapshot.mcu_node_name);
   add_value(status, "mcu node name", mcu_node_name);
   add_value(status, "session token", std::to_string(snapshot.session_token));
   add_value(status, "resets", std::to_string(snapshot.resets));
@@ -169,7 +174,7 @@ diagnostic_msgs::msg::DiagnosticArray diagnostics_message(
   add_value(status, "control coalesced", std::to_string(snapshot.control_coalesced));
   add_value(status, "protocol version", std::to_string(snapshot.protocol_version));
   if (!snapshot.handshake_refused.empty()) {
-    add_value(status, "handshake refused", snapshot.handshake_refused);
+    add_value(status, "handshake refused", sanitize_device_text(snapshot.handshake_refused));
   }
   add_value(status, "mcu rx frames", std::to_string(snapshot.mcu_counters.rx_frames));
   add_value(status, "mcu crc errors", std::to_string(snapshot.mcu_counters.crc_errors));

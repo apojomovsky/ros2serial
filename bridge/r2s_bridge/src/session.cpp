@@ -23,6 +23,7 @@
 
 #include "r2s_bridge/converter.hpp"
 #include "r2s_bridge/framing.hpp"
+#include "r2s_bridge/sanitize.hpp"
 #include "r2s_bridge/time_sync.hpp"
 extern "C" {
 #include "r2s/r2s.h"
@@ -393,6 +394,9 @@ struct Session::Impl
         "r2s_bridge: max_params, max_services and max_actions must each be between 1 "
         "and 255");
     }
+    if (config.mcu_log_max_lines_per_sec < 0) {
+      throw std::invalid_argument("r2s_bridge: mcu_log.max_lines_per_sec must be 0 or more");
+    }
     next_open_ms = now_ms();
     try_open();
   }
@@ -412,18 +416,62 @@ struct Session::Impl
     return std::chrono::duration_cast<std::chrono::nanoseconds>(ros_clock.now()).count();
   }
 
+  // Every bridge line passes the sanitiser ([LOG-5]): fixed host text is
+  // printable ASCII, so only device bytes change shape.
   void log(SessionLog level, const std::string & text)
   {
     if (events.log) {
-      events.log(level, text);
+      events.log(level, sanitize_device_text(text));
     }
   }
 
+  // An MCU line, rate-limited to the configured lines per second ([LOG-6]).
+  // Past the cap the lines drop and count, and the next second's first line
+  // carries the suppression summary, so a flooding sketch fills no log.
   void mcu_log(SessionLog level, const std::string & text)
   {
-    if (events.mcu_log) {
-      events.mcu_log(level, text);
+    if (!events.mcu_log) {
+      return;
     }
+    const std::string safe = sanitize_device_text(text);
+    if (config.mcu_log_max_lines_per_sec <= 0) {
+      events.mcu_log(level, safe);
+      return;
+    }
+    const std::int64_t now = now_ms();
+    if (mcu_window_start_ms_ < 0 || now - mcu_window_start_ms_ >= 1000) {
+      if (mcu_suppressed_ > 0u) {
+        events.mcu_log(SessionLog::kWarning,
+          "mcu log rate limit: suppressed " + std::to_string(mcu_suppressed_) +
+          " lines in the last second (" +
+          std::to_string(config.mcu_log_max_lines_per_sec) + "/s max)");
+      }
+      mcu_window_start_ms_ = now;
+      mcu_count_ = 0u;
+      mcu_suppressed_ = 0u;
+    }
+    if (mcu_count_ < static_cast<std::size_t>(config.mcu_log_max_lines_per_sec)) {
+      ++mcu_count_;
+      events.mcu_log(level, safe);
+      return;
+    }
+    ++mcu_suppressed_;
+  }
+
+  // A repeated drop warning, throttled per key ([SES-46]). The first passes,
+  // repeats hold for the interval, and the re-emitted line accounts the
+  // suppressed ones, while every counter below still increments per drop.
+  void log_drop(const std::string & key, SessionLog level, const std::string & text)
+  {
+    const std::size_t missed = drop_throttle_.suppressed(key);
+    if (!drop_throttle_.allow(key, now_ms())) {
+      return;
+    }
+    std::string line = text;
+    if (missed > 0u) {
+      line += " (" + std::to_string(missed) + " similar dropped)";
+    }
+    log(level, line);
   }
 
   void refuse_hello(const std::string & text)
@@ -1684,7 +1732,7 @@ struct Session::Impl
       return;
     }
     if (svc_out_retries_ >= kRelRetries) {
-      log(SessionLog::kWarning, "no ack for the service frame; the frame is dropped");
+      log_drop("rel-svc-noack", SessionLog::kWarning, "no ack for the service frame; the frame is dropped");
       ++reliable_dropped_;
       svc_out_active_ = false;
       promote_svc_pending();
@@ -1772,7 +1820,7 @@ struct Session::Impl
       return;
     }
     if (act_out_retries_ >= kRelRetries) {
-      log(SessionLog::kWarning, "no ack for the action frame; the frame is dropped");
+      log_drop("rel-act-noack", SessionLog::kWarning, "no ack for the action frame; the frame is dropped");
       ++reliable_dropped_;
       act_out_active_ = false;
       // A dropped frame ends that wire goal: a late answer names a seq
@@ -1846,11 +1894,11 @@ struct Session::Impl
             }
           }
           if (known == nullptr) {
-            log(SessionLog::kWarning, "SVC REQUEST for an unserved index is dropped");
+            log_drop("svc-unserved", SessionLog::kWarning, "SVC REQUEST for an unserved index is dropped");
             return;
           }
           if (svc_mcu_req_active_) {
-            log(SessionLog::kWarning, "a second SVC REQUEST is dropped; the first is answered");
+            log_drop("svc-second", SessionLog::kWarning, "a second SVC REQUEST is dropped; the first is answered");
             return;
           }
           svc_mcu_req_active_ = true;
@@ -1972,7 +2020,7 @@ struct Session::Impl
             }
           }
           if (known == nullptr) {
-            log(SessionLog::kWarning, "ACT FEEDBACK for an unserved index is dropped");
+            log_drop("act-feedback-unserved", SessionLog::kWarning, "ACT FEEDBACK for an unserved index is dropped");
             return;
           }
           if (events.action_feedback) {
@@ -2316,7 +2364,7 @@ struct Session::Impl
       return;
     }
     if (rel_out_retries_ >= kRelRetries) {
-      log(SessionLog::kWarning, "no ack for the PARAM_SET; the SET is dropped");
+      log_drop("rel-param-noack", SessionLog::kWarning, "no ack for the PARAM_SET; the SET is dropped");
       ++reliable_dropped_;
       rel_out_active_ = false;
       promote_pending();
@@ -2723,6 +2771,13 @@ struct Session::Impl
   std::map<std::uint8_t, std::optional<std::uint8_t>> rel_last_;
   std::uint32_t reliable_dropped_ = 0;
   std::uint32_t reliable_replaced_ = 0;
+    // The MCU log window ([LOG-6]): the steady millisecond its second
+    // started, the lines forwarded in it, and the ones dropped for the cap.
+  std::int64_t mcu_window_start_ms_ = -1;
+  std::size_t mcu_count_ = 0u;
+  std::size_t mcu_suppressed_ = 0u;
+    // The per-key hold behind the repeated drop warnings ([SES-46]).
+  DropThrottle drop_throttle_;
 
   std::vector<TopicInfo> collected;
   std::vector<TopicInfo> topics;

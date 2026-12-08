@@ -54,6 +54,7 @@ add_library(r2s_bridge_component SHARED
   src/link_waitable.cpp
   src/ros_clock.cpp
   src/router.cpp
+  src/sanitize.cpp
   src/scheduler.cpp
   src/service_types.cpp
   src/session.cpp
