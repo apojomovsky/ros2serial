@@ -5,11 +5,11 @@ name: boot_wait_expiry
 covers: [SES-12, SES-13, SES-14, SES-16, SES-17]
 steps:
   - from: host
-    frame: "00 00 01 04 dd 5c"
+    frame: "00 00 01 05 54 4d"
     at_ms: 2500
     note: "boot_wait_ms passed with no HELLO"
   - from: mcu
-    frame: "00 00 02 04 00 00 00 00 00 00 02 03 02 40 42 0f 00 00 02 04 6e 6f 64 65 98 1e"
+    frame: "00 00 02 05 00 00 00 00 00 00 02 03 02 40 42 0f 00 00 02 04 6e 6f 64 65 f4 29"
     at_ms: 2600
   - from: host
     frame: "00 01 03 00 95 73"

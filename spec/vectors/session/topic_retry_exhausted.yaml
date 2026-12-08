@@ -5,7 +5,7 @@ name: topic_retry_exhausted
 covers: [SES-2, SES-14, SES-16]
 steps:
   - from: mcu
-    frame: "00 00 02 04 00 00 00 00 00 00 02 03 02 40 42 0f 00 00 02 04 6e 6f 64 65 98 1e"
+    frame: "00 00 02 05 00 00 00 00 00 00 02 03 02 40 42 0f 00 00 02 04 6e 6f 64 65 f4 29"
     at_ms: 100
   - from: host
     frame: "00 00 03 00 49 29"
@@ -23,6 +23,6 @@ steps:
     at_ms: 700
     note: "third retry"
   - from: host
-    frame: "00 04 01 04 bc 3f"
+    frame: "00 04 01 05 35 2e"
     at_ms: 900
     note: "retries spent; the handshake starts over"
