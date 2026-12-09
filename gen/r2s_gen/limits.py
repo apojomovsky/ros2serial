@@ -21,7 +21,6 @@ from typing import TextIO
 from r2s_gen import bundle
 from r2s_gen import docs
 from r2s_gen.bundle import Library
-from r2s_gen.msgs import MessageError
 
 HEADER = ('type', 'field', 'kind', 'limit', 'source')
 DEFINITION = '.msg'
