@@ -55,6 +55,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   declare_parameter<int>("max_params", 255);
   declare_parameter<int>("max_services", 255);
   declare_parameter<int>("max_actions", 255);
+  declare_parameter<int>("mcu_log.max_lines_per_sec", 20);
   declare_parameter<bool>("time_sync.enabled", true);
   declare_parameter<int>("time_sync.period_ms", 5000);
   declare_parameter<double>("rate_limit.default_hz", 0.0);
@@ -132,6 +133,14 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   link.max_params = static_cast<int>(get_parameter("max_params").as_int());
   link.max_services = static_cast<int>(get_parameter("max_services").as_int());
   link.max_actions = static_cast<int>(get_parameter("max_actions").as_int());
+  // A flooding sketch fills no log: the session drops MCU lines past this
+  // rate and reports the count ([LOG-6]). Zero sets no limit.
+  const int mcu_log_max_lines =
+    static_cast<int>(get_parameter("mcu_log.max_lines_per_sec").as_int());
+  if (mcu_log_max_lines < 0) {
+    throw std::invalid_argument("r2s_bridge: mcu_log.max_lines_per_sec must be 0 or more");
+  }
+  link.mcu_log_max_lines_per_sec = mcu_log_max_lines;
   // The session refuses a period outside 1 to 5000 ms, because SES-25
   // needs a correction at least every 5 s.
   link.time_sync_enabled = get_parameter("time_sync.enabled").as_bool();

@@ -190,6 +190,8 @@ The MCU sends on this channel; the host does not.
 - [LOG-2] A level is 10 for debug, 20 for info, 30 for warn, 40 for error and 50 for fatal, the ROS severities.
 - [LOG-3] A value kind is 0 for none, 1 for `u16`, 2 for `i16`, 3 for `u32`, 4 for `i32` and 5 for `f32`. Every other value is reserved and MUST be 0.
 - [LOG-4] A receiver MUST refuse ([SYS-5]) a log frame whose value kind is not one of those six.
+- [LOG-5] [host] Every device-supplied string the host shows in a log line or in `/diagnostics` (log text, announced names, error report fields) passes one sanitiser: control bytes and invalid UTF-8 are escaped, and the rendering is capped at 256 bytes with a truncation marker.
+- [LOG-6] [host] The host forwards at most `mcu_log.max_lines_per_sec` MCU log lines per steady second, 0 for no limit. Dropped lines are counted, and the next second's first line carries a suppression summary naming the dropped count.
 
 ### 7.4 Heartbeat channel (ID 4)
 
@@ -372,6 +374,7 @@ so unit and integration tests cover them and no vector does.
 - [SES-43] [host] The diagnostics snapshot lists every announced service and action with its verdict and route state, the way it lists every announced topic, so a refused name of any kind appears in /diagnostics.
 - [SES-44] [host] The host never collects more than its `max_params` parameters, `max_services` services and `max_actions` actions in one handshake. Each cap is at least 1 and at most 255. When a walk would collect past its cap, the host abandons the walk and returns to HANDSHAKING without sending READY.
 - [SES-45] [host] The host bounds every handshake by a total deadline of 10000 ms from the HELLO that started it. When the deadline passes before READY, the host abandons the walk and returns to HANDSHAKING without sending READY.
+- [SES-46] [host] The host throttles repeated per-frame drop warnings in the router and the session to one per 5 s per warning stream, re-emitting with the suppressed count. Every drop counter still increments per drop.
 
 ## 9. Codec descriptors (local)
 
