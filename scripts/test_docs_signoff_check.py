@@ -102,6 +102,14 @@ def test_a_sign_off_naming_no_commit_refuses(tmp_path):
         docs_signoff_check.resolve(str(repo))
 
 
+def test_a_sign_off_naming_an_abbreviated_sha_refuses_as_no_full_sha(tmp_path):
+    repo = release_repo(tmp_path)
+    head = git(repo, 'rev-parse', 'HEAD')
+    signoff(repo, head[:12])
+    with pytest.raises(docs_signoff_check.Refusal, match='full commit SHA'):
+        docs_signoff_check.resolve(str(repo))
+
+
 def test_a_sign_off_naming_an_unknown_commit_refuses(tmp_path):
     repo = release_repo(tmp_path)
     signoff(repo, '0' * 40)

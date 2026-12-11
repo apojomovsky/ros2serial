@@ -12,8 +12,11 @@ pinned by test_docs_signoff_check.py on fixture repositories.
 """
 
 from pathlib import Path
+import re
 
 import yaml
+
+import docs_surface_check
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / '.github' / 'workflows' / 'cut-release.yml'
@@ -32,6 +35,18 @@ def docs_gate_of(doc):
 def tag_of(doc):
     assert 'tag' in doc['jobs'], 'cut-release.yml has no tag job'
     return doc['jobs']['tag']
+
+
+def prepare_of(doc):
+    assert 'prepare' in doc['jobs'], 'cut-release.yml has no prepare job'
+    return doc['jobs']['prepare']
+
+
+def auto_body_of(doc) -> str:
+    runs = '\n'.join(str(step.get('run', '')) for step in prepare_of(doc)['steps'])
+    found = re.search(r'--body "(.*?)"', runs, re.DOTALL)
+    assert found, 'the release cut names no pull request body'
+    return found.group(1)
 
 
 def test_the_gate_runs_on_pushes_and_dispatches():
@@ -92,3 +107,25 @@ def test_the_tag_keeps_its_release_guards():
     assert 'release-subject.sh' in runs
     assert 'already tagged' in runs
     assert 'R2S_RELEASE_TOKEN' in runs
+
+
+def test_the_auto_release_body_waives_docs_with_a_reason():
+    body = auto_body_of(workflow())
+    assert docs_surface_check.marker_reason(body), (
+        'the auto release body carries no docs waiver with a reason'
+    )
+
+
+def test_the_release_file_list_passes_with_the_auto_body():
+    files = ROOT / 'scripts' / 'release-files.list'
+    listed = [
+        line
+        for line in files.read_text(encoding='utf-8').splitlines()
+        if line and not line.startswith('#')
+    ]
+    entries = docs_surface_check.read_surface(ROOT / 'ci' / 'docs-surface.txt')
+    assert docs_surface_check.surfaced(listed, entries), (
+        'the release stages no surfaced file: the waiver test is vacuous'
+    )
+    body = auto_body_of(workflow())
+    assert docs_surface_check.evaluate(listed, body, entries) == []
