@@ -442,8 +442,9 @@ def test_the_publish_waits_for_the_isolated_build_for_every_distro():
         needs = [needs]
     assert name in needs, 'the publish job does not wait for the isolated build'
     condition = str(publish_of(doc).get('if', ''))
-    assert f'needs.{name}.result' in condition, 'an isolated failure still publishes: ' + condition
-    assert "'success'" in condition, 'an isolated failure still publishes: ' + condition
+    assert f"needs.{name}.result == 'success'" in condition, (
+        'an isolated failure still publishes: ' + condition
+    )
     text = (ROOT / '.github' / 'workflows' / 'isolated-package-build.yml').read_text(
         encoding='utf-8'
     )
