@@ -55,6 +55,9 @@ extern "C" {
 #ifndef R2S_FRAMER_RX_CHUNK
 #define R2S_FRAMER_RX_CHUNK 32u
 #endif
+#if R2S_FRAMER_RX_CHUNK < 1
+#error "R2S_FRAMER_RX_CHUNK stages at least one byte"
+#endif
 
 /// A decoded frame, as [FRM-2] lays it out.
 typedef struct

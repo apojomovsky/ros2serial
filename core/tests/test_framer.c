@@ -280,6 +280,7 @@ void test_framer_reads_a_queued_backlog_in_chunks(void)
   /* About one port read per chunk, not one per byte. */
   TEST_ASSERT_LESS_OR_EQUAL_UINT16(
     (uint16_t)(total / R2S_FRAMER_RX_CHUNK + 2u), fake_port_rx_read_calls());
+  TEST_ASSERT_EQUAL_UINT16(R2S_FRAMER_RX_CHUNK, fake_port_rx_read_max());
 }
 
 /* covers: FRM-13 */
@@ -298,8 +299,13 @@ void test_framer_a_ready_frame_is_not_overwritten(void)
 
   /* The same frame comes back; the next frame's bytes wait staged in the
    * framer, never reread and never overwritten while the ready one waits. */
-  TEST_ASSERT_EQUAL_UINT8(1, r2s_framer_poll(&frame));
-  TEST_ASSERT_EQUAL_HEX8(16, frame.data[0]);
+  {
+    uint16_t reads = fake_port_rx_read_calls();
+
+    TEST_ASSERT_EQUAL_UINT8(1, r2s_framer_poll(&frame));
+    TEST_ASSERT_EQUAL_HEX8(16, frame.data[0]);
+    TEST_ASSERT_EQUAL_UINT16(reads, fake_port_rx_read_calls());
+  }
 
   r2s_framer_release();
   TEST_ASSERT_EQUAL_UINT8(1, r2s_framer_poll(&frame));
