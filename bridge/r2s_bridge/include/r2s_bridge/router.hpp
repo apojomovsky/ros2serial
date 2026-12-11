@@ -90,6 +90,8 @@ struct RouterParams
   int tx_budget_pct = 50;  ///< The link share for host-to-MCU traffic.
   std::size_t qos_depth = 10;  ///< The endpoint queue depth.
   int baud = 115200;  ///< Bits per second.
+  /// MCU parameter declares over the life of the bridge; the cap stops new ones.
+  std::size_t max_mcu_params = 255;
 };
 
 /// Parses "<topic>=<hz>" entries.
@@ -367,6 +369,14 @@ public:
      */
     std::uint32_t control_coalesced = 0;
     std::uint8_t protocol_version = 0;  ///< The negotiated wire version.
+    /// Currently tracked MCU parameters, stale read-only names included.
+    std::size_t mcu_params = 0;
+    /// MCU parameter declares over the life of the bridge.
+    std::size_t mcu_params_lifetime = 0;
+    /// The lifetime cap MCU parameter declares stop at.
+    std::size_t max_mcu_params = 0;
+    /// Whether the lifetime cap has refused a name yet.
+    bool mcu_params_capped = false;
     /// The full text of the latest refused HELLO, empty when none is active.
     std::string handshake_refused;
     McuCounters mcu_counters;  ///< The heartbeat counters [HB-2].

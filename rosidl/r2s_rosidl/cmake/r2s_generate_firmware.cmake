@@ -8,6 +8,9 @@
 # Runs `r2s-gen generate --layout cmake` on the config at build time and
 # writes r2s_generated.h, r2s_generated.c and CMakeLists.txt under OUTPUT_DIR.
 # CONFIG is required; a relative path reads from the caller's source directory.
+# The wrapper names the config in the generated banners as a label relative
+# to the caller's source directory, so the files stay byte-identical across
+# checkouts instead of carrying the build's absolute config path.
 # Each MSG_PATHS entry is a directory of message packages, passed verbatim as
 # --msg-path; a relative entry reads from the caller's source directory. The
 # default is the caller's parent directory when the caller holds a msg/, srv/
@@ -34,6 +37,7 @@ function(r2s_generate_firmware)
   if(NOT EXISTS "${_config}")
     message(FATAL_ERROR "r2s_generate_firmware found no config at ${_config}")
   endif()
+  file(RELATIVE_PATH _label "${CMAKE_CURRENT_SOURCE_DIR}" "${_config}")
 
   if(ARG_OUTPUT_DIR)
     set(_out "${ARG_OUTPUT_DIR}")
@@ -97,7 +101,7 @@ function(r2s_generate_firmware)
   set(_depfile "${_out}.d")
   add_custom_command(
     OUTPUT ${_outputs}
-    COMMAND ${Python3_EXECUTABLE} ${R2S_GEN_EXECUTABLE} generate --config "${_config}" --out "${_out}" --layout cmake ${_paths} --depfile "${_depfile}"
+    COMMAND ${Python3_EXECUTABLE} ${R2S_GEN_EXECUTABLE} generate --config "${_config}" --out "${_out}" --layout cmake ${_paths} --source-label "${_label}" --depfile "${_depfile}"
     DEPENDS "${_config}" ${_watched} ${R2S_GEN_EXECUTABLE}
     DEPFILE "${_depfile}"
     COMMENT "Generating firmware sources from ${_config}"

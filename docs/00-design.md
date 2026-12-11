@@ -608,12 +608,12 @@ with its verdict ([SES-43]).
 
 `r2s-gen` is a standalone Python tool (pip-installable, with no ROS installation required). It parses the `.msg` grammar itself, since `rosidl_parser` ships only with a ROS installation and the bundled snapshots make the ROS-free path complete. Its inputs are `.msg` files and `r2s.yaml`. Its outputs are C99 headers and sources; the C++ headers and the compact-mode node map are specified and not emitted yet, and the generator refuses both rather than writing something incomplete. It also builds the bundled Arduino library (common types with the chosen bounds in `BUNDLE_BOUNDS`) that the X-macro path uses. Outputs are laid out to be usable as:
 
-- an Arduino library (Library Manager), the default path;
+- an Arduino library, the default path;
 - a PlatformIO library;
 - a CMake or Makefile include for bare-metal and vendor toolchains;
 - an epic-hal module (serial and tick) for PIC (Phase 5).
 
-The generator targets a ROS distro explicitly (`distro:` in the config, default `jazzy`), because type hashes can differ between distros. It bundles a `common_interfaces` snapshot per supported distro. A thin rosidl plugin (`rosidl/r2s_rosidl`) wraps it for users who want generation inside `colcon build`: a firmware package calls `r2s_generate_firmware(CONFIG r2s.yaml)` and the build runs `r2s-gen generate --layout cmake`. The bridge, the generator and a bundle of the standard messages are released as ROS packages through the buildfarm.
+The generator targets a ROS distro explicitly (`distro:` in the config, default `jazzy`), because type hashes can differ between distros. It bundles a `common_interfaces` snapshot per supported distro. A thin rosidl plugin (`rosidl/r2s_rosidl`) wraps it for users who want generation inside `colcon build`: a firmware package calls `r2s_generate_firmware(CONFIG r2s.yaml)` and the build runs `r2s-gen generate --layout cmake`. A buildfarm release of the bridge, the generator and a bundle of the standard messages stays future work; until then each release ships its artifacts on GitHub (see the [release policy](releasing.md#artifacts)).
 
 ## Host bridge
 
@@ -794,7 +794,7 @@ ros2serial/
 ├── README.md                 the walkthrough
 ├── LICENSE                   MIT
 ├── ci/                        pinned versions (versions.env), the PIC canary baseline
-├── docker/                   image layers: bigendian, mutation
+├── docker/                   image layers: bigendian, esp32-qemu, mutation
 ├── mutation/                 nightly mutation inputs: the ROS-free bridge harness, equivalent.yaml
 ├── spec/
 │   ├── protocol.md           the normative protocol specification (grows from Part I + this Part II)
@@ -811,7 +811,7 @@ ros2serial/
 │   └── fuzz/                 libFuzzer targets and seed corpora
 ├── cpp/                      r2s_cpp package: C++ layer with runtime API (r2s/runtime.hpp), per-message headers and the static API (ros2serial.hpp)
 ├── gen/                      r2s-gen: Python package (pip) and ament_python package (ROS); the wheel carries no firmware trees
-│   ├── r2s_gen/              cli.py, config.py, msgs.py, bounds.py, emit.py, descriptors.py, topics.py, services.py, actions.py, cpp.py, static_api.py, layouts.py, bundle.py, types.py, limits.py, arduino.py, vectors.py, typehash.py, version.py, reference/ (Python reference codec), schema/, snapshots/
+│   ├── r2s_gen/              cli.py, config.py, msgs.py, bounds.py, emit.py, descriptors.py, topics.py, services.py, actions.py, cpp.py, static_api.py, layouts.py, bundle.py, types.py, limits.py, arduino.py, vectors.py, typehash.py, version.py, wire.py, docs.py, reference/ (Python reference codec), schema/, snapshots/
 │   └── tests/                pytest: unit, golden-file, property-based
 ├── rosidl/
 │   └── r2s_rosidl/           the colcon plugin wrapping the generator for firmware packages
@@ -827,7 +827,7 @@ ros2serial/
 │   ├── rp2040/               RP2040 glue
 │   ├── common/               firmware shared by the stm32 and rp2040 ports
 │   ├── template/             the skeleton a new port copies (see docs/04-porting.md)
-│   └── epic-hal/             Phase 5: epic-hal serial and tick glue for PIC (placeholder)
+│   └── epic-hal/             PIC18F4550 serial and tick glue, host-tested in CI
 ├── examples/                 one directory per example, each built in CI
 ├── tests/
 │   ├── e2e/                  shared end-to-end scenarios, run against posix and simavr (MPLAB SIM in Phase 5)
@@ -1134,6 +1134,7 @@ void r2s_on_<name>(const <Type> *msg);               /* subscribed topics: proto
 
 ```
 r2s-gen generate --config r2s.yaml --out <dir> [--msg-path <dir>]... [--layout cmake|arduino|platformio] [--cpp]
+               [--source-root <dir>] [--source-label <text>]
 r2s-gen bundle   --distro <name> --out <dir>                    # the Arduino library with bundled types
 r2s-gen types    <pkg/msg/Type>... | --types-file <yaml> --out <dir> [--msg-path <dir>]...
                  [--bound <pkg/msg/Type.field>=<n>]... [--layout arduino|platformio|cmake]
@@ -1216,6 +1217,7 @@ The generator computes the REP-2011 RIHS01 hash for each type in `gen/r2s_gen/ty
 | `max_params` | int | 255 | Most parameter DECLAREs collected in one handshake ([SES-44]); 1 to 255 |
 | `max_services` | int | 255 | Most service DECLAREs collected in one handshake ([SES-44]); 1 to 255 |
 | `max_actions` | int | 255 | Most action DECLAREs collected in one handshake ([SES-44]); 1 to 255 |
+| `max_mcu_params` | int | 255 | Most MCU parameter declares over the life of the bridge; declared dynamically typed so stale names can be undeclared, names past the cap are refused with one warning, stale non-read-only names are undeclared on the next handshake, at least 1 |
 | `mcu_log.max_lines_per_sec` | int | 20 | Most MCU log lines forwarded per steady second ([LOG-6]); 0 sets no limit |
 | `time_sync.enabled` | bool | true | |
 | `time_sync.period_ms` | int | 5000 | Steady-state period, between 1 and 5000; refused outside |
@@ -1231,7 +1233,7 @@ by `launch/r2s_bridge.launch.py` with `port`, `params_file`, `namespace` and `re
 
 ### Published by the bridge
 
-- `/diagnostics` (a `diagnostic_msgs/DiagnosticArray` the bridge publishes at 1 Hz from its one-shot timer, and within one poll of entering or leaving CONNECTED): link state, the steady-clock nanoseconds at which the link entered CONNECTED (`connected at`, `not available` off the link) so the handshake wait judges the transition instead of the report's arrival, whether the boot wait ran out with no unsolicited HELLO on this open (`boot wait expired`), session token and resets detected, whether a reset storm holds the re-handshake (`reset hold`) and for how long (`reset hold remaining ms`), lifetime endpoint creations (`endpoint creations`), coalesced control frames, protocol version, MCU counters from heartbeats, running MCU error report sums per code (`mcu error code 1` through `mcu error code 6`) and the per-topic breakdown (`topic <id> <name> mcu errors`), per-topic direction, verdict, sequence gaps, drops, drops while not connected and publish failures, each keyed `topic <id> <name> <key>` with `key` one of `direction`, `status`, `route`, `reliability`, `durability`, `seq gaps`, `dropped`, `not connected drops`, `publish failures` or `mcu errors`, per-service direction, verdict and route, each keyed `service <index> <name> <key>` with `key` one of `direction`, `status` or `route`, per-action verdict and route, each keyed `action <index> <name> <key>` with `key` one of `status` or `route`, time sync offset in nanoseconds, drift in ppm and round trip in nanoseconds.
+- `/diagnostics` (a `diagnostic_msgs/DiagnosticArray` the bridge publishes at 1 Hz from its one-shot timer, and within one poll of entering or leaving CONNECTED): link state, the steady-clock nanoseconds at which the link entered CONNECTED (`connected at`, `not available` off the link) so the handshake wait judges the transition instead of the report's arrival, whether the boot wait ran out with no unsolicited HELLO on this open (`boot wait expired`), session token and resets detected, whether a reset storm holds the re-handshake (`reset hold`) and for how long (`reset hold remaining ms`), lifetime endpoint creations (`endpoint creations`), MCU parameter totals (`mcu params`, `mcu params lifetime`, `max mcu params`, `mcu params capped`), coalesced control frames, protocol version, MCU counters from heartbeats, running MCU error report sums per code (`mcu error code 1` through `mcu error code 6`) and the per-topic breakdown (`topic <id> <name> mcu errors`), per-topic direction, verdict, sequence gaps, drops, drops while not connected and publish failures, each keyed `topic <id> <name> <key>` with `key` one of `direction`, `status`, `route`, `reliability`, `durability`, `seq gaps`, `dropped`, `not connected drops`, `publish failures` or `mcu errors`, per-service direction, verdict and route, each keyed `service <index> <name> <key>` with `key` one of `direction`, `status` or `route`, per-action verdict and route, each keyed `action <index> <name> <key>` with `key` one of `status` or `route`, time sync offset in nanoseconds, drift in ppm and round trip in nanoseconds.
 - The MCU's topics, services and actions, under the names they announced and the policy below allows, after remapping and namespacing.
 - MCU log messages and error reports through the bridge's logger (`<node_name>.mcu`), so they reach `/rosout`; a report names its code, topic, count since the previous report, and the field path for a bound violation. Device-supplied text is sanitised before it reaches a log or `/diagnostics` ([LOG-5]), MCU log lines are rate-limited with a suppression summary ([LOG-6]), and repeated per-frame drop warnings are throttled while every counter stays exact ([SES-46]).
 
