@@ -34,6 +34,7 @@ BUNDLED = (
     'geometry_msgs/msg/TransformStamped',
     'geometry_msgs/msg/Twist',
     'geometry_msgs/msg/Vector3',
+    'rcl_interfaces/msg/ListParametersResult',
     'sensor_msgs/msg/BatteryState',
     'sensor_msgs/msg/Imu',
     'sensor_msgs/msg/JointState',

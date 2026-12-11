@@ -92,6 +92,7 @@ DOCUMENTED_PARAMETERS = frozenset(
         'max_params',
         'max_services',
         'max_actions',
+        'max_mcu_params',
         'mcu_log.max_lines_per_sec',
         'time_sync.enabled',
         'time_sync.period_ms',

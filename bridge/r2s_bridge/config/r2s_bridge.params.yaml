@@ -20,6 +20,7 @@ r2s_bridge:
     max_params: 255
     max_services: 255
     max_actions: 255
+    max_mcu_params: 255
     mcu_log:
       max_lines_per_sec: 20
     time_sync:

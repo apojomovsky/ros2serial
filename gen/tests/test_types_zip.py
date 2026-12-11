@@ -30,7 +30,7 @@ pytestmark = pytest.mark.skipif(
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / 'examples'
 SKETCH = EXAMPLES / 'arduino_xmacro_custom'
-TYPE = 'custom_interfaces/msg/SensorReading'
+TYPE = 'r2s_examples/msg/SensorReading'
 
 # The runtime a sketch includes but the type list does not name: the core, its
 # headers, the C++ layer and the Arduino port, exactly what the release archive

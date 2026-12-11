@@ -354,6 +354,177 @@ def test_the_generate_command_writes_the_cmake_layout(tmp_path, capsys):
     ]
 
 
+def test_generate_from_two_absolute_directories_is_byte_identical(tmp_path):
+    first = tmp_path / 'first-checkout'
+    second = tmp_path / 'second-checkout'
+    first.mkdir()
+    second.mkdir()
+    (first / 'r2s.yaml').write_text(POSIX_TEXT, encoding='utf-8')
+    (second / 'r2s.yaml').write_text(POSIX_TEXT, encoding='utf-8')
+    first_out = tmp_path / 'first-out'
+    second_out = tmp_path / 'second-out'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(first / 'r2s.yaml'),
+                '--out',
+                str(first_out),
+                '--layout',
+                'cmake',
+            ]
+        )
+        == 0
+    )
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(second / 'r2s.yaml'),
+                '--out',
+                str(second_out),
+                '--layout',
+                'cmake',
+            ]
+        )
+        == 0
+    )
+
+    first_files = {path.name: path.read_bytes() for path in sorted(first_out.iterdir())}
+    second_files = {path.name: path.read_bytes() for path in sorted(second_out.iterdir())}
+    assert first_files == second_files
+    header = (first_out / 'r2s_generated.h').read_text(encoding='utf-8')
+    assert str(first) not in header
+    assert 'from r2s.yaml (config ' in header.splitlines()[0]
+
+
+def test_generate_source_root_names_a_relative_path(tmp_path):
+    package = tmp_path / 'pkg' / 'fw'
+    package.mkdir(parents=True)
+    (package / 'r2s.yaml').write_text(POSIX_TEXT, encoding='utf-8')
+    out = tmp_path / 'out'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(package / 'r2s.yaml'),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--source-root',
+                str(tmp_path / 'pkg'),
+            ]
+        )
+        == 0
+    )
+
+    header = (out / 'r2s_generated.h').read_text(encoding='utf-8')
+    assert 'from fw/r2s.yaml (config ' in header.splitlines()[0]
+    assert str(tmp_path) not in header
+
+
+def test_generate_source_label_overrides_the_path(tmp_path):
+    path = write_config(POSIX_TEXT, tmp_path)
+    out = tmp_path / 'out'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(path),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--source-root',
+                str(tmp_path),
+                '--source-label',
+                'fw/r2s.yaml',
+            ]
+        )
+        == 0
+    )
+
+    header = (out / 'r2s_generated.h').read_text(encoding='utf-8')
+    assert 'from fw/r2s.yaml (config ' in header.splitlines()[0]
+    assert str(tmp_path) not in header
+    wrapper = (out / 'CMakeLists.txt').read_text(encoding='utf-8')
+    assert 'from fw/r2s.yaml (config ' in wrapper.splitlines()[0]
+
+
+def test_generate_empty_source_names_fall_back_to_the_basename(tmp_path):
+    path = write_config(POSIX_TEXT, tmp_path)
+    out = tmp_path / 'out'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(path),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--source-root',
+                '',
+                '--source-label',
+                '',
+            ]
+        )
+        == 0
+    )
+
+    header = (out / 'r2s_generated.h').read_text(encoding='utf-8')
+    assert 'from r2s.yaml (config ' in header.splitlines()[0]
+    assert str(tmp_path) not in header
+
+
+def test_generate_hostile_source_label_stays_inside_the_comment(tmp_path):
+    path = write_config(POSIX_TEXT, tmp_path)
+    out = tmp_path / 'out'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(path),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--source-label',
+                'x */ \n /* injected',
+            ]
+        )
+        == 0
+    )
+
+    header = (out / 'r2s_generated.h').read_text(encoding='utf-8')
+    assert header.splitlines()[0].endswith('do not edit. */')
+    wrapper = (out / 'CMakeLists.txt').read_text(encoding='utf-8')
+    assert wrapper.splitlines()[0].endswith('do not edit.')
+    assert 'x * /' in wrapper
+    build = tmp_path / 'hostile'
+    build.mkdir()
+    completed = run_encode(
+        build,
+        header,
+        (out / 'r2s_generated.c').read_text(encoding='utf-8'),
+        layouts.build_defines(header),
+    )
+
+    assert completed.returncode == 0
+
+
 SERVICE_TEXT = """\
 node: r2s_svc
 topics:

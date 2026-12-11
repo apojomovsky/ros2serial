@@ -5,15 +5,16 @@ name: isolated-package-build
 
 # Bloom-shaped gate: every released package builds from its own directory.
 # Bloom hands the release build only one package directory, so a build input
-# that reaches outside it fails there. This workflow runs that shape on every
-# version tag, once per distro: each package builds alone against the
-# isolated installs before it, runs its tests and installed entry points,
-# and fails on any path outside its copy. It runs on tags only, never on
-# pull requests, branch pushes or the nightly schedule.
+# that reaches outside it fails there. This reusable workflow runs that
+# shape once per distro: each package builds alone against the isolated
+# installs before it, runs its tests and installed entry points, and fails
+# on any path outside its copy. It triggers on nothing itself; release.yml
+# calls it on every version tag before anything is published, so the tag
+# run gates the publish. It never runs on pull requests, branch pushes or
+# the nightly schedule.
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_call:
 
 permissions:
   contents: read

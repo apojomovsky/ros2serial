@@ -200,7 +200,7 @@ done
 # wire are the package's own. The package is a ROS package, so its colcon
 # build waits for the ROS environment below; the firmware builds here with
 # the rest.
-custom_src="$root/examples/custom_interfaces"
+custom_src="$root/examples/r2s_examples"
 for board in uno mega; do
   mcu=atmega328p
   [ "$board" = mega ] && mcu=atmega2560
@@ -228,11 +228,11 @@ runtime_custom_stage="$build/runtime_custom"
 rm -rf "$runtime_custom_stage"
 mkdir -p "$runtime_custom_stage/src/r2s" || exit 1
 PYTHONPATH="$root/gen" python3 -m r2s_gen.cli types \
-  custom_interfaces/msg/SensorReading custom_interfaces/srv/Calibrate \
-  custom_interfaces/action/Run \
+  r2s_examples/msg/SensorReading r2s_examples/srv/Calibrate \
+  r2s_examples/action/Run \
   --msg-path "$root/examples" \
-  --bound custom_interfaces/srv/Calibrate_Response.note=16 \
-  --bound custom_interfaces/action/Run_Result.note=16 \
+  --bound r2s_examples/srv/Calibrate_Response.note=16 \
+  --bound r2s_examples/action/Run_Result.note=16 \
   --layout arduino --out "$runtime_custom_stage" || exit 1
 cp core/include/r2s/*.h "$runtime_custom_stage/src/r2s/" || exit 1
 cp core/src/*.c "$runtime_custom_stage/src/" || exit 1
@@ -296,7 +296,7 @@ xmstage="$build/avr_xmacro_custom"
 rm -rf "$xmstage"
 mkdir -p "$xmstage/src/r2s" || exit 1
 PYTHONPATH="$root/gen" python3 -m r2s_gen.cli types \
-  custom_interfaces/msg/SensorReading --msg-path "$root/examples" \
+  r2s_examples/msg/SensorReading --msg-path "$root/examples" \
   --layout arduino --out "$xmstage" || exit 1
 cp core/include/r2s/*.h "$xmstage/src/r2s/" || exit 1
 cp core/src/*.c "$xmstage/src/" || exit 1
@@ -432,10 +432,10 @@ set -u
 # Scenario 17 imports the example interface package's message, service and
 # action classes, so the package builds here and joins the environment the
 # scenarios run in.
-custom_install="$build/custom_interfaces-install"
-colcon --log-base "$build/custom_interfaces-log" build \
-  --base-paths "$root/examples/custom_interfaces" \
-  --build-base "$build/custom_interfaces-build" \
+custom_install="$build/r2s_examples-install"
+colcon --log-base "$build/r2s_examples-log" build \
+  --base-paths "$root/examples/r2s_examples" \
+  --build-base "$build/r2s_examples-build" \
   --install-base "$custom_install" \
   --event-handlers console_direct+ || exit 1
 # shellcheck source=/dev/null

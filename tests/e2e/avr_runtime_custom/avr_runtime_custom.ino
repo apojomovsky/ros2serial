@@ -5,7 +5,7 @@
  * package's message, service and action through the C++ runtime API. The
  * types come from a generated type library, so no r2s.yaml and no generated
  * topic table are involved, and the action names the generated entity with
- * no hand-written traits. It mirrors examples/custom_interfaces, which runs
+ * no hand-written traits. It mirrors examples/r2s_examples, which runs
  * the same three kinds over the generated static C API. */
 
 #include <ros2serial.h>
@@ -15,9 +15,9 @@
 #include <r2s/action.hpp>
 #include <r2s/service.hpp>
 
-#include <custom_interfaces/action/run.hpp>
-#include <custom_interfaces/msg/sensor_reading.hpp>
-#include <custom_interfaces/srv/calibrate.hpp>
+#include <r2s_examples/action/run.hpp>
+#include <r2s_examples/msg/sensor_reading.hpp>
+#include <r2s_examples/srv/calibrate.hpp>
 
 /* The published reading's counter, carried in the message's status field so
  * the host reads a decoded payload rather than a zeroed one. */
@@ -25,12 +25,12 @@ static uint16_t s_status;
 static uint32_t s_last_pub;
 
 r2s::Node node("custom_board");
-r2s::Publisher<custom_interfaces::msg::SensorReading> reading_pub(node, "reading");
+r2s::Publisher<r2s_examples::msg::SensorReading> reading_pub(node, "reading");
 
 /* Serves calibrate: the answer follows the request bits it decoded, so the
  * caller reads a value this firmware computed from the request. */
-static void on_calibrate(const custom_interfaces::srv::Calibrate::Request &req,
-                         custom_interfaces::srv::Calibrate::Response &res)
+static void on_calibrate(const r2s_examples::srv::Calibrate::Request &req,
+                         r2s_examples::srv::Calibrate::Response &res)
 {
     uint32_t bits;
 
@@ -39,18 +39,18 @@ static void on_calibrate(const custom_interfaces::srv::Calibrate::Request &req,
     memcpy(res.note, "calibrated", 11u);
 }
 
-r2s::Service<custom_interfaces::srv::Calibrate> calibrate_srv(node, "calibrate", on_calibrate);
+r2s::Service<r2s_examples::srv::Calibrate> calibrate_srv(node, "calibrate", on_calibrate);
 
 /* The running goal, held between the accepted callback and the terminal
  * call. Ten feedbacks before the result, and a cancel ends the goal at the
  * next step, so a client always observes feedback first. */
-static r2s::action::ServerGoalHandle<custom_interfaces::action::Run> *s_goal = nullptr;
+static r2s::action::ServerGoalHandle<r2s_examples::action::Run> *s_goal = nullptr;
 static uint8_t s_feedbacks;
 static uint32_t s_last_feedback;
 static const uint8_t kFeedbackCount = 10u;
 
 static r2s::action::GoalResponse on_run_goal(
-    const custom_interfaces::action::Run::Goal &goal)
+    const r2s_examples::action::Run::Goal &goal)
 {
     /* A non-positive order names nothing to run, so the server refuses it
      * the way a real one refuses a goal it cannot serve. */
@@ -64,21 +64,21 @@ static r2s::action::GoalResponse on_run_goal(
 }
 
 static r2s::action::CancelResponse on_run_cancel(
-    const custom_interfaces::action::Run::Goal &goal)
+    const r2s_examples::action::Run::Goal &goal)
 {
     (void)goal;
     return r2s::action::CancelResponse::ACCEPT;
 }
 
 static void on_run_accepted(
-    r2s::action::ServerGoalHandle<custom_interfaces::action::Run> &handle)
+    r2s::action::ServerGoalHandle<r2s_examples::action::Run> &handle)
 {
     s_goal = &handle;
     s_feedbacks = 0u;
     s_last_feedback = millis();
 }
 
-r2s::action::Server<custom_interfaces::action::Run> run("run", on_run_goal, on_run_cancel,
+r2s::action::Server<r2s_examples::action::Run> run("run", on_run_goal, on_run_cancel,
                                                         on_run_accepted);
 
 void setup() { node.begin(Serial, 115200); }
@@ -87,7 +87,7 @@ void setup() { node.begin(Serial, 115200); }
  * the client reads the value the firmware took from the goal. */
 static void advance_goal(uint32_t now)
 {
-    custom_interfaces::action::Run::Result result;
+    r2s_examples::action::Run::Result result;
 
     if (s_goal == nullptr) {
         return;
@@ -106,7 +106,7 @@ static void advance_goal(uint32_t now)
     }
     s_last_feedback = now;
     if (s_feedbacks < kFeedbackCount) {
-        custom_interfaces::action::Run::Feedback feedback;
+        r2s_examples::action::Run::Feedback feedback;
 
         feedback.progress = s_goal->get_goal().order;
         if (s_goal->publish_feedback(feedback) == R2S_OK) {
@@ -132,7 +132,7 @@ void loop()
         return;
     }
     if ((uint32_t)(now - s_last_pub) >= 100u) {
-        custom_interfaces::msg::SensorReading reading;
+        r2s_examples::msg::SensorReading reading;
 
         reading.temperature = (float)s_status / 10.0f;
         reading.status = s_status;

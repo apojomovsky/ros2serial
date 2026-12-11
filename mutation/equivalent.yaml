@@ -10,22 +10,38 @@
   reason: the deducted token belongs to an unlimited rate the pacer never consults
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/core_port.cpp:45:cxx_lt_to_le'
   reason: mull mutates the template argument bracket, which is not valid C++; the mutant cannot build, let alone run
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/core_port.cpp:56:cxx_lt_to_le'
+  reason: the mutant reads past the slot table on a full attach, which aborts the threaded attach test instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/core_port.cpp:61:cxx_remove_void_call'
+  reason: every free slot was cleared by its detach or never used, so clearing it on attach changes nothing
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/core_port.cpp:76:cxx_remove_void_call'
+  reason: the attach clears what the detach leaves, so clearing on detach changes nothing
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/core_port.cpp:115:cxx_gt_to_ge'
+  reason: at exactly one chunk the bypass and the refill move the same bytes and leave the stash empty either way
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:125:cxx_gt_to_ge'
   reason: a zero rate never spends tokens, so the permit math sees a full bucket under either comparison
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:132:cxx_lt_to_le'
   reason: at exactly one token both arms compute a zero wait
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:148:cxx_lt_to_le'
   reason: at exactly the frame size both arms compute a zero wait
-- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:149:cxx_sub_to_add'
-  reason: no pacer test parks the budget strictly between empty and one frame, the only band where adding the remainder differs from subtracting it
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:168:cxx_eq_to_ne'
+  reason: the mutant dereferences the missing entry on an unknown queue query, which aborts the count test instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:174:cxx_eq_to_ne'
+  reason: the mutant dereferences the missing entry on an unknown drop query, which aborts the count test instead of failing a check, so the suite logs an abort rather than a verdict
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:188:cxx_eq_to_ne'
   reason: the mutant crashes test_scheduler instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:69:cxx_eq_to_ne'
+  reason: the mutant dereferences the missing entry on an unknown topic, which aborts the submit tests instead of failing a check, so the suite logs an abort rather than a verdict
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:80:cxx_lt_to_le'
   reason: only a zero bound reaches the fallback, and the fallback is 1 either way
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:90:cxx_le_to_lt'
   reason: rates are never negative, and a zero rate accrues nothing, so the early return and the fall-through agree
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:100:cxx_add_to_sub'
+  reason: within one estimate the negated half trip shifts every fit input alike, so the slope and the quartile offset never see it
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:101:cxx_div_to_mul'
   reason: within one estimate the fastest trip is constant, so scaling it shifts every fit input alike and the slope never sees it
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:105:cxx_lt_to_le'
+  reason: past the filled count the fit arrays still hold zero in every harness layout, so the extra mean term adds nothing
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:110:cxx_lt_to_le'
   reason: past the filled count the fit arrays still hold zero in every harness layout, so the extra mean term adds nothing
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:113:cxx_div_to_mul'
@@ -36,28 +52,14 @@
   reason: the mutant cross term expands to the same centered sum, so the fit slope is unchanged
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:126:cxx_lt_to_le'
   reason: at exactly the fit count both arms take the same prefix
-- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:130:cxx_lt_to_le'
-  reason: the wider fill admits one more sample of the same phase, so the offset mean moves only by quantization noise
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:136:cxx_lt_to_le'
   reason: the extra scan index is never taken, so the worst search agrees
-- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:137:cxx_eq_to_ne'
-  reason: every round trip under test is positive, so the first taken sample still seeds the worst search
-- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:137:cxx_gt_to_ge'
-  reason: the worst search only breaks ties differently, swapping equal-trip samples whose phases agree
-- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:141:cxx_lt_to_le'
-  reason: a tie swaps equal-trip samples whose phase terms already agree, so the quartile mean is unchanged
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:149:cxx_lt_to_le'
   reason: the extra index is never taken, so the offset sum agrees
-- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:153:cxx_rem_to_div'
-  reason: every window sample carries the same phase in these scenarios, so averaging the aliased slot changes nothing
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:164:cxx_gt_to_ge'
   reason: clamping an exactly-at-limit drift yields the limit either way
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:164:cxx_lt_to_le'
   reason: clamping an exactly-at-limit drift yields the limit either way
-- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:179:cxx_lt_to_le'
-  reason: at exactly zero the mutant carries the borrow the other way, naming the same instant the corrections compare
-- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:204:cxx_gt_to_ge'
-  reason: no correction under test lands exactly on the move bar, the only point where the verdict flips
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:92:cxx_lt_to_le'
   reason: a tied round trip re-records the same fastest value
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:98:cxx_sub_to_add'

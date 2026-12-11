@@ -17,8 +17,8 @@ and they read like ROS 2 code.
 
 If your sketch runs short of RAM, move the declarations into an **X-macro
 list** (`R2S_TOPICS(X)`). The body of the sketch does not change. On the
-measured two-topic Uno example it saves 418 of 1256 bytes of RAM (33 %) and
-926 of 11198 bytes of flash (8 %), from [size and stack
+measured two-topic Uno example it saves 419 of 1292 bytes of RAM (32 %) and
+1142 of 11544 bytes of flash (10 %), from [size and stack
 budgets](budgets.md).
 
 Coming from rosserial? The [migration guide](03-port-rosserial-sketch.md) comes
@@ -121,8 +121,8 @@ library's own sources never see the list.
 | | Runtime objects | X-macro list |
 | --- | --- | --- |
 | Where the topics live | A RAM table the firmware fills at run time | A constant table in flash |
-| RAM on the measured two-topic Uno sketch | 1256 bytes | 838 bytes |
-| Flash on the same sketch | 11198 bytes | 10272 bytes |
+| RAM on the measured two-topic Uno sketch | 1292 bytes | 873 bytes |
+| Flash on the same sketch | 11544 bytes | 10402 bytes |
 | Stack on the same sketch | 173 bytes | 217 bytes (the reason is not established) |
 | Services | `r2s::Service`, `r2s::Client` | No row form |
 | Actions | `r2s::action::Server` | `R2S_ACTIONS` rows from `<r2s/action.hpp>` |
@@ -138,10 +138,10 @@ more work.
 
 ## How many topics fit
 
-Capacity figures per board are being measured (a table of the fixed library
-cost, the cost of each publisher, subscription and service, and how many fit on
-an Uno and a Mega for a stated allowance of your own code). Until that table
-exists, this page states no number it cannot source.
+Measured counts per board are on [how many topics and services
+fit](capacity.md): the fixed library cost, the cost of each publisher,
+subscription and service, and how many fit on an Uno and a Mega for a
+stated allowance of your own code.
 
 These rules hold today, from the [design](00-design.md) and the frame-limit
 section of the [firmware guide](firmware.md#the-frame-limit-is-a-build-input):

@@ -1184,12 +1184,20 @@ void test_codec_narrow_shift_32_keeps_the_low_half_out(void)
   static const uint8_t bits[8] = {0x01u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xE0u, 0x37u};
   static const uint8_t want[4] = {0x00u, 0x00u, 0x10u, 0x00u};
   static uint8_t buf[8];
+  /* The row names the binary64 in little-endian bytes while the struct
+   * holds it in target order, so the test assembles the value from its
+   * bytes instead of copying them ([DSC-34]). */
+  uint64_t raw = 0u;
+  uint16_t i;
   test_f64_t in;
   int8_t rc;
   uint8_t field;
   uint16_t len;
 
-  memcpy(&in, bits, sizeof in);
+  for (i = 0u; i < (uint16_t)sizeof bits; i++) {
+    raw |= (uint64_t)bits[i] << (8u * i);
+  }
+  memcpy(&in, &raw, sizeof in);
   len = encode_here(&test_f64_table, 0u, &in, 1u, buf, (uint16_t)sizeof buf, &rc, &field);
   TEST_ASSERT_EQUAL_INT8(R2S_OK, rc);
   TEST_ASSERT_EQUAL_UINT16(4u, len);

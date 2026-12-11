@@ -14,6 +14,7 @@ fixed, and the frame limit is the wire need `generate` shares with `bundle`.
 from __future__ import annotations
 
 import hashlib
+import os
 from collections.abc import Mapping
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -873,6 +874,30 @@ def config_hash(loaded: Config) -> str:
     return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()[:16]
 
 
+def display_source(
+    source: str, source_root: str | None = None, source_label: str | None = None
+) -> str:
+    """Name the config for a banner: the label, a root-relative path, or the basename.
+
+    Banners carry no absolute checkout layout, so the same config generates
+    byte-identical files from any directory. A label wins verbatim as the
+    caller's explicit choice; a root names the config relative to it, falling
+    back to the basename outside it.
+
+    :param source: the config path the errors name.
+    :param source_root: the directory the banner shows the config relative to.
+    :param source_label: the name the banner shows for the config.
+    :return: the text the banner names.
+    """
+    if source_label:
+        return source_label
+    if source_root:
+        relative = os.path.relpath(source, source_root)
+        if relative != os.pardir and not relative.startswith(os.pardir + os.sep):
+            return relative
+    return os.path.basename(source)
+
+
 def banner(prefix: str, source: str, digest: str) -> str:
     """Render the file banner naming the generator version, the source config and its hash."""
     safe = escaping.c_comment_text(source)
@@ -893,8 +918,18 @@ def generate(
     resolved: Mapping[str, ResolvedMessage],
     repository: MessageRepository,
     source: str = 'r2s.yaml',
+    *,
+    source_root: str | None = None,
+    source_label: str | None = None,
 ) -> tuple[str, str]:
-    """Generate the firmware's header and source pair for `config`, descriptors first."""
+    """Generate the firmware's header and source pair for `config`, descriptors first.
+
+    The banner names the display form of the config path, so the same config
+    generates byte-identical files from any directory; errors name the path.
+
+    :param source_root: the directory the banner shows the config relative to.
+    :param source_label: the name the banner shows for the config.
+    """
     from r2s_gen import actions
     from r2s_gen import services
 
@@ -912,7 +947,8 @@ def generate(
         action_table = actions.build(config, resolved, repository, table, source)
         action_h, action_c = actions.emit_h(action_table), actions.emit_c(action_table)
     digest = config_hash(config)
-    base = _stamped(emit.emit_types(resolved, max_nest=table.max_nest), source, digest)
+    display = display_source(source, source_root, source_label)
+    base = _stamped(emit.emit_types(resolved, max_nest=table.max_nest), display, digest)
     closing = '#endif\n'
     assert base.endswith(closing)
     # A C++ sketch includes this header plainly: the guard below gives the
@@ -935,6 +971,6 @@ def generate(
         body_c += '\n' + action_c
     return header, _stamped(
         body_c,
-        source,
+        display,
         digest,
     )
