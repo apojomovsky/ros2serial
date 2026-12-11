@@ -2722,7 +2722,7 @@ struct Router::Impl
     }
     // The session guards its own table, so this copy stays valid past it.
     const std::vector<ParamInfo> announced = session_.params();
-    std::vector<std::string> dropped;
+    std::vector<std::pair<std::string, bool>> dropped;
     {
       std::lock_guard<std::mutex> guard(params_mutex_);
       for (auto & entry : mcu_params_) {
@@ -2731,15 +2731,23 @@ struct Router::Impl
             [&entry](const ParamInfo & info) {return info.name == entry.first;});
         if (!kept && !entry.second.stale) {
           entry.second.stale = true;
-          dropped.push_back(entry.first);
+          dropped.emplace_back(entry.first, entry.second.read_only);
         }
       }
       pending_params_ = announced;
       param_sync_pending_ = true;
     }
-    for (const std::string & name : dropped) {
-      emit(SessionLog::kWarning,
-                   "parameter '" + name + "': no longer announced, its sets fail until it returns");
+    // A stale read-only name keeps its ROS parameter and its sets fail;
+    // any other stale name is undeclared at the next push, so its sets
+    // miss the node instead.
+    for (const auto & name : dropped) {
+      if (name.second) {
+        emit(SessionLog::kWarning,
+          "parameter '" + name.first + "': no longer announced, its sets fail until it returns");
+      } else {
+        emit(SessionLog::kWarning,
+          "parameter '" + name.first + "': no longer announced, undeclared at the next push");
+      }
     }
   }
 
