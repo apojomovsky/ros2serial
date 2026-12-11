@@ -298,6 +298,55 @@ TEST(CorePortBuffering, ServesALargeReadWithoutTheStash)
     detach_core_port(link);
 }
 
+// Past one stash chunk the stream keeps the line order: every byte still
+// matches the scripted pattern, so a drained stash never re-serves old bytes.
+TEST(CorePortBuffering, ServesPatternedBytesPastOneChunk)
+{
+    FakeTransport inner;
+    CountingTransport transport(inner);
+    ManualClock clock;
+    const std::uint8_t link = attach_core_port(transport, clock);
+    std::vector<std::uint8_t> bytes(5000u, 0u);
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+    bytes[i] = static_cast<std::uint8_t>(i & 0xFFu);
+    }
+    inner.script_read(bytes);
+
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+    std::uint8_t byte = 0;
+    ASSERT_EQ(r2s_port_read_link(link, &byte, 1u), 1u) << "byte " << i << " is served";
+    EXPECT_EQ(byte, static_cast<std::uint8_t>(i & 0xFFu)) << "byte " << i << " keeps the line order";
+    }
+
+    detach_core_port(link);
+}
+
+// A large read after a partial drain takes at most what was asked for: the
+// stash serves its remainder first, and the refill counts only the missing
+// bytes instead of adding the served ones back on.
+TEST(CorePortBuffering, LargeReadAfterAPartialDrainTakesAtMostMax)
+{
+    FakeTransport inner;
+    CountingTransport transport(inner);
+    ManualClock clock;
+    const std::uint8_t link = attach_core_port(transport, clock);
+    std::vector<std::uint8_t> bytes(13000u, 0u);
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+    bytes[i] = static_cast<std::uint8_t>(i & 0xFFu);
+    }
+    inner.script_read(bytes);
+
+    std::uint8_t head[100]{};
+    EXPECT_EQ(r2s_port_read_link(link, head, sizeof head), 100u);
+    std::vector<std::uint8_t> buffer(13000u, 0xAAu);
+    EXPECT_EQ(r2s_port_read_link(link, buffer.data(), 5000u), 5000u);
+    for (std::size_t i = 0; i < 5000u; ++i) {
+    EXPECT_EQ(buffer[i], static_cast<std::uint8_t>((100u + i) & 0xFFu)) << "byte " << i;
+    }
+
+    detach_core_port(link);
+}
+
 // A large read reports the link fault the same way a small one does: a
 // hung-up or failing port marks only its own slot, and an empty one stays
 // quiet without a fault.

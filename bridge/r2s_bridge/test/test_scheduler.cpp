@@ -411,6 +411,32 @@ TEST(SchedulerDeadline, LaterPermitDoesNotMoveTheDeadline)
         << "the earlier permit wins";
 }
 
+// covers: SES-29
+TEST(SchedulerRoundRobin, WrapsTheCursorOverTwoPasses)
+{
+    Scheduler scheduler;
+    scheduler.configure({queued_topic(16), queued_topic(17), queued_topic(18)}, 1e9);
+    for (const std::uint8_t id : {16u, 17u, 18u, 16u, 17u, 18u}) {
+    scheduler.submit(id, {id});
+    }
+
+    Capture first;
+    scheduler.poll(ns(0), std::ref(first));
+    ASSERT_EQ(first.sent.size(), 3u);
+    EXPECT_EQ(first.sent[0].first, 16u);
+    EXPECT_EQ(first.sent[1].first, 17u);
+    EXPECT_EQ(first.sent[2].first, 18u);
+
+  // The cursor wrapped past the last topic, so the next pass serves the
+  // first one again instead of resuming mid-round.
+    Capture second;
+    scheduler.poll(ns(0), std::ref(second));
+    ASSERT_EQ(second.sent.size(), 3u);
+    EXPECT_EQ(second.sent[0].first, 16u);
+    EXPECT_EQ(second.sent[1].first, 17u);
+    EXPECT_EQ(second.sent[2].first, 18u);
+}
+
 // covers: SES-27
 TEST(SchedulerDeadline, RateLimitReportsTheNextPermit)
 {
@@ -448,6 +474,26 @@ TEST(SchedulerDeadline, BudgetReportsTheRefill)
     Capture refilled;
     scheduler.poll(ns(1'000'000'000), std::ref(refilled));
     ASSERT_EQ(refilled.sent.size(), 1u);
+}
+
+// covers: SES-28
+TEST(SchedulerDeadline, PartialBudgetNamesTheRefill)
+{
+    Scheduler scheduler;
+    scheduler.configure({queued_topic(16)}, 15.0);
+  // A four-byte payload rides in ten wire bytes, so the first frame leaves
+  // five of fifteen bytes behind: the second waits out the other ten.
+    scheduler.submit(16, {0x01, 0x02, 0x03, 0x04});
+    scheduler.submit(16, {0x05, 0x06, 0x07, 0x08});
+    Capture first;
+    scheduler.poll(ns(0), std::ref(first));
+    ASSERT_EQ(first.sent.size(), 1u);
+    EXPECT_EQ(scheduler.next_deadline(ns(0)), ns(333333333))
+        << "ten missing bytes at fifteen bytes a second";
+    Capture refilled;
+    scheduler.poll(ns(500000000), std::ref(refilled));
+    ASSERT_EQ(refilled.sent.size(), 1u) << "the refill covers the missing bytes";
+    EXPECT_FALSE(scheduler.next_deadline(ns(500000000)).has_value());
 }
 
 // covers: SES-28

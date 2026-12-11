@@ -24,6 +24,7 @@
 
 extern "C" {
 #include "r2s/r2s_crc.h"
+#include "r2s/r2s_port.h"
 #include "r2s/r2s_rcobs.h"
 }
 
@@ -224,6 +225,26 @@ TEST(FrameReader, AClosedLinkFaultsOnlyItsOwnReader)
     EXPECT_TRUE(reader_b.poll(frame)) << "the other link keeps framing";
     EXPECT_EQ(frame.data[2u], 0xAAu);
     reader_b.release();
+}
+
+// A destroyed reader hands its slot back: sixteen lifetimes in a row still
+// leave room for one more link, so the table never fills with dead readers.
+TEST(FrameReader, ReattachesAfterSixteenLifetimes)
+{
+    for (int i = 0; i < R2S_MAX_LINKS; ++i) {
+    FakeTransport transport;
+    ManualClock clock;
+    FrameReader reader(transport, clock);
+    }
+    FakeTransport transport;
+    ManualClock clock;
+    EXPECT_NO_THROW(
+    {
+        FrameReader reader(transport, clock);
+        Frame frame;
+        EXPECT_FALSE(reader.poll(frame)) << "an empty link has no frame";
+        reader.release();
+    });
 }
 
 TEST(FrameReader, ADelimiterBeforeAFrameIsIgnoredAndNotDelivered)

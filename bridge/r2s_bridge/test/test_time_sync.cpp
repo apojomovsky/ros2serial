@@ -384,6 +384,168 @@ TEST(TimeSyncEstimate, ResetClearsTheEstimate)
     EXPECT_FALSE(sync.correction(out));
 }
 
+// One sample past the window still anchors the newest tick: the ring advanced
+// an odd number of times, so a reversed step would scramble which sample each
+// window slot reads.
+TEST(TimeSyncEstimate, RotatingPastTheWindowKeepsTheNewestSamples)
+{
+    TimeSync sync(kTickHz);
+    SimMcu mcu;
+    for (int i = 0; i < 17; ++i) {
+    mcu.sample(sync, static_cast<std::int64_t>(i) * 50000000);
+    }
+    TimeCorrection out;
+    ASSERT_TRUE(sync.correction(out));
+    const std::uint32_t tick0 = mcu.tick_at(16 * 50000000 + mcu.rtt_ns / 2);
+    EXPECT_EQ(out.tick0, tick0);
+    EXPECT_EQ(ros_ns_of(out), mcu.true_ros(tick0));
+    EXPECT_EQ(sync.offset_ns(), 0);
+    EXPECT_EQ(sync.drift_ppm(), 0);
+    EXPECT_EQ(sync.round_trip_ns(), mcu.rtt_ns);
+}
+
+// With equal round trips the older sample must not displace the newer one
+// from the quartile: the jump leaves a spurious slope that lifts the anchor
+// a third of the jump above the new line, while displacing would sag it by a
+// quarter of the jump the other way.
+TEST(TimeSyncEstimate, QuartileTieEvictionKeepsTheNewest)
+{
+    TimeSync sync(kTickHz);
+    SimMcu mcu;
+    mcu.sample(sync, 0);
+    SimMcu jumped = mcu;
+    jumped.skew_ns += 400000;
+    for (int i = 1; i < 5; ++i) {
+    jumped.sample(sync, static_cast<std::int64_t>(i) * 50000000);
+    }
+    TimeCorrection out;
+    ASSERT_TRUE(sync.correction(out));
+    EXPECT_GT(ros_ns_of(out) - jumped.true_ros(out.tick0), 80000);
+}
+
+// With duplicate lowest round trips the eviction drops the oldest holder:
+// the jump sits between the two oldest samples, so keeping the oldest one
+// instead would trade a jumped sample for an old one and drop the anchor.
+TEST(TimeSyncEstimate, QuartileEvictsTheOldestMaximum)
+{
+    TimeSync sync(kTickHz);
+    SimMcu mcu;
+    mcu.rtt_ns = 1000000;
+    mcu.sample(sync, 0);
+    SimMcu jumped = mcu;
+    jumped.skew_ns += 400000;
+    mcu.rtt_ns = 5000000;
+    mcu.sample(sync, 50000000);
+    for (int i = 2; i < 5; ++i) {
+    jumped.rtt_ns = 5000000;
+    jumped.sample(sync, static_cast<std::int64_t>(i) * 50000000);
+    }
+    TimeCorrection out;
+    ASSERT_TRUE(sync.correction(out));
+    EXPECT_GT(ros_ns_of(out) - jumped.true_ros(out.tick0), -2250000);
+}
+
+// A lone outlying sample must not drag the anchor: the quartile holds the
+// newest exact samples, so the anchor stays near their line, while reading
+// the window by quotient instead of remainder would anchor on the outlier.
+TEST(TimeSyncEstimate, QuartileIgnoresAnOutlyingSample)
+{
+    TimeSync sync(kTickHz);
+    SimMcu outlier = SimMcu();
+    outlier.skew_ns += 5000000;
+    outlier.sample(sync, 0);
+    SimMcu mcu;
+    for (int i = 1; i < 8; ++i) {
+    mcu.sample(sync, static_cast<std::int64_t>(i) * 50000000);
+    }
+    TimeCorrection out;
+    ASSERT_TRUE(sync.correction(out));
+    EXPECT_NEAR(ros_ns_of(out), mcu.true_ros(out.tick0), 1500000);
+}
+
+// A zero round trip at the origin anchors exactly at zero: the correction
+// splits zero seconds into zero seconds and zero nanoseconds, not a borrowed
+// second with a full billion nanoseconds.
+TEST(TimeSyncEstimate, ZeroSampleAnchorsAtZero)
+{
+    TimeSync sync(kTickHz);
+    sync.add_sample(0, 0, 0, 0);
+    ASSERT_TRUE(sync.has_estimate());
+    TimeCorrection out;
+    ASSERT_TRUE(sync.correction(out));
+    EXPECT_EQ(out.tick0, 0u);
+    EXPECT_EQ(out.sec, 0);
+    EXPECT_EQ(out.nanosec, 0u);
+    EXPECT_EQ(ros_ns_of(out), 0);
+}
+
+// On a drifted line the prediction tracks the drift, so one more on-line
+// sample is not a move: flipping the drift sign in the prediction would read
+// it as a jump past the bar.
+TEST(TimeSyncEstimate, MovedStaysFalseOnADriftedLine)
+{
+    TimeSync sync(kTickHz);
+    SimMcu mcu;
+    mcu.ros_drift = 0.01;
+    for (int i = 0; i < 8; ++i) {
+    mcu.sample(sync, static_cast<std::int64_t>(i) * 50000000);
+    }
+    TimeCorrection sent;
+    ASSERT_TRUE(sync.correction(sent));
+    mcu.sample(sync, static_cast<std::int64_t>(8) * 50000000);
+    EXPECT_FALSE(sync.moved_since(sent));
+}
+
+// The bar is strict: once the window holds only jumped samples, a jump of
+// exactly the threshold reads exactly at the bar and is not a move.
+TEST(TimeSyncEstimate, MovedIgnoresExactly100us)
+{
+    TimeSync sync(kTickHz);
+    SimMcu mcu;
+    for (int i = 0; i < 8; ++i) {
+    mcu.sample(sync, static_cast<std::int64_t>(i) * 50000000);
+    }
+    TimeCorrection sent;
+    ASSERT_TRUE(sync.correction(sent));
+    SimMcu jumped = mcu;
+    jumped.skew_ns += kMoveNs;
+    for (int i = 8; i < 24; ++i) {
+    jumped.sample(sync, static_cast<std::int64_t>(i) * 50000000);
+    }
+    EXPECT_FALSE(sync.moved_since(sent));
+}
+
+// Taking one sample too many into the quartile pulls the anchor toward the
+// old line, so a 90 us jump reads past the bar with four samples and would
+// read below it with five.
+TEST(TimeSyncEstimate, MovedReports90000)
+{
+    TimeSync sync(kTickHz);
+    SimMcu mcu;
+    for (int i = 0; i < 8; ++i) {
+    mcu.sample(sync, static_cast<std::int64_t>(i) * 50000000);
+    }
+    TimeCorrection sent;
+    ASSERT_TRUE(sync.correction(sent));
+    SimMcu jumped = mcu;
+    jumped.skew_ns += 90000;
+    for (int i = 8; i < 12; ++i) {
+    jumped.sample(sync, static_cast<std::int64_t>(i) * 50000000);
+    }
+    EXPECT_TRUE(sync.moved_since(sent));
+}
+
+TEST(TimeSyncEstimate, ReportsTheLatestRoundTripAfterTwoSamples)
+{
+    TimeSync sync(kTickHz);
+    SimMcu mcu;
+    mcu.rtt_ns = 3000000;
+    mcu.sample(sync, 0);
+    mcu.rtt_ns = 7000000;
+    mcu.sample(sync, 50000000);
+    EXPECT_EQ(sync.round_trip_ns(), 7000000);
+}
+
 }  // namespace
 }  // namespace test
 }  // namespace r2s_bridge
