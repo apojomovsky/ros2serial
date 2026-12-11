@@ -138,10 +138,10 @@ more work.
 
 ## How many topics fit
 
-Capacity figures per board are being measured (a table of the fixed library
-cost, the cost of each publisher, subscription and service, and how many fit on
-an Uno and a Mega for a stated allowance of your own code). Until that table
-exists, this page states no number it cannot source.
+Measured counts per board are on [how many topics and services
+fit](capacity.md): the fixed library cost, the cost of each publisher,
+subscription and service, and how many fit on an Uno and a Mega for a
+stated allowance of your own code.
 
 These rules hold today, from the [design](00-design.md) and the frame-limit
 section of the [firmware guide](firmware.md#the-frame-limit-is-a-build-input):

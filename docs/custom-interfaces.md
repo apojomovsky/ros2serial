@@ -20,8 +20,8 @@ uint16 status
 ```
 
 Its `package.xml` needs `ament_cmake` as a build tool,
-`rosidl_default_generators` as a build dependency, `rosidl_default_runtime` as an
-execution dependency, and membership in `rosidl_interface_packages`.
+`rosidl_default_generators` as a build tool dependency, `rosidl_default_runtime`
+as an execution dependency, and membership in `rosidl_interface_packages`.
 Its `CMakeLists.txt` uses the standard interface generation pattern:
 
 ```text

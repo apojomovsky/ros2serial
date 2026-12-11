@@ -827,7 +827,7 @@ ros2serial/
 │   ├── rp2040/               RP2040 glue
 │   ├── common/               firmware shared by the stm32 and rp2040 ports
 │   ├── template/             the skeleton a new port copies (see docs/04-porting.md)
-│   └── epic-hal/             Phase 5: epic-hal serial and tick glue for PIC (placeholder)
+│   └── epic-hal/             PIC18F4550 serial and tick glue, host-tested in CI
 ├── examples/                 one directory per example, each built in CI
 ├── tests/
 │   ├── e2e/                  shared end-to-end scenarios, run against posix and simavr (MPLAB SIM in Phase 5)

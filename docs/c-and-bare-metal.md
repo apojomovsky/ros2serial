@@ -51,7 +51,7 @@ Your `loop()` calls `r2s_spin_some()` every pass, and `r2s_publish_battery_pub(&
 once `r2s_connected()` returns nonzero.
 
 C rows cost what C++ rows cost: `arduino_xmacro` and `arduino_xmacro_c` differ
-by 2 bytes on an Uno (11364 against 11366, [size and stack
+by 2 bytes on an Uno (11454 against 11456, [size and stack
 budgets](budgets.md)). The C rows also compile under the CH32V port's strict
 flags, which the generator's own tests check.
 
