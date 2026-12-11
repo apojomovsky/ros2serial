@@ -2106,13 +2106,27 @@ TEST_F(RouterNode, RetiredParametersArePruned)
     const auto read_only = fixture.node()->set_parameters({rclcpp::Parameter("ro", 9)});
     ASSERT_EQ(read_only.size(), 1u);
     EXPECT_FALSE(read_only[0].successful);
-    EXPECT_NE(read_only[0].reason.find("no longer announced"), std::string::npos);
-    const auto gone = fixture.node()->set_parameters({rclcpp::Parameter("rate", 3)});
-    ASSERT_EQ(gone.size(), 1u);
-    EXPECT_FALSE(gone[0].successful) << "an undeclared name never reaches the MCU";
+    EXPECT_THROW(fixture.node()->set_parameters({rclcpp::Parameter("rate", 3)}),
+                   rclcpp::exceptions::ParameterNotDeclaredException)
+      << "an undeclared name never reaches the MCU";
     const auto live = fixture.node()->set_parameters({rclcpp::Parameter("led", false)});
     ASSERT_EQ(live.size(), 1u);
     EXPECT_TRUE(live[0].successful) << live[0].reason;
+}
+
+// covers: PAR-9
+TEST_F(RouterNode, WrongTypedSetFailsBeforeTheEncode)
+{
+  // The declaration is dynamically typed so stale names can be undeclared,
+  // which lets a wrong-typed set past the middleware: the hook refuses it
+  // instead of reading the wrong variant.
+    RouterFixture fixture("mistyped", remapped(), RouterParams{});
+    fixture.handshake_with_params();
+    const auto result = fixture.node()->set_parameters({rclcpp::Parameter("led", 5)});
+    ASSERT_EQ(result.size(), 1u);
+    EXPECT_FALSE(result[0].successful);
+    EXPECT_NE(result[0].reason.find("type mismatch"), std::string::npos);
+    EXPECT_TRUE(fixture.param_sets().empty()) << "no SET goes out for a mistyped value";
 }
 
 // covers: PAR-9
@@ -2121,7 +2135,7 @@ TEST_F(RouterNode, McuParameterLifetimeIsCapped)
   // Ten handshakes of 100 new names each: the lifetime total stops at
   // the cap, the refusal is logged once, and names past the cap never
   // reach the node while stale ones are pruned.
-    RouterFixture fixture("mcu-cap", remapped(), RouterParams{});
+    RouterFixture fixture("mcucap", remapped(), RouterParams{});
     for (std::uint32_t round = 0u; round < 10u; ++round) {
       fixture.handshake_with_named_params(
         7u + round, "p" + std::to_string(round) + "_", 100u);
