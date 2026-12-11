@@ -7268,6 +7268,166 @@ TEST(SessionReceive, BoundsOnePassByBytes)
     EXPECT_EQ(user_frames, static_cast<std::size_t>(kFlood)) << "repeated passes drain all";
 }
 
+// One HELLO payload with the caller's node name, mirroring hello_payload
+// above, so a device-supplied name reaches the connected line.
+std::vector<std::uint8_t> hello_with_name(const std::string & name)
+{
+  std::vector<std::uint8_t> p{0x02u, 5u, 0x00u};
+  const auto put_le = [&p](std::uint32_t value, int bytes) {
+      for (int i = 0; i < bytes; ++i) {
+        p.push_back(static_cast<std::uint8_t>((value >> (8 * i)) & 0xFFu));
+      }
+    };
+  put_le(0x1000u, 4);
+  put_le(512, 2);
+  put_le(515, 2);
+  put_le(1000000u, 4);
+  p.push_back(0u);
+  p.push_back(0u);
+  p.push_back(0u);
+  p.push_back(0u);
+  p.push_back(0u);
+  p.push_back(static_cast<std::uint8_t>(name.size()));
+  p.insert(p.end(), name.begin(), name.end());
+  return p;
+}
+
+// covers: LOG-5
+TEST(SessionLog, EscapesControlBytesInDeviceText)
+{
+    LogFixture fixture;
+    fixture.deliver_log(log_payload(20u, "hot\x1b[2Jcold"));
+    ASSERT_EQ(fixture.lines().size(), 1u) << "the line still forwards";
+    EXPECT_EQ(fixture.lines()[0].second, "hot\\x1b[2Jcold");
+}
+
+// covers: LOG-5
+TEST(SessionLog, EscapesInvalidUtf8InDeviceText)
+{
+    LogFixture fixture;
+    fixture.deliver_log(log_payload(20u, std::string("bad\xfftext", 8u)));
+    ASSERT_EQ(fixture.lines().size(), 1u) << "the line still forwards";
+    EXPECT_EQ(fixture.lines()[0].second, "bad\xef\xbf\xbdtext");
+}
+
+// covers: LOG-5
+TEST(SessionLog, EscapesTheNodeNameInTheConnectedLine)
+{
+    std::vector<std::pair<SessionLog, std::string>> logged;
+    SessionEvents events;
+    events.log = [&logged](SessionLog level, const std::string & text) {
+        logged.emplace_back(level, text);
+      };
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig{}, events};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_with_name("mcu\x07" "box"));
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    ASSERT_FALSE(logged.empty());
+    EXPECT_EQ(logged.back().second, "connected: MCU node 'mcu\\x07box'");
+}
+
+// covers: LOG-6
+TEST(SessionMcuLog, RateLimitsAFloodingSketchWithASuppressionSummary)
+{
+    std::vector<std::pair<SessionLog, std::string>> lines;
+    SessionEvents events;
+    events.mcu_log = [&lines](SessionLog level, const std::string & text) {
+        lines.emplace_back(level, text);
+      };
+    SessionConfig config;
+    config.mcu_log_max_lines_per_sec = 20;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config, events};
+    constexpr int kFlood = 1000;
+    for (int i = 0; i < kFlood; ++i) {
+    fixture.advance_to(static_cast<std::uint32_t>(i));
+    fixture.deliver_frame(2u, static_cast<std::uint8_t>(i), log_payload(20u, "loop"));
+    }
+    EXPECT_LE(lines.size(), 21u) << "one second of flood forwards at most the cap plus a summary";
+    fixture.advance_to(2000u);
+    fixture.deliver_frame(2u, 0u, log_payload(20u, "loop"));
+    bool summary = false;
+    for (const auto & line : lines) {
+    if (line.second.find("suppressed") != std::string::npos) {
+      summary = true;
+    }
+    }
+    EXPECT_TRUE(summary) << "the dropped lines are reported, not silent";
+    EXPECT_EQ(lines.size(), 22u) << "the cap, one summary and the next line";
+}
+
+// covers: LOG-6
+TEST(SessionMcuLog, PassesEveryLineWhenTheCapIsZero)
+{
+    std::vector<std::pair<SessionLog, std::string>> lines;
+    SessionEvents events;
+    events.mcu_log = [&lines](SessionLog level, const std::string & text) {
+        lines.emplace_back(level, text);
+      };
+    SessionConfig config;
+    config.mcu_log_max_lines_per_sec = 0;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config, events};
+    for (int i = 0; i < 5; ++i) {
+    fixture.advance_to(static_cast<std::uint32_t>(i));
+    fixture.deliver_frame(2u, static_cast<std::uint8_t>(i), log_payload(20u, "loop"));
+    }
+    EXPECT_EQ(lines.size(), 5u) << "zero disables the limit, it drops nothing";
+    for (const auto & line : lines) {
+    EXPECT_EQ(line.second.find("suppressed"), std::string::npos) << line.second;
+    }
+}
+
+// covers: LOG-6
+TEST(SessionMcuLog, RefusesANegativeCap)
+{
+    SessionConfig config;
+    config.mcu_log_max_lines_per_sec = -1;
+    EXPECT_THROW(
+    (Fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config, SessionEvents()}),
+    std::invalid_argument);
+}
+
+// covers: SES-46
+TEST(SessionDrops, ThrottlesRepeatedDropWarningsWhileCountingOn)
+{
+    std::vector<std::pair<SessionLog, std::string>> logged;
+    SessionEvents events;
+    events.log = [&logged](SessionLog level, const std::string & text) {
+        logged.emplace_back(level, text);
+      };
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig{}, events};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 1u));
+    fixture.deliver_frame(kControl, 0u, topic_payload(0u, 0x10u, "battery"));
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    constexpr int kDrops = 50;
+    for (int i = 0; i < kDrops; ++i) {
+    fixture.deliver_frame(7u, 0u,
+      std::vector<std::uint8_t>{0x04u, static_cast<std::uint8_t>(i), 0x01u, 0x09u});
+    }
+    std::size_t warnings = 0;
+    for (const auto & line : logged) {
+    if (line.second.find("SVC REQUEST for an unserved index") != std::string::npos) {
+      ++warnings;
+    }
+    }
+    EXPECT_LE(warnings, 2u) << "fifty drops warn at most twice in one interval";
+    // Heartbeats keep the link alive across the hold: without MCU traffic
+    // the link times out first and the re-emitted warning never comes.
+    for (int step = 0; step < 6; ++step) {
+    fixture.advance_to(static_cast<std::uint32_t>(1100 + step * 1000));
+    fixture.deliver_frame(kHeartbeat, static_cast<std::uint8_t>(step),
+      std::vector<std::uint8_t>(8u, 0u));
+    }
+    fixture.deliver_frame(7u, 0u, std::vector<std::uint8_t>{0x04u, 0x50u, 0x01u, 0x09u});
+    bool accounted = false;
+    for (const auto & line : logged) {
+    if (line.second.find("49 similar") != std::string::npos) {
+      accounted = true;
+    }
+    }
+    EXPECT_TRUE(accounted) << "the re-emitted warning accounts the suppressed drops";
+}
+
 }  // namespace
 }  // namespace test
 }  // namespace r2s_bridge

@@ -6387,6 +6387,67 @@ TEST_F(RouterNode, PendingGoalTimeoutIsServedOnItsDeadline)
         << "the goal refuses on its timeout, not on the ceiling";
 }
 
+// covers: SES-46
+TEST_F(RouterNode, ThrottlesPackedPayloadDropWarningsWhileGapsStayExact)
+{
+    RouterFixture fixture("throttle", remapped(), RouterParams{});
+    fixture.handshake();
+    constexpr int kDrops = 50;
+    for (int i = 0; i < kDrops; ++i) {
+    fixture.deliver_frame(kBattery, static_cast<std::uint8_t>(2 * i),
+      std::vector<std::uint8_t>{0x00u});
+    }
+    std::size_t warnings = 0;
+    for (const auto & line : fixture.logged()) {
+    if (line.find("dropped packed payload") != std::string::npos) {
+      ++warnings;
+    }
+    }
+    EXPECT_LE(warnings, 2u) << "fifty drops warn at most twice in one interval";
+    std::uint32_t gaps = 0;
+    for (const auto & topic : fixture.router().diagnostics().topics) {
+    if (topic.topic_id == kBattery) {
+      gaps = topic.seq_gaps;
+    }
+    }
+    EXPECT_EQ(gaps, static_cast<std::uint32_t>(kDrops - 1)) << "every gap still counts";
+    // Heartbeats keep the link alive across the hold: without MCU traffic
+    // the link times out first and the re-emitted warning never comes.
+    for (int step = 0; step < 6; ++step) {
+    fixture.advance(1000u);
+    fixture.deliver_frame(4u, static_cast<std::uint8_t>(step),
+      std::vector<std::uint8_t>(8u, 0u));
+    }
+    fixture.deliver_frame(kBattery, 100u, std::vector<std::uint8_t>{0x00u});
+    bool accounted = false;
+    for (const auto & line : fixture.logged()) {
+    if (line.find("similar") != std::string::npos) {
+      accounted = true;
+    }
+    }
+    EXPECT_TRUE(accounted) << "the re-emitted warning accounts the suppressed drops";
+}
+
+// covers: LOG-5
+TEST_F(RouterNode, SanitisesDeviceTextInTheLogSink)
+{
+    RouterFixture fixture("sanitise", remapped(), RouterParams{});
+    const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(7u, 1u));
+    fixture.expect_topic_req(0u);
+    const std::string evil("bad\x07name", 8u);
+    fixture.deliver_frame(kHelperControl, 1u,
+      helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", evil));
+    fixture.drain();
+    EXPECT_TRUE(logged_has(fixture.logged(), "bad\\x07name"))
+        << "the refused name is still named, escaped";
+    for (const auto & line : fixture.logged()) {
+    for (unsigned char byte : line) {
+      EXPECT_GE(byte, 0x20u) << "no raw control byte reaches the sink: " << line;
+    }
+    }
+}
+
 }  // namespace
 }  // namespace test
 }  // namespace r2s_bridge

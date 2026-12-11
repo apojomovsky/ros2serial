@@ -617,7 +617,7 @@ def test_the_fuzz_long_job_uploads_coverage_and_regression_artifacts():
 
 
 def test_make_forwards_the_fuzz_coverage_and_artifacts_env():
-    for var in ('R2S_FUZZ_COVERAGE', 'R2S_FUZZ_ARTIFACTS_DIR'):
+    for var in ('R2S_FUZZ_COVERAGE', 'R2S_FUZZ_ARTIFACTS_DIR', 'R2S_FUZZ_SEED'):
         assert var in pass_vars(), f'make drops {var} before the container'
 
 
