@@ -19,9 +19,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-SIGNOFF = ROOT / 'docs' / 'release-signoff.md'
-
 SHA = re.compile(r'^[0-9a-f]{40}$')
 
 
