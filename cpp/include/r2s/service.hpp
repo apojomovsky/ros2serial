@@ -258,6 +258,15 @@ private:
     Service<Svc> *self = static_cast<Service<Svc> *>(record);
     uint8_t field = 0xFFu;
 
+    /* An answer the link has not taken stays: the new request answers busy
+     * instead of replacing it, and a wedged link counts the loss. */
+    if (self->m_pending) {
+      if (r2s_service_send_response(req_id, R2S_SVC_BUSY, NULL, 0u) != R2S_OK) {
+        r2s_error_note(R2S_ERROR_TX_BUSY, 7u, index, 1u);
+      }
+      return;
+    }
+
     switch (r2s_codec_decode(msg_traits<Request>::table(), msg_traits<Request>::type_index(),
         payload, len, R2S_SERVICE_NARROW, &self->m_req, &field))
     {
@@ -338,6 +347,9 @@ private:
     rc = r2s_service_send_response(m_pending_req, status, payload, len);
     if (rc == R2S_OK || rc == R2S_ERR_NOT_CONNECTED || rc == R2S_ERR_BOUNDS) {
       m_pending = false;
+    } else if (rc == R2S_ERR_TX_BUSY) {
+      /* The wedge is counted, so the host sees why the answer waits. */
+      r2s_error_note(R2S_ERROR_TX_BUSY, 7u, m_index, 1u);
     }
   }
 
