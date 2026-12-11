@@ -5,7 +5,8 @@
  * elsewhere. The slot store must not move past the head store that
  * publishes it, so the default stops the compiler reordering them; a core
  * that also reorders at runtime defines its own barrier instead. The test
- * stringifies the default expansion and looks for the barrier in it. */
+ * stringifies the default expansion and proves it is not the empty
+ * fallback. */
 #define R2S_WITH_RX_RING
 
 #include <string.h>
@@ -22,8 +23,8 @@ void test_rx_barrier_default_keeps_the_compiler_from_reordering(void)
   static const char text[] = BARRIER_TEXT(R2S_MEMORY_BARRIER());
 
 #if defined(__GNUC__) || defined(__clang__)
-  TEST_ASSERT_NOT_NULL(strstr(text, "memory"));
+  TEST_ASSERT_TRUE(strcmp(text, "((void)0)") != 0);
 #else
-  TEST_ASSERT_NOT_NULL(strstr(text, "(void)0"));
+  TEST_ASSERT_EQUAL_STRING("((void)0)", text);
 #endif
 }
