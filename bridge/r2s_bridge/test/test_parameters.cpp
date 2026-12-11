@@ -38,6 +38,7 @@ TEST_F(BridgeParameters, DeclaresEverySpecifiedParameterWithItsDefault)
     rclcpp::Parameter("heartbeat_period_ms", 500),
     rclcpp::Parameter("link_timeout_ms", 2000),
     rclcpp::Parameter("max_resets_per_minute", 10),
+    rclcpp::Parameter("mcu_log.max_lines_per_sec", 20),
     rclcpp::Parameter("time_sync.enabled", true),
     rclcpp::Parameter("time_sync.period_ms", 5000),
     rclcpp::Parameter("rate_limit.default_hz", 0.0),
