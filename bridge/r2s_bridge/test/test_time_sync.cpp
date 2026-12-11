@@ -448,6 +448,28 @@ TEST(TimeSyncEstimate, QuartileEvictsTheOldestMaximum)
 // A lone outlying sample must not drag the anchor: the quartile holds the
 // newest exact samples, so the anchor stays near their line, while reading
 // the window by quotient instead of remainder would anchor on the outlier.
+// The quartile prefers the lower round trip even across a jump: the old
+// 5 ms sample displaces the jumped 9 ms one, so the anchor sags toward the
+// old line instead of sitting on the new one.
+TEST(TimeSyncEstimate, QuartilePrefersTheLowerRoundTrip)
+{
+    TimeSync sync(kTickHz);
+    SimMcu mcu;
+    mcu.rtt_ns = 5000000;
+    mcu.sample(sync, 0);
+    SimMcu jumped = mcu;
+    jumped.skew_ns += 400000;
+    jumped.rtt_ns = 9000000;
+    jumped.sample(sync, 50000000);
+    for (int i = 2; i < 5; ++i) {
+    jumped.rtt_ns = 1000000;
+    jumped.sample(sync, static_cast<std::int64_t>(i) * 50000000);
+    }
+    TimeCorrection out;
+    ASSERT_TRUE(sync.correction(out));
+    EXPECT_GT(ros_ns_of(out) - jumped.true_ros(out.tick0), 600000);
+}
+
 TEST(TimeSyncEstimate, QuartileIgnoresAnOutlyingSample)
 {
     TimeSync sync(kTickHz);

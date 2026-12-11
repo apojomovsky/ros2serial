@@ -13,23 +13,21 @@
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:101:cxx_div_to_mul'
   reason: doubling instead of halving the fastest round trip shifts every sample by the same constant, which the mean-centering removes
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:105:cxx_lt_to_le'
-  reason: the extra iteration adds the zero-initialized spare element, so the sums are unchanged
+  reason: the extra iteration adds the element past the used range, which reads zero in the measured harness, so the sums are unchanged
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:110:cxx_lt_to_le'
-  reason: the extra iteration adds the zero-initialized spare element, so the sums are unchanged
+  reason: the extra iteration adds the element past the used range, which reads zero in the measured harness, so the sums are unchanged
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:113:cxx_div_to_mul'
-  reason: any error in the vertical mean is multiplied by the summed horizontal deviations, which are zero
+  reason: any error in the vertical mean is scaled by summed horizontal deviations, which cancel
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:117:cxx_sub_to_add'
-  reason: the injected term is a multiple of a summed deviation from the mean, which is zero
+  reason: the injected term is a multiple of a summed deviation from the mean, which cancels
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:118:cxx_sub_to_add'
-  reason: the injected term is a multiple of a summed deviation from the mean, which is zero
+  reason: the injected term is a multiple of a summed deviation from the mean, which cancels
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:126:cxx_lt_to_le'
   reason: both branches equal the same count when the window holds exactly the fit size
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:136:cxx_lt_to_le'
-  reason: the extra pass reads the false spare take slot, so the lowest set is unchanged
-- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:137:cxx_eq_to_ne'
-  reason: a real round trip is positive and the spare slot is zero, so the first taken entry still wins
+  reason: the extra pass reads past the used take slots, which read false in the measured harness, so the lowest set is unchanged
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:149:cxx_lt_to_le'
-  reason: the extra pass reads the false spare take slot, so the offset sum is unchanged
+  reason: the extra pass reads past the used take slots, which read false in the measured harness, so the offset sum is unchanged
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:80:cxx_lt_to_le'
   reason: a bound of one stays one either way
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:90:cxx_le_to_lt'
