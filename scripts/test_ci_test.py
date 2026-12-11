@@ -248,7 +248,7 @@ def stub_toolbox(path: Path) -> Path:
         "        echo '00800560 00000010 b trigger_cli'\n"
         '        ;;\n'
         '    *arduino_xmacro_custom*)\n'
-        "        echo '00000068 t r2s_bundled_entries_custom_interfaces_SensorReading'\n"
+        "        echo '00000068 t r2s_bundled_entries_r2s_example_interfaces_SensorReading'\n"
         '        ;;\n'
         '    *hello_cmake*|*custom_firmware*)\n'
         "        echo '00000100 t r2s_rx_push'\n"

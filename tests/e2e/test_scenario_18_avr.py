@@ -34,9 +34,9 @@ from pathlib import Path
 import launch_testing.markers
 import rclpy
 from action_msgs.msg import GoalStatus
-from custom_interfaces.action import Run
-from custom_interfaces.msg import SensorReading
-from custom_interfaces.srv import Calibrate
+from r2s_example_interfaces.action import Run
+from r2s_example_interfaces.msg import SensorReading
+from r2s_example_interfaces.srv import Calibrate
 from diagnostic_msgs.msg import DiagnosticArray
 from e2e_support import avr as avr_support
 from e2e_support import bridge as bridge_support

@@ -67,11 +67,14 @@ CXX_FLAGS = (
 )
 
 SERVICE_AND_ACTION = (
-    types.Entry('custom_interfaces/msg/SensorReading'),
+    types.Entry('r2s_example_interfaces/msg/SensorReading'),
     types.Entry(
-        'custom_interfaces/srv/Calibrate', {'custom_interfaces/srv/Calibrate_Response.note': 16}
+        'r2s_example_interfaces/srv/Calibrate',
+        {'r2s_example_interfaces/srv/Calibrate_Response.note': 16},
     ),
-    types.Entry('custom_interfaces/action/Run', {'custom_interfaces/action/Run_Result.note': 16}),
+    types.Entry(
+        'r2s_example_interfaces/action/Run', {'r2s_example_interfaces/action/Run_Result.note': 16}
+    ),
 )
 
 
@@ -199,11 +202,11 @@ def test_the_types_file_set_is_pinned():
             'src/r2s_bundled.h',
             'src/r2s_config.h',
             'src/r2s_bundled.c',
-            'src/custom_interfaces/msg/sensor_reading.hpp',
-            'src/custom_interfaces/srv/calibrate_request.hpp',
-            'src/custom_interfaces/srv/calibrate_response.hpp',
-            'src/custom_interfaces/srv/calibrate.hpp',
-            'src/custom_interfaces/action/run.hpp',
+            'src/r2s_example_interfaces/msg/sensor_reading.hpp',
+            'src/r2s_example_interfaces/srv/calibrate_request.hpp',
+            'src/r2s_example_interfaces/srv/calibrate_response.hpp',
+            'src/r2s_example_interfaces/srv/calibrate.hpp',
+            'src/r2s_example_interfaces/action/run.hpp',
         )
     )
 
@@ -223,13 +226,13 @@ def test_the_banner_names_the_type_list_and_its_digest():
 
 
 def test_two_type_lists_never_share_a_library_name():
-    first = plan((types.Entry('custom_interfaces/msg/SensorReading'),))
+    first = plan((types.Entry('r2s_example_interfaces/msg/SensorReading'),))
     second = plan(
         (
-            types.Entry('custom_interfaces/msg/SensorReading'),
+            types.Entry('r2s_example_interfaces/msg/SensorReading'),
             types.Entry(
-                'custom_interfaces/action/Run',
-                {'custom_interfaces/action/Run_Result.note': 16},
+                'r2s_example_interfaces/action/Run',
+                {'r2s_example_interfaces/action/Run_Result.note': 16},
             ),
         )
     )
@@ -315,12 +318,12 @@ def test_the_written_config_re_reads_to_the_same_resolved_storage(tmp_path):
                 '--out',
                 str(out),
                 '--bound',
-                'custom_interfaces/srv/Calibrate_Response.note=24',
+                'r2s_example_interfaces/srv/Calibrate_Response.note=24',
                 '--bound',
-                'custom_interfaces/action/Run_Result.note=24',
-                'custom_interfaces/msg/SensorReading',
-                'custom_interfaces/srv/Calibrate',
-                'custom_interfaces/action/Run',
+                'r2s_example_interfaces/action/Run_Result.note=24',
+                'r2s_example_interfaces/msg/SensorReading',
+                'r2s_example_interfaces/srv/Calibrate',
+                'r2s_example_interfaces/action/Run',
                 # The distro comes from the flag, so a sourced ROS_DISTRO in CI
                 # cannot make the command and the re-read disagree.
                 '--distro',
@@ -335,9 +338,9 @@ def test_the_written_config_re_reads_to_the_same_resolved_storage(tmp_path):
     written_once = plan(types.read_list(config), source=str(config))
     from_command = plan(
         (
-            types.Entry('custom_interfaces/msg/SensorReading'),
-            types.Entry('custom_interfaces/srv/Calibrate', {'Response.note': 24}),
-            types.Entry('custom_interfaces/action/Run', {'Result.note': 24}),
+            types.Entry('r2s_example_interfaces/msg/SensorReading'),
+            types.Entry('r2s_example_interfaces/srv/Calibrate', {'Response.note': 24}),
+            types.Entry('r2s_example_interfaces/action/Run', {'Result.note': 24}),
         )
     )
 
@@ -345,21 +348,21 @@ def test_the_written_config_re_reads_to_the_same_resolved_storage(tmp_path):
     assert written_once.bounds == from_command.bounds
     assert types.emit(written_once, 'arduino') == written(out)
     text = config.read_text(encoding='utf-8')
-    assert 'custom_interfaces/action/Run' in text
-    assert 'custom_interfaces/srv/Calibrate' in text
+    assert 'r2s_example_interfaces/action/Run' in text
+    assert 'r2s_example_interfaces/srv/Calibrate' in text
     assert 'Run_Result.note: 24' in text
 
 
 def test_a_row_that_does_not_fit_fails_the_build_naming_its_object(tmp_path):
     library = staged(
         tmp_path,
-        types.emit(plan((types.Entry('custom_interfaces/msg/SensorReading'),)), 'arduino'),
+        types.emit(plan((types.Entry('r2s_example_interfaces/msg/SensorReading'),)), 'arduino'),
     )
     sketch = tmp_path / 'row.c'
     sketch.write_text(
         '#define R2S_NODE_NAME "types_check"\n'
         '#define R2S_TOPICS(X) \\\n'
-        '    X(Publisher, custom_interfaces__msg__SensorReading, reading_pub, "reading")\n'
+        '    X(Publisher, r2s_example_interfaces__msg__SensorReading, reading_pub, "reading")\n'
         '#include <ros2serial.h>\n',
         encoding='utf-8',
     )
@@ -375,13 +378,13 @@ def test_a_row_that_does_not_fit_fails_the_build_naming_its_object(tmp_path):
 def test_a_cxx_row_that_does_not_fit_fails_the_build_naming_its_object(tmp_path):
     library = staged(
         tmp_path,
-        types.emit(plan((types.Entry('custom_interfaces/msg/SensorReading'),)), 'arduino'),
+        types.emit(plan((types.Entry('r2s_example_interfaces/msg/SensorReading'),)), 'arduino'),
     )
     sketch = tmp_path / 'row.cpp'
     sketch.write_text(
         '#define R2S_NODE_NAME "types_check"\n'
         '#define R2S_TOPICS(X) \\\n'
-        '    X(Publisher, custom_interfaces::msg::SensorReading, reading_pub, "reading")\n'
+        '    X(Publisher, r2s_example_interfaces::msg::SensorReading, reading_pub, "reading")\n'
         '#include <ros2serial.h>\n',
         encoding='utf-8',
     )
@@ -398,16 +401,16 @@ def test_a_custom_row_compiles_for_the_uno_and_the_mega(tmp_path):
     """The ticket's acceptance: a row naming a custom type builds on both boards."""
     library = staged(
         tmp_path,
-        types.emit(plan((types.Entry('custom_interfaces/msg/SensorReading'),)), 'arduino'),
+        types.emit(plan((types.Entry('r2s_example_interfaces/msg/SensorReading'),)), 'arduino'),
     )
     sketch = tmp_path / 'row.cpp'
     sketch.write_text(
         '#define R2S_NODE_NAME "types_check"\n'
         '#define R2S_TOPICS(X) \\\n'
-        '    X(Publisher, custom_interfaces::msg::SensorReading, reading_pub, "reading") \\\n'
-        '    X(Subscription, custom_interfaces::msg::SensorReading, echo_sub, "echo", on_echo)\n'
+        '    X(Publisher, r2s_example_interfaces::msg::SensorReading, reading_pub, "reading") \\\n'
+        '    X(Subscription, r2s_example_interfaces::msg::SensorReading, echo_sub, "echo", on_echo)\n'
         '#include <ros2serial.h>\n'
-        'void on_echo(const custom_interfaces::msg::SensorReading &msg)\n{\n    (void)msg;\n}\n',
+        'void on_echo(const r2s_example_interfaces::msg::SensorReading &msg)\n{\n    (void)msg;\n}\n',
         encoding='utf-8',
     )
 
@@ -435,8 +438,8 @@ def test_the_runtime_service_entity_comes_from_the_sketch_header(tmp_path):
             plan(
                 (
                     types.Entry(
-                        'custom_interfaces/srv/Calibrate',
-                        {'custom_interfaces/srv/Calibrate_Response.note': 16},
+                        'r2s_example_interfaces/srv/Calibrate',
+                        {'r2s_example_interfaces/srv/Calibrate_Response.note': 16},
                     ),
                 )
             ),
@@ -448,10 +451,10 @@ def test_the_runtime_service_entity_comes_from_the_sketch_header(tmp_path):
         '#include <ros2serial.h>\n'
         '#include <r2s/service.hpp>\n'
         'r2s::Node node("types_check");\n'
-        'static void on_calibrate(const custom_interfaces::srv::Calibrate::Request &req,\n'
-        '                         custom_interfaces::srv::Calibrate::Response &res)\n'
+        'static void on_calibrate(const r2s_example_interfaces::srv::Calibrate::Request &req,\n'
+        '                         r2s_example_interfaces::srv::Calibrate::Response &res)\n'
         '{\n    (void)req;\n    res.accepted = 1u;\n}\n'
-        'r2s::Service<custom_interfaces::srv::Calibrate> calibrate(node, "calibrate",\n'
+        'r2s::Service<r2s_example_interfaces::srv::Calibrate> calibrate(node, "calibrate",\n'
         '                                                          on_calibrate);\n',
         encoding='utf-8',
     )
@@ -514,11 +517,11 @@ def test_an_action_and_its_bare_parts_never_share_a_library_name():
     action = plan(SERVICE_AND_ACTION)
     parts = plan(
         (
-            types.Entry('custom_interfaces/msg/SensorReading'),
-            types.Entry('custom_interfaces/srv/Calibrate', {'Response.note': 16}),
-            types.Entry('custom_interfaces/action/Run_Goal'),
-            types.Entry('custom_interfaces/action/Run_Result', {'note': 16}),
-            types.Entry('custom_interfaces/action/Run_Feedback'),
+            types.Entry('r2s_example_interfaces/msg/SensorReading'),
+            types.Entry('r2s_example_interfaces/srv/Calibrate', {'Response.note': 16}),
+            types.Entry('r2s_example_interfaces/action/Run_Goal'),
+            types.Entry('r2s_example_interfaces/action/Run_Result', {'note': 16}),
+            types.Entry('r2s_example_interfaces/action/Run_Feedback'),
         )
     )
 
@@ -531,7 +534,7 @@ def test_a_part_named_alone_is_refused_naming_its_sibling(tmp_path, capsys):
     code = cli.main(
         [
             'types',
-            'custom_interfaces/srv/Calibrate_Request',
+            'r2s_example_interfaces/srv/Calibrate_Request',
             '--msg-path',
             str(examples()),
             '--out',
@@ -542,7 +545,7 @@ def test_a_part_named_alone_is_refused_naming_its_sibling(tmp_path, capsys):
     err = capsys.readouterr().err
     assert code == 1
     assert 'Calibrate_Response' in err
-    assert 'name custom_interfaces/srv/Calibrate instead' in err
+    assert 'name r2s_example_interfaces/srv/Calibrate instead' in err
 
 
 def test_a_bound_the_file_sets_on_an_already_bounded_field_names_the_msg(tmp_path, capsys):
@@ -623,7 +626,7 @@ def test_an_empty_list_and_an_unknown_distro_are_refused(tmp_path, capsys):
         cli.main(
             [
                 'types',
-                'custom_interfaces/msg/SensorReading',
+                'r2s_example_interfaces/msg/SensorReading',
                 '--msg-path',
                 str(examples()),
                 '--distro',
@@ -640,7 +643,7 @@ def test_an_empty_list_and_an_unknown_distro_are_refused(tmp_path, capsys):
 def test_the_runtime_route_fails_the_build_naming_the_type(tmp_path):
     library = staged(
         tmp_path,
-        types.emit(plan((types.Entry('custom_interfaces/msg/SensorReading'),)), 'arduino'),
+        types.emit(plan((types.Entry('r2s_example_interfaces/msg/SensorReading'),)), 'arduino'),
     )
     sketch = tmp_path / 'runtime.cpp'
     sketch.write_text('#include <ros2serial.h>\n', encoding='utf-8')
@@ -650,7 +653,7 @@ def test_the_runtime_route_fails_the_build_naming_the_type(tmp_path):
 
     assert fits.returncode == 0, fits.stderr
     assert small.returncode != 0
-    assert 'custom_interfaces/msg/SensorReading' in small.stderr
+    assert 'r2s_example_interfaces/msg/SensorReading' in small.stderr
 
 
 def test_the_runtime_check_measures_the_longest_name_not_the_largest_payload(tmp_path):
@@ -904,7 +907,7 @@ def test_the_written_config_pins_the_distro_it_resolved(tmp_path, monkeypatch):
         cli.main(
             [
                 'types',
-                'custom_interfaces/msg/SensorReading',
+                'r2s_example_interfaces/msg/SensorReading',
                 '--msg-path',
                 str(examples()),
                 '--out',
@@ -1019,7 +1022,7 @@ def test_a_platformio_library_writes_its_flags_from_the_header(tmp_path):
         cli.main(
             [
                 'types',
-                'custom_interfaces/msg/SensorReading',
+                'r2s_example_interfaces/msg/SensorReading',
                 '--msg-path',
                 str(examples()),
                 '--layout',
@@ -1043,7 +1046,7 @@ def test_a_cmake_library_reads_its_limits_from_the_header(tmp_path):
         cli.main(
             [
                 'types',
-                'custom_interfaces/msg/SensorReading',
+                'r2s_example_interfaces/msg/SensorReading',
                 '--msg-path',
                 str(examples()),
                 '--layout',
@@ -1067,7 +1070,7 @@ def test_the_written_config_omits_a_bounds_block_when_there_is_none(tmp_path):
         cli.main(
             [
                 'types',
-                'custom_interfaces/msg/SensorReading',
+                'r2s_example_interfaces/msg/SensorReading',
                 '--msg-path',
                 str(examples()),
                 '--out',
@@ -1080,7 +1083,7 @@ def test_the_written_config_omits_a_bounds_block_when_there_is_none(tmp_path):
     )
 
     text = config.read_text(encoding='utf-8')
-    assert '  - custom_interfaces/msg/SensorReading' in text
+    assert '  - r2s_example_interfaces/msg/SensorReading' in text
     assert 'bounds:' not in text
 
 
@@ -1144,9 +1147,9 @@ def test_the_written_config_lists_a_service_and_a_plain_type(tmp_path):
                 '--out',
                 str(tmp_path / 'out'),
                 '--bound',
-                'custom_interfaces/srv/Calibrate_Response.note=24',
-                'custom_interfaces/srv/Calibrate',
-                'custom_interfaces/msg/SensorReading',
+                'r2s_example_interfaces/srv/Calibrate_Response.note=24',
+                'r2s_example_interfaces/srv/Calibrate',
+                'r2s_example_interfaces/msg/SensorReading',
                 '--write-config',
                 str(config),
             ]
@@ -1155,9 +1158,9 @@ def test_the_written_config_lists_a_service_and_a_plain_type(tmp_path):
     )
 
     text = config.read_text(encoding='utf-8')
-    assert '  - custom_interfaces/srv/Calibrate\n' in text
-    assert '  - custom_interfaces/msg/SensorReading\n' in text
-    assert '  custom_interfaces/srv/Calibrate_Response.note: 24' in text
+    assert '  - r2s_example_interfaces/srv/Calibrate\n' in text
+    assert '  - r2s_example_interfaces/msg/SensorReading\n' in text
+    assert '  r2s_example_interfaces/srv/Calibrate_Response.note: 24' in text
 
 
 def test_a_type_list_that_is_not_utf8_is_refused(tmp_path):
@@ -1178,7 +1181,7 @@ def test_the_sourced_distro_is_reported_when_it_disagrees(tmp_path, monkeypatch,
         cli.main(
             [
                 'types',
-                'custom_interfaces/msg/SensorReading',
+                'r2s_example_interfaces/msg/SensorReading',
                 '--msg-path',
                 str(examples()),
                 '--distro',
@@ -1298,11 +1301,11 @@ def test_an_unknown_bound_field_names_it(tmp_path, capsys):
 def test_a_service_and_an_action_expand_to_their_parts():
     library = plan(SERVICE_AND_ACTION)
 
-    assert 'custom_interfaces/srv/Calibrate_Request' in library.types
-    assert 'custom_interfaces/srv/Calibrate_Response' in library.types
-    assert 'custom_interfaces/action/Run_Feedback' in library.types
-    assert library.services == ('custom_interfaces/srv/Calibrate',)
-    assert library.actions == ('custom_interfaces/action/Run',)
+    assert 'r2s_example_interfaces/srv/Calibrate_Request' in library.types
+    assert 'r2s_example_interfaces/srv/Calibrate_Response' in library.types
+    assert 'r2s_example_interfaces/action/Run_Feedback' in library.types
+    assert library.services == ('r2s_example_interfaces/srv/Calibrate',)
+    assert library.actions == ('r2s_example_interfaces/action/Run',)
 
 
 def test_the_types_command_writes_the_library(tmp_path, capsys):
@@ -1310,9 +1313,9 @@ def test_the_types_command_writes_the_library(tmp_path, capsys):
     listing = tmp_path / 'r2s-types.yaml'
     listing.write_text(
         'types:\n'
-        '  - custom_interfaces/msg/SensorReading\n'
-        '  - {type: custom_interfaces/srv/Calibrate, bounds: {note: 16}}\n'
-        '  - {type: custom_interfaces/action/Run, bounds: {note: 16}}\n',
+        '  - r2s_example_interfaces/msg/SensorReading\n'
+        '  - {type: r2s_example_interfaces/srv/Calibrate, bounds: {note: 16}}\n'
+        '  - {type: r2s_example_interfaces/action/Run, bounds: {note: 16}}\n',
         encoding='utf-8',
     )
 
@@ -1343,7 +1346,7 @@ def test_the_types_command_rejects_an_unknown_layout(tmp_path, capsys):
         cli.main(
             [
                 'types',
-                'custom_interfaces/msg/SensorReading',
+                'r2s_example_interfaces/msg/SensorReading',
                 '--msg-path',
                 str(examples()),
                 '--layout',
@@ -1365,7 +1368,7 @@ def test_the_types_command_is_deterministic(tmp_path):
             cli.main(
                 [
                     'types',
-                    'custom_interfaces/msg/SensorReading',
+                    'r2s_example_interfaces/msg/SensorReading',
                     '--msg-path',
                     str(examples()),
                     '--out',
@@ -1393,8 +1396,8 @@ def test_the_runtime_action_entity_comes_from_the_type_library(tmp_path):
             plan(
                 (
                     types.Entry(
-                        'custom_interfaces/action/Run',
-                        {'custom_interfaces/action/Run_Result.note': 16},
+                        'r2s_example_interfaces/action/Run',
+                        {'r2s_example_interfaces/action/Run_Result.note': 16},
                     ),
                 )
             ),
@@ -1405,18 +1408,18 @@ def test_the_runtime_action_entity_comes_from_the_type_library(tmp_path):
     sketch.write_text(
         '#include <ros2serial.h>\n'
         '#include <r2s/action.hpp>\n'
-        '#include <custom_interfaces/action/run.hpp>\n'
+        '#include <r2s_example_interfaces/action/run.hpp>\n'
         'static r2s::action::GoalResponse on_goal(\n'
-        '    const custom_interfaces::action::Run::Goal &goal)\n'
+        '    const r2s_example_interfaces::action::Run::Goal &goal)\n'
         '{\n    (void)goal;\n'
         '    return r2s::action::GoalResponse::ACCEPT_AND_EXECUTE;\n}\n'
         'static r2s::action::CancelResponse on_cancel(\n'
-        '    const custom_interfaces::action::Run::Goal &goal)\n'
+        '    const r2s_example_interfaces::action::Run::Goal &goal)\n'
         '{\n    (void)goal;\n    return r2s::action::CancelResponse::ACCEPT;\n}\n'
         'static void on_accepted(\n'
-        '    r2s::action::ServerGoalHandle<custom_interfaces::action::Run> &handle)\n'
+        '    r2s::action::ServerGoalHandle<r2s_example_interfaces::action::Run> &handle)\n'
         '{\n    (void)handle;\n}\n'
-        'r2s::action::Server<custom_interfaces::action::Run> run("run", on_goal, on_cancel,\n'
+        'r2s::action::Server<r2s_example_interfaces::action::Run> run("run", on_goal, on_cancel,\n'
         '                                                       on_accepted);\n',
         encoding='utf-8',
     )
