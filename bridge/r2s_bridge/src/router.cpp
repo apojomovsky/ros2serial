@@ -8,12 +8,16 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 
 #include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <deque>
+#include <map>
+#include <memory>
 #include <mutex>
+#include <thread>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -2697,104 +2701,84 @@ struct Router::Impl
   }
 
   // The parameters layer: the walk's DECLAREs become ROS parameters with
-  // The parameter walk in three phases: snapshot and stale-marking under
-  // the router lock, the middleware queries without it, then the apply
-  // under it. The middleware calls take the node's parameter lock, and
-  // the node's set callback takes this lock on its way back, so the
-  // queries must never run under this lock or the two orders deadlock.
+  // the MCU defaults, and every current value that differs goes out with
+  // SET, on this handshake and every re-handshake ([PAR-9]). The set
+  // callback below reads the published snapshot instead of this map, so
+  // the sync marks itself while it runs.
   void sync_params()
   {
     if (node_params_ == nullptr) {
       return;
     }
-    struct Plan
-    {
-      ParamInfo info;
-      bool known;
-    };
-    struct Outcome
-    {
-      Plan plan;
-      bool skip;
-      std::string note;
-      rclcpp::Parameter current;
-    };
-    std::vector<Plan> plans;
-    {
-      std::lock_guard<std::recursive_mutex> guard(mutex);
-      // A set that lands past this point reaches the MCU on its own, so
-      // the apply below must not push the older read back over it. Sets
-      // from before are already in the read below; only this window skips.
-      param_raced_.clear();
-      const std::vector<ParamInfo> announced = session_.params();
-      for (auto & entry : mcu_params_) {
-        const bool kept =
-          std::any_of(announced.begin(), announced.end(),
-            [&entry](const ParamInfo & info) {return info.name == entry.first;});
-        if (!kept && !entry.second.stale) {
-          entry.second.stale = true;
-          emit(SessionLog::kWarning,
-                       "parameter '" + entry.first +
+    sync_thread_.store(std::this_thread::get_id());
+    sync_active_.store(true);
+    try {
+      sync_params_locked();
+    } catch (...) {
+      sync_active_.store(false);
+      throw;
+    }
+    sync_active_.store(false);
+  }
+
+  // The walk itself, under the caller's router guard: the map above is
+  // only consistent for a holder of that guard.
+  void sync_params_locked()
+  {
+    const std::vector<ParamInfo> announced = session_.params();
+    for (auto & entry : mcu_params_) {
+      const bool kept =
+        std::any_of(announced.begin(), announced.end(),
+          [&entry](const ParamInfo & info) {return info.name == entry.first;});
+      if (!kept && !entry.second.stale) {
+        entry.second.stale = true;
+        emit(SessionLog::kWarning,
+                     "parameter '" + entry.first +
             "': no longer announced, its sets fail until it returns");
-        }
-      }
-      plans.reserve(announced.size());
-      for (const ParamInfo & info : announced) {
-        if (info.name.empty()) {
-          emit(SessionLog::kWarning, "parameter index " + std::to_string(info.index) + ": no name");
-          continue;
-        }
-        plans.push_back(Plan{info, mcu_params_.count(info.name) != 0u});
       }
     }
-    std::vector<Outcome> outcomes;
-    outcomes.reserve(plans.size());
-    for (const Plan & plan : plans) {
-      const std::string & name = plan.info.name;
-      if (!plan.known && node_params_->has_parameter(name)) {
-        outcomes.push_back(Outcome{plan, true, "the node already has it, not tracked", {}});
+    for (const ParamInfo & info : announced) {
+      if (info.name.empty()) {
+        emit(SessionLog::kWarning, "parameter index " + std::to_string(info.index) + ": no name");
         continue;
       }
-      if (!node_params_->has_parameter(name)) {
+      if (mcu_params_.count(info.name) == 0u && node_params_->has_parameter(info.name)) {
+        emit(SessionLog::kWarning,
+                     "parameter '" + info.name + "': the node already has it, not tracked");
+        continue;
+      }
+      if (!node_params_->has_parameter(info.name)) {
         try {
           rcl_interfaces::msg::ParameterDescriptor descriptor;
-          descriptor.read_only = (plan.info.flags & kParamReadOnly) != 0u;
-          node_params_->declare_parameter(name, decode_param_default(plan.info), descriptor);
+          descriptor.read_only = (info.flags & kParamReadOnly) != 0u;
+          node_params_->declare_parameter(info.name, decode_param_default(info), descriptor);
         } catch (const std::exception & error) {
-          outcomes.push_back(
-            Outcome{plan, true, std::string("not declared (") + error.what() + ")", {}});
+          emit(SessionLog::kWarning,
+                         "parameter '" + info.name + "': not declared (" + error.what() + ")");
           continue;
         }
       }
+      // A returning name unstales: the entry below overwrites the flag.
+      mcu_params_[info.name] = McuParam{info.index, info.type, false};
       // Declared above or already present: the get cannot miss.
-      outcomes.push_back(Outcome{plan, false, {}, node_params_->get_parameter(name)});
-    }
-    {
-      std::lock_guard<std::recursive_mutex> guard(mutex);
-      for (const Outcome & outcome : outcomes) {
-        const std::string & name = outcome.plan.info.name;
-        if (outcome.skip) {
-          emit(SessionLog::kWarning, "parameter '" + name + "': " + outcome.note);
-          continue;
-        }
-        // A returning name unstales: the entry below overwrites the flag.
-        mcu_params_[name] =
-          McuParam{outcome.plan.info.index, outcome.plan.info.type, false};
-        // The middleware fixes a ROS type at declare, so a mismatch
-        // means the MCU reflashed the type: nothing goes out ([PAR-9]).
-        if (outcome.current.get_type() != kRosType[outcome.plan.info.type]) {
-          emit(SessionLog::kWarning, "parameter '" + name + "': type changed, not pushed");
-          continue;
-        }
-        if (param_raced_.count(name) != 0u) {
-          continue;
-        }
-        std::vector<std::uint8_t> wire;
-        encode_param_value(outcome.plan.info.type, outcome.current, wire);
-        if (wire != outcome.plan.info.default_value) {
-          session_.send_param_set(outcome.plan.info.index, wire);
-        }
+      const rclcpp::Parameter current = node_params_->get_parameter(info.name);
+      // The middleware fixes a ROS type at declare, so a mismatch
+      // means the MCU reflashed the type: nothing goes out ([PAR-9]).
+      if (current.get_type() != kRosType[info.type]) {
+        emit(SessionLog::kWarning, "parameter '" + info.name + "': type changed, not pushed");
+        continue;
       }
+      std::vector<std::uint8_t> wire;
+      encode_param_value(info.type, current, wire);
+      if (wire != info.default_value) {
+        session_.send_param_set(info.index, wire);
+      }
+    }
+    // Publish the table the set callback reads: it takes no router lock,
+    // so the copy under this guard is what keeps it consistent.
+    {
+      std::lock_guard<std::mutex> guard(snapshot_mutex_);
+      mcu_snapshot_ = std::make_shared<const std::map<std::string, McuParam>>(mcu_params_);
     }
   }
 
@@ -2803,16 +2787,36 @@ struct Router::Impl
   // middleware already refused read-only and wrong-typed sets before
   // calling, so only a stale entry or a down link still fails here. A
   // rejection names its parameter; a set while disconnected fails, so
-  // `ros2 param set` reports the link instead of vanishing.
+  // `ros2 param set` reports the link instead of vanishing. Runs without
+  // the router lock: the middleware holds its parameter lock across this
+  // call, so taking the router lock inverts the poll path's order (router
+  // lock, then parameter lock). The snapshot below is the last published
+  // table; the sync marks itself while it runs.
   rcl_interfaces::msg::SetParametersResult on_mcu_param_set(
     const std::vector<rclcpp::Parameter> & params)
   {
     rcl_interfaces::msg::SetParametersResult result;
     result.successful = true;
-    std::lock_guard<std::recursive_mutex> guard(mutex);
+    const bool racing = sync_active_.load() &&
+      std::this_thread::get_id() != sync_thread_.load();
+    std::shared_ptr<const std::map<std::string, McuParam>> snapshot;
+    {
+      std::lock_guard<std::mutex> guard(snapshot_mutex_);
+      snapshot = mcu_snapshot_;
+    }
     for (const rclcpp::Parameter & param : params) {
-      const auto found = mcu_params_.find(param.get_name());
-      if (found == mcu_params_.end()) {
+      const auto found = snapshot->find(param.get_name());
+      if (found == snapshot->end()) {
+        // GCOVR_EXCL_BR_START: only a set racing a sync on another
+        // thread takes the fail path; one thread runs poll and callbacks
+        // in order, and the sync's own reentrant declare takes the skip.
+        if (racing) {
+          result.successful = false;
+          result.reason = "parameter '" + param.get_name() +
+            "': handshake in progress, retry the set";
+          return result;
+        }
+        // GCOVR_EXCL_BR_STOP
         continue;
       }
       if (found->second.stale) {
@@ -2827,7 +2831,6 @@ struct Router::Impl
         result.reason = "parameter '" + param.get_name() + "': the link is down";
         return result;
       }
-      param_raced_.insert(param.get_name());
     }
     return result;
   }
@@ -2953,11 +2956,23 @@ struct Router::Impl
     // the layer itself declared are tracked, so a colliding node
     // parameter never sends MCU traffic.
   std::map<std::string, McuParam> mcu_params_;
-  // Names the node callback set since the handshake snapshot: the apply
-  // below skips those, so its older read never regresses the MCU. The
-  // snapshot clears this, so a set from before the handshake pushes
-  // again. Guarded by the router lock like the map above.
-  std::set<std::string> param_raced_;
+  // The last published table for the set callback below, which must not
+  // take the router lock: the middleware holds its parameter lock across
+  // that call, so taking the router lock inverts the poll path's order
+  // (router lock, then parameter lock). Published at the end of every
+  // parameter sync; a set for an unknown name during a sync on another
+  // thread fails fast instead of silently missing the table.
+  std::shared_ptr<const std::map<std::string, McuParam>> mcu_snapshot_ =
+    std::make_shared<const std::map<std::string, McuParam>>();
+  // Guards only the snapshot pointer above: never held across a router,
+  // session or middleware call, so it orders against nothing.
+  std::mutex snapshot_mutex_;
+  // Whether a parameter sync is querying or applying right now.
+  // Guarded atomically, since the set callback reads it with no lock held.
+  std::atomic<bool> sync_active_{false};
+  // The thread running that sync: its own reentrant declare skips like
+  // before instead of failing fast.
+  std::atomic<std::thread::id> sync_thread_{};
   Converter converter_;
   Scheduler scheduler_;
     // The per-key hold behind the repeated data-path drop warnings
