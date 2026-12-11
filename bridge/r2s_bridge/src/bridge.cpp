@@ -55,6 +55,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   declare_parameter<int>("max_params", 255);
   declare_parameter<int>("max_services", 255);
   declare_parameter<int>("max_actions", 255);
+  declare_parameter<int>("max_mcu_params", 255);
   declare_parameter<int>("mcu_log.max_lines_per_sec", 20);
   declare_parameter<bool>("time_sync.enabled", true);
   declare_parameter<int>("time_sync.period_ms", 5000);
@@ -120,6 +121,11 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   if (depth < 1) {
     throw std::invalid_argument("r2s_bridge: qos_depth must be at least 1");
   }
+  const int max_mcu_params = static_cast<int>(get_parameter("max_mcu_params").as_int());
+  if (max_mcu_params < 1) {
+    throw std::invalid_argument("r2s_bridge: max_mcu_params must be at least 1");
+  }
+  pacing.max_mcu_params = static_cast<std::size_t>(max_mcu_params);
   pacing.qos_depth = static_cast<std::size_t>(depth);
   pacing.baud = static_cast<int>(get_parameter("baud").as_int());
 
