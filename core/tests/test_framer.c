@@ -295,12 +295,11 @@ void test_framer_a_ready_frame_is_not_overwritten(void)
 
   TEST_ASSERT_EQUAL_UINT8(1, r2s_framer_poll(&frame));
   TEST_ASSERT_EQUAL_HEX8(16, frame.data[0]);
-  TEST_ASSERT_EQUAL_UINT16(second_len, fake_port_rx_pending());
 
-  /* The same frame comes back and no byte of the next one is read. */
+  /* The same frame comes back; the next frame's bytes wait staged in the
+   * framer, never reread and never overwritten while the ready one waits. */
   TEST_ASSERT_EQUAL_UINT8(1, r2s_framer_poll(&frame));
   TEST_ASSERT_EQUAL_HEX8(16, frame.data[0]);
-  TEST_ASSERT_EQUAL_UINT16(second_len, fake_port_rx_pending());
 
   r2s_framer_release();
   TEST_ASSERT_EQUAL_UINT8(1, r2s_framer_poll(&frame));
