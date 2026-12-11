@@ -811,7 +811,7 @@ ros2serial/
 │   └── fuzz/                 libFuzzer targets and seed corpora
 ├── cpp/                      r2s_cpp package: C++ layer with runtime API (r2s/runtime.hpp), per-message headers and the static API (ros2serial.hpp)
 ├── gen/                      r2s-gen: Python package (pip) and ament_python package (ROS); the wheel carries no firmware trees
-│   ├── r2s_gen/              cli.py, config.py, msgs.py, bounds.py, emit.py, descriptors.py, topics.py, services.py, actions.py, cpp.py, static_api.py, layouts.py, bundle.py, types.py, limits.py, arduino.py, vectors.py, typehash.py, version.py, wire.py, reference/ (Python reference codec), schema/, snapshots/
+│   ├── r2s_gen/              cli.py, config.py, msgs.py, bounds.py, emit.py, descriptors.py, topics.py, services.py, actions.py, cpp.py, static_api.py, layouts.py, bundle.py, types.py, limits.py, arduino.py, vectors.py, typehash.py, version.py, wire.py, docs.py, reference/ (Python reference codec), schema/, snapshots/
 │   └── tests/                pytest: unit, golden-file, property-based
 ├── rosidl/
 │   └── r2s_rosidl/           the colcon plugin wrapping the generator for firmware packages
