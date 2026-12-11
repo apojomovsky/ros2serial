@@ -62,6 +62,7 @@ void r2s_vec_check_frames(const r2s_vec_frames_t *v)
 
 void r2s_vec_check_messages(const r2s_vec_messages_t *v)
 {
+  check_rule(v->where, v->rejects);
   check_blob(v->where, v->covers, "payload", v->payload, v->payload_len, v->payload_hex);
 }
 

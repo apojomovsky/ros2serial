@@ -33,7 +33,10 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Install Task
-        run: sudo python3 scripts/install-task.py
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          python3 scripts/install-task.py "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: PR title and commits
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -41,6 +44,54 @@ jobs:
         run: |
           range="$(bash scripts/pr-title-range.sh)" || exit 1
           COMMIT_RANGE="$range" task --concurrency 1 commits
+
+  # The required checks drift gate carries the release token, so it runs
+  # from the base commit like the merge settings check below: the base
+  # is master-owned code, while the pull request branch is under test.
+  # It fails when the ruleset requires a check no workflow reports, or
+  # misses a gate the workflows run; the farm matrix stays advisory by
+  # decision on #900. The introducing pull request has no base copy, so
+  # it skips with a message; every later run compares base against live.
+  required-checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+      - name: Load pinned versions
+        run: grep -v '^#' ci/versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5.3.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install PyYAML at the pinned version
+        run: |
+          pin=$(sed -n 's/^PYYAML_VERSION=//p' ci/versions.env)
+          python3 -m pip install --quiet "pyyaml==$pin"
+      - name: The ruleset matches the workflow gates
+        env:
+          GH_TOKEN: ${{ secrets.R2S_RELEASE_TOKEN }}
+        run: |
+          if [ ! -f scripts/required-checks.sh ]; then
+            echo "the base commit predates the drift check; the check is skipped"
+            exit 0
+          fi
+          status=0
+          bash scripts/required-checks.sh "${{ github.repository }}" || status=$?
+          if [ "$status" = 75 ]; then
+            echo "the required checks are not visible to this token; the check is skipped"
+          elif [ "$status" != 0 ]; then
+            exit "$status"
+          fi
+
+  # The merge settings check carries the release token, so it runs from
+  # the base commit: the base is master-owned code, while the pull request
+  # branch is under test. This mirrors the pr-body base checkout.
+  merge-settings:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
       - name: The repository's merge settings
         # The rule is what the settings allow, so they are checked. The
         # default GITHUB_TOKEN cannot read them: the API hides the merge

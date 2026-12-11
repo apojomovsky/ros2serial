@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+# TSan suppressions for the threaded bridge leg (scripts/bridge-test.sh with
+# R2S_SANITIZE=thread). One entry per race outside this repository, each
+# with its reason above it. Empty on purpose: every TSan finding so far
+# pairs third-party frames with our own (the Router/rclcpp lock cycle and
+# the LinkWaitable/rclcpp teardown race, both tracked for the required leg),
+# so nothing here is suppressible without hiding our own bugs.

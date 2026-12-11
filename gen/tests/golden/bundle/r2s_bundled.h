@@ -341,10 +341,11 @@ typedef struct tf2_msgs__msg__TFMessage
 
 R2S_COUNT_CHECK(tf2_msgs__msg__TFMessage, transforms, 1, 1);
 
-/* The bundle's frame limit: the largest payload any bundled type encodes,
- * in either float64 width, plus headroom for the hello and announce frames
- * of node and topic names to 31 characters. A longer name fails configure
- * with the bounds error instead of announcing a frame the firmware drops. */
+/* The bundle's frame limit: the largest frame any bundled type moves,
+ * in either float64 width, with the call and declare headers and
+ * headroom for the hello and announce frames of node and topic names
+ * to 31 characters. A longer name fails configure with the bounds
+ * error instead of announcing a frame the firmware drops. */
 #ifndef R2S_MAX_FRAME
 #define R2S_MAX_FRAME 325u
 #endif

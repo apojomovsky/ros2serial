@@ -22,14 +22,27 @@ if [ "${1:-}" = --build-only ]; then build_only=1; shift; fi
 [ "$#" -eq 0 ] || { echo "usage: scripts/bridge-test.sh [--build-only]"; exit 2; }
 workspace=${R2S_BUILD_DIR:-$HOME/.cache/ros2serial/build$(echo "$root" | tr / -)}/bridge
 sanitize=0
+tsan=0
 case "${R2S_BRIDGE_SANITIZE:-}" in
   "" | 0) ;;
   1) sanitize=1; workspace=$workspace/sanitize ;;
   *) echo "R2S_BRIDGE_SANITIZE must be 1, 0 or unset (got '${R2S_BRIDGE_SANITIZE}')"; exit 2 ;;
 esac
+case "${R2S_SANITIZE:-}" in
+  "") ;;
+  thread) tsan=1; workspace=$workspace/tsan ;;
+  *) echo "R2S_SANITIZE must be thread or unset (got '${R2S_SANITIZE}')"; exit 2 ;;
+esac
+if [ "$sanitize" = 1 ] && [ "$tsan" = 1 ]; then
+  echo "R2S_BRIDGE_SANITIZE=1 and R2S_SANITIZE=thread cannot combine: their runtimes conflict"
+  exit 2
+fi
 if [ "$sanitize" = 1 ]; then
   export LSAN_OPTIONS="suppressions=$root/bridge/lsan_suppressions.txt"
   export UBSAN_OPTIONS="print_stacktrace=1"
+fi
+if [ "$tsan" = 1 ]; then
+  export TSAN_OPTIONS="suppressions=$root/bridge/tsan_suppressions.txt halt_on_error=1 print_stacktrace=1"
 fi
 # One isolation slot per run: a leased DDS domain, so concurrent suites never
 # see each other's nodes. Held for the whole run, exactly like the build
@@ -55,6 +68,9 @@ cmake_args=()
 if [ "$sanitize" = 1 ]; then
   echo "== bridge: ASan and UBSan on"
   cmake_args=(--cmake-args -DR2S_SANITIZE=ON)
+elif [ "$tsan" = 1 ]; then
+  echo "== bridge: TSan on"
+  cmake_args=(--cmake-args -DR2S_SANITIZE=thread)
 fi
 
 # The bridge links the installed r2s_core framing library, so its workspace
@@ -71,12 +87,27 @@ set +u
 source "$workspace/install/setup.bash"
 set -u
 status=0
-colcon --log-base "$workspace/log" test \
-  --base-paths core bridge \
-  --build-base "$workspace/build" \
-  --install-base "$workspace/install" \
-  --event-handlers console_direct+ \
-  --return-code-on-test-failure || status=1
+# The TSan leg covers the threaded tests: the helper threads live beside the
+# waitable, the waker, the core port, the session and the router.
+tsan_tests='^test_(link_waitable|server_waker|core_port|session|router)$'
+if [ "$tsan" = 1 ]; then
+  echo "== bridge: TSan leg runs $tsan_tests"
+  colcon --log-base "$workspace/log" test \
+    --base-paths core bridge \
+    --build-base "$workspace/build" \
+    --install-base "$workspace/install" \
+    --packages-select r2s_bridge \
+    --event-handlers console_direct+ \
+    --return-code-on-test-failure \
+    --ctest-args -R "$tsan_tests" || status=1
+else
+  colcon --log-base "$workspace/log" test \
+    --base-paths core bridge \
+    --build-base "$workspace/build" \
+    --install-base "$workspace/install" \
+    --event-handlers console_direct+ \
+    --return-code-on-test-failure || status=1
+fi
 colcon --log-base "$workspace/log" test-result --test-result-base "$workspace/build" --all --verbose || status=1
 # The generator's hashes equal the installed type support's for every bundled
 # type on this distro (docs/01-testing.md, section 9): pytest in this container.

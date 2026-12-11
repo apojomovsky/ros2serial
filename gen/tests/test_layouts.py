@@ -13,6 +13,7 @@ layouts, C++ output and compact handshakes fail precisely.
 
 import re
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -22,12 +23,15 @@ from r2s_gen import config
 from r2s_gen import layouts
 from r2s_gen import msgs
 from r2s_gen import topics
+from r2s_gen.config import Action
 from r2s_gen.config import Config
+from r2s_gen.config import Service
 from r2s_gen.config import Topic
 from r2s_gen.msgs import MessageError
 from r2s_gen.version import __version__
 from support import require_checkout
 from support import require_core_tree
+from support import write_message
 from support import write_service
 
 GOLDEN = Path(__file__).parent / 'golden' / 'layouts'
@@ -146,6 +150,158 @@ def test_the_config_hash_moves_with_the_config(tmp_path):
     renamed, _ = generated('cmake', tmp_path, POSIX_TEXT.replace('node: r2s_posix', 'node: other'))
 
     assert topics.config_hash(loaded) != topics.config_hash(renamed)
+
+
+def _hash_base() -> Config:
+    """One entry in every hashed section: a topic, a service and an action."""
+    return Config(
+        node='r2s_posix',
+        topics=(Topic(name='battery', type_name='std_msgs/msg/Float32', direction='pub'),),
+        services=(Service(name='reset', type_name='demo_srvs/srv/Spin', role='server'),),
+        actions=(Action(name='spin', type_name='demo_msgs/action/Spin'),),
+    )
+
+
+def _retitle(base: Config) -> Config:
+    """Rename the base topic, keeping its type and direction."""
+    return replace(base, topics=(replace(base.topics[0], name='charge'),))
+
+
+def _retype_topic(base: Config) -> Config:
+    """Give the base topic another type, keeping its name."""
+    return replace(base, topics=(replace(base.topics[0], type_name='std_msgs/msg/UInt32'),))
+
+
+def _reverse_topic(base: Config) -> Config:
+    """Subscribe the base topic instead of publishing it."""
+    return replace(base, topics=(replace(base.topics[0], direction='sub'),))
+
+
+def _reliable_topic(base: Config) -> Config:
+    """Ask for reliable delivery on the base topic."""
+    return replace(base, topics=(replace(base.topics[0], qos='reliable'),))
+
+
+def _narrow_topic(base: Config) -> Config:
+    """Narrow float64 fields on the base topic."""
+    return replace(base, topics=(replace(base.topics[0], narrow_float64=True),))
+
+
+def _extra_topic(base: Config) -> Config:
+    """Add a second topic beside the base one."""
+    extra = Topic(name='cmd_vel', type_name='geometry_msgs/msg/Twist', direction='sub')
+    return replace(base, topics=(*base.topics, extra))
+
+
+def _no_topics(base: Config) -> Config:
+    """Drop the base topic, leaving its services behind."""
+    return replace(base, topics=())
+
+
+def _rename_service(base: Config) -> Config:
+    """Rename the base service, keeping its type and role."""
+    return replace(base, services=(replace(base.services[0], name='wipe'),))
+
+
+def _retype_service(base: Config) -> Config:
+    """Give the base service another type, keeping its name."""
+    return replace(base, services=(replace(base.services[0], type_name='std_srvs/srv/Trigger'),))
+
+
+def _client_service(base: Config) -> Config:
+    """Call the base service instead of serving it."""
+    return replace(base, services=(replace(base.services[0], role='client'),))
+
+
+def _extra_service(base: Config) -> Config:
+    """Add a second service beside the base one."""
+    extra = Service(name='wipe', type_name='std_srvs/srv/Trigger', role='client')
+    return replace(base, services=(*base.services, extra))
+
+
+def _no_services(base: Config) -> Config:
+    """Drop the base service, keeping its topics behind."""
+    return replace(base, services=())
+
+
+def _rename_action(base: Config) -> Config:
+    """Rename the base action, keeping its type."""
+    return replace(base, actions=(replace(base.actions[0], name='turn'),))
+
+
+def _retype_action(base: Config) -> Config:
+    """Give the base action another type, keeping its name."""
+    return replace(base, actions=(replace(base.actions[0], type_name='demo_msgs/action/Turn'),))
+
+
+def _extra_action(base: Config) -> Config:
+    """Add a second action beside the base one."""
+    extra = Action(name='turn', type_name='demo_msgs/action/Turn')
+    return replace(base, actions=(*base.actions, extra))
+
+
+def _no_actions(base: Config) -> Config:
+    """Drop the base action, keeping its topics behind."""
+    return replace(base, actions=())
+
+
+@pytest.mark.parametrize(
+    'mutate',
+    [
+        lambda base: replace(base, node='other'),
+        lambda base: replace(base, distro='rolling'),
+        lambda base: replace(base, handshake='compact'),
+        lambda base: replace(base, tier='S'),
+        lambda base: replace(base, features=('time',)),
+        _retitle,
+        _retype_topic,
+        _reverse_topic,
+        _reliable_topic,
+        _narrow_topic,
+        _extra_topic,
+        _no_topics,
+        _rename_service,
+        _retype_service,
+        _client_service,
+        _extra_service,
+        _no_services,
+        _rename_action,
+        _retype_action,
+        _extra_action,
+        _no_actions,
+        lambda base: replace(base, bounds={'std_msgs/msg/String.data': 8}),
+        lambda base: replace(base, max_frame=128),
+    ],
+    ids=[
+        'node',
+        'distro',
+        'handshake',
+        'tier',
+        'features',
+        'topic-name',
+        'topic-type',
+        'topic-direction',
+        'topic-qos',
+        'topic-narrow-float64',
+        'topic-added',
+        'topic-removed',
+        'service-name',
+        'service-type',
+        'service-role',
+        'service-added',
+        'service-removed',
+        'action-name',
+        'action-type',
+        'action-added',
+        'action-removed',
+        'bounds',
+        'max-frame',
+    ],
+)
+def test_the_config_hash_moves_with_every_field(mutate):
+    base = _hash_base()
+
+    assert topics.config_hash(mutate(base)) != topics.config_hash(base)
 
 
 def test_cpp_output_is_rejected_precisely(tmp_path):
@@ -287,6 +443,187 @@ def test_the_generate_command_resolves_service_roots(tmp_path, capsys):
     source = (out / 'r2s_generated.c').read_text(encoding='utf-8')
     assert 'demo_srvs__srv__Spin_Request' in header
     assert 'reset' in source
+
+
+DEP_TEXT = """\
+node: r2s_dep
+topics:
+  - name: battery
+    type: std_msgs/msg/Float32
+    direction: pub
+services:
+  - name: reset
+    type: demo_srvs/srv/Spin
+    role: server
+actions:
+  - name: spin
+    type: demo_msgs/action/Spin
+"""
+
+DEP_SRV_TEXT = 'demo_msgs/msg/Nested reading\n---\nint32 result\n'
+DEP_NESTED_TEXT = 'int32 value\n'
+
+
+def _split_tokens(fragment):
+    """Split a depfile fragment on unescaped spaces, unescaping each token."""
+    tokens, current, escaped = [], '', False
+    for char in fragment:
+        if escaped:
+            current += char
+            escaped = False
+        elif char == '\\':
+            escaped = True
+        elif char == ' ':
+            if current:
+                tokens.append(current)
+                current = ''
+        else:
+            current += char
+    if current:
+        tokens.append(current)
+    return tokens
+
+
+def split_depfile(text):
+    """Split a depfile into its target and dependency token lists."""
+    line = text.strip()
+    split_at, escaped = None, False
+    for index, char in enumerate(line):
+        if escaped:
+            escaped = False
+        elif char == '\\':
+            escaped = True
+        elif char == ':':
+            split_at = index
+            break
+    assert split_at is not None
+    return _split_tokens(line[:split_at]), _split_tokens(line[split_at + 1 :])
+
+
+def test_the_generate_command_writes_a_depfile_naming_every_input(tmp_path, capsys):
+    messages = tmp_path / 'messages'
+    write_message(messages, 'demo_msgs/msg/Nested', DEP_NESTED_TEXT)
+    write_service(messages, 'demo_srvs/srv/Spin', DEP_SRV_TEXT)
+    write_action(tmp_path / 'messages', 'demo_msgs/action/Spin', SPIN_ACTION_TEXT)
+    out = tmp_path / 'out'
+    depfile = tmp_path / 'out.d'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(write_config(DEP_TEXT, tmp_path)),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--msg-path',
+                str(messages),
+                '--depfile',
+                str(depfile),
+            ]
+        )
+        == 0
+    )
+
+    targets, deps = split_depfile(depfile.read_text(encoding='utf-8'))
+    assert sorted(targets) == sorted(str(out / name) for name in layouts.files_for('cmake'))
+    for name in (
+        tmp_path / 'r2s.yaml',
+        messages / 'demo_srvs' / 'srv' / 'Spin.srv',
+        messages / 'demo_msgs' / 'action' / 'Spin.action',
+        messages / 'demo_msgs' / 'msg' / 'Nested.msg',
+    ):
+        assert str(name) in deps
+    assert len(deps) == len(set(deps))
+
+
+def test_the_generate_command_escapes_depfile_paths_with_spaces(tmp_path, capsys):
+    messages = tmp_path / 'my msgs'
+    write_message(messages, 'demo_msgs/msg/Nested', DEP_NESTED_TEXT)
+    write_service(messages, 'demo_srvs/srv/Spin', DEP_SRV_TEXT)
+    write_action(messages, 'demo_msgs/action/Spin', SPIN_ACTION_TEXT)
+    out = tmp_path / 'out'
+    depfile = tmp_path / 'out.d'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(write_config(DEP_TEXT, tmp_path)),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--msg-path',
+                str(messages),
+                '--depfile',
+                str(depfile),
+            ]
+        )
+        == 0
+    )
+
+    text = depfile.read_text(encoding='utf-8')
+    assert 'my\\ msgs' in text
+    _, deps = split_depfile(text)
+    assert str(messages / 'demo_msgs' / 'msg' / 'Nested.msg') in deps
+
+
+def test_the_generate_command_escapes_depfile_hash_and_colon(tmp_path, capsys):
+    messages = tmp_path / 'my#msgs:1'
+    write_message(messages, 'demo_msgs/msg/Nested', DEP_NESTED_TEXT)
+    write_service(messages, 'demo_srvs/srv/Spin', DEP_SRV_TEXT)
+    write_action(messages, 'demo_msgs/action/Spin', SPIN_ACTION_TEXT)
+    out = tmp_path / 'out'
+    depfile = tmp_path / 'out.d'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(write_config(DEP_TEXT, tmp_path)),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--msg-path',
+                str(messages),
+                '--depfile',
+                str(depfile),
+            ]
+        )
+        == 0
+    )
+
+    text = depfile.read_text(encoding='utf-8')
+    assert 'my\\#msgs\\:1' in text
+    _, deps = split_depfile(text)
+    assert str(messages / 'demo_msgs' / 'msg' / 'Nested.msg') in deps
+
+
+def test_the_generate_command_writes_no_depfile_by_default(tmp_path, capsys):
+    out = tmp_path / 'out'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(write_config(POSIX_TEXT, tmp_path)),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+            ]
+        )
+        == 0
+    )
+
+    assert list(tmp_path.glob('*.d')) == []
 
 
 def test_the_generate_command_rejects_an_unknown_layout(tmp_path, capsys):

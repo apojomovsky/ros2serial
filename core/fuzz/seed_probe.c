@@ -56,8 +56,8 @@ static int check_table(void)
     }
     first += count;
   }
-  if (first != 70u) {
-    fprintf(stderr, "seed_probe: %u entries, not 70\n", first);
+  if (first != 78u) {
+    fprintf(stderr, "seed_probe: %u entries, not 78\n", first);
     return 1;
   }
   return 0;

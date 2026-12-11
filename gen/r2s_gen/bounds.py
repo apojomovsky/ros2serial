@@ -25,6 +25,7 @@ from r2s_gen.msgs import Field
 from r2s_gen.msgs import MessageError
 from r2s_gen.msgs import MessageRepository
 from r2s_gen.msgs import canonical_type_name
+from r2s_gen.msgs import check_depth
 
 
 class BoundsError(MessageError):
@@ -109,6 +110,7 @@ def resolve(
             return
         if type_name in stack:
             raise MessageError(type_name, 'recursive message type', 'break the cycle')
+        check_depth(len(stack), type_name)
         message = repository.load(type_name)
         fields = tuple(
             resolve_field(field, message.type_name, message.path, stack + (type_name,))

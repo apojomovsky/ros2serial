@@ -33,6 +33,14 @@ on:
         description: Run the PIC18F4550 firmware in MPLAB SIM
         type: boolean
         default: true
+      tsan:
+        description: Run the threaded bridge tests under ThreadSanitizer
+        type: boolean
+        default: true
+      model:
+        description: Run the session model at 100 times the PR example count with a fresh seed
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -56,7 +64,8 @@ jobs:
           R2S_FUZZ_ARTIFACTS_DIR: fuzz-artifacts
       # Seed-corpus coverage, deterministic and quick: which lines each
       # target's seeds reach, as a report and never a gate. The same run
-      # keeps whatever the seeds add, so the upload below holds both.
+      # keeps whatever the seeds add, so the uploads below hold all three.
+      # No seed is set here: each run prints a fresh one for the log.
       - run: make test FUZZ=1
         env:
           R2S_FUZZ_SECONDS: 0
@@ -76,13 +85,22 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
+          name: fuzz-crashers
+          path: fuzz-artifacts/crashers/
+          if-no-files-found: warn
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
           name: fuzz-new-inputs
-          path: fuzz-artifacts/
+          path: fuzz-artifacts/new-inputs/
           if-no-files-found: warn
 
-  # Two hours of clean-link traffic on each soak backend. The wire counters
-  # must stay exactly consistent and the bridge memory must plateau, as the
-  # soak scope checks; a short R2S_SOAK_SECONDS keeps local runs in minutes.
+  # Two hours of traffic on each soak backend: the posix leg faults the
+  # link with a seeded proxy for most of its window, the simavr leg stays
+  # clean. The fault drops must match the injected counts, delivery must
+  # recover, the reliable channel must answer every probe, and memory must
+  # plateau, as the soak scope checks; a short R2S_SOAK_SECONDS keeps
+  # local runs in minutes.
   soak:
     if: ${{ inputs.soak }}
     runs-on: ubuntu-24.04
@@ -194,3 +212,44 @@ jobs:
       - name: Install Task
         run: sudo python3 scripts/install-task.py
       - run: task --concurrency 1 bigendian
+
+  # The threaded bridge tests under ThreadSanitizer (#800): the helpers
+  # beside the executor share state behind mutexes, and only ASan and UBSan
+  # ran before. Advisory, never required: TSan disables ASLR for itself
+  # through personality(ADDR_NO_RANDOMIZE), which Docker's default seccomp
+  # profile denies, so the leg cannot start reliably in our containers
+  # (docs/01-testing.md records this). The dev image is the jazzy one, so
+  # this is the jazzy leg. Nightly only: pull requests and releases never
+  # run it, and the pre-PR ritual never runs it either.
+  bridge-tsan:
+    if: ${{ inputs.tsan }}
+    runs-on: ubuntu-24.04
+    # The five threaded tests under TSan, plus the image floor.
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: ./.github/actions/dev-image
+      - run: make test BRIDGE=1
+        env:
+          R2S_SANITIZE: thread
+
+  # The session model at 100 times the PR example count with a fresh seed:
+  # the PR suite runs 30 examples from the fixed seed, so the nightly runs
+  # 3000 from a fresh one, printed to the summary for replay. Schedule-only:
+  # pull requests and releases never run it, as the other long legs.
+  model:
+    if: ${{ inputs.model }}
+    runs-on: ubuntu-24.04
+    # About a minute for 3000 examples, plus the image floor.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: ./.github/actions/dev-image
+      - run: |
+          seed=${R2S_MODEL_SEED:-$(date +%s)}
+          echo "R2S_MODEL_SEED=$seed" >> "$GITHUB_ENV"
+          echo "session model seed: $seed (replay: R2S_MODEL_SEED=$seed)" >> "$GITHUB_STEP_SUMMARY"
+      - run: make pytest ARGS=gen/tests/test_session_model.py
+        env:
+          R2S_MODEL_EXAMPLES: 3000

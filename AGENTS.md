@@ -56,7 +56,7 @@ repository development and CI, not installation into a robot workspace.
 | `fuzz TARGET=<name>` | Run one libFuzzer target for 60 s |
 | `size-report` | Regenerate the flash, RAM and stack report |
 | `capacity-report` | Regenerate `docs/capacity.md` and the measurements behind it |
-| `bench-bridge` | Measure the bridge's idle and 10 Hz CPU over a pty pair |
+| `bench-bridge` | Measure the bridge's idle and 10 Hz CPU plus full-rate throughput over a pty pair |
 | `bench-latency` | Measure host-to-MCU publish-to-echo latency over a pty pair |
 | `bench-floor` | Measure the idle floor per RMW under an empty node |
 | `bench-profile` | Profile one idle minute of the bridge over a pty pair |

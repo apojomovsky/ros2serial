@@ -39,7 +39,7 @@ cp core/include/r2s/*.h "$stage/src/r2s/" || exit 1
 cp core/src/*.c "$stage/src/" || exit 1
 rm -f "$stage/src/test_reset.c"
 cp ports/arduino/r2s_arduino_port.cpp ports/arduino/r2s_arduino_port.h "$stage/src/" || exit 1
-cp cpp/include/r2s/runtime.hpp "$stage/src/r2s/" || exit 1
+cp cpp/include/r2s/runtime.hpp cpp/include/r2s/dispatch.hpp "$stage/src/r2s/" || exit 1
 cp cpp/src/runtime.cpp "$stage/src/" || exit 1
 # The core never includes the generated header, so the limits travel as -D
 # flags read from it: the same set the cmake layout passes as definitions.

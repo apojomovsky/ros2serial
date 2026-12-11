@@ -3,7 +3,8 @@
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 # Build and run the CH32V glue's host test: the port contract against fake
-# registers, compiled with the host C compiler. Builds go under
+# registers, plus the shared handshake conformance through the core,
+# compiled with the host C compiler. Builds go under
 # R2S_BUILD_DIR, so the tree stays clean. Usage: run.sh [--build-only]
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -24,15 +25,24 @@ if [ "${1:-}" = --build-only ]; then build_only=1; shift; fi
 
 cc=${CC:-gcc}
 # The port feeds the core's receive ring from its USART1 interrupt, so the
-# host test builds the core's ring with the same switch the firmware build
-# carries, plus R2S_TESTING for the ring reset.
+# host test builds the ring with the same switch the firmware build carries,
+# plus R2S_TESTING for the ring reset. The handshake conformance runs through
+# the whole core except its aggregate test reset, which a binary that runs
+# the handshake once never needs.
+cores=()
+for src in "$root"/core/src/*.c; do
+  case "$src" in */test_reset.c) continue ;; esac
+  cores+=("$src")
+done
 "$cc" -std=c99 -Werror -Wall -Wextra -Wconversion -Wshadow \
   -Wstrict-prototypes -Wmissing-prototypes -Wundef \
   -DR2S_CH32V_HOST_TEST -DR2S_WITH_RX_RING -DR2S_TESTING \
+  -DR2S_MAX_FRAME=512 \
   -I"$root/ports/ch32v" \
   -I"$root/core/include" \
+  -I"$root/ports/common/tests" \
   "$root/ports/ch32v/r2s_ch32v_port.c" \
-  "$root/core/src/rx.c" \
+  "${cores[@]}" \
   "$root/ports/ch32v/tests/test_ch32v_port.c" \
   -o "$build/test_ch32v_port" || exit 1
 [ "$build_only" = 1 ] && exit 0

@@ -43,6 +43,9 @@ Router::Diagnostics connected_snapshot()
   snapshot.resets = 2u;
   snapshot.control_coalesced = 6u;
   snapshot.protocol_version = 2u;
+  snapshot.reset_hold = true;
+  snapshot.reset_hold_remaining_ms = 1500;
+  snapshot.endpoint_creations = 7u;
   snapshot.mcu_counters.rx_frames = 10u;
   snapshot.mcu_counters.crc_errors = 2u;
   snapshot.mcu_counters.rx_overflows = 1u;
@@ -111,6 +114,9 @@ TEST(DiagnosticsMessage, ReportsConnectedSnapshot)
     EXPECT_EQ(values.at("topic 17 cmd_vel direction"), "host to device");
     EXPECT_EQ(values.at("topic 17 cmd_vel seq gaps"), "0");
     EXPECT_EQ(values.at("topic 17 cmd_vel dropped"), "5");
+    EXPECT_EQ(values.at("reset hold"), "true");
+    EXPECT_EQ(values.at("reset hold remaining ms"), "1500");
+    EXPECT_EQ(values.at("endpoint creations"), "7");
     EXPECT_EQ(values.at("mcu error code 1"), "0");
     EXPECT_EQ(values.at("mcu error code 2"), "0");
     EXPECT_EQ(values.at("mcu error code 3"), "7");
@@ -171,6 +177,76 @@ TEST(DiagnosticsMessage, ReportsPerTopicStatus)
     EXPECT_EQ(values.at("topic 17 unknown_topic status"), "unknown type");
     EXPECT_EQ(values.at("topic 18 mismatch_topic status"), "hash mismatch");
     EXPECT_EQ(values.at("topic 19 dup status"), "name conflict");
+}
+
+// covers: SES-43
+TEST(DiagnosticsMessage, ReportsAnnouncedServicesAndActions)
+{
+    Router::Diagnostics snapshot;
+    snapshot.link_state = "connected";
+    Router::ServiceDiagnostics reset;
+    reset.index = 0u;
+    reset.service_name = "reset";
+    reset.mcu_serves = true;
+    snapshot.services.push_back(reset);
+    Router::ServiceDiagnostics trigger;
+    trigger.index = 1u;
+    trigger.service_name = "trigger";
+    trigger.mcu_serves = false;
+    trigger.status = 1u;
+    trigger.route_missing = true;
+    trigger.route_error = "no endpoint: bad name";
+    snapshot.services.push_back(trigger);
+    Router::ActionDiagnostics spin;
+    spin.index = 0u;
+    spin.action_name = "spin";
+    spin.status = 3u;
+    snapshot.actions.push_back(spin);
+    Router::ActionDiagnostics place;
+    place.index = 1u;
+    place.action_name = "place";
+    place.status = 2u;
+    snapshot.actions.push_back(place);
+    const diagnostic_msgs::msg::DiagnosticStatus status =
+    diagnostics_message(snapshot, "test_node", "").status[0];
+    EXPECT_EQ(status.level, diagnostic_msgs::msg::DiagnosticStatus::WARN)
+        << "a missing service route degrades the link";
+    const std::map<std::string, std::string> values = values_of(status);
+    EXPECT_EQ(values.at("service 0 reset direction"), "server");
+    EXPECT_EQ(values.at("service 0 reset status"), "ok");
+    EXPECT_EQ(values.at("service 0 reset route"), "ok");
+    EXPECT_EQ(values.at("service 1 trigger direction"), "client");
+    EXPECT_EQ(values.at("service 1 trigger status"), "unknown type");
+    EXPECT_EQ(values.at("service 1 trigger route"), "missing: no endpoint: bad name");
+    EXPECT_EQ(values.at("action 0 spin status"), "name conflict");
+    EXPECT_EQ(values.at("action 0 spin route"), "ok");
+    EXPECT_EQ(values.at("action 1 place status"), "hash mismatch");
+    EXPECT_EQ(values.at("action 1 place route"), "ok");
+}
+
+// covers: SES-43
+TEST(DiagnosticsMessage, ReportsMissingActionDegradesLink)
+{
+    Router::Diagnostics snapshot;
+    snapshot.link_state = "connected";
+    Router::ServiceDiagnostics reset;
+    reset.index = 0u;
+    reset.service_name = "reset";
+    reset.mcu_serves = true;
+    snapshot.services.push_back(reset);
+    Router::ActionDiagnostics spin;
+    spin.index = 0u;
+    spin.action_name = "spin";
+    spin.route_missing = true;
+    spin.route_error = "no endpoint: bad name";
+    snapshot.actions.push_back(spin);
+    const diagnostic_msgs::msg::DiagnosticStatus status =
+    diagnostics_message(snapshot, "test_node", "").status[0];
+    EXPECT_EQ(status.level, diagnostic_msgs::msg::DiagnosticStatus::WARN)
+        << "a missing action route degrades the link";
+    const std::map<std::string, std::string> values = values_of(status);
+    EXPECT_EQ(values.at("service 0 reset route"), "ok");
+    EXPECT_EQ(values.at("action 0 spin route"), "missing: no endpoint: bad name");
 }
 
 TEST(DiagnosticsMessage, SameNameTopicsKeepDistinctKeys)

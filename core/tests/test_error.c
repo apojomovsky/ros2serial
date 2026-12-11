@@ -332,6 +332,91 @@ void test_error_bound_violation_reports_code_1_with_its_field(void)
   assert_error_report(0, 0, report);
 }
 
+/* covers: ERR-3 */
+void test_error_busy_report_waits_out_its_window(void)
+{
+  std_msgs__msg__Float32 battery = {1.5f};
+  /* code 6, battery, two occurrences since the last report. */
+  const uint8_t report[] = {0x06u, R2S_HANDWRITTEN_BATTERY_ID, 0x02u, 0x00u, 0xFFu};
+
+  configure();
+  handshake();
+  /* A battery frame takes the 10-byte cap on its own, so the first busy
+   * note stays pending instead of going out on a full transmitter. */
+  fake_port_set_tx_free(10u);
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_publish_battery(&battery));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_TX_BUSY, r2s_publish_battery(&battery));
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  /* With room but no link time passing, the window still holds the busy
+   * report back: a ticks-per-millisecond mixup would send it at once. */
+  fake_port_set_tx_free(0xFFFFu);
+  r2s_error_note(R2S_ERROR_TX_BUSY, R2S_HANDWRITTEN_BATTERY_ID, 0xFFu, 1u);
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  /* A second of link time releases the two pending occurrences, ahead of
+   * the heartbeat the same second releases. */
+  fake_port_tx_clear();
+  fake_port_advance(1000u);
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_error_report(0, 0, report);
+  /* A report just sent restarts the window: noting again at the same tick
+   * holds, since only the elapsed time since that report counts. */
+  fake_port_tx_clear();
+  r2s_error_note(R2S_ERROR_TX_BUSY, R2S_HANDWRITTEN_BATTERY_ID, 0xFFu, 1u);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+/* covers: ERR-3 */
+void test_error_busy_window_ignores_an_unrelated_report(void)
+{
+  std_msgs__msg__Float32 battery = {1.5f};
+  /* code 6, battery, two occurrences since the last report. */
+  const uint8_t report[] = {0x06u, R2S_HANDWRITTEN_BATTERY_ID, 0x02u, 0x00u, 0xFFu};
+  const uint8_t payload[] = {0x00u};
+
+  configure();
+  handshake();
+  /* The advance releases a heartbeat on the next spin, so it goes out
+   * before the probe below and stays out of its frame count. */
+  fake_port_advance(1000u);
+  r2s_spin_some();
+  fake_port_tx_clear();
+  /* An unrelated report goes out without stamping the busy window: noting
+   * every report would push the busy one a full window out. */
+  feed_host(0x14u, 0, payload, sizeof payload);
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  fake_port_tx_clear();
+  fake_port_set_tx_free(10u);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_publish_battery(&battery));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_TX_BUSY, r2s_publish_battery(&battery));
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  /* One tick later the busy report goes out on its own window. */
+  fake_port_set_tx_free(0xFFFFu);
+  fake_port_advance(1u);
+  r2s_error_note(R2S_ERROR_TX_BUSY, R2S_HANDWRITTEN_BATTERY_ID, 0xFFu, 1u);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_error_report(1, 1, report);
+}
+
+/* covers: ERR-3, ERR-6 */
+void test_error_pending_note_flushes_on_connect(void)
+{
+  std_msgs__msg__Float32 battery = {1.5f};
+  /* code 5, battery, one occurrence, no field. */
+  const uint8_t report[] = {0x05u, R2S_HANDWRITTEN_BATTERY_ID, 0x01u, 0x00u, 0xFFu};
+
+  configure();
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, r2s_publish_battery(&battery));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, r2s_publish_battery(&battery));
+  /* The first failure went out at once; the second waits for the next
+   * connection, which flushes it with the report sequence restarted. */
+  fake_port_tx_clear();
+  r2s_error_note_connected();
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_error_report(0, 0, report);
+}
+
 /* covers: ERR-2 */
 void test_error_malformed_payload_reports_nothing(void)
 {

@@ -206,6 +206,16 @@ TEST(SchedulerRoundRobin, ServesTopicsInTurn)
     EXPECT_EQ(pass.sent[2].first, 18u);
 
     scheduler.submit(16, {0x20});
+    scheduler.submit(17, {0x21});
+    scheduler.submit(18, {0x22});
+    Capture next;
+    scheduler.poll(ns(0), std::ref(next));
+    ASSERT_EQ(next.sent.size(), 3u) << "the next pass serves every topic too";
+    EXPECT_EQ(next.sent[0].first, 16u) << "the cursor resumes after the topic that sent last";
+    EXPECT_EQ(next.sent[1].first, 17u);
+    EXPECT_EQ(next.sent[2].first, 18u);
+
+    scheduler.submit(16, {0x20});
     Capture wrapped;
     scheduler.poll(ns(0), std::ref(wrapped));
     ASSERT_EQ(wrapped.sent.size(), 1u) << "the cursor wrapped and still serves";

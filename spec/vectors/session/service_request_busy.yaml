@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+name: service_request_busy
+covers: [SVR-4, SVR-5, SVR-6, REL-2, REL-8, REL-9]
+# Exchange only, like service_call: the harness handshakes first, then
+# drives the host calls.
+steps:
+  - from: host
+    frame: "07 00 04 00 00 00 4d 66"
+    at_ms: 0
+    note: "ROS call: REQUEST rel 0, req 0, index 0, the empty Trigger request"
+  - from: mcu
+    frame: "06 00 07 00 b3 05"
+    at_ms: 0
+  - from: host
+    frame: "07 01 04 01 01 00 0d 2e"
+    at_ms: 50
+    note: "second ROS call: REQUEST rel 1, req 1, index 0; the request slot still holds the first"
+  - from: mcu
+    frame: "06 01 07 01 e6 4e"
+    at_ms: 60
+  - from: mcu
+    frame: "07 00 05 00 01 03 b5 51"
+    at_ms: 60
+    note: "RESPONSE rel 0, req 1, busy: the slot is full, so the call gets a definite answer"
+  - from: host
+    frame: "06 00 07 00 b3 05"
+    at_ms: 70
+  - from: mcu
+    frame: "07 01 05 01 00 00 01 02 6f 6b 70 8f"
+    at_ms: 150
+    note: "the take freed the slot, so the first call is answered ok"
+  - from: host
+    frame: "06 01 07 01 e6 4e"
+    at_ms: 160

@@ -91,6 +91,13 @@ struct msg_traits<sensor_msgs::msg::Range>
     static const uint8_t hash[] = {0xb4u, 0x2bu, 0x62u, 0x56u, 0x2eu, 0x93u, 0xcbu, 0xfeu};
     return hash;
   }
+
+  /* The largest encoded payload, in either float64 width: the
+   * declaration check in the runtime layer compares it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 46u;
+  }
 };
 
 } // namespace r2s

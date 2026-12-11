@@ -76,6 +76,13 @@ struct msg_traits<std_srvs::srv::Empty_Response>
     static const uint8_t hash[] = {0x0au, 0x28u, 0x58u, 0xb3u, 0xf6u, 0x0du, 0xf6u, 0x44u};
     return hash;
   }
+
+  /* The largest encoded payload, in either float64 width: the
+   * declaration check in the runtime layer compares it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 0u;
+  }
 };
 
 } // namespace r2s

@@ -248,51 +248,72 @@ def test_a_session_step_with_a_bad_side_or_time_is_rejected(tmp_path):
         unity_runner.vector_runner('session', [f])
 
 
-def test_message_struct_images_follow_the_target_byte_order(tmp_path, monkeypatch):
-    import importlib
+FLOAT32_VECTOR = (
+    'name: float32_1_5\ncovers: [ENC-3]\ntype: std_msgs/msg/Float32\n'
+    'profile: {narrow_float64: false}\nmessage: {data: 1.5}\npayload: "00 00 c0 3f"\n'
+)
 
+FLAG_REJECT_VECTOR = (
+    'name: flag_reject\ncovers: [ENC-6]\ntype: vec_msgs/msg/Flag\n'
+    'profile: {narrow_float64: false}\ndefinitions:\n'
+    '  vec_msgs/msg/Flag: "bool flag\\n"\n'
+    'payload: "02"\nrejects: ENC-6\n'
+)
+
+
+def test_message_tables_come_from_the_generator(tmp_path):
+    f = write(tmp_path, 'float32_1_5.yaml', FLOAT32_VECTOR)
+    out = unity_runner.vector_runner('messages', [f])
+    assert 'r2s_type_records' in out and 'r2s_field_entries' in out
+    assert 'R2S_VEC_TABLE' in out
+    assert 'std_msgs__msg__Float32' in out
+    assert 'r2s_vec_storage' in out and 'r2s_vec_out' in out
+    assert 'r2s_vec_check_messages(&v_float32_1_5)' in out
+    assert 'r2s_run_test(test_messages_float32_1_5, ' in out
+
+
+def test_message_reject_vectors_carry_the_rule_and_no_message(tmp_path):
+    f = write(tmp_path, 'flag_reject.yaml', FLAG_REJECT_VECTOR)
+    out = unity_runner.vector_runner('messages', [f])
+    assert '"ENC-6"' in out
+    assert 'vec_msgs__msg__Flag' in out
+
+
+def test_message_accept_vectors_carry_a_null_rule(tmp_path):
+    f = write(tmp_path, 'float32_1_5.yaml', FLOAT32_VECTOR)
+    out = unity_runner.vector_runner('messages', [f])
+    assert re.search(r'"00 00 c0 3f", 0u, NULL\}', out), out
+
+
+def test_a_message_vector_needs_a_message_or_rejects_but_not_both(tmp_path):
+    f = write(tmp_path, 'neither.yaml', FLOAT32_VECTOR.replace('message: {data: 1.5}\n', ''))
+    with pytest.raises(unity_runner.VectorError, match='neither.yaml: .*message or rejects'):
+        unity_runner.vector_runner('messages', [f])
     f = write(
         tmp_path,
-        'float32_1_5.yaml',
-        'name: float32_1_5\ncovers: [ENC-3]\ntype: std_msgs/msg/Float32\n'
-        'profile: {narrow_float64: false}\nmessage: {data: 1.5}\npayload: "00 00 c0 3f"\n',
+        'both.yaml',
+        FLOAT32_VECTOR.replace('payload:', 'message: {data: 1.5}\nrejects: ENC-6\npayload:'),
     )
-    little = unity_runner.vector_runner('messages', [f])
-    assert 'v_float32_1_5_encode[] = {0x00, 0x00, 0xc0, 0x3f}' in little
-    monkeypatch.setenv('R2S_VECTOR_ORDER', 'big')
-    try:
-        big = importlib.reload(unity_runner)
-        out = big.vector_runner('messages', [f])
-    finally:
-        monkeypatch.undo()
-        importlib.reload(unity_runner)
-    assert 'v_float32_1_5_encode[] = {0x3f, 0xc0, 0x00, 0x00}' in out
-    assert 'v_float32_1_5_payload[] = {0x00, 0x00, 0xc0, 0x3f}' in out
+    with pytest.raises(unity_runner.VectorError, match='both.yaml: .*message or rejects'):
+        unity_runner.vector_runner('messages', [f])
 
 
-def test_a_message_byte_order_outside_little_or_big_is_rejected(tmp_path):
-    import os
-
+def test_a_message_vector_with_an_unknown_type_is_rejected(tmp_path):
     f = write(
+        tmp_path, 'nope.yaml', FLOAT32_VECTOR.replace('std_msgs/msg/Float32', 'no_msgs/msg/Nope')
+    )
+    with pytest.raises(unity_runner.VectorError, match='nope.yaml: .*no message definition found'):
+        unity_runner.vector_runner('messages', [f])
+
+
+def test_conflicting_inline_definitions_are_rejected(tmp_path):
+    a = write(tmp_path, 'a.yaml', FLAG_REJECT_VECTOR)
+    b = write(
         tmp_path,
-        'float32_1_5.yaml',
-        'name: float32_1_5\ncovers: [ENC-3]\ntype: std_msgs/msg/Float32\n'
-        'profile: {narrow_float64: false}\nmessage: {data: 1.5}\npayload: "00 00 c0 3f"\n',
+        'b.yaml',
+        FLAG_REJECT_VECTOR.replace('bool flag\\n', 'bool other\\n').replace(
+            'flag_reject', 'other_reject'
+        ),
     )
-    env = dict(os.environ, R2S_VECTOR_ORDER='middle')
-    proc = subprocess.run(
-        [
-            sys.executable,
-            str(TOOL),
-            'vectors',
-            'messages',
-            str(tmp_path / 'check.c'),
-            str(tmp_path / 'out.c'),
-            str(f),
-        ],
-        capture_output=True,
-        text=True,
-        env=env,
-    )
-    assert proc.returncode != 0
-    assert 'not little or big' in proc.stderr
+    with pytest.raises(unity_runner.VectorError, match='already defined differently'):
+        unity_runner.vector_runner('messages', [a, b])

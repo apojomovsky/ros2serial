@@ -447,3 +447,38 @@ def test_emit_service_hpp_rejects_an_unresolved_part(tmp_path):
 def test_the_cpp_type_follows_the_ros_2_naming():
     assert cpp.cpp_type('std_msgs/msg/Float32') == 'std_msgs::msg::Float32'
     assert cpp.cpp_type('sensor_msgs/msg/JointState') == 'sensor_msgs::msg::JointState'
+
+
+def test_the_trait_carries_the_widest_payload(tmp_path):
+    header = emit_for(
+        tmp_path,
+        {'pkg/msg/One': 'string<=16 name\nfloat64[4] values\n'},
+        'pkg/msg/One',
+    )
+
+    assert 'max_payload' in header
+    assert 'return 49u;' in header
+
+
+def test_the_service_trait_carries_the_worst_part_payload():
+    resolved, repository = bundled_resolved()
+
+    header = cpp.emit_service_hpp(
+        resolved, 'std_srvs/srv/Trigger', repository=repository, banner=BANNER
+    )
+    trait = header.split('struct srv_traits<std_srvs::srv::Trigger_Request>')[1]
+
+    assert 'max_payload' in trait
+    assert 'return 18u;' in trait
+
+
+def test_the_action_trait_carries_the_worst_part_payload():
+    resolved, repository = bundled_resolved()
+
+    header = cpp.emit_action_hpp(
+        resolved, 'tf2_msgs/action/LookupTransform', repository, banner=BANNER
+    )
+    trait = header.split('struct traits<tf2_msgs::action::LookupTransform>')[1]
+
+    assert 'max_payload' in trait
+    assert 'return 116u;' in trait

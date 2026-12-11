@@ -36,8 +36,13 @@ flags() {
 run_config() {
   local name=$1 dir="$build/$1" args
   args=$(flags "$name") || { echo "unknown configuration $name; known: ${all[*]}"; return 2; }
+  # The project's interpreter (scripts/r2s-python.sh), named explicitly so
+  # a newer user install without the project's modules never shadows the
+  # configure step. R2S_PYTHON_EXECUTABLE overrides the helper.
+  r2s_python=${R2S_PYTHON_EXECUTABLE:-}
+  [ -n "$r2s_python" ] || r2s_python=$(bash "$root/scripts/r2s-python.sh") || return 1
   # shellcheck disable=SC2086 # args holds several -D options.
-  cmake -S cpp -B "$dir" -G Ninja $args >"$dir.configure.log" 2>&1 \
+  cmake -S cpp -B "$dir" -G Ninja -DPython3_EXECUTABLE="$r2s_python" $args >"$dir.configure.log" 2>&1 \
     || { cat "$dir.configure.log"; return 1; }
   cmake --build "$dir" || return 1
   [ "$build_only" = 1 ] && return 0

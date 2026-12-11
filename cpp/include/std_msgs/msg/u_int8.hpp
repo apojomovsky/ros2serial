@@ -77,6 +77,13 @@ struct msg_traits<std_msgs::msg::UInt8>
     static const uint8_t hash[] = {0x61u, 0x38u, 0xbdu, 0x83u, 0xd8u, 0xc3u, 0x56u, 0x9cu};
     return hash;
   }
+
+  /* The largest encoded payload, in either float64 width: the
+   * declaration check in the runtime layer compares it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 1u;
+  }
 };
 
 } // namespace r2s

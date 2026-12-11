@@ -8,6 +8,9 @@ The rosidl plugin wrapper: generation from `colcon build` in a test package.
 package with one custom message plus standard types builds with colcon, and
 the generated files exist and are byte-identical to a direct `r2s-gen` run on
 the same inputs. A bad `r2s.yaml` fails the build with `r2s-gen`'s message.
+Touching a `.srv`, an `.action` or the generator itself regenerates the
+sources, two firmware calls share one package, and the default search path
+needs no `msg/` directory.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -55,6 +59,75 @@ topics:
 CUSTOM_MSG = """\
 float32 temperature
 int16 rpm
+"""
+
+SRV_CONFIG = """\
+node: fw_srv
+topics:
+  - name: battery
+    type: std_msgs/msg/Float32
+    direction: pub
+services:
+  - name: calibrate
+    type: fw_srv/srv/Calibrate
+    role: server
+"""
+
+CALIBRATE_SRV = """\
+int32 order
+---
+int32 result
+"""
+
+CALIBRATE_SRV_TOUCHED = """\
+int32 order
+int32 extra
+---
+int32 result
+"""
+
+ACTION_CONFIG = """\
+node: fw_action
+topics:
+  - name: battery
+    type: std_msgs/msg/Float32
+    direction: pub
+actions:
+  - name: run
+    type: fw_action/action/Run
+"""
+
+RUN_ACTION = """\
+int32 order
+---
+int32 sequence
+---
+int32 partial
+"""
+
+RUN_ACTION_TOUCHED = """\
+int32 order
+int32 extra
+---
+int32 sequence
+---
+int32 partial
+"""
+
+FW_A_CONFIG = """\
+node: fw_a
+topics:
+  - name: battery
+    type: std_msgs/msg/Float32
+    direction: pub
+"""
+
+FW_B_CONFIG = """\
+node: fw_b
+topics:
+  - name: alive
+    type: std_msgs/msg/Bool
+    direction: sub
 """
 
 STD_CONFIG = """\
@@ -146,6 +219,8 @@ def write_fixture(
     config: str,
     with_msg: bool,
     call: str = 'r2s_generate_firmware(CONFIG r2s.yaml)',
+    srv: tuple[str, str] | None = None,
+    action: tuple[str, str] | None = None,
 ) -> Path:
     """Write a firmware package calling r2s_generate_firmware, returning its directory."""
     package = src / name
@@ -154,6 +229,14 @@ def write_fixture(
     if with_msg:
         (package / 'msg').mkdir()
         (package / 'msg' / 'Custom.msg').write_text(CUSTOM_MSG, encoding='utf-8')
+    if srv is not None:
+        stem, text = srv
+        (package / 'srv').mkdir()
+        (package / 'srv' / f'{stem}.srv').write_text(text, encoding='utf-8')
+    if action is not None:
+        stem, text = action
+        (package / 'action').mkdir()
+        (package / 'action' / f'{stem}.action').write_text(text, encoding='utf-8')
     (package / 'package.xml').write_text(
         f"""\
 <?xml version="1.0"?>
@@ -187,28 +270,26 @@ ament_package()
     return package
 
 
-def colcon_build(workspace: Path, *packages: str):
+def colcon_build(workspace: Path, *packages: str, cmake_args: tuple[str, ...] = ()):
     """Build packages (with their dependencies) in the workspace, returning the result."""
-    return run(
-        [
-            'colcon',
-            '--log-base',
-            str(workspace / 'log'),
-            'build',
-            '--base-paths',
-            str(workspace / 'src'),
-            '--build-base',
-            str(workspace / 'build'),
-            '--install-base',
-            str(workspace / 'install'),
-            '--packages-up-to',
-            *packages,
-            '--event-handlers',
-            'console_direct+',
-        ],
-        cwd=workspace,
-        env=ros_env(),
-    )
+    command = [
+        'colcon',
+        '--log-base',
+        str(workspace / 'log'),
+        'build',
+        '--base-paths',
+        str(workspace / 'src'),
+        '--build-base',
+        str(workspace / 'build'),
+        '--install-base',
+        str(workspace / 'install'),
+        '--packages-up-to',
+        *packages,
+    ]
+    if cmake_args:
+        command += ['--cmake-args', *cmake_args]
+    command += ['--event-handlers', 'console_direct+']
+    return run(command, cwd=workspace, env=ros_env())
 
 
 def generated_files(out: Path) -> dict[str, bytes]:
@@ -325,3 +406,231 @@ def test_colcon_build_fails_on_a_bad_config(tmp_path):
 
     assert built.returncode != 0
     assert 'r2s-gen: error:' in built.stdout + built.stderr
+
+
+def installed_generator(workspace: Path) -> Path:
+    """Return where the workspace install holds the r2s-gen program."""
+    return workspace / 'install' / 'r2s_gen' / 'lib' / 'r2s_gen' / 'r2s-gen'
+
+
+def cmake_build_tool() -> str | None:
+    """Return a build tool cmake can drive here, or None when there is none."""
+    for tool in ('ninja', 'make'):
+        if shutil.which(tool) is not None:
+            return tool
+    return None
+
+
+def needs_cmake() -> str | None:
+    """Return why a plain cmake build cannot run here, or None when it can."""
+    if shutil.which('cmake') is None:
+        return 'cmake is not installed'
+    if cmake_build_tool() is None:
+        return 'neither ninja nor make is installed'
+    return None
+
+
+@pytest.mark.skipif(needs_cmake() is not None, reason=needs_cmake() or 'no cmake here')
+def test_cmake_build_is_steady_without_changes(tmp_path):
+    package = tmp_path / 'fw_steady'
+    package.mkdir()
+    (package / 'r2s.yaml').write_text(STD_CONFIG, encoding='utf-8')
+    wrapper = package / 'r2s_gen_wrapper.py'
+    wrapper.write_text(
+        'import sys\n'
+        f'sys.path.insert(0, {str(PACKAGE)!r})\n'
+        'from r2s_gen import cli\n'
+        'sys.exit(cli.main())\n',
+        encoding='utf-8',
+    )
+    (package / 'CMakeLists.txt').write_text(
+        'cmake_minimum_required(VERSION 3.22)\n'
+        'project(fw_steady)\n'
+        f'include({PLUGIN}/cmake/r2s_generate_firmware.cmake)\n'
+        'r2s_generate_firmware(CONFIG r2s.yaml)\n',
+        encoding='utf-8',
+    )
+
+    build = package / 'build'
+    generator = {'ninja': 'Ninja', 'make': 'Unix Makefiles'}[cmake_build_tool()]
+    configured = run(
+        [
+            'cmake',
+            '-S',
+            str(package),
+            '-B',
+            str(build),
+            '-G',
+            generator,
+            f'-DR2S_GEN_EXECUTABLE={wrapper}',
+            f'-DPython3_EXECUTABLE={sys.executable}',
+        ],
+        cwd=package,
+    )
+    assert configured.returncode == 0, configured.stdout + configured.stderr
+    assert (build / 'r2s_generated.d').is_file() is False
+
+    first = run(['cmake', '--build', str(build)], cwd=package)
+    assert first.returncode == 0, first.stdout + first.stderr
+    outputs = [
+        build / 'r2s_generated' / name
+        for name in ('r2s_generated.h', 'r2s_generated.c', 'CMakeLists.txt')
+    ]
+    assert (build / 'r2s_generated.d').is_file()
+    before = [output.stat().st_mtime for output in outputs]
+
+    second = run(['cmake', '--build', str(build)], cwd=package)
+    assert second.returncode == 0, second.stdout + second.stderr
+    for output, stamp in zip(outputs, before, strict=True):
+        assert output.stat().st_mtime == stamp
+
+    old = 1_000_000_000
+    for output in outputs:
+        os.utime(output, (old, old))
+    (package / 'r2s.yaml').write_text(STD_CONFIG, encoding='utf-8')
+    third = run(['cmake', '--build', str(build)], cwd=package)
+    assert third.returncode == 0, third.stdout + third.stderr
+    for output in outputs:
+        assert output.stat().st_mtime > old
+
+
+@pytest.mark.skipif(needs_ros() is not None, reason=needs_ros() or 'no ROS underlay')
+def test_colcon_build_regenerates_after_a_srv_change(tmp_path):
+    workspace = tmp_path / 'ws'
+    src = package_sources(workspace)
+    write_fixture(src, 'fw_srv', SRV_CONFIG, with_msg=False, srv=('Calibrate', CALIBRATE_SRV))
+
+    built = colcon_build(workspace, 'fw_srv')
+    assert built.returncode == 0, built.stdout + built.stderr
+    header = workspace / 'build' / 'fw_srv' / 'r2s_generated' / 'r2s_generated.h'
+    assert 'extra' not in header.read_text(encoding='utf-8')
+
+    (src / 'fw_srv' / 'srv' / 'Calibrate.srv').write_text(CALIBRATE_SRV_TOUCHED, encoding='utf-8')
+    rebuilt = colcon_build(workspace, 'fw_srv')
+
+    assert rebuilt.returncode == 0, rebuilt.stdout + rebuilt.stderr
+    assert 'extra' in header.read_text(encoding='utf-8')
+
+
+@pytest.mark.skipif(needs_ros() is not None, reason=needs_ros() or 'no ROS underlay')
+def test_colcon_build_regenerates_after_an_action_change(tmp_path):
+    workspace = tmp_path / 'ws'
+    src = package_sources(workspace)
+    write_fixture(src, 'fw_action', ACTION_CONFIG, with_msg=False, action=('Run', RUN_ACTION))
+
+    built = colcon_build(workspace, 'fw_action')
+    assert built.returncode == 0, built.stdout + built.stderr
+    header = workspace / 'build' / 'fw_action' / 'r2s_generated' / 'r2s_generated.h'
+    assert 'extra' not in header.read_text(encoding='utf-8')
+
+    (src / 'fw_action' / 'action' / 'Run.action').write_text(RUN_ACTION_TOUCHED, encoding='utf-8')
+    rebuilt = colcon_build(workspace, 'fw_action')
+
+    assert rebuilt.returncode == 0, rebuilt.stdout + rebuilt.stderr
+    assert 'extra' in header.read_text(encoding='utf-8')
+
+
+@pytest.mark.skipif(needs_ros() is not None, reason=needs_ros() or 'no ROS underlay')
+def test_colcon_build_regenerates_after_the_generator_changes(tmp_path):
+    workspace = tmp_path / 'ws'
+    src = package_sources(workspace)
+    write_fixture(src, 'fw_fixture', GOOD_CONFIG, with_msg=True)
+
+    # Pin the build at the workspace generator: an outer install earlier on
+    # the prefix path shadows the workspace copy, as in the farm job.
+    generator = installed_generator(workspace)
+    flags = (f'-DR2S_GEN_EXECUTABLE={generator}',)
+    built = colcon_build(workspace, 'fw_fixture', cmake_args=flags)
+    assert built.returncode == 0, built.stdout + built.stderr
+    outputs = [
+        workspace / 'build' / 'fw_fixture' / 'r2s_generated' / name
+        for name in ('r2s_generated.h', 'r2s_generated.c', 'CMakeLists.txt')
+    ]
+    # Colcon reinstalls the workspace generator on every build, so a quiet
+    # rebuild is never steady here; stamping the outputs newer than the config
+    # leaves the touched generator as the only rebuild trigger.
+    assert generator.is_file()
+    now = time.time()
+    for output in outputs:
+        os.utime(output, (now, now))
+
+    os.utime(generator, None)
+    rebuilt = colcon_build(workspace, 'fw_fixture', cmake_args=flags)
+
+    assert rebuilt.returncode == 0, rebuilt.stdout + rebuilt.stderr
+    states = {str(output): output.stat().st_mtime for output in outputs}
+    assert all(mtime > now for mtime in states.values()), (
+        f'r2s-gen pinned at {generator} (mtime {generator.stat().st_mtime}); '
+        f'outputs stamped at {now}: {states}\n' + rebuilt.stdout[-4000:]
+    )
+
+
+@pytest.mark.skipif(needs_ros() is not None, reason=needs_ros() or 'no ROS underlay')
+def test_colcon_build_supports_two_firmwares_in_one_package(tmp_path):
+    workspace = tmp_path / 'ws'
+    src = package_sources(workspace)
+    fixture = write_fixture(
+        src,
+        'fw_two',
+        FW_A_CONFIG,
+        with_msg=False,
+        call=(
+            'r2s_generate_firmware(CONFIG r2s_a.yaml OUTPUT_DIR fw_a/r2s_generated)\n'
+            'r2s_generate_firmware(CONFIG r2s_b.yaml OUTPUT_DIR fw_b/r2s_generated)'
+        ),
+    )
+    (fixture / 'r2s_a.yaml').write_text(FW_A_CONFIG, encoding='utf-8')
+    (fixture / 'r2s_b.yaml').write_text(FW_B_CONFIG, encoding='utf-8')
+    os.remove(fixture / 'r2s.yaml')
+
+    built = colcon_build(workspace, 'fw_two')
+
+    assert built.returncode == 0, built.stdout + built.stderr
+    header_a = (
+        workspace / 'build' / 'fw_two' / 'fw_a' / 'r2s_generated' / 'r2s_generated.h'
+    ).read_text(encoding='utf-8')
+    header_b = (
+        workspace / 'build' / 'fw_two' / 'fw_b' / 'r2s_generated' / 'r2s_generated.h'
+    ).read_text(encoding='utf-8')
+    assert 'r2s_a.yaml' in header_a
+    assert 'r2s_b.yaml' in header_b
+    assert header_a != header_b
+
+
+@pytest.mark.skipif(needs_ros() is not None, reason=needs_ros() or 'no ROS underlay')
+def test_colcon_build_rejects_two_firmwares_sharing_an_output_dir(tmp_path):
+    workspace = tmp_path / 'ws'
+    src = package_sources(workspace)
+    fixture = write_fixture(
+        src,
+        'fw_dup',
+        FW_A_CONFIG,
+        with_msg=False,
+        call=(
+            'r2s_generate_firmware(CONFIG r2s_a.yaml OUTPUT_DIR shared)\n'
+            'r2s_generate_firmware(CONFIG r2s_b.yaml OUTPUT_DIR shared)'
+        ),
+    )
+    (fixture / 'r2s_a.yaml').write_text(FW_A_CONFIG, encoding='utf-8')
+    (fixture / 'r2s_b.yaml').write_text(FW_B_CONFIG, encoding='utf-8')
+    os.remove(fixture / 'r2s.yaml')
+
+    built = colcon_build(workspace, 'fw_dup')
+
+    assert built.returncode != 0
+    assert 'give each call its own' in built.stdout + built.stderr
+
+
+@pytest.mark.skipif(needs_ros() is not None, reason=needs_ros() or 'no ROS underlay')
+def test_colcon_build_resolves_interfaces_without_a_msg_directory(tmp_path):
+    workspace = tmp_path / 'ws'
+    src = package_sources(workspace)
+    write_fixture(src, 'fw_srv', SRV_CONFIG, with_msg=False, srv=('Calibrate', CALIBRATE_SRV))
+
+    built = colcon_build(workspace, 'fw_srv')
+
+    assert built.returncode == 0, built.stdout + built.stderr
+    header = (workspace / 'build' / 'fw_srv' / 'r2s_generated' / 'r2s_generated.h').read_text(
+        encoding='utf-8'
+    )
+    assert 'fw_srv__srv__Calibrate_Request' in header

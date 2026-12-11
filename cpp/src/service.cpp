@@ -97,6 +97,19 @@ uint8_t register_server(
   return reg.count++;
 }
 
+void unregister_server(uint8_t index)
+{
+  if (index >= reg.count) {
+    return;
+  }
+  r2s_service_servers[index].server = NULL;
+  r2s_service_servers[index].dispatch_request = NULL;
+  r2s_service_servers[index].dispatch_flush = NULL;
+  if (reg.bound != 0u) {
+    reg.error = 1u;
+  }
+}
+
 uint8_t register_client(
   const char *service_name, const char *type_name, const uint8_t *type_hash)
 {

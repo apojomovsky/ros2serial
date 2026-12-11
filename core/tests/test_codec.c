@@ -188,6 +188,38 @@ typedef char check_holder_b16_n[offsetof(test_holder_t, b16_n) == 302u ? 1 : -1]
 typedef char check_holder_bd[offsetof(test_holder_t, bd) == 304u ? 1 : -1];
 typedef char check_holder_bd_n[offsetof(test_holder_t, bd_n) == 306u ? 1 : -1];
 
+/* COUNT8 arrays with an odd bound of three: the count member sits at an odd
+ * offset, where the wide and narrow member computations disagree. */
+typedef struct
+{
+  test_inner_t xs[3];
+  uint8_t xn;
+  uint8_t v[3];
+  uint8_t vn;
+  char s[3][5];
+  uint8_t sn;
+  uint8_t w[5];
+  uint16_t wn;
+} test_odd_t;
+
+typedef char check_odd_size[sizeof(test_odd_t) == 32u ? 1 : -1];
+typedef char check_odd_scalar[offsetof(test_odd_t, v) == 4u ? 1 : -1];
+typedef char check_odd_string[offsetof(test_odd_t, s) == 8u ? 1 : -1];
+typedef char check_odd_wide[offsetof(test_odd_t, w) == 24u ? 1 : -1];
+typedef char check_odd_wide_count[offsetof(test_odd_t, wn) == 30u ? 1 : -1];
+
+static const uint8_t test_odd_types[] = {
+  0x01u, 0x00u, 0x00u, 0x00u, 0x01u, 0x20u, 0x00u, 0x01u, 0x00u, 0x04u,
+};
+static const uint8_t test_odd_fields[] = {
+  0x01u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,   /* tag at 0 */
+  0x0Cu, 0x02u, 0x00u, 0x00u, 0x03u, 0x00u, 0x00u, 0x00u,   /* xs[<=3] at 0 */
+  0x01u, 0x02u, 0x04u, 0x00u, 0x03u, 0x00u, 0x00u, 0x00u,   /* v[<=3] at 4 */
+  0x0Bu, 0x02u, 0x08u, 0x00u, 0x03u, 0x00u, 0x04u, 0x00u,   /* s[<=3] at 8 */
+  0x01u, 0x82u, 0x18u, 0x00u, 0x05u, 0x00u, 0x00u, 0x00u,   /* w[<=5] at 24 */
+};
+static const r2s_codec_table_t test_odd_table = {test_odd_types, 2u, test_odd_fields, 5u};
+
 static uint16_t encode_here(
   const r2s_codec_table_t *table, uint16_t type, const void *msg, uint8_t narrow,
   uint8_t *buf, uint16_t cap, int8_t *rc, uint8_t *field)
@@ -353,6 +385,10 @@ void test_codec_narrow_converts_float64_like_the_reference(void)
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xA8u, 0x36u}, {0x02u, 0x00u, 0x00u, 0x00u}},
     /* 2^-129 exercises the shift-by-32 case */
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xE0u, 0x37u}, {0x00u, 0x00u, 0x10u, 0x00u}},
+    /* an exponent of 0x381 with a full mantissa overflows the top */
+    {{0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0x1Fu, 0x38u}, {0x00u, 0x00u, 0x00u, 0x01u}},
+    /* shift 30 with a sticky-only low half rounds up */
+    {{0x00u, 0x00u, 0x00u, 0x20u, 0x00u, 0x00u, 0x00u, 0x38u}, {0x00u, 0x00u, 0x40u, 0x00u}},
     /* tie at 2^-150 rounds to zero */
     {{0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x90u, 0x36u}, {0x00u, 0x00u, 0x00u, 0x00u}},
     /* below the tie: zero */
@@ -417,7 +453,7 @@ void test_codec_narrow_converts_float64_like_the_reference(void)
   }
   /* Exact values widen back to themselves. */
   {
-    static const uint16_t exacts[] = {0u, 1u, 4u, 7u, 8u, 13u, 14u, 15u, 16u, 20u};
+    static const uint16_t exacts[] = {0u, 1u, 4u, 7u, 8u, 15u, 16u, 17u, 18u, 22u};
 
     for (i = 0u; i < (uint16_t)(sizeof exacts / sizeof exacts[0]); i++) {
       uint64_t bits =
@@ -695,6 +731,46 @@ void test_codec_wide_bounded_string_array_round_trips(void)
   TEST_ASSERT_EQUAL_UINT8(0, field);
 }
 
+/* covers: DSC-31 */
+void test_codec_back_to_back_arrays_restart_at_their_own_type(void)
+{
+  /* Type 3 holds bytes, type 6 strings: their element types start at
+   * different fields, so one stale restart cannot encode both. */
+  static test_bounded16_t in_u8;
+  static test_bounded16_str_t in_str;
+  static uint8_t buf[520];
+  test_bounded16_t out_u8;
+  test_bounded16_str_t out_str;
+  int8_t rc;
+  uint8_t field;
+  uint16_t len;
+  uint16_t i;
+
+  for (i = 0u; i < 256u; i++) {
+    in_u8.v[i] = 0xAAu;
+    in_str.data[i][0] = 'a';
+  }
+  in_u8.n = 256u;
+  in_str.n = 256u;
+  len = encode_here(&test_arrays_table, 3u, &in_u8, 0u, buf, (uint16_t)sizeof buf, &rc,
+    &field);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, rc);
+  TEST_ASSERT_EQUAL_UINT16(258, len);
+  memset(&out_u8, 0, sizeof out_u8);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, decode_here(&test_arrays_table, 3u, buf, len, 0u, &out_u8,
+    &field));
+  TEST_ASSERT_EQUAL_MEMORY(in_u8.v, out_u8.v, 256u);
+  len = encode_here(&test_arrays_table, 6u, &in_str, 0u, buf, (uint16_t)sizeof buf, &rc,
+    &field);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, rc);
+  TEST_ASSERT_EQUAL_UINT16(514, len);
+  memset(&out_str, 0, sizeof out_str);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, decode_here(&test_arrays_table, 6u, buf, len, 0u, &out_str,
+    &field));
+  TEST_ASSERT_EQUAL_STRING("a", out_str.data[0]);
+  TEST_ASSERT_EQUAL_STRING("a", out_str.data[255]);
+}
+
 /* covers: DSC-30, DSC-31, DSC-32, ENC-7, ENC-8, ENC-9 */
 void test_codec_two_string_arrays_name_their_own_field(void)
 {
@@ -940,6 +1016,184 @@ void test_codec_nested_array_truncated_varint_is_dropped(void)
 
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_DECODE, decode_here(&test_nest_table, 3u, payload,
     (uint16_t)sizeof payload, 0u, &out, &field));
+  TEST_ASSERT_EQUAL_UINT8(3u, field);
+}
+
+/* covers: DSC-31 */
+void test_codec_odd_bounded_arrays_find_their_narrow_counts(void)
+{
+  /* The bytes past the message are nonzero, so a member past a narrow
+   * count reads a stored value no SET could match. */
+  static struct
+  {
+    test_odd_t odd;
+    uint8_t pad[4];
+  } wrapped;
+  static uint8_t buf[32];
+  static const uint8_t want[] = {
+    0x03u, 0xA0u, 0xA1u, 0xA2u, 0x03u, 0x01u, 0x02u, 0x03u, 0x03u, 0x02u, 'h', 'i', 0x01u,
+    'a', 0x00u, 0x05u, 0x10u, 0x11u, 0x12u, 0x13u, 0x14u,
+  };
+  test_odd_t out;
+  int8_t rc;
+  uint8_t field;
+  uint16_t len;
+
+  memset(&wrapped, 0, sizeof wrapped);
+  memset(wrapped.pad, 0xAA, sizeof wrapped.pad);
+  wrapped.odd.xs[0].tag = 0xA0u;
+  wrapped.odd.xs[1].tag = 0xA1u;
+  wrapped.odd.xs[2].tag = 0xA2u;
+  wrapped.odd.xn = 3u;
+  wrapped.odd.v[0] = 0x01u;
+  wrapped.odd.v[1] = 0x02u;
+  wrapped.odd.v[2] = 0x03u;
+  wrapped.odd.vn = 3u;
+  memcpy(wrapped.odd.s[0], "hi", 3u);
+  memcpy(wrapped.odd.s[1], "a", 2u);
+  wrapped.odd.s[2][0] = '\0';
+  wrapped.odd.sn = 3u;
+  wrapped.odd.w[0] = 0x10u;
+  wrapped.odd.w[1] = 0x11u;
+  wrapped.odd.w[2] = 0x12u;
+  wrapped.odd.w[3] = 0x13u;
+  wrapped.odd.w[4] = 0x14u;
+  wrapped.odd.wn = 5u;
+  len = encode_here(&test_odd_table, 1u, &wrapped.odd, 0u, buf, (uint16_t)sizeof buf, &rc,
+    &field);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, rc);
+  TEST_ASSERT_EQUAL_UINT16((uint16_t)sizeof want, len);
+  TEST_ASSERT_EQUAL_MEMORY(want, buf, sizeof want);
+  memset(&out, 0, sizeof out);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, decode_here(&test_odd_table, 1u, buf, len, 0u, &out, &field));
+  TEST_ASSERT_EQUAL_MEMORY(&wrapped.odd, &out, sizeof out);
+}
+
+/* covers: DSC-31 */
+void test_codec_bounded_scalar_at_full_count_round_trips(void)
+{
+  test_bounded_t in = {{0xAAu, 0xBBu, 0xCCu, 0xDDu}, 4u};
+  static const uint8_t want[] = {0x04u, 0xAAu, 0xBBu, 0xCCu, 0xDDu};
+  static uint8_t buf[16];
+  test_bounded_t out;
+  int8_t rc;
+  uint8_t field;
+  uint16_t len = encode_here(&test_arrays_table, 2u, &in, 0u, buf, (uint16_t)sizeof buf, &rc,
+    &field);
+
+  /* A stored count at exactly the bound still encodes and decodes. */
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, rc);
+  TEST_ASSERT_EQUAL_UINT16((uint16_t)sizeof want, len);
+  TEST_ASSERT_EQUAL_MEMORY(want, buf, sizeof want);
+  memset(&out, 0, sizeof out);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, decode_here(&test_arrays_table, 2u, buf, len, 0u, &out, &field));
+  TEST_ASSERT_EQUAL_UINT8(4u, out.n);
+  TEST_ASSERT_EQUAL_MEMORY(in.v, out.v, 4u);
+}
+
+/* covers: DSC-31, DSC-32 */
+void test_codec_bounded_string_at_full_count_round_trips(void)
+{
+  test_bounded_str_t in;
+  static const uint8_t want[] = {
+    0x04u, 0x02u, 'h', 'i', 0x02u, 'a', 'b', 0x05u, 'a', 'b', 'c', 'd', 'e', 0x00u,
+  };
+  static uint8_t buf[32];
+  test_bounded_str_t out;
+  int8_t rc;
+  uint8_t field;
+  uint16_t len;
+
+  memset(&in, 0, sizeof in);
+  memcpy(in.data[0], "hi", 3u);
+  memcpy(in.data[1], "ab", 3u);
+  memcpy(in.data[2], "abcde", 6u);
+  in.data[3][0] = '\0';
+  in.n = 4u;
+  len = encode_here(&test_arrays_table, 5u, &in, 0u, buf, (uint16_t)sizeof buf, &rc, &field);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, rc);
+  TEST_ASSERT_EQUAL_UINT16((uint16_t)sizeof want, len);
+  TEST_ASSERT_EQUAL_MEMORY(want, buf, sizeof want);
+  memset(&out, 0, sizeof out);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, decode_here(&test_arrays_table, 5u, buf, len, 0u, &out, &field));
+  TEST_ASSERT_EQUAL_UINT8(4u, out.n);
+  TEST_ASSERT_EQUAL_STRING("abcde", out.data[2]);
+  TEST_ASSERT_EQUAL_STRING("", out.data[3]);
+}
+
+/* covers: DSC-31, ENC-16 */
+void test_codec_narrowed_counts_report_their_entry(void)
+{
+  test_holder_t in;
+  static uint8_t buf[8];
+  test_holder_t out;
+  uint8_t payload[] = {0xA0u, 0xA1u, 0xBDu, 0x02u};
+  int8_t rc;
+  uint8_t field = 0xFFu;
+
+  /* A stored count past the bound fails on the bounded entry itself. */
+  memset(&in, 0, sizeof in);
+  in.b16_n = 301u;
+  encode_here(&test_nest_table, 3u, &in, 0u, buf, (uint16_t)sizeof buf, &rc, &field);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, rc);
+  TEST_ASSERT_EQUAL_UINT8(3u, field);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, decode_here(&test_nest_table, 3u, payload,
+    (uint16_t)sizeof payload, 0u, &out, &field));
+  TEST_ASSERT_EQUAL_UINT8(3u, field);
+}
+
+/* covers: DSC-35 */
+void test_codec_truncated_emits_report_their_entry(void)
+{
+  test_holder_t in;
+  static uint8_t buf[8];
+  test_bounded_str_t strings;
+  test_bounded_t bounded;
+  int8_t rc;
+  uint8_t field = 0xFFu;
+
+  /* Each cap stops one emit short, naming the entry it stopped on. */
+  memset(&in, 0, sizeof in);
+  in.b16_n = 2u;
+  encode_here(&test_nest_table, 3u, &in, 0u, buf, 2u, &rc, &field);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, rc);
+  TEST_ASSERT_EQUAL_UINT8(3u, field);
+  memset(&strings, 0, sizeof strings);
+  memcpy(strings.data[0], "hi", 3u);
+  strings.n = 1u;
+  encode_here(&test_arrays_table, 5u, &strings, 0u, buf, 0u, &rc, &field);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, rc);
+  TEST_ASSERT_EQUAL_UINT8(0u, field);
+  encode_here(&test_arrays_table, 5u, &strings, 0u, buf, 1u, &rc, &field);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, rc);
+  TEST_ASSERT_EQUAL_UINT8(0u, field);
+  encode_here(&test_arrays_table, 5u, &strings, 0u, buf, 2u, &rc, &field);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, rc);
+  TEST_ASSERT_EQUAL_UINT8(0u, field);
+  memset(&bounded, 0, sizeof bounded);
+  encode_here(&test_arrays_table, 2u, &bounded, 0u, buf, 0u, &rc, &field);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, rc);
+  TEST_ASSERT_EQUAL_UINT8(0u, field);
+}
+
+/* covers: DSC-25, ENC-11 */
+void test_codec_narrow_shift_32_keeps_the_low_half_out(void)
+{
+  /* A binary64 just below 2^-128: the shift-by-32 path drops the whole
+   * low half into guard and sticky instead of the count. */
+  static const uint8_t bits[8] = {0x01u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xE0u, 0x37u};
+  static const uint8_t want[4] = {0x00u, 0x00u, 0x10u, 0x00u};
+  static uint8_t buf[8];
+  test_f64_t in;
+  int8_t rc;
+  uint8_t field;
+  uint16_t len;
+
+  memcpy(&in, bits, sizeof in);
+  len = encode_here(&test_f64_table, 0u, &in, 1u, buf, (uint16_t)sizeof buf, &rc, &field);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, rc);
+  TEST_ASSERT_EQUAL_UINT16(4u, len);
+  R2S_ASSERT_BYTES(want, 4u, buf, 4u, "shift-32 narrow");
 }
 
 /* covers: DSC-35 */

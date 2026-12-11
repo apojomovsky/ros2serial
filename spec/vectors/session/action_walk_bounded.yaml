@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+name: action_walk_bounded
+covers: [CTL-18, ACT-10]
+steps:
+  - from: mcu
+    frame: "00 00 02 05 00 00 00 00 00 00 04 80 00 e8 03 00 00 88 00 00 00 01 04 6e 6f 64 65 48 b5"
+    at_ms: 0
+    note: "HELLO announces one action and nothing else past the topics"
+  - from: host
+    frame: "08 00 01 00 21 ff"
+    at_ms: 50
+    note: "action walk starts with no parameter or service walk"
+  - from: mcu
+    frame: "08 00 02 00 11 12 13 14 15 16 17 18 1a 74 65 73 74 5f 6d 73 67 73 2f 61 63 74 69 6f 6e 2f 46 69 62 6f 6e 61 63 63 69 04 73 70 69 6e a2 0c"
+    at_ms: 100
+  - from: host
+    frame: "08 01 03 00 00 00 a1 07"
+    at_ms: 100
+  - from: host
+    frame: "00 00 06 01 00 00 00 ac 54"
+    at_ms: 100
+    note: "the announced count ends the walk with no STATUS 1 and no QUERY for index 1"

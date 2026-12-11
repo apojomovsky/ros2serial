@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 name: param_set_reliable
-covers: [REL-2, REL-3, REL-4, PAR-8]
+covers: [REL-2, REL-8, REL-4, PAR-8]
 steps:
   - from: host
     frame: "03 00 03 00 00 00 c0 21"

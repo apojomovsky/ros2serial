@@ -17,6 +17,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from r2s_gen import bundle
 from r2s_gen import cli
 from r2s_gen import types
 from r2s_gen.version import __version__
@@ -682,6 +683,215 @@ def test_the_runtime_check_measures_the_longest_name_not_the_largest_payload(tmp
     assert exact.returncode == 0, exact.stderr
     assert short.returncode != 0
     assert long_name in short.stderr
+
+
+def test_a_large_service_call_fits_its_frame(tmp_path):
+    """A types library carrying only a large service passes its call check."""
+    root = tmp_path / 'messages'
+    write_service(root, 'demo_srvs/srv/Big', 'string text\n---\nint32 code\n')
+    library = staged(
+        tmp_path,
+        types.emit(
+            plan(
+                (types.Entry('demo_srvs/srv/Big', {'demo_srvs/srv/Big_Request.text': 200}),),
+                msg_paths=(root,),
+            ),
+            'arduino',
+        ),
+    )
+    sketch = tmp_path / 'service.cpp'
+    sketch.write_text('#include <ros2serial.h>\n', encoding='utf-8')
+
+    fits = compile_cxx(library, sketch)
+
+    assert fits.returncode == 0, fits.stderr
+
+    small = compile_cxx(library, sketch, ('-DR2S_MAX_FRAME=100',))
+
+    assert small.returncode != 0
+    assert 'r2s_svc_call_fits_demo_srvs_Big' in small.stderr
+
+
+def test_a_runtime_publisher_that_does_not_fit_fails_the_build_naming_the_type(tmp_path):
+    library = staged(tmp_path, bundle.bundle('jazzy'))
+    sketch = tmp_path / 'publisher.cpp'
+    sketch.write_text(
+        '#include <ros2serial.h>\n'
+        'r2s::Node node("frame_check");\n'
+        'r2s::Publisher<sensor_msgs::msg::JointState> joint_pub(node, "joint_states");\n'
+        'int main() { return 0; }\n',
+        encoding='utf-8',
+    )
+
+    fits = compile_cxx(library, sketch)
+    small = compile_cxx(library, sketch, ('-DR2S_MAX_FRAME=64',))
+
+    assert fits.returncode == 0, fits.stderr
+    assert small.returncode != 0
+    assert 'JointState' in small.stderr
+    assert 'R2S_MAX_FRAME' in small.stderr
+
+
+def test_a_runtime_subscription_that_does_not_fit_fails_the_build_naming_the_type(tmp_path):
+    library = staged(tmp_path, bundle.bundle('jazzy'))
+    sketch = tmp_path / 'subscription.cpp'
+    sketch.write_text(
+        '#include <ros2serial.h>\n'
+        'r2s::Node node("frame_check");\n'
+        'void on_joint(const sensor_msgs::msg::JointState &msg)\n'
+        '{\n'
+        '    (void)msg;\n'
+        '}\n'
+        'r2s::Subscription<sensor_msgs::msg::JointState>\n'
+        '  joint_sub(node, "joint_states", on_joint);\n'
+        'int main() { return 0; }\n',
+        encoding='utf-8',
+    )
+
+    fits = compile_cxx(library, sketch)
+    small = compile_cxx(library, sketch, ('-DR2S_MAX_FRAME=64',))
+
+    assert fits.returncode == 0, fits.stderr
+    assert small.returncode != 0
+    assert 'JointState' in small.stderr
+    assert 'R2S_MAX_FRAME' in small.stderr
+
+
+def test_a_runtime_service_that_does_not_fit_fails_the_build_naming_the_type(tmp_path):
+    library = staged(tmp_path, bundle.bundle('jazzy'))
+    sketch = tmp_path / 'service.cpp'
+    sketch.write_text(
+        '#include <ros2serial.h>\n'
+        '#include <r2s/service.hpp>\n'
+        'r2s::Node node("frame_check");\n'
+        'void on_reset(\n'
+        '  const std_srvs::srv::Trigger::Request &req, std_srvs::srv::Trigger::Response &res)\n'
+        '{\n'
+        '    (void)req;\n'
+        '    (void)res;\n'
+        '}\n'
+        'r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);\n'
+        'int main() { return 0; }\n',
+        encoding='utf-8',
+    )
+
+    fits = compile_cxx(library, sketch, ('-DR2S_WITH_SERVICES',))
+    small = compile_cxx(library, sketch, ('-DR2S_WITH_SERVICES', '-DR2S_MAX_FRAME=20'))
+
+    assert fits.returncode == 0, fits.stderr
+    assert small.returncode != 0
+    assert 'Trigger' in small.stderr
+    assert 'R2S_MAX_FRAME' in small.stderr
+
+
+def test_a_runtime_client_that_does_not_fit_fails_the_build_naming_the_type(tmp_path):
+    library = staged(tmp_path, bundle.bundle('jazzy'))
+    sketch = tmp_path / 'client.cpp'
+    sketch.write_text(
+        '#include <ros2serial.h>\n'
+        '#include <r2s/service.hpp>\n'
+        'r2s::Node node("frame_check");\n'
+        'r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");\n'
+        'int main() { return 0; }\n',
+        encoding='utf-8',
+    )
+
+    fits = compile_cxx(library, sketch, ('-DR2S_WITH_SERVICES',))
+    small = compile_cxx(library, sketch, ('-DR2S_WITH_SERVICES', '-DR2S_MAX_FRAME=20'))
+
+    assert fits.returncode == 0, fits.stderr
+    assert small.returncode != 0
+    assert 'Trigger' in small.stderr
+    assert 'R2S_MAX_FRAME' in small.stderr
+
+
+def test_a_runtime_action_that_does_not_fit_fails_the_build_naming_the_type(tmp_path):
+    library = staged(tmp_path, bundle.bundle('jazzy'))
+    sketch = tmp_path / 'action.cpp'
+    sketch.write_text(
+        '#include <ros2serial.h>\n'
+        '#include <r2s/action.hpp>\n'
+        'r2s::action::GoalResponse on_goal(const tf2_msgs::action::LookupTransform_Goal &goal)\n'
+        '{\n'
+        '    (void)goal;\n'
+        '    return r2s::action::GoalResponse::ACCEPT_AND_EXECUTE;\n'
+        '}\n'
+        'r2s::action::CancelResponse on_cancel(\n'
+        '  const tf2_msgs::action::LookupTransform_Goal &goal)\n'
+        '{\n'
+        '    (void)goal;\n'
+        '    return r2s::action::CancelResponse::ACCEPT;\n'
+        '}\n'
+        'void on_accepted(\n'
+        '  r2s::action::ServerGoalHandle<tf2_msgs::action::LookupTransform> &handle)\n'
+        '{\n'
+        '    (void)handle;\n'
+        '}\n'
+        'r2s::action::Server<tf2_msgs::action::LookupTransform> fib(\n'
+        '  "spin", on_goal, on_cancel, on_accepted);\n'
+        'int main() { return 0; }\n',
+        encoding='utf-8',
+    )
+
+    fits = compile_cxx(library, sketch, ('-DR2S_WITH_ACTIONS',))
+    small = compile_cxx(library, sketch, ('-DR2S_WITH_ACTIONS', '-DR2S_MAX_FRAME=64'))
+
+    assert fits.returncode == 0, fits.stderr
+    assert small.returncode != 0
+    assert 'LookupTransform' in small.stderr
+    assert 'R2S_MAX_FRAME' in small.stderr
+
+
+def test_every_bundled_type_fits_the_bundle_frame(tmp_path):
+    """Every bundled type declares at the bundle's own frame limit."""
+    shipped = bundle.bundled_library('jazzy')
+    library = staged(tmp_path, bundle.bundle('jazzy'))
+    lines = [
+        '#include <ros2serial.h>',
+        '#include <r2s/service.hpp>',
+        '#include <r2s/action.hpp>',
+        'r2s::Node node("bundle_check");',
+    ]
+    for index, name in enumerate(shipped.types):
+        cxx = name.replace('/', '::')
+        lines.append(f'r2s::Publisher<{cxx}> pub_{index}(node, "t{index}");')
+        lines.append(f'void on_{index}(const {cxx} &msg) {{ (void)msg; }}')
+        lines.append(f'r2s::Subscription<{cxx}> sub_{index}(node, "s{index}", on_{index});')
+    for service in shipped.services:
+        cxx = service.replace('/', '::')
+        short = service.split('/')[-1]
+        lines.append(
+            f'void on_svc_{short}(const {cxx}::Request &req, {cxx}::Response &res)'
+            f' {{ (void)req; (void)res; }}'
+        )
+        lines.append(f'r2s::Service<{cxx}> svc_{short}(node, "svc_{short}", on_svc_{short});')
+        lines.append(f'r2s::Client<{cxx}> cli_{short}(node, "cli_{short}");')
+    for action in shipped.actions:
+        cxx = action.replace('/', '::')
+        short = action.split('/')[-1]
+        lines.append(
+            f'r2s::action::GoalResponse on_goal_{short}(const {cxx}_Goal &goal)'
+            f' {{ (void)goal; return r2s::action::GoalResponse::ACCEPT_AND_EXECUTE; }}'
+        )
+        lines.append(
+            f'r2s::action::CancelResponse on_cancel_{short}(const {cxx}_Goal &goal)'
+            f' {{ (void)goal; return r2s::action::CancelResponse::ACCEPT; }}'
+        )
+        lines.append(
+            f'void on_accepted_{short}(r2s::action::ServerGoalHandle<{cxx}> &handle)'
+            f' {{ (void)handle; }}'
+        )
+        lines.append(
+            f'r2s::action::Server<{cxx}> act_{short}('
+            f'"act_{short}", on_goal_{short}, on_cancel_{short}, on_accepted_{short});'
+        )
+    lines.append('int main() { return 0; }')
+    sketch = tmp_path / 'bundle.cpp'
+    sketch.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+    compiled = compile_cxx(library, sketch, ('-DR2S_WITH_SERVICES', '-DR2S_WITH_ACTIONS'))
+
+    assert compiled.returncode == 0, compiled.stderr
 
 
 def test_the_written_config_pins_the_distro_it_resolved(tmp_path, monkeypatch):

@@ -72,6 +72,18 @@ R2S_ACTIONS(R2S_ACTION_X_SERVER);
 
 static uint32_t s_sent;
 static uint8_t s_log_booted;
+static uint32_t s_last_log;
+
+/* One line per level every 2 s while connected, so the host log test sees
+ * each severity on /rosout with the bridge's logger name. */
+static void emit_log_lines(void)
+{
+    R2S_LOG_DEBUG("r2s log debug");
+    R2S_LOG_INFO("r2s log info");
+    R2S_LOG_WARN("r2s log warn");
+    R2S_LOG_ERROR("r2s log error");
+    R2S_LOG_FATAL("r2s log fatal");
+}
 
 /* Best effort echo for scenario 3: five messages on an idle link never fill
  * the port, so the return carries no signal the test would use. */
@@ -157,8 +169,13 @@ void loop(void)
         /* Offline there are no samples, so the clock resyncs instead of
          * queueing a burst for the reconnect. */
         last_pub = now;
+        s_last_log = now;
         s_goal = nullptr;
         return;
+    }
+    if ((uint32_t)(now - s_last_log) >= 2000u) {
+        s_last_log = now;
+        emit_log_lines();
     }
     if (s_log_booted == 0u) {
         /* A boot line that fails to publish is retried until it sends. It

@@ -14,9 +14,11 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <mutex>
 #include <thread>
 #include <stdexcept>
 #include <string>
@@ -26,7 +28,9 @@
 #include <std_msgs/msg/empty.hpp>
 
 #include "r2s_bridge/link_waitable.hpp"
+#include "r2s_bridge/session.hpp"
 #include "r2s_bridge/termios_transport.hpp"
+#include "manual_clock.hpp"
 
 namespace r2s_bridge
 {
@@ -65,11 +69,19 @@ public:
 
   const std::string & name() const {return name_;}
   int master() const {return master_;}
+  int slave() const {return slave_;}
   void close_master()
   {
     if (master_ >= 0) {
       ::close(master_);
       master_ = -1;
+    }
+  }
+  void close_slave()
+  {
+    if (slave_ >= 0) {
+      ::close(slave_);
+      slave_ = -1;
     }
   }
   void write_byte()
@@ -112,6 +124,26 @@ rcl_ret_t wait_once(
   }
   waitable.add_to_wait_set(wait_set);
   return rcl_wait(&wait_set, how.count());
+}
+
+// One hangup wakeup parks the helper: the pending latch holds the next poll
+// until the executor runs, so the poll count stops growing instead of
+// spinning on the dead link.
+void expect_one_wakeup_then_park(
+  LinkWaitable & waitable, rcl_wait_set_t & wait_set, std::atomic<int> & wakeups)
+{
+  ASSERT_EQ(wait_once(wait_set, waitable, std::chrono::seconds(5)), RCL_RET_OK);
+  EXPECT_TRUE(waitable.is_ready(wait_set));
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (wakeups.load() == 0 && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  EXPECT_EQ(wakeups.load(), 1) << "a hangup wakes the receive path exactly once";
+  waitable.execute(waitable.take_data());
+  const std::uint64_t polls = waitable.poll_count();
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  EXPECT_LE(waitable.poll_count(), polls + 2u)
+    << "the helper parks after one wakeup instead of polling the dead link";
 }
 
 TEST_F(LinkWaitableTest, WakesWhenThePeerWrites)
@@ -186,6 +218,112 @@ TEST_F(LinkWaitableTest, WakesOnHangup)
   ASSERT_EQ(wait_once(wait_set, waitable, std::chrono::seconds(5)), RCL_RET_OK)
     << "a hung-up line is readable, and the read path reports the fault";
   EXPECT_TRUE(waitable.is_ready(wait_set));
+  EXPECT_EQ(rcl_wait_set_fini(&wait_set), RCL_RET_OK);
+}
+
+// A hangup with nothing to read still wakes: the slave closed with no data in
+// flight, so poll reports POLLHUP without POLLIN.
+TEST_F(LinkWaitableTest, WakesOnHangupWithNothingToRead)
+{
+  Pty pty;
+  std::atomic<int> wakeups{0};
+  LinkWaitable waitable(rclcpp::contexts::get_global_default_context(), []() {});
+  waitable.set_on_ready_callback(
+    [&wakeups](std::size_t, int) {++wakeups;});
+  waitable.watch(pty.master());
+  pty.close_slave();
+
+  rcl_wait_set_t wait_set = rcl_get_zero_initialized_wait_set();
+  ASSERT_EQ(
+    rcl_wait_set_init(&wait_set, 0, 1, 0, 0, 0, 0,
+    rclcpp::contexts::get_global_default_context()->get_rcl_context().get(),
+    rcl_get_default_allocator()), RCL_RET_OK);
+  expect_one_wakeup_then_park(waitable, wait_set, wakeups);
+  EXPECT_EQ(rcl_wait_set_fini(&wait_set), RCL_RET_OK);
+}
+
+// An error with nothing to read still wakes: the pipe's read end closed, so
+// poll reports POLLERR without POLLIN, the way an unplugged adapter does.
+TEST_F(LinkWaitableTest, WakesOnErrorWithNothingToRead)
+{
+  int pipe_fds[2] = {-1, -1};
+  ASSERT_EQ(::pipe(pipe_fds), 0);
+  std::atomic<int> wakeups{0};
+  LinkWaitable waitable(rclcpp::contexts::get_global_default_context(), []() {});
+  waitable.set_on_ready_callback(
+    [&wakeups](std::size_t, int) {++wakeups;});
+  waitable.watch(pipe_fds[1]);
+  ::close(pipe_fds[0]);
+  pipe_fds[0] = -1;
+
+  rcl_wait_set_t wait_set = rcl_get_zero_initialized_wait_set();
+  ASSERT_EQ(
+    rcl_wait_set_init(&wait_set, 0, 1, 0, 0, 0, 0,
+    rclcpp::contexts::get_global_default_context()->get_rcl_context().get(),
+    rcl_get_default_allocator()), RCL_RET_OK);
+  expect_one_wakeup_then_park(waitable, wait_set, wakeups);
+  EXPECT_EQ(rcl_wait_set_fini(&wait_set), RCL_RET_OK);
+  ::close(pipe_fds[1]);
+}
+
+// A descriptor closed behind the helper still wakes: poll reports POLLNVAL,
+// as when the device node a USB adapter owned goes away with the adapter.
+TEST_F(LinkWaitableTest, WakesOnceWhenTheWatchedDescriptorCloses)
+{
+  Pty pty;
+  std::atomic<int> wakeups{0};
+  LinkWaitable waitable(rclcpp::contexts::get_global_default_context(), []() {});
+  waitable.set_on_ready_callback(
+    [&wakeups](std::size_t, int) {++wakeups;});
+  waitable.watch(pty.slave());
+  // Deliberately closed behind the helper without unwatch(): the close is the
+  // fault this test injects, standing in for a device node going away.
+  pty.close_slave();
+
+  rcl_wait_set_t wait_set = rcl_get_zero_initialized_wait_set();
+  ASSERT_EQ(
+    rcl_wait_set_init(&wait_set, 0, 1, 0, 0, 0, 0,
+    rclcpp::contexts::get_global_default_context()->get_rcl_context().get(),
+    rcl_get_default_allocator()), RCL_RET_OK);
+  expect_one_wakeup_then_park(waitable, wait_set, wakeups);
+  EXPECT_EQ(rcl_wait_set_fini(&wait_set), RCL_RET_OK);
+}
+
+// The peer closing mid-handshake drops the session promptly: the hangup wakes
+// the receive path, the read reports the fault, and the session lands in
+// DISCONNECTED without waiting for a timer pass.
+TEST_F(LinkWaitableTest, SessionReachesDisconnectedWithin50MsOfPeerClose)
+{
+  Pty pty;
+  ManualClock clock;
+  SessionConfig config;
+  int link_fd = -1;
+  config.on_port = [&link_fd](int fd) {link_fd = fd;};
+  Session session(
+    config, clock, clock,
+    [&pty]() -> std::unique_ptr<Transport> {
+      return std::unique_ptr<Transport>(new TermiosTransport(TermiosOptions{pty.name()}));
+    },
+    [](const TopicInfo &) {return std::uint8_t{0};});
+  ASSERT_GE(link_fd, 0) << "the session publishes the port it opened";
+  LinkWaitable waitable(
+    rclcpp::contexts::get_global_default_context(), [&session]() {session.receive();});
+  waitable.watch(link_fd);
+  rcl_wait_set_t wait_set = rcl_get_zero_initialized_wait_set();
+  ASSERT_EQ(
+    rcl_wait_set_init(&wait_set, 0, 1, 0, 0, 0, 0,
+    rclcpp::contexts::get_global_default_context()->get_rcl_context().get(),
+    rcl_get_default_allocator()), RCL_RET_OK);
+
+  const auto closed_at = std::chrono::steady_clock::now();
+  pty.close_master();
+  ASSERT_EQ(wait_once(wait_set, waitable, std::chrono::seconds(5)), RCL_RET_OK);
+  EXPECT_TRUE(waitable.is_ready(wait_set));
+  waitable.execute(waitable.take_data());
+  EXPECT_EQ(session.state(), SessionState::kDisconnected);
+  EXPECT_LT(
+    std::chrono::steady_clock::now() - closed_at, std::chrono::milliseconds(50))
+    << "the hangup must wake the receive path instead of waiting for the timer";
   EXPECT_EQ(rcl_wait_set_fini(&wait_set), RCL_RET_OK);
 }
 
@@ -390,6 +528,74 @@ TEST_F(LinkWaitableTest, AByteFromBeforeTheSyncStillRunsUnderEventsCBG)
 
   EXPECT_GE(ready.load(), 1) << "the pre-sync edge must not stay latched behind pending_";
   node->get_node_waitables_interface()->remove_waitable(waitable, group);
+}
+
+// The clear is a barrier: a callback already running when it lands must
+// finish first, so nothing still touches the executor state the callback
+// captured once the clear returns. The trigger below runs the callback on
+// its own thread, which is the helper's place in production.
+TEST_F(LinkWaitableTest, ClearWaitsForAnInFlightCallback)
+{
+  LinkWaitable waitable(rclcpp::contexts::get_global_default_context(), []() {});
+  std::mutex gate_mutex;
+  std::condition_variable gate;
+  bool release = false;
+  std::atomic<bool> entered{false};
+  waitable.set_on_ready_callback([&](std::size_t, int) {
+      entered.store(true);
+      std::unique_lock<std::mutex> lock(gate_mutex);
+      gate.wait(lock, [&] {return release;});
+    });
+  std::thread caller([&waitable]() {waitable.trigger();});
+  const auto entered_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!entered.load() && std::chrono::steady_clock::now() < entered_deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(entered.load()) << "the trigger must reach the callback";
+  std::atomic<bool> clearing{false};
+  std::atomic<bool> cleared{false};
+  std::thread clearer([&waitable, &clearing, &cleared]() {
+      clearing.store(true);
+      waitable.clear_on_ready_callback();
+      cleared.store(true);
+    });
+  const auto clearing_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!clearing.load() && std::chrono::steady_clock::now() < clearing_deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(clearing.load()) << "the clearer must reach the clear";
+  // The gate stays shut, so a clear that returns here never waited: the
+  // clearer above already runs, so the wait below only stretches past the
+  // clear's own return, which cannot come early once the barrier stands.
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_FALSE(cleared.load()) << "the clear must wait out the running callback";
+  {
+    std::lock_guard<std::mutex> lock(gate_mutex);
+    release = true;
+  }
+  gate.notify_all();
+  caller.join();
+  clearer.join();
+  EXPECT_TRUE(cleared.load()) << "the clear must return once the callback leaves";
+}
+
+// A trigger from inside the callback nests two invocations: the inner
+// return leaves the count above zero, so only the outer return wakes a
+// waiting clear. Counting only the outer run would let a clear slip
+// between the two and miss the one still running.
+TEST_F(LinkWaitableTest, ANestedTriggerCountsBothInvocations)
+{
+  LinkWaitable waitable(rclcpp::contexts::get_global_default_context(), []() {});
+  int calls = 0;
+  waitable.set_on_ready_callback([&](std::size_t, int) {
+      ++calls;
+      if (calls == 1) {
+        waitable.trigger();
+      }
+    });
+  waitable.trigger();
+  EXPECT_EQ(calls, 2) << "the nested trigger must run the callback again";
+  waitable.clear_on_ready_callback();
 }
 
 TEST_F(LinkWaitableTest, ArmsAgainAfterAnotherWatch)

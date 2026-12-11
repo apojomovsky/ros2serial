@@ -76,6 +76,7 @@ void r2s_pic18f4550_test_timer_advance(uint32_t counts)
     }
   }
 }
+
 #endif
 
 void r2s_pic18f4550_timer1_isr(void)
@@ -101,6 +102,32 @@ static struct
   uint32_t elapsed;
   uint16_t per_tick;
 } tick;
+
+#ifdef R2S_PIC18F4550_HOST_TEST
+void r2s_pic18f4550_test_tick_set(uint32_t value)
+{
+  uint8_t gie;
+  uint16_t gen;
+  uint16_t now;
+
+  /* Pair the new count with the current hardware, the way the tick read
+   * pairs a generation with its timer value, so later reads accumulate
+   * from here instead of replaying the counts since init. */
+  gie = (uint8_t)(r2s_pic18f4550_intcon_read() &
+    R2S_PIC18F4550_INTCON_GIE);
+  r2s_pic18f4550_intcon_write((uint8_t)(r2s_pic18f4550_intcon_read() &
+    (uint8_t) ~R2S_PIC18F4550_INTCON_GIE));
+  gen = s_overflow;
+  now = r2s_pic18f4550_tmr1_read();
+  if (gie != 0u) {
+    r2s_pic18f4550_intcon_write((uint8_t)(r2s_pic18f4550_intcon_read() |
+      R2S_PIC18F4550_INTCON_GIE));
+  }
+  tick.last_ext = ((uint32_t)gen << 16u) | (uint32_t)now;
+  tick.elapsed = 0u;
+  tick.count = value;
+}
+#endif
 
 uint8_t r2s_pic18f4550_spbrg(uint32_t clk_hz, uint32_t baud)
 {

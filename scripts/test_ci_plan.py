@@ -77,8 +77,11 @@ DOCS_ONLY = ('docs/00-design.md', 'README.md', 'CHANGELOG.md')
 
 
 # What every step of a gated matrix job carries: the plan output reaches the
-# steps through the job's R2S_SELECTED, which the job's env sets once.
+# steps through the job's R2S_SELECTED, which the job's env sets once. An
+# artifact upload stays gated but also rides through a failed run, so its
+# flakes record uploads on any outcome.
 GATED_STEP = "env.R2S_SELECTED == '1'"
+ALWAYS_GATED_STEP = "always() && env.R2S_SELECTED == '1'"
 
 
 def matrix_jobs():
@@ -163,6 +166,10 @@ def test_a_matrix_job_carries_its_gate_on_the_steps_not_the_job():
             str(step.get('uses') or step.get('run'))[:40]
             for step in job['steps']
             if step.get('if') != GATED_STEP
+            and not (
+                step.get('if') == ALWAYS_GATED_STEP
+                and 'upload-artifact' in str(step.get('uses', ''))
+            )
         ]
         assert not ungated, f'{name} runs steps outside its gate: {ungated}'
 

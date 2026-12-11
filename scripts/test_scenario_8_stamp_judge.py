@@ -298,14 +298,14 @@ def test_scenario_8_judges_through_the_least_delayed_helper(monkeypatch):
             else:
                 sys.modules[name] = stub
     judges = [event for event in world.events if event[0] == 'judge']
-    assert len(judges) == 1, f'expected one judge call, got {judges!r}'
-    _, stamps, rtts, keep = judges[0]
-    assert keep == module.JUDGE_STAMPS == 10
-    assert len(stamps) >= module.MIN_STAMPS
-    assert len(rtts) >= 5
-    assert all(isinstance(stamp, tuple) and len(stamp) == 2 for stamp in stamps)
-    assert all(stamp_ns == host_ns for stamp_ns, host_ns in stamps)
-    assert all(rtt == 1_000_000 for rtt in rtts)
+    assert len(judges) == 2, f'expected two judged windows, got {judges!r}'
+    for _, stamps, rtts, keep in judges:
+        assert keep == module.JUDGE_STAMPS == 10
+        assert len(stamps) >= module.MIN_STAMPS
+        assert len(rtts) >= 5
+        assert all(isinstance(stamp, tuple) and len(stamp) == 2 for stamp in stamps)
+        assert all(stamp_ns == host_ns for stamp_ns, host_ns in stamps)
+        assert all(rtt == 1_000_000 for rtt in rtts)
 
 
 def _drive_with_shifts(monkeypatch, shifts):
@@ -346,26 +346,26 @@ def _judges(world):
 
 
 def test_scenario_8_passes_when_a_retry_window_recovers(monkeypatch):
-    """A bad first window does not fail the run when the retry lands clean."""
+    """A bad first window does not fail the run when the next windows land clean."""
     world, module, error = _drive_with_shifts(monkeypatch, [2_000_000, 0])
     assert error is None, f'a clean retry should pass, got: {error}'
     judges = _judges(world)
-    assert len(judges) == 2, f'expected a failed window plus its retry, got {judges!r}'
-    assert [keep for _, _, _, keep in judges] == [module.JUDGE_STAMPS] * 2
+    assert len(judges) == 3, f'expected a failed window plus two clean ones, got {judges!r}'
+    assert [keep for _, _, _, keep in judges] == [module.JUDGE_STAMPS] * 3
     # Round trips accumulate across the windows while each window's
     # stamps start over, so the one-way estimate on a retry only gains
     # faster samples instead of relearning the link from one window.
-    (_, _, first_rtts, _), (_, retry_stamps, retry_rtts, _) = judges
+    (_, _, first_rtts, _), _, (_, retry_stamps, retry_rtts, _) = judges
     assert len(retry_stamps) >= module.MIN_STAMPS
     assert len(retry_rtts) > len(first_rtts)
     assert retry_rtts[: len(first_rtts)] == first_rtts
 
 
 def test_scenario_8_fails_when_every_window_carries_a_2ms_skew(monkeypatch):
-    """A genuine 2 ms skew fails every window, so the retry cannot hide it."""
+    """A genuine 2 ms skew fails the run once two windows agree."""
     world, module, error = _drive_with_shifts(monkeypatch, [2_000_000] * 3)
     judges = _judges(world)
-    assert len(judges) == 3, f'expected all three windows judged, got {judges!r}'
+    assert len(judges) == 2, f'expected two judged windows, got {judges!r}'
     assert error is not None, 'a 2 ms skew in every window should fail'
-    assert 'all 3 windows' in error, error
+    assert 'majority' in error, error
     assert str(module.BOUND_NS) in error, error

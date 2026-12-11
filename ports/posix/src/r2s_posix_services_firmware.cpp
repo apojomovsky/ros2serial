@@ -343,6 +343,12 @@ int main(int argc, char **argv)
   static r2s::Service<std_srvs::srv::Trigger> reset_srv(node, "reset", on_reset);
   static r2s::Service<std_srvs::srv::SetBool> set_bool_srv(node, "set_bool", on_set_bool);
   static r2s::Client<std_srvs::srv::Trigger> trigger_cli(node, "trigger");
+  /* The parameter table the bridge walks after the topics: configured
+   * before the first spin, so the first HELLO already announces it. */
+  if (r2s_posix_params_init() != 0) {
+    fprintf(stderr, "r2s_posix: cannot configure parameters\n");
+    return 2;
+  }
   /* The first spin binds the table the objects registered: a name the
    * announce cannot hold refuses here, before the ready line, instead of
    * failing the handshake with no detail. */
@@ -351,11 +357,6 @@ int main(int argc, char **argv)
     set_bool_srv.index() == 0xFFu || trigger_cli.index() == 0xFFu)
   {
     fprintf(stderr, "r2s_posix: cannot configure node '%s'\n", opts.node);
-    return 2;
-  }
-  /* The parameter table the bridge walks after the topics. */
-  if (r2s_posix_params_init() != 0) {
-    fprintf(stderr, "r2s_posix: cannot configure parameters\n");
     return 2;
   }
   fprintf(stderr, "r2s_posix: ready node=%s rate=%u\n", opts.node, opts.rate);

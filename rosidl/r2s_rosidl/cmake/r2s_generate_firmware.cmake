@@ -10,12 +10,17 @@
 # CONFIG is required; a relative path reads from the caller's source directory.
 # Each MSG_PATHS entry is a directory of message packages, passed verbatim as
 # --msg-path; a relative entry reads from the caller's source directory. The
-# default is the caller's parent directory when the caller has a msg/
-# directory, so a package's own messages resolve without spelling it out, and
-# is empty otherwise, so a package with only standard messages passes no
-# extra search path. OUTPUT_DIR defaults to `r2s_generated` under the caller's
-# build directory. The driving target is named after OUTPUT_DIR's last
-# component. A bad config fails the build with r2s-gen's own message.
+# default is the caller's parent directory when the caller holds a msg/, srv/
+# or action/ directory, so a package's own interfaces resolve without spelling
+# it out, and is empty otherwise, so a package with only standard messages
+# passes no extra search path. OUTPUT_DIR defaults to `r2s_generated` under the
+# caller's build directory. The driving target derives from OUTPUT_DIR's path
+# under the build directory, so two calls need distinct OUTPUT_DIRs to share
+# one package. Regeneration follows the config, every .msg/.srv/.action file
+# the generator read, and the generator itself: the command writes a depfile
+# the build consumes, and the generator program is an explicit dependency, so
+# a reinstall reruns generation too. A bad config fails the build with
+# r2s-gen's own message.
 function(r2s_generate_firmware)
   cmake_parse_arguments(ARG "" "CONFIG;OUTPUT_DIR" "MSG_PATHS" ${ARGN})
   if(NOT ARG_CONFIG)
@@ -41,7 +46,11 @@ function(r2s_generate_firmware)
 
   if(ARG_MSG_PATHS)
     set(_dirs ${ARG_MSG_PATHS})
-  elseif(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/msg")
+  elseif(
+    IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/msg"
+    OR IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/srv"
+    OR IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/action"
+  )
     get_filename_component(_parent "${CMAKE_CURRENT_SOURCE_DIR}" DIRECTORY)
     set(_dirs "${_parent}")
   endif()
@@ -57,7 +66,7 @@ function(r2s_generate_firmware)
       message(FATAL_ERROR "r2s_generate_firmware found no message directory at ${_abs}")
     endif()
     list(APPEND _paths "--msg-path" "${_abs}")
-    file(GLOB_RECURSE _found CONFIGURE_DEPENDS "${_abs}/*.msg")
+    file(GLOB_RECURSE _found CONFIGURE_DEPENDS "${_abs}/*.msg" "${_abs}/*.srv" "${_abs}/*.action")
     list(APPEND _watched ${_found})
   endforeach()
 
@@ -85,13 +94,24 @@ function(r2s_generate_firmware)
   find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
   set(_outputs "${_out}/r2s_generated.h" "${_out}/r2s_generated.c" "${_out}/CMakeLists.txt")
+  set(_depfile "${_out}.d")
   add_custom_command(
     OUTPUT ${_outputs}
-    COMMAND ${Python3_EXECUTABLE} ${R2S_GEN_EXECUTABLE} generate --config "${_config}" --out "${_out}" --layout cmake ${_paths}
-    DEPENDS "${_config}" ${_watched}
+    COMMAND ${Python3_EXECUTABLE} ${R2S_GEN_EXECUTABLE} generate --config "${_config}" --out "${_out}" --layout cmake ${_paths} --depfile "${_depfile}"
+    DEPENDS "${_config}" ${_watched} ${R2S_GEN_EXECUTABLE}
+    DEPFILE "${_depfile}"
     COMMENT "Generating firmware sources from ${_config}"
     VERBATIM)
-  get_filename_component(_target "${_out}" NAME)
-  string(MAKE_C_IDENTIFIER "${_target}" _target)
+  file(RELATIVE_PATH _rel "${CMAKE_CURRENT_BINARY_DIR}" "${_out}")
+  if(_rel STREQUAL "")
+    set(_rel "${PROJECT_NAME}_r2s_generated")
+  endif()
+  string(MAKE_C_IDENTIFIER "${_rel}" _target)
+  if(_target MATCHES "^[0-9]")
+    set(_target "_${_target}")
+  endif()
+  if(TARGET ${_target})
+    message(FATAL_ERROR "r2s_generate_firmware target ${_target} is taken; give each call its own OUTPUT_DIR")
+  endif()
   add_custom_target(${_target} ALL DEPENDS ${_outputs})
 endfunction()

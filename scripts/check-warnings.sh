@@ -11,16 +11,33 @@ status=0
 bash "$root/scripts/core-test.sh" --build-only gcc clang || status=1
 
 # Scripts/fuzz.sh builds the targets with sanitizers; this gate keeps them
-# compiling under the core's own flags without a full libFuzzer build. The
-# frame limit is a build input no build may leave out (#640), so it carries
-# the value scripts/fuzz.sh compiles at.
-for source in "$root"/core/fuzz/*.c; do
-  [ -e "$source" ] || continue
-  clang -std=c99 -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow \
-    -Wstrict-prototypes -Wmissing-prototypes -Wundef \
-    -DR2S_MAX_FRAME=512 \
-    -I "$root/core/include" -fsyntax-only "$source" || status=1
-done
+# compiling under the core's own flags without a full libFuzzer build, read
+# from the same core/features.env file, so a channel the harness configures
+# stays declared here too.
+defines=()
+while IFS='=' read -r name value; do
+  case "$name" in '' | '#'*) continue ;; esac
+  if [ "$value" = 1 ]; then
+    defines+=("-D$name")
+  else
+    defines+=("-D$name=$value")
+  fi
+done <"$root/core/features.env"
+# The fuzz build refuses an empty flag set; this gate fails the same way
+# instead of syntax-checking the targets with no feature macros.
+[ "${#defines[@]}" -gt 0 ] || {
+  echo "core/features.env holds no feature macros"
+  status=1
+}
+if [ "${#defines[@]}" -gt 0 ]; then
+  for source in "$root"/core/fuzz/*.c; do
+    [ -e "$source" ] || continue
+    clang -std=c99 -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow \
+      -Wstrict-prototypes -Wmissing-prototypes -Wundef \
+      "${defines[@]}" \
+      -I "$root/core/include" -fsyntax-only "$source" || status=1
+  done
+fi
 
 bash "$root/scripts/cppcheck.sh" || status=1
 exit $status

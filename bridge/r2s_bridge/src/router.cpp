@@ -45,6 +45,7 @@
 
 #include "r2s_bridge/action_types.hpp"
 #include "r2s_bridge/converter.hpp"
+#include "r2s_bridge/sanitize.hpp"
 #include "r2s_bridge/server_waker.hpp"
 #include "r2s_bridge/service_types.hpp"
 #include "r2s_bridge/type_support.hpp"
@@ -64,6 +65,15 @@ constexpr std::uint8_t kReliableFlag = 0x08u;
 // deterministically uncreatable name stops retrying after its episode.
 constexpr int kRepairSpacingMs = 100;
 constexpr int kMaxRepairAttempts = 10;
+
+// The endpoint creation budget ([SES-39]): at most this many ROS endpoints
+// per rolling minute past the first handshake, refilled steadily, so an
+// alternating topic table cannot flap DDS discovery without bound.
+constexpr std::int64_t kMaxEndpointCreationsPerMinute = 60;
+
+// Why a route waits without an endpoint while the creation budget is spent.
+constexpr const char *kRateLimitedReason =
+  "endpoint creation rate limited: the per-minute budget is spent";
 
 // The MCU call timeout ([SVR-8]): a call with no answer in this long is
 // reported to its caller, and its bookkeeping pruned.
@@ -331,6 +341,71 @@ std::map<std::string, QosOverride> parse_qos_overrides(
   return out;
 }
 
+// The graph names no announced endpoint may claim ([SES-41]): the node's
+// own log topic, the bridge's own diagnostics topic, the per-node
+// parameter event topic, and the node's parameter and logging services.
+// Matched on the first segment past an optional "~/", so nested names
+// under them are refused too.
+namespace
+{
+bool is_reserved_name(const std::string & name)
+{
+  std::string rest = name;
+  if (rest.rfind("~/", 0u) == 0u) {
+    rest = rest.substr(2u);
+  }
+  const std::string::size_type slash = rest.find('/');
+  const std::string head = rest.substr(0u, slash);
+  static constexpr const char *kDenied[] = {"rosout", "diagnostics", "parameter_events",
+    "describe_parameters", "get_parameter_types", "get_parameters", "list_parameters",
+    "set_parameters", "set_parameters_atomically", "get_loggers", "set_logger_levels"};
+  for (const char * denied : kDenied) {
+    if (head == denied) {
+      return true;
+    }
+  }
+  return false;
+}
+}  // namespace
+
+std::vector<NameAllowEntry> parse_names_allow(
+  const std::vector<std::string> & entries)
+{
+  std::vector<NameAllowEntry> out;
+  for (const std::string & entry : entries) {
+    const std::string why_prefix = "names.allow: invalid entry '" + entry + "': ";
+    std::vector<std::string> parts;
+    std::string::size_type begin = 0u;
+    while (true) {
+      const std::string::size_type colon = entry.find(':', begin);
+      parts.push_back(entry.substr(begin, colon == std::string::npos ? colon : colon - begin));
+      if (colon == std::string::npos) {
+        break;
+      }
+      begin = colon + 1u;
+    }
+    if (parts.size() != 3u || parts[0].empty() || parts[1].empty() || parts[2].empty()) {
+      throw std::invalid_argument(why_prefix + "want <direction>:<name>:<type>");
+    }
+    if (parts[0] != "pub" && parts[0] != "sub" && parts[0] != "srv" && parts[0] != "cli" &&
+      parts[0] != "act")
+    {
+      throw std::invalid_argument(
+              why_prefix + "want pub, sub, srv, cli or act, got '" + parts[0] + "'");
+    }
+    if (parts[1][0] == '/') {
+      throw std::invalid_argument(why_prefix + "the name must be relative, got '" + parts[1] +
+        "'");
+    }
+    if (is_reserved_name(parts[1])) {
+      throw std::invalid_argument(
+              why_prefix + "the name is reserved for the ROS graph, got '" + parts[1] + "'");
+    }
+    out.emplace_back(parts[0], parts[1], parts[2]);
+  }
+  return out;
+}
+
 struct Router::Impl
 {
   Impl(
@@ -343,12 +418,38 @@ struct Router::Impl
     ros_clock(in_ros_clock),
     mcu_sink(std::move(in_mcu_sink)), node_params_(std::move(in_node_params)),
     node_services_(std::move(in_node_services)),
-    session_(session_config, in_clock, in_ros_clock, std::move(in_open), resolve_topic_type,
+    session_(session_config, in_clock, in_ros_clock, std::move(in_open),
+      [this](const TopicInfo & info) {
+        if (const auto verdict =
+          check_name("topic", info.device_to_host() ? "pub" : "sub", info.topic_name,
+            info.type_name, kTopicStatusNameConflict))
+        {
+          return *verdict;
+        }
+        return verdict_cache_.resolve_topic(info, resolve_topic_type);
+      },
       SessionEvents{log_event(), handshake_event(), user_event(), mcu_log_event(),
         param_status_event(), service_request_event(), service_response_event(),
         action_goal_response_event(), action_cancel_response_event(), action_feedback_event(),
         action_result_event()},
-      resolve_service_type, resolve_action_type)
+      [this](const ServiceInfo & info) {
+        if (const auto verdict =
+          check_name("service", info.role == kServiceRoleServer ? "srv" : "cli",
+            info.service_name, info.type_name, kServiceStatusNameConflict))
+        {
+          return *verdict;
+        }
+        return verdict_cache_.resolve_service(info, resolve_service_type);
+      },
+      [this](const ActionInfo & info) {
+        if (const auto verdict =
+          check_name("action", "act", info.action_name, info.type_name,
+            kActionStatusNameConflict))
+        {
+          return *verdict;
+        }
+        return verdict_cache_.resolve_action(info, resolve_action_type);
+      })
   {
     if (!sink) {
       throw std::invalid_argument("r2s_bridge::Router: a log sink is required");
@@ -696,9 +797,67 @@ struct Router::Impl
            };
   }
 
+  // Every router line passes the sanitiser ([LOG-5]), the way the session
+  // funnel does: fixed host text is printable ASCII, so only device bytes
+  // change shape.
   void emit(SessionLog level, const std::string & text)
   {
-    sink(level, text);
+    sink(level, sanitize_device_text(text));
+  }
+
+  // A repeated data-path drop warning, throttled per key ([SES-46]). The
+  // first passes, repeats hold for the interval, and the re-emitted line
+  // accounts the suppressed ones, while every counter still increments
+  // per drop.
+  void emit_drop(const std::string & key, SessionLog level, const std::string & text)
+  {
+    const std::size_t missed = drop_throttle_.suppressed(key);
+    if (!drop_throttle_.allow(key, now_ms())) {
+      return;
+    }
+    std::string line = text;
+    if (missed > 0u) {
+      line += " (" + std::to_string(missed) + " similar dropped)";
+    }
+    emit(level, line);
+  }
+
+  // One announced name against the policy ([SES-40], [SES-41], [SES-42]).
+  // Empty for an allowed name; the refusal verdict otherwise, after
+  // logging the reason. The verdict reuses the kind's name-conflict code,
+  // the only non-type refusal the MCU accepts, so the wire stays
+  // unchanged while the log names the real reason.
+  std::optional<std::uint8_t> check_name(
+    const std::string & kind, const std::string & direction, const std::string & name,
+    const std::string & type, std::uint8_t refusal)
+  {
+    if (name.empty() || name[0] == '/') {
+      emit(SessionLog::kError,
+        kind + " '" + name + "': absolute name refused: announce a relative name and use " +
+        "a ROS remapping to expose it elsewhere");
+      return refusal;
+    }
+    if (is_reserved_name(name)) {
+      emit(SessionLog::kError,
+        kind + " '" + name + "': name refused: '" + name + "' is reserved for the ROS graph; " +
+        "announce another name");
+      return refusal;
+    }
+    if (!params.names_allow.empty()) {
+      bool allowed = false;
+      for (const NameAllowEntry & entry : params.names_allow) {
+        if (entry.direction == direction && entry.name == name && entry.type == type) {
+          allowed = true;
+          break;
+        }
+      }
+      if (!allowed) {
+        emit(SessionLog::kError,
+          kind + " '" + name + "': name refused: '" + name + "' is not in names.allow");
+        return refusal;
+      }
+    }
+    return std::nullopt;
   }
 
   static const char * reliability_name(bool reliable)
@@ -744,8 +903,8 @@ struct Router::Impl
     const TopicInfo & info, bool publisher_route, std::int32_t total_count,
     rmw_qos_policy_kind_t policy_kind)
   {
-    // Event callbacks run on the executor thread, while the session thread
-    // clears qos_warned_ on a handshake: the same mutex guards both.
+    // Event callbacks run on executor threads, while a handshake clears
+    // qos_warned_ on another: the same mutex guards both.
     std::lock_guard<std::recursive_mutex> guard(mutex);
     const std::string key = info.topic_name + "#" +
       std::to_string(static_cast<unsigned>(info.topic_id)) + "#" +
@@ -885,17 +1044,58 @@ struct Router::Impl
     return paced;
   }
 
+  // Refills the endpoint creation budget to this poll's time ([SES-39]).
+  void refill_creation_budget(std::chrono::nanoseconds now)
+  {
+    if (!budget_anchored_) {
+      budget_anchored_ = true;
+      last_budget_refill_ = now;
+      return;
+    }
+    const double elapsed =
+      std::chrono::duration<double>(now - last_budget_refill_).count();
+    last_budget_refill_ = now;
+    if (elapsed <= 0.0) {
+      return;
+    }
+    creation_budget_ = std::min(
+      static_cast<double>(kMaxEndpointCreationsPerMinute),
+      creation_budget_ + elapsed * static_cast<double>(kMaxEndpointCreationsPerMinute) / 60.0);
+  }
+
+  // Whether the budget holds one more endpoint creation. The first
+  // handshake is exempt, so a large initial table comes up at once.
+  bool creation_available() const
+  {
+    return !ever_handshook_ || creation_budget_ >= 1.0;
+  }
+
+  // Records one successful endpoint creation against the budget.
+  void consume_creation()
+  {
+    if (ever_handshook_) {
+      creation_budget_ -= 1.0;
+    }
+    ++endpoint_creations_;
+  }
+
   // Gives one ok topic its route and pacing, creating the endpoint when
   // missing. Records a failed attempt for the repair schedule, so the
-  // handshake and the polls share one creation path.
+  // handshake and the polls share one creation path. Past the budget the
+  // topic waits without a route until a later poll refills it ([SES-39]).
   void ensure_route(const TopicInfo & info, SessionLog failure_level)
   {
+    if (!creation_available()) {
+      repairs_[info.topic_id].reason = kRateLimitedReason;
+      return;
+    }
     std::string error;
     auto route = make_route(info, failure_level, error);
     if (!route) {
       repairs_[info.topic_id].reason = error;
       return;
     }
+    consume_creation();
     scheduler_.add_topic(pacing_for(info));
     routes[info.topic_id] = std::move(*route);
   }
@@ -999,8 +1199,15 @@ struct Router::Impl
       if (session_.state() != SessionState::kConnected) {
         return;
       }
+      refill_creation_budget(now);
       for (const TopicInfo & info : session_.topics()) {
         if (info.status != kTopicStatusOk || routes.count(info.topic_id) != 0u) {
+          continue;
+        }
+        if (!creation_available()) {
+          // The budget is spent: the topic waits without consuming a
+          // repair attempt, so a later poll heals it once refilled.
+          repairs_[info.topic_id].reason = kRateLimitedReason;
           continue;
         }
         RepairState & state = repairs_[info.topic_id];
@@ -1021,6 +1228,7 @@ struct Router::Impl
   void on_handshake(bool identical)
   {
     std::lock_guard<std::recursive_mutex> guard(mutex);
+    refill_creation_budget(clock.now());
     // A new handshake renews the repair attempts: a still-missing route
     // retries from scratch instead of inheriting a spent episode.
     repairs_.fill(RepairState{});
@@ -1033,8 +1241,11 @@ struct Router::Impl
       sync_routes();
     }
     // Every handshake re-syncs the parameters: a reboot resets the MCU
-    // to its defaults, so the current values go out again ([PAR-9]).
-    sync_params();
+    // to its defaults, so the current values go out again ([PAR-9]). The
+    // walk is collected here under the session lock; the declare and
+    // push run after the poll returns, since the middleware calls take
+    // the node's lock and must not run under it.
+    collect_params();
     // Services rebuild the same way: a re-handshake drops every
     // in-flight call on both sides ([SVR-8], [REL-5]), so no ROS caller
     // survives it.
@@ -1042,6 +1253,9 @@ struct Router::Impl
     // Actions rebuild the same way: a re-handshake aborts every active
     // goal ([SES-35], [REL-5]), so no ROS client waits on a dead MCU.
     sync_actions();
+    // Past this first handshake every creation spends the budget, so an
+    // alternating table cannot flap endpoints without bound ([SES-39]).
+    ever_handshook_ = true;
   }
 
   void sync_routes()
@@ -1074,7 +1288,6 @@ struct Router::Impl
     auto callback = [this, index = route.info.index](
       std::shared_ptr<rmw_request_id_t> header,
       rclcpp::GenericService::SharedRequest request) {
-        std::lock_guard<std::recursive_mutex> guard(mutex);
         on_ros_request(index, std::move(header), std::move(request));
       };
     route.service = rclcpp::create_generic_service(node_services_.base, node_services_.services,
@@ -1119,6 +1332,10 @@ struct Router::Impl
   // never reaches here: the walk verdict refused it ([SVR-7]).
   void ensure_service_route(const ServiceInfo & info)
   {
+    if (!creation_available()) {
+      service_repairs_[info.index].reason = kRateLimitedReason;
+      return;
+    }
     std::unique_ptr<ServiceRoute> route;
     try {
       route = std::make_unique<ServiceRoute>(info, ServiceTypes(info.type_name));
@@ -1147,6 +1364,7 @@ struct Router::Impl
     }
     service_repairs_.erase(info.index);
     service_routes_[info.index] = std::move(route);
+    consume_creation();
   }
 
   void sync_services()
@@ -1238,6 +1456,10 @@ struct Router::Impl
   // here: the walk verdict refused it ([ACT-7]).
   void ensure_action_route(const ActionInfo & info)
   {
+    if (!creation_available()) {
+      action_repairs_[info.index].reason = kRateLimitedReason;
+      return;
+    }
     std::unique_ptr<ActionRoute> route;
     try {
       route = std::make_unique<ActionRoute>(info, ActionTypes(info.type_name));
@@ -1262,6 +1484,7 @@ struct Router::Impl
     }
     action_repairs_.erase(info.index);
     action_routes_[info.index] = std::move(route);
+    consume_creation();
   }
 
   // Arms the waker on the live servers: goals, cancels, results and
@@ -1333,8 +1556,13 @@ struct Router::Impl
     if (session_.state() != SessionState::kConnected) {
       return;
     }
+    refill_creation_budget(now);
     for (const ActionInfo & info : session_.actions()) {
       if (info.status != kActionStatusOk || action_routes_.count(info.index) != 0u) {
+        continue;
+      }
+      if (!creation_available()) {
+        action_repairs_[info.index].reason = kRateLimitedReason;
         continue;
       }
       RepairState & state = action_repairs_[info.index];
@@ -2137,6 +2365,9 @@ struct Router::Impl
     std::uint8_t index, std::shared_ptr<rmw_request_id_t> header,
     rclcpp::GenericService::SharedRequest request)
   {
+    // The service callback runs on an executor thread beside the polls,
+    // so it takes the same lock instead of racing them.
+    std::lock_guard<std::recursive_mutex> guard(mutex);
     const auto found = service_routes_.find(index);
     if (found == service_routes_.end()) {
       return;
@@ -2422,8 +2653,13 @@ struct Router::Impl
     if (session_.state() != SessionState::kConnected) {
       return;
     }
+    refill_creation_budget(now);
     for (const ServiceInfo & info : session_.services()) {
       if (info.status != kServiceStatusOk || service_routes_.count(info.index) != 0u) {
+        continue;
+      }
+      if (!creation_available()) {
+        service_repairs_[info.index].reason = kRateLimitedReason;
         continue;
       }
       RepairState & state = service_repairs_[info.index];
@@ -2451,12 +2687,14 @@ struct Router::Impl
     if (status == 0u) {
       return;
     }
-    std::lock_guard<std::recursive_mutex> guard(mutex);
     std::string name = "#" + std::to_string(index);
-    for (const auto & entry : mcu_params_) {
-      if (entry.second.index == index) {
-        name = "'" + entry.first + "'";
-        break;
+    {
+      std::lock_guard<std::mutex> guard(params_mutex_);
+      for (const auto & entry : mcu_params_) {
+        if (entry.second.index == index) {
+          name = "'" + entry.first + "'";
+          break;
+        }
       }
     }
     emit(SessionLog::kWarning,
@@ -2465,35 +2703,75 @@ struct Router::Impl
 
   // The parameters layer: the walk's DECLAREs become ROS parameters with
   // the MCU defaults, and every current value that differs goes out with
-  // SET, on this handshake and every re-handshake ([PAR-9]).
-  void sync_params()
+  // SET, on this handshake and every re-handshake ([PAR-9]). The tracked
+  // map has its own lock: the on-set hook reads it while the node holds
+  // its parameter lock, so this layer never waits on the router lock
+  // under it. The handshake collects the walk under the session lock and
+  // the push below runs after the poll returns, since the middleware
+  // calls take the node's lock and must not run under it either.
+  void collect_params()
   {
     if (node_params_ == nullptr) {
       return;
     }
+    // The session guards its own table, so this copy stays valid past it.
     const std::vector<ParamInfo> announced = session_.params();
-    for (auto & entry : mcu_params_) {
-      const bool kept =
-        std::any_of(announced.begin(), announced.end(),
-          [&entry](const ParamInfo & info) {return info.name == entry.first;});
-      if (!kept && !entry.second.stale) {
-        entry.second.stale = true;
-        emit(SessionLog::kWarning,
-                     "parameter '" + entry.first +
-            "': no longer announced, its sets fail until it returns");
+    std::vector<std::string> dropped;
+    {
+      std::lock_guard<std::mutex> guard(params_mutex_);
+      for (auto & entry : mcu_params_) {
+        const bool kept =
+          std::any_of(announced.begin(), announced.end(),
+            [&entry](const ParamInfo & info) {return info.name == entry.first;});
+        if (!kept && !entry.second.stale) {
+          entry.second.stale = true;
+          dropped.push_back(entry.first);
+        }
       }
+      pending_params_ = announced;
+      param_sync_pending_ = true;
+    }
+    for (const std::string & name : dropped) {
+      emit(SessionLog::kWarning,
+                   "parameter '" + name + "': no longer announced, its sets fail until it returns");
+    }
+  }
+
+  // The declare and push half of the handshake sync: runs after the
+  // session poll or receive returns, with the session lock released.
+  void push_params()
+  {
+    if (node_params_ == nullptr) {
+      return;
+    }
+    std::vector<ParamInfo> announced;
+    {
+      std::lock_guard<std::mutex> guard(params_mutex_);
+      if (!param_sync_pending_) {
+        return;
+      }
+      param_sync_pending_ = false;
+      announced = std::move(pending_params_);
     }
     for (const ParamInfo & info : announced) {
       if (info.name.empty()) {
         emit(SessionLog::kWarning, "parameter index " + std::to_string(info.index) + ": no name");
         continue;
       }
-      if (mcu_params_.count(info.name) == 0u && node_params_->has_parameter(info.name)) {
+      bool tracked = false;
+      {
+        std::lock_guard<std::mutex> guard(params_mutex_);
+        tracked = mcu_params_.count(info.name) != 0u;
+      }
+      // One lookup: declared above or already present, the get below it
+      // cannot miss.
+      const bool exists = node_params_->has_parameter(info.name);
+      if (!tracked && exists) {
         emit(SessionLog::kWarning,
                      "parameter '" + info.name + "': the node already has it, not tracked");
         continue;
       }
-      if (!node_params_->has_parameter(info.name)) {
+      if (!exists) {
         try {
           rcl_interfaces::msg::ParameterDescriptor descriptor;
           descriptor.read_only = (info.flags & kParamReadOnly) != 0u;
@@ -2504,10 +2782,12 @@ struct Router::Impl
           continue;
         }
       }
-      // A returning name unstales: the entry below overwrites the flag.
-      mcu_params_[info.name] = McuParam{info.index, info.type, false};
-      // Declared above or already present: the get cannot miss.
       const rclcpp::Parameter current = node_params_->get_parameter(info.name);
+      {
+        // A returning name unstales: the entry below overwrites the flag.
+        std::lock_guard<std::mutex> guard(params_mutex_);
+        mcu_params_[info.name] = McuParam{info.index, info.type, false};
+      }
       // The middleware fixes a ROS type at declare, so a mismatch
       // means the MCU reflashed the type: nothing goes out ([PAR-9]).
       if (current.get_type() != kRosType[info.type]) {
@@ -2533,20 +2813,31 @@ struct Router::Impl
   {
     rcl_interfaces::msg::SetParametersResult result;
     result.successful = true;
-    std::lock_guard<std::recursive_mutex> guard(mutex);
+    // Runs while the node holds its parameter lock, so this takes only
+    // the map's own lock: waiting on the router lock here is the half of
+    // the order the handshake would complete.
     for (const rclcpp::Parameter & param : params) {
-      const auto found = mcu_params_.find(param.get_name());
-      if (found == mcu_params_.end()) {
+      McuParam entry{};
+      bool known = false;
+      {
+        std::lock_guard<std::mutex> guard(params_mutex_);
+        const auto found = mcu_params_.find(param.get_name());
+        if (found != mcu_params_.end()) {
+          entry = found->second;
+          known = true;
+        }
+      }
+      if (!known) {
         continue;
       }
-      if (found->second.stale) {
+      if (entry.stale) {
         result.successful = false;
         result.reason = "parameter '" + param.get_name() + "' is no longer announced by the MCU";
         return result;
       }
       std::vector<std::uint8_t> wire;
-      encode_param_value(found->second.type, param, wire);
-      if (!session_.send_param_set(found->second.index, wire)) {
+      encode_param_value(entry.type, param, wire);
+      if (!session_.send_param_set(entry.index, wire)) {
         result.successful = false;
         result.reason = "parameter '" + param.get_name() + "': the link is down";
         return result;
@@ -2576,20 +2867,21 @@ struct Router::Impl
     } catch (const std::exception & error) {
       // A failed serialize (the middleware short under load) is a
       // dropped frame, never an abort: it names its topic and counts.
-      emit(SessionLog::kWarning,
+      emit_drop("serialize:" + route.info.topic_name, SessionLog::kWarning,
                  "topic '" + route.info.topic_name + "': failed to serialize (" + error.what() +
           ")");
-      // The route exists: only the poll thread mutates the table, so
-      // the entry looked up above is still there.
+      // The route exists: the table mutates only under the lock, and no
+      // handshake runs between the two guards on one callback group.
       std::lock_guard<std::recursive_mutex> guard(mutex);
       ++routes[topic_id].publish_failures;
       return;
     }
     // GCOVR_EXCL_STOP: the brace above runs only with the catch.
     if (result.fail != ConvertFail::kNone) {
-      emit(SessionLog::kWarning, "topic '" + route.info.topic_name + "': dropped packed payload (" +
-                                           fail_name(result.fail) + " at '" +
-                                           field_text(route.info.type_name, result.field) + "')");
+      emit_drop("packed:" + route.info.topic_name, SessionLog::kWarning,
+        "topic '" + route.info.topic_name + "': dropped packed payload (" +
+        fail_name(result.fail) + " at '" +
+        field_text(route.info.type_name, result.field) + "')");
       return;
     }
     rclcpp::SerializedMessage out(cdr.size());
@@ -2604,10 +2896,10 @@ struct Router::Impl
     } catch (const std::exception & error) {
       // A failed publish (a context shutting down under the poll loop)
       // is a dropped frame, never an abort: it names its topic and counts.
-      emit(SessionLog::kWarning,
-                 "topic '" + route.info.topic_name + "': failed to publish (" + error.what() + ")");
-      // The route exists: only the poll thread mutates the table, so
-      // the entry looked up above is still there.
+      emit_drop("publish:" + route.info.topic_name, SessionLog::kWarning,
+        "topic '" + route.info.topic_name + "': failed to publish (" + error.what() + ")");
+      // The route exists: the table mutates only under the lock, and no
+      // handshake runs between the two guards on one callback group.
       std::lock_guard<std::recursive_mutex> guard(mutex);
       ++routes[topic_id].publish_failures;
       return;
@@ -2631,17 +2923,22 @@ struct Router::Impl
     const ConvertResult result = converter_.from_cdr(route.info.type_name, route.info.narrow(),
                                                          rcl.buffer, rcl.buffer_length, packed);
     if (result.fail != ConvertFail::kNone) {
-      emit(SessionLog::kWarning, "topic '" + route.info.topic_name + "': dropped ROS message (" +
-                                           fail_name(result.fail) + " at '" +
-                                           field_text(route.info.type_name, result.field) + "')");
+      emit_drop("rosmsg:" + route.info.topic_name, SessionLog::kWarning,
+        "topic '" + route.info.topic_name + "': dropped ROS message (" +
+        fail_name(result.fail) + " at '" +
+        field_text(route.info.type_name, result.field) + "')");
       return;
     }
-    const std::uint16_t limit = session_.mcu_max_frame();
+    std::uint16_t limit = 0u;
+    {
+      std::lock_guard<std::recursive_mutex> guard(mutex);
+      limit = session_.mcu_max_frame();
+    }
     if (packed.size() + 4u > limit) {
-      emit(SessionLog::kWarning, "topic '" + route.info.topic_name + "': ROS message packs to " +
-                                           std::to_string(packed.size() + 4u) +
-                                           " bytes, past the MCU max_frame " +
-          std::to_string(limit));
+      emit_drop("toobig:" + route.info.topic_name, SessionLog::kWarning,
+        "topic '" + route.info.topic_name + "': ROS message packs to " +
+        std::to_string(packed.size() + 4u) + " bytes, past the MCU max_frame " +
+        std::to_string(limit));
       return;
     }
     std::lock_guard<std::recursive_mutex> guard(mutex);
@@ -2669,9 +2966,22 @@ struct Router::Impl
     // One MCU parameter by ROS name: the SETs route by index. Only names
     // the layer itself declared are tracked, so a colliding node
     // parameter never sends MCU traffic.
+    // Its own lock, never held across a call: the on-set hook takes it
+    // while the node holds its parameter lock, so waiting on any other
+    // lock under it would risk the opposite order somewhere else.
+  std::mutex params_mutex_;
   std::map<std::string, McuParam> mcu_params_;
+  // The walk the last handshake collected, pushed to the middleware after
+  // the poll returns: the declare and push take the node's lock and must
+  // not run under the session lock. Guarded by the map's lock, like the
+  // map itself.
+  std::vector<ParamInfo> pending_params_;
+  bool param_sync_pending_ = false;
   Converter converter_;
   Scheduler scheduler_;
+    // The per-key hold behind the repeated data-path drop warnings
+    // ([SES-46]).
+  DropThrottle drop_throttle_;
   std::map<std::uint8_t, Route> routes;
     // Repair attempts by topic id: array indexing cannot miss, so the
     // diagnostics snapshot below needs no fallback branch.
@@ -2685,6 +2995,17 @@ struct Router::Impl
     // for routes missing despite an ok verdict.
   std::map<std::uint8_t, std::unique_ptr<ActionRoute>> action_routes_;
   mutable std::map<std::uint8_t, RepairState> action_repairs_;
+  // The verdicts behind every handshake's TOPIC_STATUS ([SES-38]), kept
+  // for the life of the bridge.
+  TypeVerdictCache verdict_cache_;
+  // The endpoint creation budget ([SES-39]): creations left in the rolling
+  // minute, the last refill time, whether any handshake completed, and the
+  // lifetime total the diagnostics snapshot reports.
+  double creation_budget_ = static_cast<double>(kMaxEndpointCreationsPerMinute);
+  std::chrono::nanoseconds last_budget_refill_{0};
+  bool budget_anchored_ = false;
+  bool ever_handshook_ = false;
+  std::uint64_t endpoint_creations_ = 0;
   RclClock rcl_clock_;
   std::set<std::string> qos_warned_;
   bool qos_event_unavailable_logged_ = false;
@@ -2713,14 +3034,19 @@ Router::~Router() = default;
 
 void Router::poll()
 {
+  // The session runs under this same lock: its event handlers reenter
+  // through it on this thread, while another executor thread waits out
+  // the whole pass instead of interleaving with it.
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   impl_->session_.poll();
+  // The handshake collects the parameter walk under the session lock;
+  // the declare and push run here instead, with the session lock
+  // released but before the pass moves on.
+  impl_->push_params();
   const std::chrono::nanoseconds now = impl_->clock.now();
-  {
-    std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
-    impl_->repair_missing_routes(now);
-    impl_->repair_missing_services(now);
-    impl_->repair_missing_actions(now);
-  }
+  impl_->repair_missing_routes(now);
+  impl_->repair_missing_services(now);
+  impl_->repair_missing_actions(now);
   transmit();
 }
 
@@ -2759,7 +3085,18 @@ std::optional<std::chrono::nanoseconds> Router::next_deadline() const
 
 bool Router::receive()
 {
-  return impl_->session_.receive();
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
+  const bool worked = impl_->session_.receive();
+  // A handshake can complete on the receive path too, so the collected
+  // walk is pushed here the same way the poll does it.
+  impl_->push_params();
+  return worked;
+}
+
+bool Router::receive_pending() const
+{
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
+  return impl_->session_.receive_pending();
 }
 
 std::size_t Router::publisher_count() const
@@ -2832,11 +3169,39 @@ Router::Diagnostics Router::diagnostics() const
   out.mcu_node_name = impl_->session_.node_name();
   out.session_token = impl_->session_.token();
   out.resets = impl_->session_.resets();
+  out.reset_hold = impl_->session_.reset_hold();
+  out.reset_hold_remaining_ms = impl_->session_.reset_hold_remaining_ms();
+  out.endpoint_creations = impl_->endpoint_creations_;
   out.control_coalesced = impl_->session_.control_coalesced();
   out.protocol_version = R2S_PROTOCOL_VERSION;
   out.handshake_refused = impl_->session_.handshake_refused();
   out.mcu_counters = impl_->session_.mcu_counters();
   out.mcu_error_sums = impl_->session_.error_sums();
+  for (const ServiceInfo & info : impl_->session_.services()) {
+    ServiceDiagnostics service;
+    service.index = info.index;
+    service.service_name = info.service_name;
+    service.mcu_serves = info.role == kServiceRoleServer;
+    service.status = info.status;
+    service.route_missing = info.status == kServiceStatusOk &&
+      impl_->service_routes_.count(info.index) == 0u;
+    if (service.route_missing) {
+      service.route_error = impl_->service_repairs_[info.index].reason;
+    }
+    out.services.push_back(service);
+  }
+  for (const ActionInfo & info : impl_->session_.actions()) {
+    ActionDiagnostics action;
+    action.index = info.index;
+    action.action_name = info.action_name;
+    action.status = info.status;
+    action.route_missing = info.status == kActionStatusOk &&
+      impl_->action_routes_.count(info.index) == 0u;
+    if (action.route_missing) {
+      action.route_error = impl_->action_repairs_[info.index].reason;
+    }
+    out.actions.push_back(action);
+  }
   for (const TopicInfo & info : impl_->session_.topics()) {
     TopicDiagnostics topic;
     topic.topic_id = info.topic_id;

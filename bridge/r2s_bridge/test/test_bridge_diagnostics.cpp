@@ -6,6 +6,7 @@
 // session values as key/value pairs.
 #include <gtest/gtest.h>
 
+#include <fcntl.h>
 #include <malloc.h>
 #include <pty.h>
 #include <unistd.h>
@@ -15,6 +16,7 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -64,6 +66,10 @@ public:
   const std::string & path() const
   {
     return path_;
+  }
+  int master() const
+  {
+    return master_;
   }
 
   // Hangs the slave side up, the way an unplugged link reads.
@@ -354,6 +360,112 @@ TEST_F(BridgeDiagnostics, RepeatedArmsWithExecutorDoNotGrowTheHeap)
     const std::size_t growth = after > base ? after - base : 0u;
     EXPECT_LE(growth, 1u << 20)
       << "re-arming the timer keeps every replaced timer: heap grew " << growth << " bytes";
+}
+
+// A flooded link must not hold the executor inside one receive pass: the
+// heartbeat and /diagnostics keep their period while a writer saturates the
+// port with heartbeat frames. Each pass does bounded work and re-arms, so
+// the timer interleaves with the flood instead of waiting behind it.
+TEST_F(BridgeDiagnostics, FloodKeepsHeartbeatAndDiagnosticsOnPeriod)
+{
+    Pty pty;
+    ASSERT_EQ(::fcntl(pty.master(), F_SETFL, O_NONBLOCK), 0) << "the flood writes never block";
+    rclcpp::NodeOptions options;
+    options.parameter_overrides({rclcpp::Parameter("port", pty.path())});
+    auto bridge = std::make_shared<r2s_bridge::Bridge>(options);
+    auto probe = std::make_shared<rclcpp::Node>("diag_flood_probe");
+    std::mutex mutex;
+    struct Record
+    {
+      std::chrono::steady_clock::time_point at;
+      std::string state;
+    };
+    std::vector<Record> received;
+    auto sub = probe->create_subscription<diagnostic_msgs::msg::DiagnosticArray>(
+        "/diagnostics", 10,
+    [&](diagnostic_msgs::msg::DiagnosticArray msg) {
+      const std::lock_guard<std::mutex> guard(mutex);
+      received.push_back(
+        {std::chrono::steady_clock::now(), msg.status.empty() ? "" : msg.status[0].message});
+    });
+    rclcpp::executors::SingleThreadedExecutor executor;
+    executor.add_node(bridge);
+    executor.add_node(probe);
+    std::thread spinner([&executor]() {executor.spin();});
+    const auto has_state = [&](const std::string & want) {
+      const std::lock_guard<std::mutex> guard(mutex);
+      for (const Record & record : received) {
+      if (record.state == want) {
+        return true;
+      }
+      }
+      return false;
+    };
+    const auto wait_for = [&](const std::string & want) {
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+      while (!has_state(want) && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      return has_state(want);
+    };
+    ASSERT_TRUE(wait_for("boot_wait")) << "the bridge opens the pty";
+    std::vector<std::uint8_t> decoded{kHelperControl, 0u};
+    const std::vector<std::uint8_t> hello = helper_hello(0u, 0u);
+    decoded.insert(decoded.end(), hello.begin(), hello.end());
+    pty.write_all(helper_wire_of(helper_with_check(decoded)));
+    ASSERT_TRUE(wait_for("connected")) << "a HELLO with no topics connects the link";
+    std::uint8_t seq = 0;
+    const auto heartbeat_wire = [&seq]() {
+      std::vector<std::uint8_t> heartbeat{0x04u, seq++};
+      heartbeat.insert(heartbeat.end(), 8u, 0x00u);
+      return helper_wire_of(helper_with_check(heartbeat));
+    };
+    std::vector<std::uint8_t> bridge_bytes;
+    const auto flood_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(2500);
+    const auto flood_start = std::chrono::steady_clock::now();
+    std::uint8_t chunk[4096]{};
+    while (std::chrono::steady_clock::now() < flood_until) {
+    const std::vector<std::uint8_t> unit = heartbeat_wire();
+    (void)::write(pty.master(), unit.data(), unit.size());
+    const ssize_t done = ::read(pty.master(), chunk, sizeof chunk);
+    if (done > 0) {
+      bridge_bytes.insert(bridge_bytes.end(), chunk, chunk + done);
+    }
+    }
+    executor.cancel();
+    spinner.join();
+    std::vector<Record> window;
+    {
+    const std::lock_guard<std::mutex> guard(mutex);
+    for (const Record & record : received) {
+      if (record.at >= flood_start) {
+      window.push_back(record);
+      }
+    }
+    }
+    ASSERT_GE(window.size(), 2u) << "the flood carries at least two diagnostics periods";
+    for (std::size_t i = 0; i < window.size(); ++i) {
+    EXPECT_EQ(window[i].state, "connected") << "the flood keeps the link up";
+    if (i > 0) {
+      EXPECT_LT(
+        window[i].at - window[i - 1].at, std::chrono::milliseconds(2000))
+        << "/diagnostics keeps its period under flood";
+    }
+    }
+    std::size_t heartbeats = 0;
+    std::vector<std::uint8_t> unit;
+    for (const std::uint8_t byte : bridge_bytes) {
+    unit.push_back(byte);
+    if (byte != 0x00u) {
+      continue;
+    }
+    const std::vector<std::uint8_t> frame = helper_decode_unit(unit);
+    unit.clear();
+    if (frame.size() == 4u && frame[0] == 0x04u) {
+      ++heartbeats;
+    }
+    }
+    EXPECT_GE(heartbeats, 2u) << "the host heartbeat keeps its period under flood";
 }
 
 TEST_F(BridgeDiagnostics, ThrowingDiagnosticsPublishIsSurvived)

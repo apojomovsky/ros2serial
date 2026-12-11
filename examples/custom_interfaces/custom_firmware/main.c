@@ -4,7 +4,9 @@
 /* Custom-type firmware: the generated static API on an ATmega328P. It
  * publishes the interface package's message, serves its service and runs its
  * action, so the walkthrough's interface reaches a real firmware. The
- * generated pair is emitted at build time from r2s.yaml beside this file. */
+ * generated pair is emitted at build time from r2s.yaml beside this file.
+ * Receive runs through the RX-complete interrupt into the core ring, since
+ * a publish busy-waits on the transmitter while host bytes keep arriving. */
 #include <avr/interrupt.h>
 #include <avr/io.h>
 #include <stdint.h>
@@ -13,6 +15,7 @@
 #include "r2s/r2s.h"
 #include "r2s/r2s_actions.h"
 #include "r2s/r2s_port.h"
+#include "r2s/r2s_rx.h"
 #include "r2s/r2s_services.h"
 #include "r2s/r2s_session.h"
 #include "r2s_generated.h"
@@ -45,6 +48,9 @@ static void hardware_init(void)
 {
   UBRR0 = (uint16_t)UBRR_VALUE;
   UCSR0B = (uint8_t)((1 << RXEN0) | (1 << TXEN0));
+#ifdef R2S_WITH_RX_RING
+  UCSR0B |= (uint8_t)(1 << RXCIE0);
+#endif
   UCSR0C = (uint8_t)((1 << UCSZ01) | (1 << UCSZ00));
   TCCR0A = (uint8_t)(1 << WGM01);
   TCCR0B = (uint8_t)((1 << CS01) | (1 << CS00));
@@ -53,6 +59,23 @@ static void hardware_init(void)
   sei();
 }
 
+#ifdef R2S_WITH_RX_RING
+/* The UART holds two bytes and a publish busy-waits on the transmitter,
+ * so bytes arriving mid-publish would overrun a polled reader. The
+ * interrupt pushes each byte into the core ring, which r2s_spin_some()
+ * drains, so no transmit window loses a receive byte. Parts with several
+ * USARTs number their vectors, so the name follows the part and the same
+ * source builds for the Uno and the Mega. */
+#ifdef USART0_RX_vect
+ISR(USART0_RX_vect)
+#else
+ISR(USART_RX_vect)
+#endif
+{
+  r2s_rx_push(UDR0);
+}
+#else
+/* Host test builds compile without the ring, so the port polls UDR0. */
 uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
 {
   uint16_t count = 0u;
@@ -63,6 +86,7 @@ uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
   }
   return count;
 }
+#endif
 
 void r2s_port_write(const uint8_t *buf, uint16_t len)
 {

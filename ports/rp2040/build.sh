@@ -173,7 +173,7 @@ EOF
   "$pico_obj/boot2_padded.o" $stage/firmware.c $stage/r2s_pico.c $stage/actions.c \
   $stage/codec.c $stage/crc.c $stage/error.c $stage/framer.c $stage/log.c $stage/params.c \
   $stage/rcobs.c $stage/rx.c $stage/services.c $stage/session.c $stage/time.c \
-  $stage/topics.c $stage/tx.c $stage/varint.c $stage/r2s_generated.c \
+  $stage/topics.c $stage/tx.c $stage/varint.c $stage/r2s_generated.c $stage/dispatch.c \
   -o "$pico/firmware.elf" || exit 1
 "$arm_objcopy" -O binary "$pico/firmware.elf" "$pico/firmware.bin" || exit 1
 echo "rp2040 build: firmware at $out"

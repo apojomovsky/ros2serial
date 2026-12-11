@@ -161,11 +161,11 @@ static void configure_range(const r2s_vec_session_t *v, uint16_t lo, uint16_t hi
       const uint8_t *at;
       const uint8_t *end;
 
-      TEST_ASSERT_TRUE_MESSAGE(len >= 18u, label);
+      TEST_ASSERT_TRUE_MESSAGE(len >= 21u, label);
       TEST_ASSERT_TRUE_MESSAGE(!have_hello || payload[16] == topic_count, label);
       topic_count = payload[16];
       have_hello = 1u;
-      at = payload + 17u;
+      at = payload + 20u;
       end = payload + len;
       TEST_ASSERT_EQUAL_PTR_MESSAGE(end, parse_string(at, end, node_name, label), label);
     } else if (len > 0u && payload[0] == 0x04u) {
@@ -365,6 +365,9 @@ static uint16_t hello_payload(uint8_t *out, uint32_t token, uint8_t topic_count)
   out[len++] = (uint8_t)((R2S_TICK_HZ >> 24u) & 0xFFu);
   out[len++] = 0x00u;
   out[len++] = topic_count;
+  out[len++] = 0x00u;
+  out[len++] = 0x00u;
+  out[len++] = 0x00u;
   out[len++] = (uint8_t)(sizeof node - 1u);
   memcpy(out + len, node, sizeof node - 1u);
   return (uint16_t)(len + sizeof node - 1u);

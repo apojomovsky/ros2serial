@@ -807,11 +807,26 @@ def test_the_ci_workflow_resolves_its_ranges_from_the_merge_base():
 
 def test_the_pr_title_workflow_uses_the_range_script():
     """The range expression is a script so that its test cannot drift from it."""
+    import yaml
+
     text = (ROOT / '.github/workflows/pr-title.yml').read_text()
     assert 'scripts/pr-title-range.sh' in text
     assert 'BASE_REF: ${{ github.event.pull_request.base.ref }}' in text
     assert 'range="$(bash scripts/pr-title-range.sh)" || exit 1' in text
-    assert 'pull_request.base.sha' not in text
+    # Commit ranges resolve from the merge base, never the frozen base tip:
+    # base.sha pins a checkout of master-owned code only.
+    steps = [
+        step for job in yaml.safe_load(text)['jobs'].values() for step in job.get('steps', [])
+    ]
+    assert any(
+        'checkout' in str(step.get('uses', ''))
+        and 'pull_request.base.sha' in str(step.get('with', {}).get('ref', ''))
+        for step in steps
+    ), 'the trusted-context checkout went missing'
+    assert all(
+        'pull_request.base.sha' not in str(step.get('run', '')) + str(step.get('env', ''))
+        for step in steps
+    ), 'a commit range uses the frozen base tip'
 
 
 def test_the_pr_range_script_uses_the_merge_base_not_the_tip(tmp_path):

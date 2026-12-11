@@ -102,6 +102,59 @@ done
 touch "${out:?}"
 """
 
+# A minimal mutmut package for the below-floor run: the dev image carries
+# no mutmut (it lives in the mutation image), so the generator step would
+# fail its import before the triage gate. The stub reports no mutants,
+# which the gate reads as no data and never fails on.
+MUTMUT_PKG = {
+    'mutmut/__init__.py': '',
+    'mutmut/stats.py': 'status_by_exit_code = {}\n',
+    'mutmut/mutation/__init__.py': '',
+    'mutmut/mutation/data.py': (
+        'class SourceFileMutationData:\n'
+        '    def __init__(self, path=None):\n'
+        '        self.exit_code_by_key = {}\n'
+        '\n'
+        '    def load(self):\n'
+        '        pass\n'
+    ),
+    'mutmut/utils/__init__.py': '',
+    'mutmut/utils/file_utils.py': 'def walk_mutatable_files():\n    return []\n',
+}
+
+
+def write_mutmut_pkg(root):
+    for name, body in MUTMUT_PKG.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body)
+
+
+# The core reporter variant for the below-floor run: one surviving mutant
+# scores 0% against the core floor, while the bridge report stays empty.
+BELOW_FLOOR_MULL = (
+    RECORD
+    + """
+dir=.
+name=
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --report-dir) dir=$2; shift 2 ;;
+    --report-name) name=$2; shift 2 ;;
+    *) shift ;;
+  esac
+done
+if [ "$name" = mull ]; then
+  printf '%s%s%s' '{"files": {"core/src/crc.c": {"mutants": [' \
+    '{"status": "Survived", ' \
+    '"location": {"start": {"line": 42}}, "mutatorName": "cxx_add_to_sub"}]}}}' \
+    >"$dir/$name.json" || exit 1
+else
+  printf '{"files": {}}' >"$dir/$name.json" || exit 1
+fi
+"""
+)
+
 
 def write_stubs(bindir):
     stubs = {
@@ -118,19 +171,22 @@ def write_stubs(bindir):
         (bindir / name).chmod(0o755)
 
 
-def run_runner(bindir, report_dir, calls_file):
+def run_runner(bindir, report_dir, calls_file, extra_env=None):
+    env = {
+        **os.environ,
+        'PATH': f'{bindir}:{os.environ["PATH"]}',
+        'R2S_MUTATION_OUT': str(report_dir),
+        'STUB_CALLS': str(calls_file),
+    }
+    if extra_env:
+        env.update(extra_env)
     return subprocess.run(
         ['bash', str(RUNNER)],
         capture_output=True,
         text=True,
         cwd=ROOT,
         timeout=600,
-        env={
-            **os.environ,
-            'PATH': f'{bindir}:{os.environ["PATH"]}',
-            'R2S_MUTATION_OUT': str(report_dir),
-            'STUB_CALLS': str(calls_file),
-        },
+        env=env,
     )
 
 
@@ -197,6 +253,29 @@ def test_the_generator_stage_reaches_its_end(tmp_path):
     assert 'no suite in mutants/' not in result.stderr, result.stderr
     assert 'results needs' not in result.stderr, result.stderr
     assert (report_dir / 'mutmut-cicd-stats.json').is_file()
+
+
+def test_a_below_floor_score_fails_the_run_after_printing_the_report(tmp_path):
+    """The triage gate status is the run's status.
+
+    The report path print was once the run's last command, so a
+    below-floor score still exited 0 and the nightly stayed green while
+    core and bridge scored under their floors. The run now exits with
+    the gate's status after printing the report path.
+    """
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    (bindir / 'mull-reporter').write_text(BELOW_FLOOR_MULL)
+    pkg = tmp_path / 'pypkg'
+    pkg.mkdir()
+    write_mutmut_pkg(pkg)
+    pythonpath = str(pkg) + os.pathsep + os.environ.get('PYTHONPATH', '')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
+    assert result.returncode != 0, result.stdout
+    assert f'report: {report_dir}/report.md' in result.stdout, result.stdout
 
 
 def test_the_mutation_run_refuses_a_report_dir_that_is_a_file(tmp_path):

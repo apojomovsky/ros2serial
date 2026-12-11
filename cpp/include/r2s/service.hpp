@@ -90,6 +90,16 @@ namespace service
 {
 namespace detail
 {
+/// Clears one server's record.
+/**
+ * Runs from the server's destructor, so a destroyed server never
+ * leaves a stale record behind. Always clears the record; sets the
+ * registration error when the table already closed with the first
+ * spin.
+ *
+ * \param[in] index the server's registry index to clear.
+ */
+void unregister_server(uint8_t index);
 /// Registers one server, binding the core table.
 /**
  * Hands back the server's index, or 0xFF when the registry refuses it:
@@ -167,9 +177,14 @@ template<typename Svc>
  * the core table; the callback answers each request the pump takes.
  * Capture-less lambdas convert to the function pointer the callback takes.
  * Every server shares the channel's one scratch buffer: the pending
- * answer is kept as its value and encoded at flush time. Keep the server
- * alive while the node spins: the registry keeps the address of its
- * record.
+ * answer is kept as its value and encoded at flush time. One object owns
+ * one registry record, so copies and moves would share it: both are
+ * deleted. Destroying it clears its record; after the first spin that
+ * also sets the registration error. Sketches declare it at file scope.
+ * The callback must not spin the node or make a blocking call: the pump
+ * runs inside the node's spin, so a nested spin would dispatch further
+ * frames re-entrantly, and a blocking call never returns. A spin_some
+ * from inside one returns at once, and a blocking service call refuses.
  *
  * \tparam Svc the service type this server serves.
  */
@@ -194,9 +209,36 @@ public:
   : m_callback(cb), m_index(0xFFu), m_pending(false), m_pending_status(R2S_SVC_OK),
     m_pending_req(0xFFu)
   {
+    /* A call the frame cannot hold fails here instead of dropping every
+     * request at run time. A call frame is the payload with its four
+     * header bytes and four framing bytes (FRM-2, SVR-1). */
+    static_assert(srv_traits<Request>::max_payload() + 8u <= R2S_MAX_FRAME,
+      "r2s::Service payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
     (void)owner;
     m_index = service::detail::register_server(name, srv_traits<Svc>::service_name(),
         srv_traits<Svc>::type_hash(), this, &dispatch_request, &dispatch_flush);
+  }
+
+  /// No copies: one server answers one service.
+  Service(const Service &) = delete;
+  /// No copies: one server answers one service.
+  Service & operator=(const Service &) = delete;
+  /// No moves: one server answers one service.
+  Service(Service &&) = delete;
+  /// No moves: one server answers one service.
+  Service & operator=(Service &&) = delete;
+
+  /// Clears the server's registry record.
+  /**
+   * The record always clears, so no request reaches the dead server;
+   * destroying after the first spin also sets the registration error,
+   * since the announced service outlives its server.
+   */
+  ~Service()
+  {
+    if (m_index != 0xFFu) {
+      service::detail::unregister_server(m_index);
+    }
   }
 
   /// The registry index of this server, or 0xFF when registration failed.
@@ -209,9 +251,6 @@ public:
   }
 
 private:
-  Service(const Service &);
-  Service & operator=(const Service &);
-
   static void dispatch_request(
     void *record, uint8_t index, uint8_t req_id, const uint8_t *payload,
     uint16_t len)
@@ -234,7 +273,16 @@ private:
         self->stage_answer(req_id, R2S_SVC_BAD_PAYLOAD);
         return;
     }
-    self->m_callback(self->m_req, self->m_res);
+    /* Each request starts from a fresh answer: the same object serves
+     * every callback, so fields the callback leaves alone would carry
+     * the previous answer. */
+    self->m_res = Response{};
+    /* The flag covers the callback alone: the decode above reaches no
+     * user code, so a spin or a blocking call it makes refuses. */
+    {
+      r2s::detail::dispatch_guard guard;
+      self->m_callback(self->m_req, self->m_res);
+    }
     self->stage_answer(req_id, R2S_SVC_OK);
   }
 
@@ -307,8 +355,9 @@ template<typename Svc>
 /**
  * Mirrors rclcpp::Client. The constructor registers the call against the
  * core table; call() sends one request and spins until its answer, a
- * refusal, the timeout or the disconnect. Keep the client alive while the
- * node spins and across its calls.
+ * refusal, the timeout or the disconnect. One object owns one registry
+ * entry, so copies and moves would share it: both are deleted. Keep the
+ * client alive while the node spins and across its calls.
  *
  * \tparam Svc the service type this client calls.
  */
@@ -331,9 +380,23 @@ public:
   Client(Node & owner, const char *name)
   : m_owner(&owner), m_index(0xFFu)
   {
+    /* A call the frame cannot hold fails here instead of dropping every
+     * call at run time. A call frame is the payload with its four
+     * header bytes and four framing bytes (FRM-2, SVR-1). */
+    static_assert(srv_traits<Request>::max_payload() + 8u <= R2S_MAX_FRAME,
+      "r2s::Client payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
     m_index = service::detail::register_client(name, srv_traits<Svc>::service_name(),
         srv_traits<Svc>::type_hash());
   }
+
+  /// No copies: one client owns one registry entry.
+  Client(const Client &) = delete;
+  /// No copies: one client owns one registry entry.
+  Client & operator=(const Client &) = delete;
+  /// No moves: one client owns one registry entry.
+  Client(Client &&) = delete;
+  /// No moves: one client owns one registry entry.
+  Client & operator=(Client &&) = delete;
 
   /// The registry index of this client, or 0xFF when registration failed.
   /**
@@ -347,13 +410,17 @@ public:
   /// Calls the service once, waiting for its answer.
   /**
    * Spins the node while it waits, so the sketch keeps serving its own
-   * services meanwhile. Fails without sending when the message does not
+   * services meanwhile. Never call it from inside a callback: the
+   * dispatch releases its frame only after the handler returns, so a
+   * blocking call there would spin on the same frame. Such a call
+   * refuses without sending and reports the busy service on the error
+   * channel. Otherwise fails without sending when the message does not
    * encode, the link is down, or another call is still outstanding.
    *
    * \param[in] req the request to send.
    * \param[out] res the answer, valid only when the call returns true.
-   * \return True with the host's ok answer, false on refusal, timeout or
-   * disconnect.
+   * \return True with the host's ok answer, false on refusal, timeout,
+   * disconnect, or a call from inside a callback.
    */
   bool call(const Request & req, Response & res)
   {
@@ -365,6 +432,14 @@ public:
     uint8_t status = 0xFFu;
     uint16_t len = 0u;
 
+    if (detail::in_dispatch()) {
+      /* A blocking call from inside a callback would spin on the frame
+       * being dispatched, redelivering it: refuse without sending and
+       * report the busy service, the way the core reports a call the
+       * channel cannot take. */
+      r2s_error_note(R2S_ERROR_TX_BUSY, 7u, m_index, 1u);
+      return false;
+    }
     if (r2s_codec_encode(msg_traits<Request>::table(), msg_traits<Request>::type_index(), &req,
                             R2S_SERVICE_NARROW, &out, &field) != R2S_OK)
     {
@@ -397,9 +472,6 @@ public:
   }
 
 private:
-  Client(const Client &);
-  Client & operator=(const Client &);
-
   Node *m_owner;
   uint8_t m_index;
 };

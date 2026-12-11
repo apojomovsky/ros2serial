@@ -61,6 +61,13 @@ struct srv_traits<std_srvs::srv::Trigger_Request>
   {
     return std_srvs::srv::Trigger::type_hash();
   }
+
+  /* The largest part payload, in either float64 width: the client
+   * and server declaration checks compare it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 18u;
+  }
 };
 
 } // namespace r2s

@@ -20,6 +20,6 @@ release to receive a fix.
 
 ## Response
 
-The maintainer acknowledges reports within 7 days and keeps the
+The maintainer acknowledges reports within three days and keeps the
 reporter updated until the fix lands. There is no bounty program.
 Reporters who want it get credit in the fix.

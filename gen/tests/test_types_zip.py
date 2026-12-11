@@ -38,6 +38,7 @@ TYPE = 'custom_interfaces/msg/SensorReading'
 RUNTIME = (
     'src/r2s/r2s.h',
     'src/r2s/runtime.hpp',
+    'src/r2s/dispatch.hpp',
     'src/session.c',
     'src/runtime.cpp',
     'src/r2s_arduino_port.cpp',

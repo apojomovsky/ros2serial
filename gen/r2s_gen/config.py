@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sys
 from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
@@ -173,7 +172,8 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         'check',
         help='validate r2s.yaml and report the first problem',
         description=(
-            'Validate the generator config against its schema; exit 1 naming the first problem.'
+            'Validate the generator config through the generation pipeline without '
+            'writing files; exit 1 naming the first problem.'
         ),
     )
     parser.add_argument('--config', required=True, help='the config file to validate')
@@ -189,13 +189,25 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
 
 
 def run(args: argparse.Namespace) -> int:
-    """Validate the config file; a bad config is exit 1 with its golden message."""
-    # Message paths feed type resolution, which lands with G3; the schema check ignores them.
-    try:
-        load(Path(args.config))
-    except MessageError as error:
-        print(f'r2s-gen: error: {error}', file=sys.stderr)
-        return 1
+    """Validate the config file; a bad config raises for cli.main to report."""
+    # Check runs what generate runs up to emission and drops the files, so a
+    # config generate rejects fails here with the same message. The default
+    # layout keeps the run free of wrapper choices check takes no stance on.
+    # The imports stay local: layouts, services and actions read Config above.
+    from r2s_gen import actions
+    from r2s_gen import bounds
+    from r2s_gen import layouts
+    from r2s_gen import services
+
+    loaded = load(Path(args.config))
+    repository = layouts.repository(args.msg_path, loaded.distro)
+    roots = (
+        [topic.type_name for topic in loaded.topics]
+        + services.roots(loaded)
+        + actions.roots(loaded)
+    )
+    resolved = bounds.resolve(repository, roots, bounds=dict(loaded.bounds))
+    layouts.generate(loaded, resolved, repository, 'arduino', args.config)
     return 0
 
 

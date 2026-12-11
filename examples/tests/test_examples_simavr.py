@@ -28,7 +28,7 @@ from r2s_gen.reference import frames
 from test_announce import read_string
 from test_echo import Harness
 
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 RUN_MS = ('--run-ms', '60000')
 HELLO_NODE = 'hello'
 BLINK_NODE = 'blink'
@@ -82,7 +82,7 @@ def solicit_hello(port, seq, node, topics):
     assert payload[2] == 0x00  # full handshake mode
     assert int.from_bytes(payload[3:7], 'little') == 0, 'no token before the first READY'
     assert payload[16] == len(topics)
-    name, _ = read_string(payload, 17)
+    name, _ = read_string(payload, 20)
     assert name == node
 
 

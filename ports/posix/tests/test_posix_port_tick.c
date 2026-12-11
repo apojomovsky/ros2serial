@@ -24,11 +24,12 @@ static unsigned long s_other_calls;
 int __real_clock_gettime(clockid_t clk_id, struct timespec *tp);
 int __wrap_clock_gettime(clockid_t clk_id, struct timespec *tp);
 
+/* The wrap's offset in milliseconds: the skew check below moves the clock
+ * by exact amounts instead of sleeping through real time. */
+long r2s_test_clock_offset_ms;
+
 int __wrap_clock_gettime(clockid_t clk_id, struct timespec *tp)
 {
-  /* A test-controlled offset in milliseconds: the skew check below moves
-   * the clock by exact amounts instead of sleeping through real time. */
-  extern long r2s_test_clock_offset_ms;
   long carry;
 
   if (clk_id == CLOCK_MONOTONIC) {
@@ -55,10 +56,6 @@ int __wrap_clock_gettime(clockid_t clk_id, struct timespec *tp)
   }
   return 0;
 }
-
-/* The wrap's offset, moved by exact amounts so the skew check below never
- * sleeps and never depends on scheduling. */
-long r2s_test_clock_offset_ms;
 
 /* A skewed tick still advances monotonically, scaled by the skew: a fake
  * second reads 1010 ticks at +10000 ppm and 980 at -20000 ppm, each within

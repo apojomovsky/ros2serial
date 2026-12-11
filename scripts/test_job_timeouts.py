@@ -71,11 +71,13 @@ def test_every_timeout_stays_within_two_hours():
 # Jobs that build nothing keep the small bound; everything else builds or
 # pulls an image (see the rule comment in ci.yml). The plan reads the diff
 # and both image resolvers only print the pinned images: none pulls a
-# container.
+# container. The publish job only downloads an artifact and calls gh, so it
+# keeps the small bound too.
 NO_BUILD_JOBS = {
     ('ci.yml', 'plan'),
     ('ci.yml', 'bridge-images'),
     ('isolated-package-build.yml', 'pins'),
+    ('release.yml', 'publish'),
 }
 
 

@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+name: service_walk_bounded
+covers: [CTL-18, SVR-11]
+steps:
+  - from: mcu
+    frame: "00 00 02 05 00 00 00 00 00 00 04 80 00 e8 03 00 00 48 00 00 01 00 04 6e 6f 64 65 3b dd"
+    at_ms: 0
+    note: "HELLO announces one service and nothing else past the topics"
+  - from: host
+    frame: "07 00 01 00 d8 4d"
+    at_ms: 50
+    note: "service walk starts with no parameter walk"
+  - from: mcu
+    frame: "07 00 02 00 00 01 02 03 04 05 06 07 08 14 73 74 64 5f 73 72 76 73 2f 73 72 76 2f 54 72 69 67 67 65 72 05 72 65 73 65 74 f6 9c"
+    at_ms: 100
+  - from: host
+    frame: "07 01 03 00 00 00 28 3a"
+    at_ms: 100
+  - from: host
+    frame: "00 00 06 01 00 00 00 ac 54"
+    at_ms: 100
+    note: "the announced count ends the walk with no STATUS 1 and no QUERY for index 1"

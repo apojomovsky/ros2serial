@@ -10,5 +10,3 @@
 # baseline entry that stops reproducing, so a closed gap asks to shrink
 # the file instead of hiding the improvement. Extra context, such as the
 # upstream issue number, goes in a # comment: entries keep three fields.
-p16f1938 | core C sources | const-window repair hit a backward .org to 0x2000 from 0x200A: pads only move forward, so this layout is unrepairable
-p16f1938 | static C++ sketch | const-window repair hit a backward .org to 0x2000 from 0x200A: pads only move forward, so this layout is unrepairable

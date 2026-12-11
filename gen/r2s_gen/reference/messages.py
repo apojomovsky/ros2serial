@@ -22,6 +22,7 @@ from typing import Any
 from r2s_gen.msgs import Field
 from r2s_gen.msgs import Message
 from r2s_gen.msgs import MessageRepository
+from r2s_gen.msgs import check_depth
 
 from . import varint
 from .errors import Rejected
@@ -99,7 +100,9 @@ def _encode_message(
     narrow: bool,
     out: bytearray,
     trail: str = '',
+    depth: int = 0,
 ) -> None:
+    check_depth(depth, message.type_name)
     known = {field.name for field in message.fields}
     for key in values:
         if key not in known:
@@ -110,7 +113,7 @@ def _encode_message(
             raise ValueError(f'{where}: no value')
         value = values[field.name]
         if not field.is_array:
-            _encode_element(repository, where, field, value, narrow, out)
+            _encode_element(repository, where, field, value, narrow, out, depth=depth)
             continue
         items = list(value)
         if field.array_length is not None:
@@ -121,7 +124,7 @@ def _encode_message(
         else:
             out += varint.encode(len(items))
         for index, item in enumerate(items):
-            _encode_element(repository, f'{where}[{index}]', field, item, narrow, out)
+            _encode_element(repository, f'{where}[{index}]', field, item, narrow, out, depth=depth)
 
 
 def _encode_element(
@@ -131,6 +134,7 @@ def _encode_element(
     value: Any,
     narrow: bool,
     out: bytearray,
+    depth: int = 0,
 ) -> None:
     kind = field.type_name
     if kind == 'string':
@@ -150,7 +154,15 @@ def _encode_element(
     else:
         if not isinstance(value, Mapping):
             raise ValueError(f"{where}: expected a mapping of {kind}'s fields")
-        _encode_message(repository, repository.load(kind), value, narrow, out, trail=f'{where}.')
+        _encode_message(
+            repository,
+            repository.load(kind),
+            value,
+            narrow,
+            out,
+            trail=f'{where}.',
+            depth=depth + 1,
+        )
 
 
 def _decode_message(
@@ -159,18 +171,24 @@ def _decode_message(
     reader: _Reader,
     narrow: bool,
     trail: str = '',
+    depth: int = 0,
 ) -> dict[str, Any]:
+    check_depth(depth, message.type_name)
     values: dict[str, Any] = {}
     for field in message.fields:
         where = f'{trail}{message.type_name}.{field.name}'
         if field.is_array:
             count = field.array_length if field.array_length is not None else reader.varint()
             values[field.name] = [
-                _decode_element(repository, f'{where}[{index}]', field, reader, narrow)
+                _decode_element(
+                    repository, f'{where}[{index}]', field, reader, narrow, depth=depth
+                )
                 for index in range(count)
             ]
         else:
-            values[field.name] = _decode_element(repository, where, field, reader, narrow)
+            values[field.name] = _decode_element(
+                repository, where, field, reader, narrow, depth=depth
+            )
     return values
 
 
@@ -180,6 +198,7 @@ def _decode_element(
     field: Field,
     reader: _Reader,
     narrow: bool,
+    depth: int = 0,
 ) -> Any:
     kind = field.type_name
     if kind == 'string':
@@ -200,7 +219,9 @@ def _decode_element(
         return struct.unpack('<d', reader.take(8))[0]
     if kind in _WIDE:
         raise Rejected('ENC-19', f'{where}: {kind} has no wire encoding')
-    return _decode_message(repository, repository.load(kind), reader, narrow, trail=f'{where}.')
+    return _decode_message(
+        repository, repository.load(kind), reader, narrow, trail=f'{where}.', depth=depth + 1
+    )
 
 
 def _string_bytes(where: str, value: Any) -> bytes:

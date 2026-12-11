@@ -57,6 +57,12 @@ void r2s_port_write(const uint8_t *buf, uint16_t len);
 
 /// Returns how many bytes r2s_port_write() accepts right now without blocking.
 /**
+ * The core reserves a whole frame before it writes any of it, so the
+ * report covers a whole frame: at least the encoded bound of a maximum
+ * frame (see r2s_tx_wire_bound()), or 0xFFFF when the port may block and
+ * any length is fine. A smaller nonzero report refuses every larger frame
+ * with R2S_ERR_TX_BUSY.
+ *
  * \return The free space, or 0xFFFF when the port may block and any length
  * is fine.
  */

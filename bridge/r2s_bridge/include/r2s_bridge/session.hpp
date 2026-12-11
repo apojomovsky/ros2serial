@@ -175,6 +175,20 @@ struct SessionConfig
   int boot_wait_ms = 2500;  ///< Wait for an unsolicited HELLO after open.
   int heartbeat_period_ms = 500;  ///< Delay between heartbeats.
   int link_timeout_ms = 2000;  ///< Silence that drops a connected link.
+  /// Resets per rolling minute before the handshake holds [SES-37].
+  /**
+   * A HELLO past this many resets in the last 60 s holds the re-handshake
+   * with exponential backoff instead of walking at once. At least 1.
+   */
+  int max_resets_per_minute = 10;
+  /// Walk caps (spec/protocol.md, [SES-44]).
+  /**
+   * The most DECLAREs the host collects in one handshake per walk.
+   * Each is at least 1 and at most 255.
+   */
+  int max_params = 255;
+  int max_services = 255;
+  int max_actions = 255;
   /// Time sync (spec/protocol.md, section 8.3).
   /**
    * PINGs after READY and the estimator behind the CORRECTIONs. A period
@@ -183,6 +197,13 @@ struct SessionConfig
    */
   bool time_sync_enabled = true;
   int time_sync_period_ms = 5000;  ///< Delay between PINGs, 1 to 5000 ms.
+  /// MCU log lines per steady second ([LOG-6]).
+  /**
+   * Past this many lines in one second the session drops the rest and
+   * reports the count with the next second's first line. At least 1, or 0
+   * for no limit.
+   */
+  int mcu_log_max_lines_per_sec = 20;
   /// The port's descriptor, or -1 when the link has none.
   /**
    * Called on every open and close so the receiver can wait on readiness
@@ -421,7 +442,9 @@ struct SessionEvents
  * poll() advances timers, drains the link and sends what is due; nothing
  * else moves time or touches the port. One slot per session: it owns a
  * claim from the process-wide table while open, so several sessions share
- * one process.
+ * one process. Every entry point runs under one recursive lock, so the
+ * router may call it from any executor thread while the event handlers
+ * reenter through it on the same thread.
  */
 class Session
 {
@@ -577,6 +600,26 @@ public:
    * \return How many reboots the session saw.
    */
   std::uint32_t resets() const;
+
+  /// Whether a reset storm holds the re-handshake.
+  /**
+   * True from the reset past max_resets_per_minute in the last 60 s until
+   * the backoff expires ([SES-37]). A HELLO that arrives while held
+   * replaces the stored announcement without restarting the walk or
+   * extending the hold.
+   *
+   * \return True while the handshake waits out its backoff.
+   */
+  bool reset_hold() const;
+
+  /// How long the reset hold still waits, in milliseconds.
+  /**
+   * Zero when no hold is active. The bridge reports it in /diagnostics
+   * next to the hold flag ([SES-37]).
+   *
+   * \return The remaining hold, or 0.
+   */
+  std::int64_t reset_hold_remaining_ms() const;
 
   /// Whether the boot wait ran out with no HELLO on this open.
   /**
@@ -795,13 +838,25 @@ public:
   /// Drains what arrived and runs no timer.
   /**
    * The readiness wakeup's entry: bytes cost their frames and nothing else,
-   * so a byte on a quiet line never pays for a timer pass. A hung-up link is
-   * closed here the same way poll() closes it.
+   * so a byte on a quiet line never pays for a timer pass. One pass moves
+   * at most a bounded number of frames, bytes and time, then reports the
+   * remainder below, so a flooded link never holds the executor past its
+   * other work. A hung-up link is closed here the same way poll() closes it.
    *
    * \return True when the link produced bytes, a frame landed, or the link
    * closed; false when the port had nothing and the caller may sleep again.
    */
   bool receive();
+
+  /// Whether the last receive pass stopped on its bound with work left.
+  /**
+   * True until the next receive() or poll() runs. The bridge re-arms its
+   * wakeup while this holds, so the remainder is picked up without waiting
+   * for new bytes; a drained link reports false.
+   *
+   * \return True when another receive pass is owed.
+   */
+  bool receive_pending() const;
 
 private:
   struct Impl;

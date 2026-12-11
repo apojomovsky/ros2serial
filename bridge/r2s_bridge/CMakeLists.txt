@@ -11,8 +11,13 @@ if(NOT CMAKE_CXX_STANDARD_REQUIRED)
   set(CMAKE_CXX_STANDARD_REQUIRED ON)
 endif()
 
-option(R2S_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
-if(R2S_SANITIZE)
+option(R2S_SANITIZE "Build with sanitizers: ON for AddressSanitizer and UndefinedBehaviorSanitizer, thread for ThreadSanitizer" OFF)
+if(R2S_SANITIZE STREQUAL "thread")
+  # ThreadSanitizer shares no runtime with the address build, so the TSan
+  # bridge leg configures this tree separately (scripts/bridge-test.sh).
+  add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=thread)
+elseif(R2S_SANITIZE)
   add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
   add_link_options(-fsanitize=address,undefined)
 endif()
@@ -49,6 +54,7 @@ add_library(r2s_bridge_component SHARED
   src/link_waitable.cpp
   src/ros_clock.cpp
   src/router.cpp
+  src/sanitize.cpp
   src/scheduler.cpp
   src/service_types.cpp
   src/session.cpp
@@ -193,6 +199,11 @@ if(BUILD_TESTING)
   ament_add_gtest(test_manual_clock test/test_manual_clock.cpp)
   target_link_libraries(test_manual_clock r2s_bridge_test_support)
 
+  # The sanitiser and the drop throttle are plain C++ with no clock or ROS
+  # context, so their tests need neither.
+  ament_add_gtest(test_sanitize test/test_sanitize.cpp)
+  target_link_libraries(test_sanitize r2s_bridge_test_support)
+
   # The scheduler is plain C++ over a nanosecond clock, so its tests need no
   # ROS context.
   ament_add_gtest(test_scheduler test/test_scheduler.cpp)
@@ -268,14 +279,17 @@ if(BUILD_TESTING)
     tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
 
   # openpty comes from libutil; the pty test uses it instead of a device.
+  # The read-buffering test frames through the core framer, so it links the
+  # fakes for the clock and the core framing library for the codec.
   ament_add_gtest(test_termios_transport test/test_termios_transport.cpp)
-  target_link_libraries(test_termios_transport r2s_bridge_component util)
+  target_link_libraries(test_termios_transport
+    r2s_bridge_component r2s_bridge_test_support r2s_core::r2s_core_framing util)
 
   # The waitable drives one wait set by hand against a pty, so a wakeup is
   # what it asserts, not a poll loop's output; openpty comes from libutil.
   ament_add_gtest(test_link_waitable test/test_link_waitable.cpp)
   target_link_libraries(test_link_waitable r2s_bridge_component
-    std_msgs::std_msgs__rosidl_typesupport_cpp util)
+    r2s_bridge_test_support std_msgs::std_msgs__rosidl_typesupport_cpp util)
 
   # The server waker watches raw rcl servers by hand, so a wakeup is what
   # it asserts, not a take a poll loop could have produced.
@@ -350,6 +364,19 @@ if(BUILD_TESTING)
     r2s_bridge_component
     r2s_core::r2s_core_framing
     diagnostic_msgs::diagnostic_msgs__rosidl_typesupport_cpp)
+
+  # The bridge under a multi-threaded executor, proven against a pty: one
+  # shared callback group and intact traffic both ways.
+  ament_add_gtest(test_bridge_threading test/test_bridge_threading.cpp)
+  target_include_directories(test_bridge_threading PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
+  target_link_libraries(test_bridge_threading
+    r2s_bridge_component
+    r2s_bridge_test_support
+    r2s_core::r2s_core_framing
+    geometry_msgs::geometry_msgs__rosidl_typesupport_cpp
+    std_msgs::std_msgs__rosidl_typesupport_cpp
+    util)
 endif()
 
 ament_export_targets(export_r2s_bridge HAS_LIBRARY_TARGET)

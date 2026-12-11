@@ -395,3 +395,23 @@ void test_codec_frame_on_unknown_or_publish_topic_is_refused(void)
   TEST_ASSERT_EQUAL_UINT8(0, got_calls);
   TEST_ASSERT_EQUAL_UINT16((uint16_t)(drops_before + 2u), r2s_framer_counters()->dropped_frames);
 }
+
+/* A spin from inside a dispatch serves nothing: the framer still holds
+ * the frame being dispatched, so a nested poll would redeliver it. */
+void test_codec_spin_while_dispatched_leaves_the_frame_queued(void)
+{
+  static const geometry_msgs__msg__Twist sent = {{1.5, -2.0, 0.5}, {1.0, -0.0, 3.0}};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+
+  configure();
+  handshake();
+  len = twist_payload(payload, &sent, 0u);
+  r2s_dispatch_enter();
+  feed_host(R2S_HANDWRITTEN_CMD_VEL_ID, 0, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(0, got_calls);
+  r2s_dispatch_exit();
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, got_calls);
+  TEST_ASSERT_EQUAL_MEMORY(&sent, &got_cmd_vel, sizeof sent);
+}

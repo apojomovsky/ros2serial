@@ -51,6 +51,27 @@ C_SOURCES = {'.c', '.h', '.cpp', '.hpp', '.cc'}
 SKIPPED_DIRS = {'vendor', 'fixtures', 'must_fail', '__pycache__'}
 PENDING = 'tools/spec_pending.txt'
 
+#: Rules a decoder enforces by dropping the payload. Every decoder runner
+#: (the C core, the Python reference and the bridge converter) proves each
+#: one, through its own tests and through the shared vectors it consumes.
+DECODE_RULES = ('VAR-2', 'VAR-3', 'VAR-4', 'ENC-6', 'ENC-14', 'ENC-16', 'ENC-17', 'ENC-18')
+
+#: Test roots that prove an implementation, by implementation name.
+IMPL_TEST_ROOTS = {
+    'core': ('core/tests/',),
+    'python': ('gen/tests/',),
+    'bridge': ('bridge/r2s_bridge/test/', 'bridge/r2s_bridge_tests/'),
+}
+
+#: Vector kinds each decoder runner consumes. The C and Python runners read
+#: the message and varint vectors; the bridge reads the message vectors and
+#: proves the varint rules through its own tests instead.
+IMPL_SHARED_KINDS = {
+    'core': ('spec/vectors/messages/', 'spec/vectors/varint/'),
+    'python': ('spec/vectors/messages/', 'spec/vectors/varint/'),
+    'bridge': ('spec/vectors/messages/',),
+}
+
 
 @dataclass
 class Report:
@@ -65,6 +86,39 @@ class Report:
             f'spec coverage: {done} of {len(self.rules)} rules covered, '
             f'{len(self.pending)} pending'
         )
+
+
+def impl_coverage(report: Report) -> dict[str, dict[str, list[str]]]:
+    """Where each decode rule is proven, per implementation.
+
+    A rule counts for an implementation when that implementation's own tests
+    claim it, or when a shared vector of a kind that implementation consumes
+    claims it. Only rules the spec defines are reported; retired rules need
+    no implementation.
+    """
+    out = {
+        rule: {impl: [] for impl in IMPL_TEST_ROOTS}
+        for rule in DECODE_RULES
+        if rule in report.rules
+    }
+    for rule, impls in out.items():
+        for where in report.covered.get(rule, []):
+            for impl, roots in IMPL_TEST_ROOTS.items():
+                if where.startswith(roots):
+                    impls[impl].append(where)
+            for impl, kinds in IMPL_SHARED_KINDS.items():
+                if where.startswith(kinds):
+                    impls[impl].append(where)
+    return out
+
+
+def impl_summary(coverage: dict[str, dict[str, list[str]]]) -> str:
+    """One line per decode rule naming the implementations that prove it."""
+    lines = []
+    for rule, impls in coverage.items():
+        proven = ' '.join(impl for impl, wheres in impls.items() if wheres) or 'none'
+        lines.append(f'  {rule}: {proven}')
+    return 'decode coverage:\n' + '\n'.join(lines)
 
 
 def _marker(text: str) -> list[str] | None | str:
@@ -261,6 +315,7 @@ def main() -> int:
     for p in report.problems:
         print(p)
     print(report.summary())
+    print(impl_summary(impl_coverage(report)))
     return 1 if report.problems else 0
 
 

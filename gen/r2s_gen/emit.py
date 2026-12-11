@@ -14,6 +14,7 @@ from collections.abc import Mapping
 
 from r2s_gen.bounds import ResolvedField
 from r2s_gen.bounds import ResolvedMessage
+from r2s_gen.msgs import check_depth
 from r2s_gen.version import __version__
 
 INDENT = '  '
@@ -112,12 +113,13 @@ def _ordered(resolved: Mapping[str, ResolvedMessage]) -> list[str]:
     ordered: list[str] = []
     defined: set[str] = set()
 
-    def visit(type_name: str) -> None:
+    def visit(type_name: str, depth: int = 0) -> None:
         if type_name in defined:
             return
+        check_depth(depth, type_name)
         for field in resolved[type_name].fields:
             if field.type_name in resolved:
-                visit(field.type_name)
+                visit(field.type_name, depth + 1)
         defined.add(type_name)
         ordered.append(type_name)
 

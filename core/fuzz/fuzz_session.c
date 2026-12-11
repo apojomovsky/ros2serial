@@ -7,16 +7,21 @@
  * must take any input without crashing, hanging or touching memory out of
  * bounds; the sanitizers are the oracle. User-topic frames decode through
  * the fuzz table, so the run reaches the codec through the session too. The
- * harness only drives the session API and seeds from spec vectors, with no
- * HELLO byte layout of its own, so the S8 token change rebases cleanly. */
+ * harness announces one parameter, one server service, one client service
+ * and one action, so host frames reach those parsers instead of the
+ * unknown-channel drop. It only drives the session API and seeds from spec
+ * vectors, with no HELLO byte layout of its own. */
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "r2s/r2s.h"
+#include "r2s/r2s_actions.h"
 #include "r2s/r2s_codec.h"
 #include "r2s/r2s_framer.h"
+#include "r2s/r2s_params.h"
 #include "r2s/r2s_port.h"
+#include "r2s/r2s_services.h"
 #include "r2s/r2s_session.h"
 
 #include "fuzz_codec_table.h"
@@ -59,6 +64,25 @@ uint32_t r2s_port_tick(void)
   return tick;
 }
 
+/* The shared flags set R2S_MAX_LINKS above 1, so the framer reaches the
+ * port through these instead: the harness drives one link, so any other
+ * id aborts instead of feeding a second stream. */
+uint16_t r2s_port_read_link(uint8_t link, uint8_t *buf, uint16_t max)
+{
+  if (link != 0u) {
+    abort();
+  }
+  return r2s_port_read(buf, max);
+}
+
+uint32_t r2s_port_tick_link(uint8_t link)
+{
+  if (link != 0u) {
+    abort();
+  }
+  return r2s_port_tick();
+}
+
 void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, uint16_t len)
 {
   static fuzz_msg_union_t msg;
@@ -82,6 +106,26 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
       "geometry_msgs/msg/Twist",
       "cmd_vel"},
   };
+  /* The announced parameter, services and action, one of each role the
+   * handshake can carry, so the seeds walk real tables. */
+  static r2s_param_t params[] = {
+    {"led", R2S_PARAM_BOOL, 0u, 0u, {.b = 1u}, {.b = 0u}},
+  };
+  static r2s_service_t services[] = {
+    {"std_srvs/srv/Trigger",
+      "reset",
+      R2S_SVC_SERVER,
+      {0x01u, 0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u, 0x08u}},
+    {"std_srvs/srv/Trigger",
+      "trigger",
+      R2S_SVC_CLIENT,
+      {0x11u, 0x12u, 0x13u, 0x14u, 0x15u, 0x16u, 0x17u, 0x18u}},
+  };
+  static const r2s_action_t actions[] = {
+    {{0x11u, 0x12u, 0x13u, 0x14u, 0x15u, 0x16u, 0x17u, 0x18u},
+      "test_msgs/action/Fibonacci",
+      "spin"},
+  };
   uint32_t rounds;
 
   feed = data;
@@ -90,6 +134,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
   tick = 0u;
   r2s_framer_init();
   if (r2s_session_configure("node", topics, 2u) != R2S_OK) {
+    abort();
+  }
+  if (r2s_params_configure(params, 1) != R2S_OK) {
+    abort();
+  }
+  if (r2s_services_configure(services, 2) != R2S_OK) {
+    abort();
+  }
+  if (r2s_actions_configure(actions, 1) != R2S_OK) {
     abort();
   }
   r2s_init();

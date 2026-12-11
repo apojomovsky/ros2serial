@@ -184,7 +184,9 @@ def stub_toolbox(path: Path) -> Path:
     service sketch for the service table, and the static ones for the
     generated receive buffer, so the stub's nm prints the receive buffer
     always and the runtime symbols only for the sketches whose paths name
-    them: the static firmware must not link the runtime table.
+    them: the static firmware must not link the runtime table. The CMake
+    firmwares are checked for the ring push the receive gate requires, so
+    their paths print it too.
     """
     path.mkdir(parents=True, exist_ok=True)
     (path / 'cmake').write_text('#!/usr/bin/env bash\nexit 0\n', encoding='utf-8')
@@ -247,6 +249,9 @@ def stub_toolbox(path: Path) -> Path:
         '        ;;\n'
         '    *arduino_xmacro_custom*)\n'
         "        echo '00000068 t r2s_bundled_entries_custom_interfaces_SensorReading'\n"
+        '        ;;\n'
+        '    *hello_cmake*|*custom_firmware*)\n'
+        "        echo '00000100 t r2s_rx_push'\n"
         '        ;;\n'
         'esac\n',
         encoding='utf-8',

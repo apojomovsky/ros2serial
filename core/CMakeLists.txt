@@ -12,32 +12,39 @@ set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-option(R2S_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(R2S_SANITIZE "Build with sanitizers: ON for AddressSanitizer and UndefinedBehaviorSanitizer, thread for ThreadSanitizer" OFF)
 option(R2S_COVERAGE "Build with line and branch coverage instrumentation" OFF)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_package(ament_cmake QUIET)
 
 # This project is the host test build: the core itself compiles with the test
-# hooks (docs/01-testing.md, section 2.1). Firmware builds never use it.
-add_compile_definitions(R2S_TESTING)
-# A frame limit above 254 makes the decoded-too-large drop reachable, because
-# below it the buffer bound refuses such a frame first (FRM-12). Firmware takes
-# the value from the generated configuration.
-add_compile_definitions(R2S_MAX_FRAME=512)
-# The test firmware configures topics with dispatch, and nests Twist two deep;
-# the generated configuration sets both per firmware.
-add_compile_definitions(R2S_WITH_CODEC R2S_MAX_NEST=2 R2S_WITH_LOG R2S_WITH_TIME R2S_WITH_PARAMS
-                        R2S_WITH_SERVICES R2S_WITH_ACTIONS)
-# Host tests frame up to four links in one process, so the indexed port seam
-# is compiled in; firmware builds keep the default of one link.
-add_compile_definitions(R2S_MAX_LINKS=4)
+# hooks (docs/01-testing.md, section 2.1). Firmware builds never use it. The
+# flags live in core/features.env, which the fuzz build reads too, so the
+# two never drift apart; a bad line there fails here, not silently.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/features.env" R2S_FEATURE_LINES)
+foreach(entry IN LISTS R2S_FEATURE_LINES)
+  if(NOT entry MATCHES "^#" AND NOT entry STREQUAL "")
+    if(entry MATCHES "^([A-Za-z0-9_]+)=1$")
+      add_compile_definitions(${CMAKE_MATCH_1})
+    elseif(entry MATCHES "^([A-Za-z0-9_]+)=(.+)$")
+      add_compile_definitions(${CMAKE_MATCH_1}=${CMAKE_MATCH_2})
+    else()
+      message(FATAL_ERROR "core/features.env: bad line '${entry}'")
+    endif()
+  endif()
+endforeach()
 set(R2S_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 set(R2S_WARNINGS
     -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow
     -Wstrict-prototypes -Wmissing-prototypes -Wundef)
 
-if(R2S_SANITIZE)
+if(R2S_SANITIZE STREQUAL "thread")
+  # ThreadSanitizer shares no runtime with the address build, so the TSan
+  # bridge leg configures this tree separately (scripts/bridge-test.sh).
+  add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=thread)
+elseif(R2S_SANITIZE)
   # Any finding aborts the test, so a sanitizer report is a failing test.
   add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
   add_link_options(-fsanitize=address,undefined)

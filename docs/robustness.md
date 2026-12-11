@@ -24,8 +24,9 @@ area:
 
 The floors repeat `tools/robustness.yaml`, which is the single source the
 triage script reads; `scripts/test_robustness.py` fails when this page or
-the script drifts from that file. Only the C++ layer still reads no
-data. The bridge harness compiles the scheduler, the time sync, the
+the script drifts from that file. The core and bridge floors returned to 85% and 70% with #926, which
+triaged the 2026-12-06 survivors. Only the C++ layer still
+reads no data. The bridge harness compiles the scheduler, the time sync, the
 framing and the core port slot with their gtest binaries, all without
 ROS, so the existing mutation image measures them with no ROS install.
 The rclcpp shell around those classes has no harness yet and stays out
@@ -94,15 +95,21 @@ them), plus hand-written edge cases beside them.
 
 ## Regression inputs
 
-A timed fuzz run keeps whatever libFuzzer adds beyond the copied seeds:
-crashers, timeouts and new coverage-increasing inputs, under
-`R2S_FUZZ_ARTIFACTS_DIR`. The nightly uploads them as the
-`fuzz-new-inputs` artifact. A finding becomes a permanent seed by hand:
+A timed fuzz run keeps whatever libFuzzer adds beyond the copied seeds
+under `R2S_FUZZ_ARTIFACTS_DIR`: crashers, timeouts, OOM and leak inputs
+under `crashers/<target>`, new coverage-increasing inputs under
+`new-inputs/<target>`. The nightly uploads them as the `fuzz-crashers`
+and `fuzz-new-inputs` artifacts. A finding becomes a permanent seed by
+hand:
 
 ```sh
-cp fuzz-artifacts/framer/crash-deadbeef core/fuzz/corpus/framer/regression_deadbeef
+cp fuzz-artifacts/crashers/framer/crash-deadbeef core/fuzz/corpus/framer/regression_deadbeef
 R2S_FUZZ_SECONDS=0 make test FUZZ=1
 ```
+
+Every run prints its seed as `-- fuzz: seed <n>`, and `R2S_FUZZ_SEED=<n>`
+replays it; the PR smoke fuzzes from a fixed seed, the nightly from a
+fresh one.
 
 Anything named `regression_*` is kept as committed: the corpus check only
 polices the generated `vector_*`, `step_*` and `transcript_*` names, and

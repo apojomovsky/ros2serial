@@ -110,8 +110,11 @@ list(REMOVE_ITEM R2S_TEST_WARNINGS -Wmissing-prototypes)
 
 set(R2S_RUNNER_TOOL "${R2S_REPO_ROOT}/tools/unity_runner.py")
 
-function(r2s_unit_test source)
-  get_filename_component(name "${source}" NAME_WE)
+# A test built under an explicit name, so one source runs against several
+# core builds: the services-only and the plain-session libraries run the
+# reliable-channel unit tests, not only the handshake checks. Remaining
+# arguments name what the test links.
+function(r2s_unit_test_as name source)
   set(runner "${CMAKE_CURRENT_BINARY_DIR}/${name}_runner.c")
   add_custom_command(
     OUTPUT "${runner}"
@@ -122,7 +125,7 @@ function(r2s_unit_test source)
   target_compile_options(${name} PRIVATE ${R2S_TEST_WARNINGS})
   # A test whose build is its own names what it links instead of the shared
   # fake port, which cannot provide a symbol the core defines.
-  if(ARGC GREATER 1)
+  if(ARGC GREATER 2)
     target_link_libraries(${name} PRIVATE ${ARGN})
   else()
     target_link_libraries(${name} PRIVATE r2s_test_support)
@@ -137,6 +140,11 @@ function(r2s_unit_test source)
   foreach(fn ${test_functions})
     add_test(NAME ${name}.${fn} COMMAND ${name} ${fn})
   endforeach()
+endfunction()
+
+function(r2s_unit_test source)
+  get_filename_component(name "${source}" NAME_WE)
+  r2s_unit_test_as(${name} "${source}" ${ARGN})
 endfunction()
 
 # r2s_vector_test(<name> <kind> <check.c> <yaml>...): runs every case of the
@@ -181,6 +189,22 @@ endforeach()
 r2s_unit_test(test_codec_dispatch.c unity r2s_test_support r2s_handwritten_firmware)
 r2s_unit_test(test_error.c unity r2s_test_support r2s_handwritten_firmware)
 r2s_unit_test(test_session_features.c unity r2s_services_only_support)
+# The services-only build runs the services re-handshake reset, and the
+# plain-session build runs the link reset: the reduced libraries prove the
+# handshake reset, not only the HELLO exchange. Each test target compiles
+# with its library's own feature switches, so the test sources observe the
+# same build they link.
+r2s_unit_test_as(test_services_rehandshake_svc_only test_services_rehandshake.c unity
+  r2s_services_only_support)
+target_compile_options(test_services_rehandshake_svc_only PRIVATE -UR2S_WITH_LOG -UR2S_WITH_TIME
+  -UR2S_WITH_PARAMS -UR2S_WITH_ACTIONS)
+r2s_unit_test_as(test_rehandshake_svc_only test_rehandshake.c unity r2s_services_only_support)
+target_compile_options(test_rehandshake_svc_only PRIVATE -UR2S_WITH_LOG -UR2S_WITH_TIME
+  -UR2S_WITH_PARAMS -UR2S_WITH_ACTIONS)
+r2s_unit_test_as(test_rehandshake_session test_rehandshake.c unity r2s_session_support)
+target_compile_options(test_rehandshake_session PRIVATE -UR2S_WITH_LOG -UR2S_WITH_TIME
+  -UR2S_WITH_PARAMS -UR2S_WITH_SERVICES -UR2S_WITH_ACTIONS)
+target_compile_definitions(test_rehandshake_session PRIVATE R2S_TICK_HZ=1000000)
 
 add_executable(cxx_headers cxx_headers.cpp)
 target_link_libraries(cxx_headers PRIVATE r2s_test_support)
@@ -233,33 +257,15 @@ r2s_vector_test(vectors_rcobs rcobs vectors/rcobs_check.c ${rcobs_vectors})
 file(GLOB frames_vectors CONFIGURE_DEPENDS "${R2S_REPO_ROOT}/spec/vectors/frames/*.yaml")
 r2s_vector_test(vectors_frames frames vectors/frames_check.c ${frames_vectors})
 
-# The messages runner builds its expected struct images for one ABI: the 32-bit
-# build packs doubles to 4 bytes, so its images differ from the host's. The
-# images also hold each value in the target's byte order while the wire stays
-# little-endian, so a compile-only probe tells the runner the target's order,
-# which stays valid when the target cannot run on this host.
-if(CMAKE_C_FLAGS MATCHES "-m32")
-  set(R2S_MESSAGE_ABI "m32")
-else()
-  set(R2S_MESSAGE_ABI "lp64")
-endif()
-include(CheckCSourceCompiles)
-check_c_source_compiles([[
-#if __BYTE_ORDER__ != __ORDER_BIG_ENDIAN__
-#error not big endian
-#endif
-int main(void) { return 0; }
-]] R2S_TARGET_BIG_ENDIAN)
-if(R2S_TARGET_BIG_ENDIAN)
-  set(R2S_MESSAGE_ORDER "big")
-else()
-  set(R2S_MESSAGE_ORDER "little")
-endif()
+# The messages runner builds its descriptor tables from r2s-gen: the structs
+# and tables are emitted into the runner itself, so every target decodes
+# with its own sizes, offsets and byte order, and custom types need no
+# hand-written struct images.
 file(GLOB messages_vectors CONFIGURE_DEPENDS "${R2S_REPO_ROOT}/spec/vectors/messages/*.yaml")
 set(messages_runner "${CMAKE_CURRENT_BINARY_DIR}/vectors_messages_runner.c")
 add_custom_command(
   OUTPUT "${messages_runner}"
-  COMMAND ${CMAKE_COMMAND} -E env R2S_VECTOR_ABI=${R2S_MESSAGE_ABI} R2S_VECTOR_ORDER=${R2S_MESSAGE_ORDER} "${Python3_EXECUTABLE}"
+  COMMAND "${Python3_EXECUTABLE}"
           "${R2S_RUNNER_TOOL}" vectors messages "${CMAKE_CURRENT_SOURCE_DIR}/vectors/messages_check.c"
           "${messages_runner}" ${messages_vectors}
   WORKING_DIRECTORY "${R2S_REPO_ROOT}"
@@ -279,7 +285,7 @@ r2s_vector_test(vectors_time time vectors/time_check.c ${time_vectors})
 # The reenactment lives in vectors/session_check.c, next to each transcript.
 # The replay links the session build above, whose tick the transcripts pin, so
 # it cannot use the shared support library and registers by hand.
-set(R2S_SESSION_REPLAY_NAMES boot_handshake boot_wait_expiry duplicate_name_both_directions empty_topics
+set(R2S_SESSION_REPLAY_NAMES boot_handshake boot_wait_expiry duplicate_id_mixed_directions duplicate_name_both_directions empty_topics
                              link_timeout pub_sub_handshake reset_same_token reset_zero_token topic_retry
                              topic_retry_exhausted)
 set(R2S_SESSION_REPLAY_PATHS)
@@ -324,15 +330,23 @@ set(R2S_SESSION_HOST_NAMES
   time_sync
   version_mismatch
   param_walk
+  param_walk_bounded
   param_walk_retry
   param_set_reliable
   param_set_giveup
+  param_set_after_giveup
   param_rehandshake
   service_walk
+  service_walk_bounded
   service_call
+  service_after_giveup
+  service_request_busy
+  service_response_busy
   service_not_connected
   action_walk
+  action_walk_bounded
   action_goal
+  action_after_giveup
   action_cancel
   action_second_goal
   action_reset_abort)

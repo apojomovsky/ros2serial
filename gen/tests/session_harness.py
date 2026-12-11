@@ -121,11 +121,11 @@ class Pair:
             f'{label}: state differs\nC: {host_snap}\nmodel: {model_snap}'
         )
 
-    def reset(self) -> None:
-        """Reboot both sides to tick 0 and compare the boot HELLO."""
-        self.host.reset()
-        self.model.reset(0)
-        self.tick = 0
+    def reset(self, tick: int = 0) -> None:
+        """Reboot both sides at `tick` and compare the boot HELLO."""
+        self.host.reset(tick)
+        self.model.reset(tick)
+        self.tick = tick
         self.check('reset')
 
     def feed_frame(self, topic_id: int, seq: int, payload: bytes) -> None:

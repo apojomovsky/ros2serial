@@ -248,6 +248,30 @@ void test_tx_starts_a_frame_only_when_none_is_active(void)
   assert_sent(16, 0, payload, sizeof payload);
 }
 
+void test_tx_the_wire_bound_counts_the_group_code_and_delimiters(void)
+{
+  /* Decoded bytes, one code byte per 254 of them, and the two delimiters. */
+  TEST_ASSERT_EQUAL_UINT16(6u, r2s_tx_wire_bound(0u));
+  TEST_ASSERT_EQUAL_UINT16(257u, r2s_tx_wire_bound(250u));
+  TEST_ASSERT_EQUAL_UINT16(258u, r2s_tx_wire_bound(251u));
+  TEST_ASSERT_EQUAL_UINT16(516u, r2s_tx_wire_bound(508u));
+}
+
+void test_tx_a_frame_after_an_abandoned_one_encodes_clean(void)
+{
+  const uint8_t payload[] = {0x00};
+
+  /* Abandoning a frame leaves the encoder holding a dirty run: only the
+   * next begin resets it, so the frame after it still encodes clean. */
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_begin(16, 0, 3u));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_byte(0x11));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_tx_end());
+  fake_port_tx_clear();
+  send(16, 1, payload, sizeof payload);
+
+  assert_sent(16, 1, payload, sizeof payload);
+}
+
 void test_tx_a_sent_frame_decodes_back_to_its_payload(void)
 {
   const uint8_t payload[] = {0xde, 0xad, 0x00, 0xbe, 0xef};

@@ -79,6 +79,13 @@ struct msg_traits<builtin_interfaces::msg::Duration>
     static const uint8_t hash[] = {0xe8u, 0xd0u, 0x09u, 0xf6u, 0x59u, 0x81u, 0x6fu, 0x75u};
     return hash;
   }
+
+  /* The largest encoded payload, in either float64 width: the
+   * declaration check in the runtime layer compares it. */
+  static constexpr uint16_t max_payload()
+  {
+    return 8u;
+  }
 };
 
 } // namespace r2s

@@ -10,4 +10,4 @@ test fails when they drift apart.
 """
 
 __version__ = '0.5.0'
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5

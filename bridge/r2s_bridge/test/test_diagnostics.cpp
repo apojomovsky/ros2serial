@@ -4,7 +4,7 @@
 // The bridge diagnostics: link state, session token, resets, protocol
 // version, MCU counters, per-topic gaps and drops, and the time sync slot,
 // through a real node with a scripted link and real type support.
-// covers: CTL-13, FRM-15, HB-2, SES-15, SES-16, SES-19, SES-21, SES-26, SES-30, SES-33
+// covers: CTL-13, FRM-15, HB-2, SES-15, SES-16, SES-19, SES-21, SES-26, SES-30, SES-33, SES-37
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -314,6 +314,36 @@ TEST_F(DiagnosticsNode, ReportsMcuNodeNameInConnectLogAndDiagnostics)
     EXPECT_EQ(values.at("mcu node name"), "mcu_alpha");
 }
 
+TEST_F(DiagnosticsNode, SanitisesAControlByteInTheMcuNodeName)
+{
+    DiagnosticsFixture fixture("mcu_name", RouterParams{});
+    fixture.handshake_named("mcu\x07" "box");
+    const diagnostic_msgs::msg::DiagnosticArray message =
+    diagnostics_message(fixture.snapshot(), "test_node", "");
+    ASSERT_EQ(message.status.size(), 1u);
+    std::map<std::string, std::string> values;
+    for (const diagnostic_msgs::msg::KeyValue & value : message.status[0].values) {
+    values[value.key] = value.value;
+    }
+    ASSERT_TRUE(values.count("mcu node name") != 0u) << "the diagnostics name the MCU node";
+    EXPECT_EQ(values.at("mcu node name"), "mcu\\x07box");
+}
+
+TEST_F(DiagnosticsNode, NamesNoMcuNodeBeforeTheHandshake)
+{
+    DiagnosticsFixture fixture("down", RouterParams{},
+    []() -> std::unique_ptr<Transport> {return nullptr;});
+    const diagnostic_msgs::msg::DiagnosticArray message =
+    diagnostics_message(fixture.snapshot(), "test_node", "");
+    ASSERT_EQ(message.status.size(), 1u);
+    std::map<std::string, std::string> values;
+    for (const diagnostic_msgs::msg::KeyValue & value : message.status[0].values) {
+    values[value.key] = value.value;
+    }
+    ASSERT_TRUE(values.count("mcu node name") != 0u) << "the diagnostics name the MCU node";
+    EXPECT_EQ(values.at("mcu node name"), "not available");
+}
+
 TEST_F(DiagnosticsNode, ReportsANameAnnouncedInBothDirectionsAsAConflict)
 {
     DiagnosticsFixture fixture("clash", RouterParams{});
@@ -447,6 +477,37 @@ TEST_F(DiagnosticsNode, CountsHelloWhileConnectedAsReset)
     EXPECT_EQ(diagnostics.link_state, "connected");
     EXPECT_EQ(diagnostics.resets, 1u);
     EXPECT_EQ(diagnostics.session_token, 2u) << "the new handshake assigns a fresh token";
+}
+TEST_F(DiagnosticsNode, ResetStormHoldsTheHandshakeAndReportsIt)
+{
+    DiagnosticsFixture fixture("storm", RouterParams{});
+    fixture.handshake();
+    const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
+    const std::array<std::uint8_t, 8> twist_hash = installed_hash("geometry_msgs/msg/Twist");
+    for (int i = 0; i < 11; ++i) {
+      fixture.deliver_frame(kHelperControl, 9u, helper_hello(0u, 2u));
+      fixture.deliver_frame(
+        kHelperControl, 10u,
+        helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", "battery"));
+      fixture.deliver_frame(
+        kHelperControl, 11u,
+        helper_topic(1u, kCmdVel, 0x01u, twist_hash.data(), "geometry_msgs/msg/Twist", "cmd_vel"));
+      fixture.advance(100u);
+    }
+    const Diagnostics held = fixture.snapshot();
+    EXPECT_EQ(held.resets, 11u);
+    EXPECT_TRUE(held.reset_hold) << "eleven resets inside a minute hold the handshake";
+    EXPECT_GT(held.reset_hold_remaining_ms, 0);
+    fixture.advance(61000u);
+    fixture.deliver_frame(
+      kHelperControl, 10u,
+      helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", "battery"));
+    fixture.deliver_frame(
+      kHelperControl, 11u,
+      helper_topic(1u, kCmdVel, 0x01u, twist_hash.data(), "geometry_msgs/msg/Twist", "cmd_vel"));
+    const Diagnostics calmed = fixture.snapshot();
+    EXPECT_FALSE(calmed.reset_hold) << "the window drains and the hold lifts";
+    EXPECT_EQ(calmed.link_state, "connected");
 }
 TEST_F(DiagnosticsNode, RefusedHelloKeepsBootWait)
 {
