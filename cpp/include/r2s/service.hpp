@@ -262,7 +262,7 @@ private:
      * instead of replacing it, and a wedged link counts the loss. */
     if (self->m_pending) {
       if (r2s_service_send_response(req_id, R2S_SVC_BUSY, NULL, 0u) != R2S_OK) {
-        r2s_error_note(R2S_ERROR_TX_BUSY, 7u, self->m_index, 1u);
+        r2s_error_note(R2S_ERROR_TX_BUSY, 7u, index, 1u);
       }
       return;
     }
