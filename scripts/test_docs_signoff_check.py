@@ -98,7 +98,7 @@ def test_a_sign_off_naming_no_commit_refuses(tmp_path):
     repo = release_repo(tmp_path)
     (repo / 'docs').mkdir(exist_ok=True)
     (repo / 'docs' / 'release-signoff.md').write_text('not a sha\n', encoding='utf-8')
-    with pytest.raises(docs_signoff_check.Refusal, match='no commit'):
+    with pytest.raises(docs_signoff_check.Refusal, match='no full commit SHA'):
         docs_signoff_check.resolve(str(repo))
 
 

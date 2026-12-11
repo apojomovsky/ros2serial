@@ -85,7 +85,7 @@ jobs:
           git branch -m "release/v${version}"
           git push -u origin "release/v${version}"
           gh pr create --base master --title "chore(release): v${version}" \
-            --body "Release v${version}: VERSION, the generator's version files, the regenerated version-stamped files and CHANGELOG.md from scripts/release.sh."
+            --body "Release v${version}: VERSION, the generator's version files, the regenerated version-stamped files and CHANGELOG.md from scripts/release.sh. docs: not needed: version stamps and regenerated files only; docs ship in the audit PR before the tag."
           gh pr merge --auto --squash
 
   # The docs gate: no tag without a docs sign-off on the release commit.

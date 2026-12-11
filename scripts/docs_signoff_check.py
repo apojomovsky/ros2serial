@@ -45,7 +45,8 @@ def named_sha(repo: str) -> str:
         if line and not line.startswith('#'):
             if not SHA.match(line):
                 raise Refusal(
-                    f"docs-signoff: docs/release-signoff.md names '{line}', which is no commit"
+                    f"docs-signoff: docs/release-signoff.md names '{line}', "
+                    'which is no full commit SHA'
                 )
             return line
     raise Refusal('docs-signoff: docs/release-signoff.md names no commit')
