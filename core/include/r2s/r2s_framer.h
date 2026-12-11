@@ -45,6 +45,20 @@ extern "C" {
  */
 #define R2S_FRAMER_RX_CAPACITY (R2S_MAX_FRAME + R2S_MAX_FRAME / 254 + 1)
 
+/// How many bytes one port read stages at most.
+/**
+ * The poll refills its staging with a single read of up to this many bytes
+ * and feeds them to the state machine one at a time, so every port pays
+ * about one call per chunk instead of one per byte. A build that sets it
+ * first keeps its value. It costs one staging buffer per framer instance.
+ */
+#ifndef R2S_FRAMER_RX_CHUNK
+#define R2S_FRAMER_RX_CHUNK 32u
+#endif
+#if R2S_FRAMER_RX_CHUNK < 1
+#error "R2S_FRAMER_RX_CHUNK stages at least one byte"
+#endif
+
 /// A decoded frame, as [FRM-2] lays it out.
 typedef struct
 {
@@ -68,17 +82,21 @@ typedef struct
 
 /// One link's framer state.
 /**
- * The receive buffer, the frame in progress, the decoded frame waiting for
- * its release, the drops its session reports on the error channel, and the
- * heartbeat counters. The caller owns the storage, one struct per link, so
- * several links frame in one process, each reading its own link from the
- * port seam (#122). The tag lets C++ name the struct without this header.
+ * The receive buffer, the staged chunk the port filled last, the frame in
+ * progress, the decoded frame waiting for its release, the drops its
+ * session reports on the error channel, and the heartbeat counters. The
+ * caller owns the storage, one struct per link, so several links frame in
+ * one process, each reading its own link from the port seam (#122). The
+ * tag lets C++ name the struct without this header.
  */
 typedef struct r2s_framer
 {
   uint8_t link;                          ///< Whose bytes and tick this instance reads.
   uint8_t rx[R2S_FRAMER_RX_CAPACITY];    ///< The encoded bytes received so far.
   uint16_t len;                          ///< How many bytes rx holds.
+  uint8_t stage[R2S_FRAMER_RX_CHUNK];    ///< The last chunk read, not yet fed in.
+  uint16_t stage_pos;                    ///< How many staged bytes are consumed.
+  uint16_t stage_len;                    ///< How many staged bytes the chunk held.
   uint8_t overflow;                      ///< Nonzero while the frame in progress overran.
   uint8_t ready;                         ///< Nonzero while a decoded frame waits.
   const uint8_t *ready_data;             ///< The waiting frame's first byte.
@@ -118,10 +136,11 @@ void r2s_framer_test_reset(void);
 
 /// Pulls bytes from the port until a frame is decoded or no byte is left.
 /**
- * Pulls one byte at a time, dropping and counting the frames the rules
- * refuse. While a ready frame has not been released it reads no byte, so the
- * next frame stays in the port and the one waiting for its consumer is never
- * overwritten.
+ * Reads one chunk at a time into per-instance staging and feeds it to the
+ * frame machine byte by byte, dropping and counting the frames the rules
+ * refuse. While a ready frame has not been released it reads no byte, so
+ * the next frame stays staged or in the port and the one waiting for its
+ * consumer is never overwritten.
  *
  * \param[out] frame where to write the decoded frame.
  * \return 1 with *frame filled when one is ready, 0 when none is.

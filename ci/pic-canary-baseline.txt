@@ -10,3 +10,13 @@
 # baseline entry that stops reproducing, so a closed gap asks to shrink
 # the file instead of hiding the improvement. Extra context, such as the
 # upstream issue number, goes in a # comment: entries keep three fields.
+#
+# The staged framer read (#779) keeps the poll loop live under any draining
+# port, and epic-cc 0.8.0 answers that loop with a gep offset overflow in
+# iselcore. The unmodified framer fails the same way behind a port that
+# returns bytes, so the gap predates the staging and only its exposure is
+# new. Tracked for #148.
+p16f1938 | core C sources | iselcore: gep offset overflow in r2s_spin_some::68
+p16f1938 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::68
+p18f4550 | core C sources | iselcore: gep offset overflow in r2s_spin_some::82
+p18f4550 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::82

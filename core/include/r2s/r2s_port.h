@@ -34,9 +34,10 @@ extern "C" {
 
 /// Copies up to max received bytes into buf without blocking.
 /**
- * While assembling a frame the core asks for one byte at a time, so a port
- * never has to buffer past a delimiter for it. With R2S_WITH_RX_RING the
- * core provides this function itself, and the port must not define it.
+ * The framer asks for up to its chunk size at once and stages what it does
+ * not consume, so a port serves whatever max it can and never has to buffer
+ * past a delimiter for the core. With R2S_WITH_RX_RING the core provides
+ * this function itself, and the port must not define it.
  *
  * \param[out] buf where to copy the bytes.
  * \param[in] max how many bytes buf holds.

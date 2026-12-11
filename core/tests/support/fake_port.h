@@ -42,6 +42,12 @@ const uint8_t * fake_port_tx_frame(uint16_t index, uint16_t *len);
 uint16_t fake_port_tx_write_calls(void);
 uint16_t fake_port_tx_write_max(void);
 
+/* How many r2s_port_read() calls the core made since the reset, and the
+ * longest of them. A core that reads in chunks shows few calls of its chunk
+ * size, where a byte-at-a-time reader shows one call per byte. */
+uint16_t fake_port_rx_read_calls(void);
+uint16_t fake_port_rx_read_max(void);
+
 /* r2s_port_tick() returns the set value; advance adds to it, wrapping. */
 void fake_port_set_tick(uint32_t tick);
 void fake_port_advance(uint32_t ticks);
