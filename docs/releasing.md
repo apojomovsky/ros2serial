@@ -7,6 +7,23 @@ fresh read.
 This page states what each release supports and carries: the ROS distros, the
 cadence, the response intentions, the version rule, and the artifacts.
 
+## Cutting a release
+
+The tag is the last step, and the docs gate stands before it. In order:
+
+1. The maintainer dispatches the release cut, which opens a release pull
+   request with the version, the changelog and the regenerated files.
+2. The release pull request merges. The tag workflow refuses to tag at
+   this point, because the sign-off still names the previous release.
+   That refusal is the gate working, not a breakage.
+3. The docs audit reads the tree at the release commit and opens an audit
+   pull request. Besides the page updates, the audit writes
+   `docs/release-signoff.md`: the release commit on the first line, then
+   the date, the ticket and the scope.
+4. The audit pull request merges. The tag workflow resolves the signed
+   commit, runs the link check and the example builds on that commit, and
+   tags it. The release workflow then publishes from the tag.
+
 ## Supported distros
 
 ros2serial supports the Jazzy and Lyrical ROS distros. Rolling follows best
