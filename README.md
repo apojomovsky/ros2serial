@@ -41,6 +41,8 @@ checkout.
 
 ## Connect your first board
 
+Quickstart: [docs/tutorial.md](docs/tutorial.md).
+
 This walkthrough uses an Arduino Uno, ROS 2 Jazzy on Linux, and Arduino CLI.
 It assumes you can read your inputs and drive your outputs already. The example
 publishes an active-low button on pin 2 as `/button` and subscribes to `/led`
