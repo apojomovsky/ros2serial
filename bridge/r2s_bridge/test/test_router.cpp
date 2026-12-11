@@ -346,6 +346,37 @@ public:
     return drain();
   }
 
+  // One handshake announcing `count` bool parameters named
+  // prefix + index, ending the walk with unknown index.
+  void handshake_with_named_params(
+    std::uint32_t token, const std::string & prefix, std::size_t count)
+  {
+    deliver_frame(kHelperControl, 0u, helper_hello(token, 2u, max_frame_, 0x04u));
+    expect_topic_req(0u);
+    const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
+    deliver_frame(
+            kHelperControl, 1u,
+            helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32",
+            "battery"));
+    expect_topic_req(1u);
+    const std::array<std::uint8_t, 8> twist_hash = installed_hash("geometry_msgs/msg/Twist");
+    deliver_frame(kHelperControl, 2u,
+                      helper_topic(1u, kCmdVel, 0x01u, twist_hash.data(),
+            "geometry_msgs/msg/Twist",
+                                   "cmd_vel"));
+    for (std::size_t i = 0u; i < count; ++i) {
+      const std::uint8_t index = static_cast<std::uint8_t>(i);
+      expect_param_req(index);
+      deliver_frame(kParamsTopic, index,
+                          helper_declare(index, 0x00u, 0x00u, prefix + std::to_string(i),
+        {0x01u}));
+    }
+    expect_param_req(static_cast<std::uint8_t>(count));
+    deliver_frame(kParamsTopic, static_cast<std::uint8_t>(count),
+      {0x04u, 0x00u, static_cast<std::uint8_t>(count), 0x01u});
+    drain();
+  }
+
   std::vector<std::vector<std::uint8_t>> drain()
   {
     std::vector<std::uint8_t> all;
@@ -2045,10 +2076,11 @@ TEST_F(RouterNode, Float64ParameterStaysBinary64On32BitDoubleMcus)
 }
 
 // covers: PAR-9
-TEST_F(RouterNode, RetiredParametersRejectSets)
+TEST_F(RouterNode, RetiredParametersArePruned)
 {
-  // A standard node cannot undeclare: the dropped ROS parameter stays,
-  // but its sets fail until the MCU announces it again.
+  // A re-handshake without a name undeclares its ROS parameter when the
+  // name is not read-only; the read-only straggler stays and its sets
+  // fail until the MCU announces it again.
     const auto warnings = [](const RouterFixture & fixture) {
       int found = 0;
       for (const auto & line : fixture.logged()) {
@@ -2063,18 +2095,52 @@ TEST_F(RouterNode, RetiredParametersRejectSets)
     ASSERT_TRUE(fixture.node()->has_parameter("rate"));
     fixture.handshake_with_params(8u, false);
     EXPECT_TRUE(fixture.node()->has_parameter("led"));
-    EXPECT_TRUE(fixture.node()->has_parameter("rate")) << "the ROS parameter stays";
+    EXPECT_FALSE(fixture.node()->has_parameter("rate")) << "stale names are undeclared";
+    EXPECT_FALSE(fixture.node()->has_parameter("gain"));
+    EXPECT_FALSE(fixture.node()->has_parameter("label"));
+    EXPECT_TRUE(fixture.node()->has_parameter("ro")) << "stale read-only names stay";
     const int retired = warnings(fixture);
     EXPECT_EQ(retired, 4) << "rate, gain, label and ro retire together";
     fixture.handshake_with_params(9u, false);
     EXPECT_EQ(warnings(fixture), retired) << "an already retired table warns once";
-    const auto result = fixture.node()->set_parameters({rclcpp::Parameter("rate", 3)});
-    ASSERT_EQ(result.size(), 1u);
-    EXPECT_FALSE(result[0].successful);
-    EXPECT_NE(result[0].reason.find("no longer announced"), std::string::npos);
+    const auto read_only = fixture.node()->set_parameters({rclcpp::Parameter("ro", 9)});
+    ASSERT_EQ(read_only.size(), 1u);
+    EXPECT_FALSE(read_only[0].successful);
+    EXPECT_NE(read_only[0].reason.find("no longer announced"), std::string::npos);
+    const auto gone = fixture.node()->set_parameters({rclcpp::Parameter("rate", 3)});
+    ASSERT_EQ(gone.size(), 1u);
+    EXPECT_FALSE(gone[0].successful) << "an undeclared name never reaches the MCU";
     const auto live = fixture.node()->set_parameters({rclcpp::Parameter("led", false)});
     ASSERT_EQ(live.size(), 1u);
     EXPECT_TRUE(live[0].successful) << live[0].reason;
+}
+
+// covers: PAR-9
+TEST_F(RouterNode, McuParameterLifetimeIsCapped)
+{
+  // Ten handshakes of 100 new names each: the lifetime total stops at
+  // the cap, the refusal is logged once, and names past the cap never
+  // reach the node while stale ones are pruned.
+    RouterFixture fixture("mcu-cap", remapped(), RouterParams{});
+    for (std::uint32_t round = 0u; round < 10u; ++round) {
+      fixture.handshake_with_named_params(
+        7u + round, "p" + std::to_string(round) + "_", 100u);
+      fixture.advance(1000u);
+    }
+    const Router::Diagnostics diagnostics = fixture.router().diagnostics();
+    EXPECT_EQ(diagnostics.max_mcu_params, 255u);
+    EXPECT_EQ(diagnostics.mcu_params_lifetime, 255u);
+    EXPECT_TRUE(diagnostics.mcu_params_capped);
+    EXPECT_EQ(diagnostics.mcu_params, 0u) << "every name is stale or refused by the end";
+    int capped = 0;
+    for (const auto & line : fixture.logged()) {
+      if (line.find("lifetime cap") != std::string::npos) {
+        ++capped;
+      }
+    }
+    EXPECT_EQ(capped, 1) << "the cap refusal is logged once";
+    EXPECT_FALSE(fixture.node()->has_parameter("p0_0")) << "stale names are pruned";
+    EXPECT_FALSE(fixture.node()->has_parameter("p9_99")) << "names past the cap are refused";
 }
 
 // covers: PAR-8
@@ -2246,6 +2312,9 @@ TEST_F(RouterNode, RejectsNonsenseParams)
     RouterParams infinite_override;
     infinite_override.rate_limits["cmd_vel"] = std::numeric_limits<double>::infinity();
     EXPECT_THROW(RouterFixture("p8", remapped(), infinite_override), std::invalid_argument);
+    RouterParams no_cap;
+    no_cap.max_mcu_params = 0u;
+    EXPECT_THROW(RouterFixture("p10", remapped(), no_cap), std::invalid_argument);
     SessionConfig bad_session;
     bad_session.reconnect_period_ms = 0;
     EXPECT_THROW(RouterFixture("p9", remapped(), RouterParams{}, 512u, true, bad_session),

@@ -132,6 +132,22 @@ TEST(DiagnosticsMessage, ReportsConnectedSnapshot)
     EXPECT_EQ(values.at("time sync drift"), "12");
     EXPECT_EQ(values.at("time sync round trip"), "2300000");
 }
+TEST(DiagnosticsMessage, ReportsMcuParameterTotals)
+{
+    Router::Diagnostics snapshot;
+    snapshot.link_state = "connected";
+    snapshot.mcu_params = 3u;
+    snapshot.mcu_params_lifetime = 255u;
+    snapshot.max_mcu_params = 255u;
+    snapshot.mcu_params_capped = true;
+    const std::map<std::string, std::string> values =
+    values_of(diagnostics_message(snapshot, "test_node", "").status[0]);
+    EXPECT_EQ(values.at("mcu params"), "3");
+    EXPECT_EQ(values.at("mcu params lifetime"), "255");
+    EXPECT_EQ(values.at("max mcu params"), "255");
+    EXPECT_EQ(values.at("mcu params capped"), "true");
+}
+
 TEST(DiagnosticsMessage, MissingRouteWarnsWithReason)
 {
     Router::Diagnostics snapshot;
