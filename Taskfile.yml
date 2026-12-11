@@ -76,6 +76,9 @@ tasks:
       - cliff.toml
       - AGENTS.md
       - VERSION
+      # The release tests assert the artifacts carry these licence texts.
+      - LICENSE
+      - THIRD_PARTY_NOTICES
       # Conformance vectors and the fuzzer seeds generated from them.
       - spec/**
       # The overlap, skip and bound tests load the legs they gate.

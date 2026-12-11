@@ -56,3 +56,9 @@ Each release ships from the same tag through every channel:
 - The Arduino library at 1.0.0-rc through the Arduino Library Manager, from
   the same tag.
 - PlatformIO is on hold: no release artifact there yet.
+
+The Arduino library zip, the Python sdist and the wheel each contain
+`LICENSE` and `THIRD_PARTY_NOTICES`, the latter covering every bundled
+upstream message package. The tag also attaches an SPDX SBOM
+(`sbom.spdx.json`) naming the release and every bundled upstream message
+package with its licence, repository and snapshot commit.
