@@ -56,6 +56,47 @@ void test_framer_links_decode_on_separate_links_without_sharing(void)
   TEST_ASSERT_EQUAL_UINT8(0, r2s_framer_poll_inst(&second, &frame_b));
 }
 
+/* covers: FRM-13 */
+void test_framer_links_staged_leftovers_stay_on_their_link(void)
+{
+  const uint8_t payload[] = {0x01};
+  r2s_frame_t frame;
+  uint16_t len_a = r2s_test_frame(wire, 16, 0, payload, sizeof payload);
+  uint16_t len_b = r2s_test_frame(other, 17, 0, payload, sizeof payload);
+
+  r2s_framer_init_inst(&first, 0u);
+  r2s_framer_init_inst(&second, 1u);
+  /* Two frames queued per link: the first poll stages both and delivers
+   * the first, so leftovers coexist on the two instances at once. */
+  fake_port_queue_rx_link(0u, wire, len_a);
+  fake_port_queue_rx_link(0u, other, len_b);
+  fake_port_queue_rx_link(1u, other, len_b);
+  fake_port_queue_rx_link(1u, wire, len_a);
+
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_framer_poll_inst(&first, &frame));
+  TEST_ASSERT_EQUAL_HEX8(16, frame.data[0]);
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_framer_poll_inst(&second, &frame));
+  TEST_ASSERT_EQUAL_HEX8(17, frame.data[0]);
+
+  /* Link 0 advances to its staged second frame while link 1 still waits. */
+  r2s_framer_release_inst(&first);
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_framer_poll_inst(&first, &frame));
+  TEST_ASSERT_EQUAL_HEX8(17, frame.data[0]);
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_framer_poll_inst(&second, &frame));
+  TEST_ASSERT_EQUAL_HEX8(17, frame.data[0]);
+
+  r2s_framer_release_inst(&second);
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_framer_poll_inst(&second, &frame));
+  TEST_ASSERT_EQUAL_HEX8(16, frame.data[0]);
+  r2s_framer_release_inst(&second);
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_framer_poll_inst(&second, &frame));
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_rx_pending_link(1u));
+
+  r2s_framer_release_inst(&first);
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_framer_poll_inst(&first, &frame));
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_rx_pending_link(0u));
+}
+
 /* covers: FRM-13, FRM-14 */
 void test_framer_links_a_partial_frame_waits_only_on_its_own_link(void)
 {
