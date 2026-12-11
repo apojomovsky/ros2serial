@@ -214,7 +214,7 @@ void test_params_string_value_followed_by_a_nul_applies(void)
 {
   /* A NUL sits past the value, so a read past the value would mistake it
    * for a NUL inside the text. */
-  static uint8_t framed[9] = {0x07u, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 0x00u};
+  static const uint8_t framed[9] = {0x07u, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 0x00u};
 
   configure();
   TEST_ASSERT_EQUAL_INT(R2S_PARAM_APPLIED, r2s_params_check_set(2u, framed, 8u));
@@ -236,7 +236,7 @@ void test_params_store_restores_each_scalar_type(void)
   const uint8_t text[] = {0x02u, 'h', 'i'};
   /* The byte past the eight integer bytes is nonzero, so a read past the
    * value would fold it into the stored bits. */
-  static uint8_t guarded[9] = {0xFEu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
+  static const uint8_t guarded[9] = {0xFEu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
     0xA5u};
   wide_table[3].value.s = name_live;
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_params_configure(wide_table, 4));
