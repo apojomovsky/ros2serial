@@ -296,7 +296,7 @@ The core never registers an interrupt or touches a UART. It pulls received bytes
 ```c
 #include <stdint.h>
 void r2s_spin_some(void);   /* pull bytes, decode, dispatch, heartbeats, time */
-void r2s_rx_push(uint8_t byte);   /* ISR-safe; only with R2S_WITH_RX_RING */
+void r2s_rx_push(uint8_t byte);   /* the only ISR-safe call; only with R2S_WITH_RX_RING */
 ```
 
 **Receive.** `spin_some` reads bytes through `r2s_port_read()` (non-blocking) one at a time until a frame is complete or no data is left, then decodes and dispatches it, up to `R2S_SPIN_MAX_FRAMES` frames per call. Because the core decides how much to read, a complete frame is never overwritten by the next one: unread bytes simply stay in the port's buffer. Handlers run only from `spin_some`, never from inside a publish or an interrupt. The framer records the tick at which each frame's delimiter arrived; the time sync uses it.
