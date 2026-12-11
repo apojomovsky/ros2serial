@@ -143,7 +143,7 @@ switch.
 ## Custom types, on both routes
 
 List your type under `topics:`, `services:` or `actions:` and run
-`r2s-gen generate`. `examples/custom_interfaces` carries a custom message, a
+`r2s-gen generate`. `examples/r2s_examples` carries a custom message, a
 service and an action this way, and `tests/e2e/test_scenario_17_avr.py` runs it
 against the bridge.
 
