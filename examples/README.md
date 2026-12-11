@@ -60,7 +60,7 @@ On AVR both CMake firmwares receive through the RX-complete interrupt into
 the core ring (`R2S_WITH_RX_RING`); [the porting guide](../docs/04-porting.md#mapping-the-contract-onto-a-device)
 covers which receive path fits a new port.
 
-`r2s_example_interfaces` is the custom-type walkthrough: a ROS interface package
+`r2s_examples` is the custom-type walkthrough: a ROS interface package
 with one message, one service and one action, and a firmware that uses all
 three through the generated static API. It builds with CMake for the
 ATmega328P, and an end-to-end scenario runs it against the bridge. Start there
