@@ -59,3 +59,25 @@ def test_every_claimed_block_matches_its_file():
         assert target.read_text(encoding='utf-8') == text, (
             f'docs/tutorial.md:{at}: the block differs from {rel}'
         )
+
+
+def main():
+    """Check the page's file blocks; scripts/check-tutorial.sh runs this."""
+    test_the_tutorial_names_its_files()
+    test_every_claimed_block_matches_its_file()
+
+
+def test_the_emulator_check_enforces_file_exactness():
+    """The harness check runs this file, so a page-only edit still checks it.
+
+    A page-only change selects the readme job, not the scripts job, so a
+    block that rots here must fail there rather than wait for another suite.
+    """
+    check = ROOT / 'scripts' / 'check-tutorial.sh'
+    assert 'test_tutorial_files.py' in check.read_text(encoding='utf-8'), (
+        'scripts/check-tutorial.sh never runs tools/test_tutorial_files.py'
+    )
+
+
+if __name__ == '__main__':
+    main()
