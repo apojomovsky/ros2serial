@@ -1,5 +1,9 @@
 # Release policy
 
+Audit: read against the tree at commit `7ac42060` on 2026-12-11 for the
+0.6.0 release candidate (ticket #981). The next release starts from a
+fresh read.
+
 This page states what each release supports and carries: the ROS distros, the
 cadence, the response intentions, the version rule, and the artifacts.
 
@@ -42,7 +46,7 @@ pins it to the protocol version constant in the tree.
 
 | Package | Protocol |
 | --- | --- |
-| 0.6.0 (first registry release) | 5 |
+| 0.6.0 (first release) | 5 |
 
 Firmware and host packages from the same release speak the same protocol. A
 newer host keeps speaking to older firmware only while the protocol version
@@ -50,15 +54,24 @@ matches; a protocol bump needs both sides from a release carrying it.
 
 ## Artifacts
 
-Each release ships from the same tag through every channel:
+Each release ships from its version tag as one GitHub release carrying the
+same tag's artifacts (see `.github/workflows/release.yml` and
+`scripts/build-release-artifacts.sh`):
 
-- The ROS packages through bloom, starting at 0.6.0.
-- The Arduino library at 1.0.0-rc through the Arduino Library Manager, from
-  the same tag.
-- PlatformIO is on hold: no release artifact there yet.
+- The Arduino library as `ros2serial-arduino-<version>.zip`, installed
+  through the IDE's *Sketch > Include Library > Add .ZIP Library*. The
+  version equals the repository version. PlatformIO consumes the same
+  archive, since it installs Arduino-format libraries, so there is no
+  separate PlatformIO package.
+- The generator as a Python sdist and wheel, built from `gen/`.
 
 The Arduino library zip, the Python sdist and the wheel each contain
 `LICENSE` and `THIRD_PARTY_NOTICES`, the latter covering every bundled
-upstream message package. The tag also attaches an SPDX SBOM
+upstream message package. The release also attaches an SPDX SBOM
 (`sbom.spdx.json`) naming the release and every bundled upstream message
 package with its licence, repository and snapshot commit.
+
+Nothing is published elsewhere: no ROS apt or buildfarm release (source
+installation stays the supported path, see
+[Installation](installation.md)), no Arduino Library Manager entry, and no
+PyPI upload.
