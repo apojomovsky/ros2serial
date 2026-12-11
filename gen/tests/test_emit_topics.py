@@ -351,6 +351,27 @@ def test_the_pair_banner_names_the_source_and_the_config_hash(tmp_path):
     assert source.splitlines()[0] == banner
 
 
+def test_display_source_names_the_basename_by_default():
+    assert topics.display_source('/tmp/checkout/r2s.yaml') == 'r2s.yaml'
+
+
+def test_display_source_names_a_path_relative_to_the_root():
+    assert topics.display_source('/tmp/pkg/fw/r2s.yaml', source_root='/tmp/pkg') == 'fw/r2s.yaml'
+
+
+def test_display_source_label_overrides_the_root():
+    assert (
+        topics.display_source(
+            '/tmp/pkg/fw/r2s.yaml', source_root='/tmp/pkg', source_label='fw/r2s.yaml'
+        )
+        == 'fw/r2s.yaml'
+    )
+
+
+def test_display_source_falls_back_to_the_basename_outside_the_root():
+    assert topics.display_source('/tmp/other/r2s.yaml', source_root='/tmp/pkg') == 'r2s.yaml'
+
+
 def test_the_golden_pair_is_emitted(tmp_path):
     header, source = generated_pair(tmp_path)
 
