@@ -408,9 +408,11 @@ def test_a_custom_row_compiles_for_the_uno_and_the_mega(tmp_path):
         '#define R2S_NODE_NAME "types_check"\n'
         '#define R2S_TOPICS(X) \\\n'
         '    X(Publisher, r2s_example_interfaces::msg::SensorReading, reading_pub, "reading") \\\n'
-        '    X(Subscription, r2s_example_interfaces::msg::SensorReading, echo_sub, "echo", on_echo)\n'
+        '    X(Subscription, r2s_example_interfaces::msg::SensorReading, echo_sub, '
+        '"echo", on_echo)\n'
         '#include <ros2serial.h>\n'
-        'void on_echo(const r2s_example_interfaces::msg::SensorReading &msg)\n{\n    (void)msg;\n}\n',
+        'void on_echo(const r2s_example_interfaces::msg::SensorReading &msg)\n'
+        '{\n    (void)msg;\n}\n',
         encoding='utf-8',
     )
 

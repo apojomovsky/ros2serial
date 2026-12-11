@@ -14,7 +14,7 @@ _skip_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # each sketch the Uno and Mega legs compile. A name outside this set passes
 # the format but skips nothing, so membership fails the run instead.
 SKIPPABLE=(
-  cmake_minimal custom_interfaces
+  cmake_minimal r2s_example_interfaces
   arduino_minimal arduino_action arduino_service arduino_range
   arduino_hello arduino_blink arduino_button arduino_button_led
   arduino_servo arduino_xmacro arduino_static arduino_xmacro_c

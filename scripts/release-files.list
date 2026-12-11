@@ -13,7 +13,7 @@ gen/package.xml
 rosidl/r2s_rosidl/package.xml
 bridge/r2s_bridge/package.xml
 bridge/r2s_bridge_tests/package.xml
-examples/custom_interfaces/package.xml
+examples/r2s_example_interfaces/package.xml
 gen/tests/golden/bundle/library.properties
 gen/tests/golden/bundle/r2s_bundled.c
 gen/tests/golden/bundle/r2s_bundled.h

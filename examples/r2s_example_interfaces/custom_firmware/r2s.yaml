@@ -8,15 +8,15 @@ node: custom_board
 distro: jazzy
 topics:
   - name: reading
-    type: custom_interfaces/msg/SensorReading
+    type: r2s_example_interfaces/msg/SensorReading
     direction: pub
 services:
   - name: calibrate
-    type: custom_interfaces/srv/Calibrate
+    type: r2s_example_interfaces/srv/Calibrate
     role: server
 actions:
   - name: run
-    type: custom_interfaces/action/Run
+    type: r2s_example_interfaces/action/Run
 bounds:
-  custom_interfaces/srv/Calibrate_Response.note: 16
-  custom_interfaces/action/Run_Result.note: 16
+  r2s_example_interfaces/srv/Calibrate_Response.note: 16
+  r2s_example_interfaces/action/Run_Result.note: 16

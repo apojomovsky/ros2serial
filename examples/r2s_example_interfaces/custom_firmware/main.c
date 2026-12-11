@@ -127,8 +127,8 @@ static void serve_calibrate(void)
   uint8_t req_id;
   uint8_t payload[R2S_MAX_FRAME];
   uint16_t len = 0u;
-  custom_interfaces__srv__Calibrate_Request request;
-  custom_interfaces__srv__Calibrate_Response response;
+  r2s_example_interfaces__srv__Calibrate_Request request;
+  r2s_example_interfaces__srv__Calibrate_Response response;
   uint8_t field = 0xFFu;
   r2s_codec_out_t out = {payload, (uint16_t)sizeof payload, 0u, 0u};
 
@@ -183,7 +183,7 @@ static uint32_t s_last_feedback;
 
 void r2s_action_on_goal(uint8_t index, uint8_t goal_seq, const uint8_t *payload, uint16_t len)
 {
-  custom_interfaces__action__Run_Goal goal;
+  r2s_example_interfaces__action__Run_Goal goal;
   uint8_t field = 0xFFu;
 
   if (index != R2S_ACTION_RUN_ID) {
@@ -218,7 +218,7 @@ void r2s_action_on_cancel(uint8_t index, uint8_t goal_seq)
 
 static void send_feedback(void)
 {
-  custom_interfaces__action__Run_Feedback feedback;
+  r2s_example_interfaces__action__Run_Feedback feedback;
   uint8_t payload[R2S_MAX_FRAME];
   uint8_t field = 0xFFu;
   r2s_codec_out_t out = {payload, (uint16_t)sizeof payload, 0u, 0u};
@@ -235,7 +235,7 @@ static void send_feedback(void)
 
 static void send_result(uint8_t outcome)
 {
-  custom_interfaces__action__Run_Result result;
+  r2s_example_interfaces__action__Run_Result result;
   uint8_t payload[R2S_MAX_FRAME];
   uint8_t field = 0xFFu;
   r2s_codec_out_t out = {payload, (uint16_t)sizeof payload, 0u, 0u};
@@ -301,7 +301,7 @@ void loop_once(void)
     return;
   }
   if ((uint32_t)(now - s_last_pub) >= 100u) {
-    custom_interfaces__msg__SensorReading reading;
+    r2s_example_interfaces__msg__SensorReading reading;
 
     reading.temperature = (float)s_status / 10.0f;
     reading.status = s_status;

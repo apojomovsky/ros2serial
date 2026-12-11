@@ -175,8 +175,8 @@ void serve_calibrate(void)
     uint8_t req_id;
     uint8_t payload[R2S_MAX_FRAME];
     uint16_t len = 0u;
-    custom_interfaces__srv__Calibrate_Request request;
-    custom_interfaces__srv__Calibrate_Response response;
+    r2s_example_interfaces__srv__Calibrate_Request request;
+    r2s_example_interfaces__srv__Calibrate_Response response;
     uint8_t field = 0xFFu;
     r2s_codec_out_t out = {payload, (uint16_t)sizeof payload, 0u, 0u};
 
@@ -200,7 +200,7 @@ void serve_calibrate(void)
 
 Actions are served through two hooks the core calls, `r2s_action_on_goal()` and
 `r2s_action_on_cancel()`, and reported through `r2s_actions_feedback()` and
-`r2s_actions_result()`. `examples/custom_interfaces/custom_firmware` implements
+`r2s_actions_result()`. `examples/r2s_example_interfaces/custom_firmware` implements
 all three channels against one interface package and is the shortest complete
 example, and `tests/e2e/test_scenario_17_avr.py` runs it against the bridge.
 The C++ runtime route reaches the same three kinds without the hooks, through
@@ -211,7 +211,7 @@ The cancel hook is not optional: it is what answers the host. It calls
 `r2s_actions_answer_cancel()` with `R2S_ACT_CANCEL_ACCEPTED`, which moves the
 core's goal state to CANCELING, and the loop then ends the goal with a
 `R2S_ACT_CANCELED` result through `r2s_actions_result()`, the way
-`examples/custom_interfaces/custom_firmware/main.c` does. A hook left empty
+`examples/r2s_example_interfaces/custom_firmware/main.c` does. A hook left empty
 leaves the host's cancel unanswered: the bridge reports the timeout to the ROS
 client and the goal keeps running.
 
@@ -223,7 +223,7 @@ configuration does not fit; the sample above uses 64 bytes for one of each kind.
 
 The generated service table carries `R2S_FLASH`, and `r2s_services_configure()`
 reads every entry through `R2S_FLASH_READ_BYTE`, so it binds as emitted on AVR
-and `examples/custom_interfaces/custom_firmware/main.c` passes it straight to
+and `examples/r2s_example_interfaces/custom_firmware/main.c` passes it straight to
 the bind. A table the firmware writes at run time lives in RAM and binds through
 `r2s_services_configure_ram()`, the way the C++ registry does. That pair mirrors
 topics and actions: `r2s_services_get()` returns an entry only for a RAM table,

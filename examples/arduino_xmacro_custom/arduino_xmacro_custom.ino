@@ -3,14 +3,14 @@
 
 /* Custom-type X-macro example: the interface package's own message through
  * the X-macro list on Uno and Mega. `r2s-gen types` emits the library beside
- * the sketch from `custom_interfaces/msg/SensorReading`, so the row names a
+ * the sketch from `r2s_example_interfaces/msg/SensorReading`, so the row names a
  * custom type exactly the way a bundled one is named, and no `r2s.yaml` or
  * generated topic table is involved. The counter travels in status and the
  * temperature derives from it, so a reader proves it decoded both fields. */
 
 #define R2S_NODE_NAME "custom_xmacro"
 #define R2S_TOPICS(X) \
-    X(Publisher, custom_interfaces::msg::SensorReading, reading_pub, "reading")
+    X(Publisher, r2s_example_interfaces::msg::SensorReading, reading_pub, "reading")
 #include <ros2serial.h>
 
 static uint16_t s_status;
@@ -40,7 +40,7 @@ void loop(void)
         return;
     }
     if ((uint32_t)(now - last_pub) >= 100u) {
-        custom_interfaces::msg::SensorReading reading = {};
+        r2s_example_interfaces::msg::SensorReading reading = {};
 
         reading.temperature = (float)s_status / 10.0f;
         reading.status = s_status;

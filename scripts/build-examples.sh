@@ -202,20 +202,20 @@ fi
 # The generated pair is emitted into the build tree, never checked in, and
 # the firmware target sits outside any `build/` directory so the budget
 # scanners find it.
-if ! skip_example custom_interfaces; then
-  custom_gen="$build/custom_interfaces-gen"
+if ! skip_example r2s_example_interfaces; then
+  custom_gen="$build/r2s_example_interfaces-gen"
   PYTHONPATH="$root/gen" python3 -m r2s_gen.cli generate \
-    --config "$root/examples/custom_interfaces/custom_firmware/r2s.yaml" \
+    --config "$root/examples/r2s_example_interfaces/custom_firmware/r2s.yaml" \
     --msg-path "$root/examples" --out "$custom_gen" --layout cmake || status=1
-  cmake -S examples/custom_interfaces/custom_firmware -B "$build/custom_interfaces" \
-    --toolchain "$root/examples/custom_interfaces/custom_firmware/avr-toolchain.cmake" \
+  cmake -S examples/r2s_example_interfaces/custom_firmware -B "$build/r2s_example_interfaces" \
+    --toolchain "$root/examples/r2s_example_interfaces/custom_firmware/avr-toolchain.cmake" \
     -DR2S_GENERATED_DIR="$custom_gen" -DCMAKE_C_FLAGS="-fstack-usage" || status=1
-  cmake --build "$build/custom_interfaces" || status=1
+  cmake --build "$build/r2s_example_interfaces" || status=1
   if [ "$status" -eq 0 ]; then
-    avr-size "$build/custom_interfaces/custom_firmware.elf" || status=1
+    avr-size "$build/r2s_example_interfaces/custom_firmware.elf" || status=1
     # The receive path runs through the RX-complete interrupt into the core
     # ring: without R2S_WITH_RX_RING the core compiles no r2s_rx_push.
-    if ! elf_has_symbol "$build/custom_interfaces/custom_firmware.elf" r2s_rx_push; then
+    if ! elf_has_symbol "$build/r2s_example_interfaces/custom_firmware.elf" r2s_rx_push; then
       echo "custom_firmware: the firmware links no receive ring (want R2S_WITH_RX_RING)" >&2
       status=1
     fi
@@ -587,7 +587,7 @@ custstage="$build/arduino_xmacro_custom"
 rm -rf "$custstage"
 mkdir -p "$custstage/src/r2s" || status=1
 PYTHONPATH="$root/gen" python3 -m r2s_gen.cli types \
-  custom_interfaces/msg/SensorReading --msg-path "$root/examples" \
+  r2s_example_interfaces/msg/SensorReading --msg-path "$root/examples" \
   --layout arduino --out "$custstage" || exit 1
 cp core/include/r2s/*.h "$custstage/src/r2s/" || status=1
 cp core/src/*.c "$custstage/src/" || status=1
@@ -620,7 +620,7 @@ if ! skip_example arduino_xmacro_custom; then
     arduino-cli compile --fqbn "arduino:avr:$board" --build-property "compiler.c.extra_flags=$custextras" \
       --build-property "compiler.cpp.extra_flags=$custextras" \
       --library "$custstage" --build-path "$out/build" --output-dir "$out" examples/arduino_xmacro_custom || status=1
-    if ! elf_has_symbol "$out/arduino_xmacro_custom.ino.elf" r2s_bundled_entries_custom_interfaces_SensorReading; then
+    if ! elf_has_symbol "$out/arduino_xmacro_custom.ino.elf" r2s_bundled_entries_r2s_example_interfaces_SensorReading; then
       echo "arduino_xmacro_custom ($board): the firmware links no descriptor for the custom type" >&2
       status=1
     fi
