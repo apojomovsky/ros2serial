@@ -448,8 +448,9 @@ def test_the_publish_waits_for_the_isolated_build_for_every_distro():
         encoding='utf-8'
     )
     called = yaml.safe_load(text)['jobs']
-    assert 'distro' in str(called['isolated'].get('strategy', '')), (
-        'the isolated build runs once per distro'
+    strategy = str(called['isolated'].get('strategy', ''))
+    assert 'needs.pins.outputs.matrix' in strategy, (
+        'the isolated build runs once per distro from the pins matrix'
     )
 
 
