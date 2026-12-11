@@ -463,6 +463,9 @@ struct Router::Impl
     if (params.baud <= 0) {
       throw std::invalid_argument("r2s_bridge::Router: baud must be positive");
     }
+    if (params.max_mcu_params < 1u) {
+      throw std::invalid_argument("r2s_bridge::Router: max_mcu_params must be at least 1");
+    }
     if (!(params.rate_default_hz >= 0.0) || !std::isfinite(params.rate_default_hz)) {
       throw std::invalid_argument("r2s_bridge::Router: rate_default_hz must not be negative");
     }
@@ -706,9 +709,12 @@ struct Router::Impl
   {
     std::uint8_t index = 0;
     std::uint8_t type = 0;
-        // A stale entry left the announced table. The ROS parameter stays:
-        // a standard node cannot undeclare it, so its sets fail instead.
+    // A stale entry left the announced table. A stale read-only entry
+    // keeps its ROS parameter and its sets fail; any other stale entry
+    // is undeclared at the next push, so the node never grows stale
+    // names across handshakes.
     bool stale = false;
+    bool read_only = false;
   };
 
   std::function<void(SessionLog, const std::string & )> log_event()
@@ -2716,7 +2722,7 @@ struct Router::Impl
     }
     // The session guards its own table, so this copy stays valid past it.
     const std::vector<ParamInfo> announced = session_.params();
-    std::vector<std::string> dropped;
+    std::vector<std::pair<std::string, bool>> dropped;
     {
       std::lock_guard<std::mutex> guard(params_mutex_);
       for (auto & entry : mcu_params_) {
@@ -2725,15 +2731,23 @@ struct Router::Impl
             [&entry](const ParamInfo & info) {return info.name == entry.first;});
         if (!kept && !entry.second.stale) {
           entry.second.stale = true;
-          dropped.push_back(entry.first);
+          dropped.emplace_back(entry.first, entry.second.read_only);
         }
       }
       pending_params_ = announced;
       param_sync_pending_ = true;
     }
-    for (const std::string & name : dropped) {
-      emit(SessionLog::kWarning,
-                   "parameter '" + name + "': no longer announced, its sets fail until it returns");
+    // A stale read-only name keeps its ROS parameter and its sets fail;
+    // any other stale name is undeclared at the next push, so its sets
+    // miss the node instead.
+    for (const auto & name : dropped) {
+      if (name.second) {
+        emit(SessionLog::kWarning,
+          "parameter '" + name.first + "': no longer announced, its sets fail until it returns");
+      } else {
+        emit(SessionLog::kWarning,
+          "parameter '" + name.first + "': no longer announced, undeclared at the next push");
+      }
     }
   }
 
@@ -2771,25 +2785,78 @@ struct Router::Impl
                      "parameter '" + info.name + "': the node already has it, not tracked");
         continue;
       }
+      // A launch override of the wrong type would win the declare on a
+      // dynamically typed parameter: refuse it up front, so the table
+      // around the gap still declares without tracking a mistyped name.
+      if (!exists && !tracked) {
+        const auto & overrides = node_params_->get_parameter_overrides();
+        const auto override = overrides.find(info.name);
+        if (override != overrides.end() &&
+          override->second.get_type() != kRosType[info.type])
+        {
+          emit(SessionLog::kWarning,
+            "parameter '" + info.name + "': not declared (launch override type mismatch)");
+          continue;
+        }
+      }
+      // An untracked name consumes one lifetime slot, even a pruned name
+      // that returns: the prune erased its tracking. Past the cap the name
+      // is refused, once loudly and silently after, so the node never grows
+      // without bound across handshakes.
+      if (!exists && !tracked) {
+        bool capped = false;
+        bool log_cap = false;
+        {
+          std::lock_guard<std::mutex> guard(params_mutex_);
+          capped = mcu_params_lifetime_ >= params.max_mcu_params;
+          if (capped && !mcu_params_capped_) {
+            mcu_params_capped_ = true;
+            log_cap = true;
+          }
+        }
+        // The emit runs past the map lock: the on-set hook reads the map
+        // while the node holds its parameter lock, so nothing here waits
+        // on the router lock under it.
+        if (log_cap) {
+          emit(SessionLog::kWarning,
+            "mcu parameters: past the lifetime cap of " +
+            std::to_string(params.max_mcu_params) +
+            " declares, '" + info.name + "' is refused");
+        }
+        if (capped) {
+          continue;
+        }
+      }
       if (!exists) {
         try {
           rcl_interfaces::msg::ParameterDescriptor descriptor;
           descriptor.read_only = (info.flags & kParamReadOnly) != 0u;
+          // Dynamic typing so a stale name can be undeclared later: the
+          // middleware refuses to undeclare a statically typed parameter.
+          // The set hook below still enforces the MCU type on every write.
+          descriptor.dynamic_typing = true;
           node_params_->declare_parameter(info.name, decode_param_default(info), descriptor);
         } catch (const std::exception & error) {
           emit(SessionLog::kWarning,
                          "parameter '" + info.name + "': not declared (" + error.what() + ")");
           continue;
         }
+        // The declare landed, so the name holds its lifetime slot.
+        if (!tracked) {
+          std::lock_guard<std::mutex> guard(params_mutex_);
+          ++mcu_params_lifetime_;
+        }
       }
       const rclcpp::Parameter current = node_params_->get_parameter(info.name);
       {
         // A returning name unstales: the entry below overwrites the flag.
         std::lock_guard<std::mutex> guard(params_mutex_);
-        mcu_params_[info.name] = McuParam{info.index, info.type, false};
+        mcu_params_[info.name] =
+          McuParam{info.index, info.type, false, (info.flags & kParamReadOnly) != 0u};
       }
-      // The middleware fixes a ROS type at declare, so a mismatch
-      // means the MCU reflashed the type: nothing goes out ([PAR-9]).
+      // The declaration is dynamically typed, so the stored ROS type can
+      // drift from the announced one: a mismatch means the MCU reflashed
+      // the type, and nothing goes out ([PAR-9]).
       if (current.get_type() != kRosType[info.type]) {
         emit(SessionLog::kWarning, "parameter '" + info.name + "': type changed, not pushed");
         continue;
@@ -2800,13 +2867,43 @@ struct Router::Impl
         session_.send_param_set(info.index, wire);
       }
     }
+    // Names the walk dropped are undeclared unless read-only: announced
+    // names were unstaled above, except one whose re-declare threw, which
+    // is pruned too and takes a fresh slot on return. The node runs the
+    // middleware call outside the map lock, so a set racing the prune
+    // still sees either the old tracked entry or nothing declared.
+    std::vector<std::string> pruned;
+    {
+      std::lock_guard<std::mutex> guard(params_mutex_);
+      for (const auto & entry : mcu_params_) {
+        if (entry.second.stale && !entry.second.read_only) {
+          pruned.push_back(entry.first);
+        }
+      }
+    }
+    for (const std::string & name : pruned) {
+      if (node_params_->has_parameter(name)) {
+        try {
+          node_params_->undeclare_parameter(name);
+        // GCOV_EXCL_START: undeclare raced an external undeclare after the check above
+        } catch (const std::exception & error) {
+          emit(SessionLog::kWarning,
+            "parameter '" + name + "': not pruned (" + error.what() + ")");
+          continue;
+        }
+        // GCOV_EXCL_STOP
+      }
+      std::lock_guard<std::mutex> guard(params_mutex_);
+      mcu_params_.erase(name);
+    }
   }
 
   // One ROS parameter set on the node: only the MCU's own parameters go
   // out as SETs, everything else belongs to the node's own callbacks. The
-  // middleware already refused read-only and wrong-typed sets before
-  // calling, so only a stale entry or a down link still fails here. A
-  // rejection names its parameter; a set while disconnected fails, so
+  // middleware already refused read-only sets before calling; wrong-typed
+  // sets reach this hook because the declaration is dynamically typed, so
+  // the check below fails them. A rejection names its parameter; a set
+  // while disconnected fails, so
   // `ros2 param set` reports the link instead of vanishing.
   rcl_interfaces::msg::SetParametersResult on_mcu_param_set(
     const std::vector<rclcpp::Parameter> & params)
@@ -2833,6 +2930,16 @@ struct Router::Impl
       if (entry.stale) {
         result.successful = false;
         result.reason = "parameter '" + param.get_name() + "' is no longer announced by the MCU";
+        return result;
+      }
+      // The declaration is dynamically typed so stale names can be
+      // undeclared, so a wrong-typed set reaches this hook instead of the
+      // middleware refusing it: fail it here before the encode below reads
+      // the wrong variant.
+      if (param.get_type() != kRosType[entry.type]) {
+        result.successful = false;
+        result.reason =
+          "parameter '" + param.get_name() + "': type mismatch with the MCU declaration";
         return result;
       }
       std::vector<std::uint8_t> wire;
@@ -2971,6 +3078,10 @@ struct Router::Impl
     // lock under it would risk the opposite order somewhere else.
   std::mutex params_mutex_;
   std::map<std::string, McuParam> mcu_params_;
+  // Distinct MCU names ever declared, against the RouterParams cap, and
+  // whether the cap has refused a name yet. Guarded by the map's lock.
+  std::size_t mcu_params_lifetime_ = 0;
+  bool mcu_params_capped_ = false;
   // The walk the last handshake collected, pushed to the middleware after
   // the poll returns: the declare and push take the node's lock and must
   // not run under the session lock. Guarded by the map's lock, like the
@@ -3172,6 +3283,13 @@ Router::Diagnostics Router::diagnostics() const
   out.reset_hold = impl_->session_.reset_hold();
   out.reset_hold_remaining_ms = impl_->session_.reset_hold_remaining_ms();
   out.endpoint_creations = impl_->endpoint_creations_;
+  {
+    std::lock_guard<std::mutex> guard(impl_->params_mutex_);
+    out.mcu_params = impl_->mcu_params_.size();
+    out.mcu_params_lifetime = impl_->mcu_params_lifetime_;
+    out.mcu_params_capped = impl_->mcu_params_capped_;
+  }
+  out.max_mcu_params = impl_->params.max_mcu_params;
   out.control_coalesced = impl_->session_.control_coalesced();
   out.protocol_version = R2S_PROTOCOL_VERSION;
   out.handshake_refused = impl_->session_.handshake_refused();

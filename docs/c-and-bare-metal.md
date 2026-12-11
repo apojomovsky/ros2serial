@@ -51,8 +51,8 @@ Your `loop()` calls `r2s_spin_some()` every pass, and `r2s_publish_battery_pub(&
 once `r2s_connected()` returns nonzero.
 
 C rows cost what C++ rows cost: `arduino_xmacro` and `arduino_xmacro_c` differ
-by 2 bytes on an Uno (11364 against 11366, [size and stack
-budgets](budgets.md)). The C rows also compile under the CH32V port's strict
+by 2 bytes on an Uno (11454 against 11456, [size and stack
+budgets](budgets.md)). The emitted C also compiles warning-free under strict
 flags, which the generator's own tests check.
 
 This route still needs the Arduino library, because the rows expand inside a
@@ -123,16 +123,15 @@ The [porting guide](04-porting.md) states the contract each one owes.
 | Toolchain | The Arduino library | Any: CMake, PlatformIO, Arduino layout, your own build |
 | Topics | Rows inside the sketch | A file; the generator derives the table and the frame limit from it |
 | Services | No row form | Generated indices, driven by the C service calls |
-| Actions | `R2S_ACTIONS` rows from `<r2s/action.hpp>`, expanded once at file scope | `r2s_action_on_goal()` and `r2s_action_on_cancel()` hooks |
+| Actions | No row form; the core table and hooks, as in the `r2s.yaml` route | `r2s_action_on_goal()` and `r2s_action_on_cancel()` hooks |
 | Per-topic QoS | Always best effort | `qos:` per topic |
 | Bounds | Bundled bounds, or a type library from `r2s-gen types` | `bounds:` in `r2s.yaml` |
 | Frame limit | From the library header | Computed from the topics; `limits.max_frame` raises it |
 | Extra build steps | None beyond the library | Run the generator, stage the core and your port glue |
 
-On one firmware body, one compiler and one flag set, a prototype measured the
-X-macro route and the `r2s.yaml` route at identical sizes on an ATmega328P:
-7328 text, 184 data, 154 bss for both. The route costs nothing by itself; the
-frame limit costs RAM, and the two routes compute it differently.
+The route costs nothing by itself; the frame limit costs RAM, and the two
+routes compute it differently. The current per-example numbers are on
+[size and stack budgets](budgets.md).
 
 Moving from rows to `r2s.yaml` means rewriting the sketch against the generated
 C API: handlers become `r2s_on_<topic>()`, publish calls become
@@ -143,7 +142,7 @@ switch.
 ## Custom types, on both routes
 
 List your type under `topics:`, `services:` or `actions:` and run
-`r2s-gen generate`. `examples/custom_interfaces` carries a custom message, a
+`r2s-gen generate`. `examples/r2s_examples` carries a custom message, a
 service and an action this way, and `tests/e2e/test_scenario_17_avr.py` runs it
 against the bridge.
 

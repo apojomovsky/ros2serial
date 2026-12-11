@@ -77,11 +77,11 @@ base in the job summary.
 | arduino_xmacro_c/esp32/arduino_xmacro_c.ino.elf | 276960 | 332100 | 75629 | 90700 | n/a | n/a |
 | arduino_xmacro_c/mega/arduino_xmacro_c.ino.elf | 11790 | 12500 | 1136 | 1250 | 16 | 32 |
 | arduino_xmacro_c/uno/arduino_xmacro_c.ino.elf | 11456 | 12000 | 1136 | 1250 | 13 | 32 |
-| arduino_xmacro_custom/mega/arduino_xmacro_custom.ino.elf | 8190 | 9800 | 568 | 650 | 150 | 180 |
-| arduino_xmacro_custom/uno/arduino_xmacro_custom.ino.elf | 7854 | 9400 | 568 | 650 | 141 | 170 |
+| arduino_xmacro_custom/mega/arduino_xmacro_custom.ino.elf | 8184 | 9800 | 557 | 650 | 150 | 180 |
+| arduino_xmacro_custom/uno/arduino_xmacro_custom.ino.elf | 7848 | 9400 | 557 | 650 | 141 | 170 |
 | ch32v_minimal/ch32v/ch32v_minimal.elf | 9812 | 11500 | 384 | 440 | n/a | n/a |
 | cmake_minimal/hello_cmake | 10934 | 11200 | 667 | 760 | 184 | 224 |
-| custom_interfaces/custom_firmware.elf | 17576 | 20200 | 1108 | 1320 | 312 | 350 |
+| r2s_examples/custom_firmware.elf | 17540 | 20200 | 1064 | 1320 | 302 | 350 |
 | rp2040/firmware.elf | 7807 | 9200 | 373 | 410 | n/a | n/a |
 | stm32/firmware.elf | 7379 | 8700 | 373 | 410 | n/a | n/a |
 
