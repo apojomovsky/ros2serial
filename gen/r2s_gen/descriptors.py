@@ -26,6 +26,7 @@ from r2s_gen.bounds import ResolvedMessage
 from r2s_gen.emit import _c_name
 from r2s_gen.msgs import MessageError
 from r2s_gen.msgs import canonical_type_name
+from r2s_gen.msgs import check_depth
 from r2s_gen.version import __version__
 
 KINDS = {
@@ -164,13 +165,14 @@ def _ordered(resolved: Mapping[str, ResolvedMessage], roots: list[str]) -> list[
     visiting: set[str] = set()
     done: set[str] = set()
 
-    def visit(name: str) -> None:
+    def visit(name: str, depth: int = 0) -> None:
         if name in done:
             return
         if name in visiting:
             raise MessageError(
                 name, 'breaks DSC-12: recursive types have no descriptor form', 'break the cycle'
             )
+        check_depth(depth, name)
         if name not in resolved:
             raise MessageError(
                 name, f"unknown message type '{name}'", 'resolve it before building descriptors'
@@ -178,7 +180,7 @@ def _ordered(resolved: Mapping[str, ResolvedMessage], roots: list[str]) -> list[
         visiting.add(name)
         for field in resolved[name].fields:
             if field.type_name in resolved:
-                visit(field.type_name)
+                visit(field.type_name, depth + 1)
             elif field.type_name not in KINDS:
                 raise MessageError(
                     f'{name}.{field.name}',
@@ -256,14 +258,17 @@ def _entry(
     )
 
 
-def _minimum_size(resolved: Mapping[str, ResolvedMessage], name: str, memo: dict[str, int]) -> int:
+def _minimum_size(
+    resolved: Mapping[str, ResolvedMessage], name: str, memo: dict[str, int], depth: int = 0
+) -> int:
     """Return a lower bound of the struct's size: padding only adds, so over 65535 never fits."""
     if name in memo:
         return memo[name]
+    check_depth(depth, name)
     total = 0
     for field in resolved[name].fields:
         if field.type_name in resolved:
-            element = _minimum_size(resolved, field.type_name, memo)
+            element = _minimum_size(resolved, field.type_name, memo, depth + 1)
         elif field.type_name == 'string':
             element = (field.string_bound or 0) + 1
         else:
@@ -280,7 +285,9 @@ def _minimum_size(resolved: Mapping[str, ResolvedMessage], name: str, memo: dict
     return memo[name]
 
 
-def _depth(resolved: Mapping[str, ResolvedMessage], name: str, memo: dict[str, int]) -> int:
+def _depth(
+    resolved: Mapping[str, ResolvedMessage], name: str, memo: dict[str, int], depth: int = 0
+) -> int:
     """
     Return the nesting depth of `name`.
 
@@ -288,8 +295,11 @@ def _depth(resolved: Mapping[str, ResolvedMessage], name: str, memo: dict[str, i
     """
     if name in memo:
         return memo[name]
+    check_depth(depth, name)
     nested = [f.type_name for f in resolved[name].fields if f.type_name in resolved]
-    memo[name] = 1 + max([_depth(resolved, nested_name, memo) for nested_name in nested] or [0])
+    memo[name] = 1 + max(
+        [_depth(resolved, nested_name, memo, depth + 1) for nested_name in nested] or [0]
+    )
     return memo[name]
 
 
