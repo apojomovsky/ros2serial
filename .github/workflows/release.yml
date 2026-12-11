@@ -64,6 +64,9 @@ jobs:
       # is triaged through the scheduled failure reporter, not a blocked
       # publish.
       tsan: false
+      # The scaled session model is schedule-only too: the tag already runs
+      # the 30-example PR run through the full suite.
+      model: false
 
   # The e2e isolation pairs in full: pull requests run them only when the
   # plan selects the nightly scope, so the tag runs the whole pairs here

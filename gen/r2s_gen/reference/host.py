@@ -153,9 +153,10 @@ class HostSession:
         lib.r2s_host_error.argtypes = []
         lib.r2s_host_error.restype = ctypes.c_char_p
 
-    def reset(self) -> None:
-        """Reset to the boot the model mirrors: blank port and counters, then HELLO."""
+    def reset(self, tick: int = 0) -> None:
+        """Reset to the boot the model mirrors: blank port and counters at `tick`, then HELLO."""
         self.lib.fake_port_reset()
+        self.lib.fake_port_set_tick(tick & 0xFFFFFFFF)
         self.lib.r2s_test_reset()
         assert self.lib.r2s_handwritten_configure() == 0
         self.lib.r2s_init()

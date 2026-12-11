@@ -133,6 +133,9 @@ TEST(TimeSyncEstimate, ReportsTheLatestRoundTrip)
     mcu.rtt_ns = 3000000;
     mcu.sample(sync, 0);
     EXPECT_EQ(sync.round_trip_ns(), 3000000);
+    mcu.rtt_ns = 4000000;
+    mcu.sample(sync, 50000000);
+    EXPECT_EQ(sync.round_trip_ns(), 4000000) << "the newest trip wins, not the first";
 }
 
 TEST(TimeSyncEstimate, NormalizesANegativeNanosecondField)
@@ -276,6 +279,9 @@ TEST(TimeSyncEstimate, ForgetsSamplesPastTheWindow)
     ASSERT_TRUE(sync.correction(out));
     const int want = static_cast<int>(std::llround((1.0 / (1.0 + fast.drift) - 1.0) * 1000000.0));
     EXPECT_NEAR(sync.drift_ppm(), want, 2) << "only the 16 most recent samples fit";
+    EXPECT_NEAR(sync.offset_ns(), fast.skew_ns, 100000) << "forgetting keeps the phase";
+    EXPECT_NEAR(ros_ns_of(out), fast.true_ros(out.tick0), kScenarioBoundNs)
+        << "the anchor turns over with the window";
 }
 
 TEST(TimeSyncEstimate, TheLowestRoundTripSamplesSetTheOffset)
@@ -370,6 +376,20 @@ TEST(TimeSyncEstimate, ReportsMovedPast100us)
     drifted.sample(small, static_cast<std::int64_t>(i) * 50000000);
     }
     EXPECT_FALSE(small.moved_since(base));
+}
+
+TEST(TimeSyncEstimate, StaysPutAcrossOneMoreDriftedSample)
+{
+    TimeSync sync(kTickHz);
+    SimMcu mcu;
+    mcu.drift = 5000.0 / 1000000.0;
+    for (int i = 0; i < 8; ++i) {
+    mcu.sample(sync, static_cast<std::int64_t>(i) * 50000000);
+    }
+    TimeCorrection out;
+    ASSERT_TRUE(sync.correction(out));
+    mcu.sample(sync, 8 * 50000000);
+    EXPECT_FALSE(sync.moved_since(out)) << "one more sample is not a move";
 }
 
 TEST(TimeSyncEstimate, ResetClearsTheEstimate)
