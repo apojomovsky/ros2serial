@@ -124,10 +124,10 @@ jobs:
     if: ${{ inputs.mutation }}
     runs-on: ubuntu-24.04
     # Mull runs every unit binary once per mutant and mutmut runs the
-    # covering gen tests per mutant; the full sweep runs about two hours,
-    # so the timeout leaves half an hour of headroom. Past it, the
-    # scheduled failure reporter files the hang instead of holding a runner.
-    timeout-minutes: 150
+    # covering gen tests per mutant; both suites take seconds to minutes
+    # unmutated, so two hours leaves wide headroom. Past it, the scheduled
+    # failure reporter files the hang instead of holding a runner.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4.2.2
       - uses: docker/setup-buildx-action@v4.4.1
