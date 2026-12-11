@@ -132,7 +132,7 @@ esac
 # 12. Hooks installed.
 [ "$(git config core.hooksPath)" = .githooks ] || fix "git hooks are not installed: make setup-hooks"
 
-# 13. Docs surface: a user-visible change brings docs or a reason.
+# 13. Docs surface in ci/docs-surface.txt: a user-visible change brings docs or a reason.
 if git rev-parse --verify -q "$base" >/dev/null; then
   surface_args=()
   [ -n "${PR_BODY:-}" ] && surface_args+=(--body-file "$PR_BODY")

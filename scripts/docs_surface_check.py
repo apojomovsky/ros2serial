@@ -8,8 +8,11 @@ The user-visible surface lives in one file, ci/docs-surface.txt: one path
 per line, each named with the reason it counts as user-visible. A pull
 request touching a listed path must also touch docs/ or README.md, or its
 body must carry a `docs: not needed` line with the reason. The pr-body.yml
-docs-surface job runs this check on every pull request event; the takeoff
-ritual runs the same check with the same file, so local and CI agree.
+docs-surface job runs this check on every pull request event, reading the
+script and the surface file from the base commit so a pull request cannot
+relax its own check; the takeoff ritual runs the same check from the
+working tree, so the two agree except on a pull request that edits the
+surface list itself, where the base copy judges.
 """
 
 import argparse
