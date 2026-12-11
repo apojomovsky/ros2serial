@@ -64,7 +64,8 @@ jobs:
           R2S_FUZZ_ARTIFACTS_DIR: fuzz-artifacts
       # Seed-corpus coverage, deterministic and quick: which lines each
       # target's seeds reach, as a report and never a gate. The same run
-      # keeps whatever the seeds add, so the upload below holds both.
+      # keeps whatever the seeds add, so the uploads below hold all three.
+      # No seed is set here: each run prints a fresh one for the log.
       - run: make test FUZZ=1
         env:
           R2S_FUZZ_SECONDS: 0
@@ -84,8 +85,14 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
+          name: fuzz-crashers
+          path: fuzz-artifacts/crashers/
+          if-no-files-found: warn
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
           name: fuzz-new-inputs
-          path: fuzz-artifacts/
+          path: fuzz-artifacts/new-inputs/
           if-no-files-found: warn
 
   # Two hours of traffic on each soak backend: the posix leg faults the

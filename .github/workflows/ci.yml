@@ -390,6 +390,18 @@ jobs:
       - uses: actions/checkout@v4.2.2
       - uses: ./.github/actions/dev-image
       - run: make test FUZZ=1
+        env:
+          # A fixed seed keeps the smoke reproducible; the log prints it, so a
+          # red run replays with the same seed. Crashers land under
+          # fuzz-crashers/crashers/ instead of dying with the scratch copy.
+          R2S_FUZZ_SEED: 42
+          R2S_FUZZ_ARTIFACTS_DIR: fuzz-crashers
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-smoke-crashers
+          path: fuzz-crashers/crashers/
+          if-no-files-found: warn
 
   # Two full e2e sections side by side on one host, measured about 28
   # minutes including setup (#577): the bound keeps roughly double

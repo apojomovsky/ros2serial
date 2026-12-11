@@ -314,6 +314,36 @@ TEST_F(DiagnosticsNode, ReportsMcuNodeNameInConnectLogAndDiagnostics)
     EXPECT_EQ(values.at("mcu node name"), "mcu_alpha");
 }
 
+TEST_F(DiagnosticsNode, SanitisesAControlByteInTheMcuNodeName)
+{
+    DiagnosticsFixture fixture("mcu_name", RouterParams{});
+    fixture.handshake_named("mcu\x07" "box");
+    const diagnostic_msgs::msg::DiagnosticArray message =
+    diagnostics_message(fixture.snapshot(), "test_node", "");
+    ASSERT_EQ(message.status.size(), 1u);
+    std::map<std::string, std::string> values;
+    for (const diagnostic_msgs::msg::KeyValue & value : message.status[0].values) {
+    values[value.key] = value.value;
+    }
+    ASSERT_TRUE(values.count("mcu node name") != 0u) << "the diagnostics name the MCU node";
+    EXPECT_EQ(values.at("mcu node name"), "mcu\\x07box");
+}
+
+TEST_F(DiagnosticsNode, NamesNoMcuNodeBeforeTheHandshake)
+{
+    DiagnosticsFixture fixture("down", RouterParams{},
+    []() -> std::unique_ptr<Transport> {return nullptr;});
+    const diagnostic_msgs::msg::DiagnosticArray message =
+    diagnostics_message(fixture.snapshot(), "test_node", "");
+    ASSERT_EQ(message.status.size(), 1u);
+    std::map<std::string, std::string> values;
+    for (const diagnostic_msgs::msg::KeyValue & value : message.status[0].values) {
+    values[value.key] = value.value;
+    }
+    ASSERT_TRUE(values.count("mcu node name") != 0u) << "the diagnostics name the MCU node";
+    EXPECT_EQ(values.at("mcu node name"), "not available");
+}
+
 TEST_F(DiagnosticsNode, ReportsANameAnnouncedInBothDirectionsAsAConflict)
 {
     DiagnosticsFixture fixture("clash", RouterParams{});

@@ -20,8 +20,10 @@ add_subdirectory("${R2S_GENERATED_DIR}" generated)
 # The generated library compiles the core, and its flags carry only the codec
 # and the limits. The services and actions channels are build-wide switches, so
 # they join that target: a definition added here reaches the core sources it
-# compiles and, being PUBLIC, this firmware too.
-target_compile_definitions(r2s_generated PUBLIC R2S_WITH_SERVICES R2S_WITH_ACTIONS)
+# compiles and, being PUBLIC, this firmware too. The UART holds two bytes
+# while a publish busy-waits, so receive runs through the RX-complete
+# interrupt into the core ring (see main.c).
+target_compile_definitions(r2s_generated PUBLIC R2S_WITH_SERVICES R2S_WITH_ACTIONS R2S_WITH_RX_RING)
 
 add_executable(custom_firmware.elf main.c)
 target_link_libraries(custom_firmware.elf PRIVATE r2s_generated)
