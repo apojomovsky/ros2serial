@@ -23,6 +23,7 @@ extern "C" {
 #include "r2s/runtime.hpp"
 #include "r2s/service.hpp"
 #include "std_msgs/msg/float32.hpp"
+#include "std_srvs/srv/set_bool.hpp"
 #include "std_srvs/srv/trigger.hpp"
 #include "unity.h"
 
@@ -162,6 +163,65 @@ void test_service_server_answers_a_request_with_the_callback_response(void)
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   assert_tx(0, 6u, 0u, ack, sizeof ack);
   assert_tx(1, 7u, 0u, response, sizeof response);
+}
+
+static uint8_t s_setbool_calls;
+
+static void on_setbool(
+  const std_srvs::srv::SetBool::Request & req, std_srvs::srv::SetBool::Response & res)
+{
+  (void)req;
+  s_setbool_calls++;
+  if (s_setbool_calls == 1u) {
+    res.success = 0u;
+    res.message[0] = 'n';
+    res.message[1] = 'o';
+    res.message[2] = '\0';
+  } else {
+    res.success = 1u;
+  }
+}
+
+/* covers: SVR-5, SVR-6 */
+void test_service_server_second_answer_carries_an_empty_message(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::SetBool> latch(node, "latch", &on_setbool);
+  /* REQUEST rel 0, req 9, index 0, SetBool data true. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u, 0x01u};
+  /* REQUEST rel 1, req 10, index 0, SetBool data true. */
+  const uint8_t request2[] = {0x04u, 0x01u, 0x0Au, 0x00u, 0x01u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  const uint8_t ack1[] = {0x07u, 0x01u};
+  /* RESPONSE rel 0, req 9, ok, success false and "no". */
+  const uint8_t response[] = {0x05u, 0x00u, 0x09u, 0x00u, 0x00u, 0x02u, 'n', 'o'};
+  /* RESPONSE rel 1, req 10, ok, success true and an empty message. */
+  const uint8_t response2[] = {0x05u, 0x01u, 0x0Au, 0x00u, 0x01u, 0x00u};
+
+  (void)battery;
+  s_setbool_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  feed_host(7u, 0u, request, sizeof request);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_setbool_calls);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 6u, 0u, ack, sizeof ack);
+  assert_tx(1, 7u, 0u, response, sizeof response);
+  /* The first answer leaves the reliable slot only once the host acks it,
+   * so the second answer waits for this ack. */
+  feed_host(6u, 0u, ack, sizeof ack);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  feed_host(7u, 1u, request2, sizeof request2);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(2, s_setbool_calls);
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(2, 6u, 1u, ack1, sizeof ack1);
+  assert_tx(3, 7u, 1u, response2, sizeof response2);
 }
 
 /* covers: SVR-4 */
