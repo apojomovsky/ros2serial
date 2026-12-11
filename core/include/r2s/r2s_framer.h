@@ -45,6 +45,17 @@ extern "C" {
  */
 #define R2S_FRAMER_RX_CAPACITY (R2S_MAX_FRAME + R2S_MAX_FRAME / 254 + 1)
 
+/// How many bytes one port read stages at most.
+/**
+ * The poll refills its staging with a single read of up to this many bytes
+ * and feeds them to the state machine one at a time, so every port pays
+ * about one call per chunk instead of one per byte. A build that sets it
+ * first keeps its value. It costs one staging buffer per framer instance.
+ */
+#ifndef R2S_FRAMER_RX_CHUNK
+#define R2S_FRAMER_RX_CHUNK 32u
+#endif
+
 /// A decoded frame, as [FRM-2] lays it out.
 typedef struct
 {

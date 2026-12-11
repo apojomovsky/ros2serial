@@ -254,6 +254,35 @@ void test_framer_delivers_back_to_back_frames_in_order(void)
 }
 
 /* covers: FRM-13 */
+void test_framer_reads_a_queued_backlog_in_chunks(void)
+{
+  const uint8_t payload[] = {0x01, 0x02, 0x03};
+  r2s_frame_t frame;
+  uint16_t total = 0u;
+  uint8_t i;
+
+  for (i = 0u; i < 5u; i++) {
+    uint16_t len = r2s_test_frame(wire, (uint8_t)(16u + i), i, payload, sizeof payload);
+
+    fake_port_queue_rx(wire, len);
+    total = (uint16_t)(total + len);
+  }
+
+  for (i = 0u; i < 5u; i++) {
+    TEST_ASSERT_EQUAL_UINT8(1, r2s_framer_poll(&frame));
+    TEST_ASSERT_EQUAL_HEX8((uint8_t)(16u + i), frame.data[0]);
+    TEST_ASSERT_EQUAL_UINT8(i, frame.data[1]);
+    r2s_framer_release();
+  }
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_framer_poll(&frame));
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_rx_pending());
+
+  /* About one port read per chunk, not one per byte. */
+  TEST_ASSERT_LESS_OR_EQUAL_UINT16(
+    (uint16_t)(total / R2S_FRAMER_RX_CHUNK + 2u), fake_port_rx_read_calls());
+}
+
+/* covers: FRM-13 */
 void test_framer_a_ready_frame_is_not_overwritten(void)
 {
   const uint8_t payload[] = {0x01};
