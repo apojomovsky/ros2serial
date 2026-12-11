@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-/* Template port: the core's port contract over one UART with a
- * free-running counter as the millisecond source. Polling only, so no
- * interrupt setup is involved. */
+/* Template port: the core's port contract over one UART with a timer
+ * interrupt as the millisecond source. Wiring the timer vector to
+ * r2s_template_tick_isr() is device-specific and lives in the port. */
 #include <stdint.h>
 
 #include "r2s/r2s_port.h"
@@ -19,6 +19,7 @@ r2s_template_uart_t R2S_TEMPLATE_TEST_uart;
 r2s_template_timer_t R2S_TEMPLATE_TEST_timer;
 uint8_t R2S_TEMPLATE_TEST_tx[256];
 uint16_t R2S_TEMPLATE_TEST_tx_count;
+uint8_t R2S_TEMPLATE_TEST_gie;
 
 void r2s_template_test_regs_reset(void)
 {
@@ -32,6 +33,7 @@ void r2s_template_test_regs_reset(void)
     R2S_TEMPLATE_TEST_tx[i] = 0u;
   }
   R2S_TEMPLATE_TEST_tx_count = 0u;
+  R2S_TEMPLATE_TEST_gie = 1u;
 }
 #endif
 
@@ -42,9 +44,15 @@ void r2s_template_init(uint32_t clk_hz, uint32_t baud)
     R2S_TEMPLATE_CTL_RE);
   R2S_TEMPLATE_UART->BRR = r2s_template_brr(clk_hz, baud);
 
-  /* Free-running from here: the tick reads CNT with no interrupt. */
+  /* Counting from here: the timer interrupt advances CNT, and the tick
+   * reads it with that interrupt masked. */
   R2S_TEMPLATE_TIMER->CTL = R2S_TEMPLATE_TIMER_STE;
   R2S_TEMPLATE_TIMER->CNT = 0u;
+}
+
+void r2s_template_tick_isr(void)
+{
+  R2S_TEMPLATE_TIMER->CNT++;
 }
 
 uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
@@ -77,5 +85,9 @@ uint16_t r2s_port_tx_free(void)
 
 uint32_t r2s_port_tick(void)
 {
-  return r2s_template_ms(R2S_TEMPLATE_TIMER->CNT, R2S_TEMPLATE_COUNTS_PER_MS);
+  uint8_t was = r2s_template_irq_mask();
+  uint32_t cnt = R2S_TEMPLATE_TIMER->CNT;
+
+  r2s_template_irq_unmask(was);
+  return r2s_template_ms(cnt, R2S_TEMPLATE_COUNTS_PER_MS);
 }

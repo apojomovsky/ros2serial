@@ -71,6 +71,9 @@ uint16_t r2s_port_tx_free(void);
 
 /// Returns a free-running tick counter that wraps at 2^32, at R2S_TICK_HZ.
 /**
+ * A 32-bit read tears on an 8-bit core while the timer interrupt writes,
+ * so the port masks that interrupt around the read (docs/04-porting.md).
+ *
  * \return The current tick.
  */
 uint32_t r2s_port_tick(void);
