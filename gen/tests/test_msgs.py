@@ -89,15 +89,16 @@ def test_the_message_records_the_file_it_came_from(tmp_path):
     assert repository.load('demo_msgs/msg/Sample').path == path
 
 
-def test_an_unreadable_definition_names_the_path_and_how_to_fix_it(tmp_path):
+def test_an_unreadable_definition_names_the_path_and_how_to_fix_it(tmp_path, monkeypatch):
     path = write_message(tmp_path / 'messages', 'demo_msgs/msg/Note', 'uint8 value\n')
-    path.chmod(0o000)
-    try:
-        repository = msgs.MessageRepository(msg_paths=[tmp_path / 'messages'])
-        with pytest.raises(msgs.MessageError) as caught:
-            repository.load('demo_msgs/msg/Note')
-    finally:
-        path.chmod(0o644)
+
+    def _denied(self, *args, **kwargs):
+        raise PermissionError(13, 'Permission denied')
+
+    monkeypatch.setattr(Path, 'read_text', _denied)
+    repository = msgs.MessageRepository(msg_paths=[tmp_path / 'messages'])
+    with pytest.raises(msgs.MessageError) as caught:
+        repository.load('demo_msgs/msg/Note')
 
     assert str(path) in str(caught.value)
     assert 'check the path' in str(caught.value)
