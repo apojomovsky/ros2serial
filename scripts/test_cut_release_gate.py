@@ -11,12 +11,11 @@ commit, and the tag waiting for the gate. The script behavior itself is
 pinned by test_docs_signoff_check.py on fixture repositories.
 """
 
-from pathlib import Path
 import re
-
-import yaml
+from pathlib import Path
 
 import docs_surface_check
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / '.github' / 'workflows' / 'cut-release.yml'
