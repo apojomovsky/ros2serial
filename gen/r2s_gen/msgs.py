@@ -41,6 +41,10 @@ WIDE_TYPES = frozenset({'wchar', 'wstring'})
 
 SNAPSHOTS = Path(__file__).resolve().parent / 'snapshots'
 
+# The definition walkers recurse once per nesting level, so deeper than this
+# is refused with a MessageError instead of a RecursionError.
+MAX_DEPTH = 100
+
 _TYPE = re.compile(
     r'^(?P<base>[A-Za-z][A-Za-z0-9_]*(?:/[A-Za-z][A-Za-z0-9_]*){0,2})'
     r'(?:<=(?P<string_bound>\d+))?'
@@ -128,6 +132,42 @@ class Action:
 
 
 ACTION_SUFFIXES = ('_Goal', '_Result', '_Feedback')
+
+
+def read_definition(path: Path) -> str:
+    """
+    Read one definition file as UTF-8 text.
+
+    :param path: the definition file to read.
+    :return: the file text.
+    :raises MessageError: if the file is not UTF-8 or cannot be read.
+    """
+    try:
+        return Path(path).read_text(encoding='utf-8')
+    except UnicodeDecodeError as error:
+        raise MessageError(
+            str(path), f'cannot read the definition ({error})', 'save the file as UTF-8'
+        ) from error
+    except OSError as error:
+        raise MessageError(
+            str(path), f'cannot read the definition ({error})', 'check the path'
+        ) from error
+
+
+def check_depth(depth: int, where: str) -> None:
+    """
+    Refuse a walk that nested past MAX_DEPTH levels.
+
+    :param depth: how many message levels the walk has descended.
+    :param where: the type the walk reached at that depth.
+    :raises MessageError: if the depth is past the limit.
+    """
+    if depth > MAX_DEPTH:
+        raise MessageError(
+            where,
+            f'nested deeper than {MAX_DEPTH} levels',
+            'flatten the chain of nested types',
+        )
 
 
 @dataclass(frozen=True)
@@ -415,7 +455,7 @@ class MessageRepository:
         for path in self._service_files(package, name):
             if path.is_file():
                 self._note(path)
-                service = parse_service(path.read_text(encoding='utf-8'), service_name, path)
+                service = parse_service(read_definition(path), service_name, path)
                 self._services[service_name] = service
                 self._cache[service.request.type_name] = service.request
                 self._cache[service.response.type_name] = service.response
@@ -440,7 +480,7 @@ class MessageRepository:
         for path in self._action_files(package, name):
             if path.is_file():
                 self._note(path)
-                action = parse_action(path.read_text(encoding='utf-8'), action_name, path)
+                action = parse_action(read_definition(path), action_name, path)
                 self._actions[action_name] = action
                 self._cache[action.goal.type_name] = action.goal
                 self._cache[action.result.type_name] = action.result
@@ -500,7 +540,7 @@ class MessageRepository:
         for path in self._files(package, name):
             if path.is_file():
                 self._note(path)
-                message = parse_message(path.read_text(encoding='utf-8'), canonical, path)
+                message = parse_message(read_definition(path), canonical, path)
                 self._cache[canonical] = message
                 return message
         raise MessageError(

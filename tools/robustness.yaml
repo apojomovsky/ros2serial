@@ -7,13 +7,13 @@
 # drift apart. The floors match docs/01-testing.md, section 6: only the
 # nightly measures them. The bridge floor scores the ROS-free harness in
 # mutation/bridge; the cpp row stays documentary until it gets a pipeline.
-# Interim floors since 2026-12-06: that nightly measured core 76 and bridge
-# 68, so the gate stays live at those scores until #926 restores 85 and 70.
+# #926 restored the 85 and 70 floors after triaging the 2026-12-06
+# survivors; the gate fails the nightly on anything below them.
 mutation_floors:
-  core: 76
+  core: 85
   cpp: 75
   gen: 80
-  bridge: 68
+  bridge: 70
 
 # Every libFuzzer target and the core sources it links. The fuzz script runs
 # each target over core/fuzz/corpus/<name>, and the coverage step filters
