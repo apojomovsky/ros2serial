@@ -6,7 +6,8 @@
 # The sketch compiles against the staged library, runs on the simavr harness,
 # and the bridge announces its topics. The check reads one counter value off
 # /count, starts the page's host node, and reads back what it publishes on
-# /led, so the page cannot rot while the code moves.
+# /led, so the page cannot rot while the code moves. The IDE upload line and
+# the service-example reply stay as printed: no harness run reproduces them.
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root" || exit 2
@@ -32,6 +33,11 @@ for anchor in "${anchors[@]}"; do
   grep -qF "$anchor" docs/tutorial.md || { echo "check-tutorial: docs/tutorial.md lacks '$anchor'" >&2; exit 1; }
 done
 echo "check-tutorial: the page names every checked command"
+
+# The page prints two files byte for byte; a drifted block fails here, so a
+# page-only edit cannot rot what the scripts suite alone used to check.
+python3 tools/test_tutorial_files.py || exit 1
+echo "check-tutorial: the page blocks match their files"
 
 command -v colcon >/dev/null 2>&1 || { echo "colcon not found: run it in a ROS container"; exit 1; }
 : "${ROS_DISTRO:?ROS_DISTRO is not set: run it in a ROS container}"

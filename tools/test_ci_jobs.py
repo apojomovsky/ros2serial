@@ -54,8 +54,9 @@ CASES = (
         {'scripts', 'budgets', 'bridge', 'core', 'e2e-avr'},
     ),
     (
-        # The tutorial check greps this page for its anchors and runs its
-        # sketch and host node on the emulated Uno.
+        # The tutorial check greps this page for its anchors, checks its
+        # file blocks match, and runs its sketch and host node on the
+        # emulated Uno.
         ['docs/tutorial.md'],
         {'lint', 'docs', 'mermaid', 'readme'},
         {'scripts', 'budgets', 'bridge', 'core', 'e2e-avr'},
