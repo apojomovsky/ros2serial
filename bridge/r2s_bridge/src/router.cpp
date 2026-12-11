@@ -2859,11 +2859,11 @@ struct Router::Impl
         session_.send_param_set(info.index, wire);
       }
     }
-    // Names the walk dropped are undeclared unless read-only: every
-    // announced name was unstaled above, so a stale entry missed the walk.
-    // The node runs the middleware call outside the map lock, so a set
-    // racing the prune still sees either the old tracked entry or nothing
-    // declared.
+    // Names the walk dropped are undeclared unless read-only: announced
+    // names were unstaled above, except one whose re-declare threw, which
+    // is pruned too and takes a fresh slot on return. The node runs the
+    // middleware call outside the map lock, so a set racing the prune
+    // still sees either the old tracked entry or nothing declared.
     std::vector<std::string> pruned;
     {
       std::lock_guard<std::mutex> guard(params_mutex_);
