@@ -307,7 +307,7 @@ For ports without a ring, `R2S_WITH_RX_RING` enables a single-producer, single-c
 
 - The ring is at most 256 bytes, so head and tail are `uint8_t`. A one-byte store is atomic on every MCU we target, so no locks or disabling interrupts are needed.
 - Only the ISR writes `head` and only `spin_some` writes `tail`. Both are `volatile`.
-- An optional `R2S_MEMORY_BARRIER()` hook (empty by default) covers cores that reorder memory accesses.
+- `R2S_MEMORY_BARRIER()` defaults to a compiler barrier on GCC and Clang and to empty elsewhere; a port whose core reorders memory accesses defines its own.
 
 rCOBS decoding runs backwards in place in the frame buffer once the delimiter arrives (the decoded frame ends up right-aligned in the buffer), followed by one CRC pass. Neither step needs a second copy.
 
@@ -1024,7 +1024,7 @@ typedef struct { int32_t sec; uint32_t nanosec; } r2s_time_t;   /* builtin_inter
 
 void r2s_init(void);
 void r2s_spin_some(void);
-void r2s_rx_push(uint8_t byte);                         /* R2S_WITH_RX_RING only, ISR-safe */
+void r2s_rx_push(uint8_t byte);           /* R2S_WITH_RX_RING only, the only ISR-safe call */
 uint8_t r2s_connected(void);
 r2s_time_t r2s_now(void);                               /* R2S_WITH_TIME only; {0,0} while unsynced */
 uint8_t r2s_time_synced(void);                          /* R2S_WITH_TIME only */
