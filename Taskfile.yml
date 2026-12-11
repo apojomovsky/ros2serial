@@ -598,6 +598,12 @@ tasks:
       - scripts/check-walkthrough-arduino-ide.sh
       - tools/docs_walkthrough.py
       - docs/arduino-ide-custom-messages.md
+      # The tutorial section compiles the tutorial sketch, runs it on the
+      # harness against a built bridge, and reads back both its topics.
+      - scripts/check-tutorial.sh
+      - docs/tutorial.md
+      - docs/tutorial-screenshots.md
+      - examples/arduino_tutorial/**
       - README.md
       - docs/installation.md
       - docs/without-hardware.md

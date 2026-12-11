@@ -17,7 +17,7 @@ SKIPPABLE=(
   cmake_minimal custom_interfaces
   arduino_minimal arduino_action arduino_service arduino_range
   arduino_hello arduino_blink arduino_button arduino_button_led
-  arduino_servo arduino_xmacro arduino_static arduino_xmacro_c
+  arduino_servo arduino_tutorial arduino_xmacro arduino_static arduino_xmacro_c
   arduino_xmacro_custom
 )
 

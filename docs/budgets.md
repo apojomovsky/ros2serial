@@ -69,6 +69,8 @@ base in the job summary.
 | arduino_static/esp32/arduino_static.ino.elf | 276456 | 331500 | 75105 | 90100 | n/a | n/a |
 | arduino_static/mega/arduino_static.ino.elf | 10634 | 11600 | 837 | 950 | 224 | 250 |
 | arduino_static/uno/arduino_static.ino.elf | 10298 | 11200 | 837 | 950 | 217 | 240 |
+| arduino_tutorial/mega/arduino_tutorial.ino.elf | 12510 | 15100 | 1217 | 1460 | 190 | 216 |
+| arduino_tutorial/uno/arduino_tutorial.ino.elf | 11776 | 14200 | 1217 | 1460 | 181 | 208 |
 | arduino_xmacro/esp32/arduino_xmacro.ino.elf | 277024 | 332200 | 75593 | 90700 | n/a | n/a |
 | arduino_xmacro/mega/arduino_xmacro.ino.elf | 11688 | 12500 | 1098 | 1250 | 234 | 256 |
 | arduino_xmacro/uno/arduino_xmacro.ino.elf | 11354 | 12000 | 1098 | 1250 | 227 | 256 |

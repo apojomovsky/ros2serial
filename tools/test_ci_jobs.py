@@ -54,6 +54,13 @@ CASES = (
         {'scripts', 'budgets', 'bridge', 'core', 'e2e-avr'},
     ),
     (
+        # The tutorial check greps this page for its anchors and runs its
+        # sketch and host node on the emulated Uno.
+        ['docs/tutorial.md'],
+        {'lint', 'docs', 'mermaid', 'readme'},
+        {'scripts', 'budgets', 'bridge', 'core', 'e2e-avr'},
+    ),
+    (
         ['tools/site_build.py'],
         {'lint', 'scripts', 'docs'},
         {'bridge', 'core', 'e2e-avr', 'e2e-posix', 'budgets'},
