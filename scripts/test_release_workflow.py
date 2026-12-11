@@ -404,3 +404,62 @@ def test_a_tag_the_repository_version_does_not_name_refuses_to_publish():
     assert any('refs/tags/v' in str(step.get('if', '')) for step in gates)
     runs = '\n'.join(str(step.get('run', '')) for step in gates)
     assert 'VERSION' in runs
+
+
+def isolated_caller_of(doc):
+    """The one release job calling the reusable isolated package build."""
+    callers = [
+        name
+        for name, job in doc['jobs'].items()
+        if 'isolated-package-build.yml' in str(job.get('uses', ''))
+    ]
+    assert len(callers) == 1, 'release.yml calls the isolated package build once'
+    return callers[0], doc['jobs'][callers[0]]
+
+
+def test_the_isolated_package_build_is_a_reusable_workflow():
+    """The tag gate lives in the release caller, so the isolated workflow triggers on nothing."""
+    text = (ROOT / '.github' / 'workflows' / 'isolated-package-build.yml').read_text(
+        encoding='utf-8'
+    )
+    doc = yaml.safe_load(text)
+    triggers = doc.get(True, doc.get('on'))
+    assert set(triggers) == {'workflow_call'}, f'the isolated build is not reusable: {triggers}'
+
+
+def test_release_calls_the_isolated_package_build_on_a_tag_only():
+    doc = workflow()
+    _, caller = isolated_caller_of(doc)
+    assert 'refs/tags/v' in str(caller.get('if', '')), 'the isolated build gates on the tag'
+
+
+def test_the_publish_waits_for_the_isolated_build_for_every_distro():
+    """The publish job needs the isolated caller, which fans out once per distro."""
+    doc = workflow()
+    name, _ = isolated_caller_of(doc)
+    needs = publish_of(doc).get('needs', [])
+    if isinstance(needs, str):
+        needs = [needs]
+    assert name in needs, 'the publish job does not wait for the isolated build'
+    condition = str(publish_of(doc).get('if', ''))
+    assert f'needs.{name}.result' in condition, 'an isolated failure still publishes: ' + condition
+    assert "'success'" in condition, 'an isolated failure still publishes: ' + condition
+    text = (ROOT / '.github' / 'workflows' / 'isolated-package-build.yml').read_text(
+        encoding='utf-8'
+    )
+    called = yaml.safe_load(text)['jobs']
+    assert 'distro' in str(called['isolated'].get('strategy', '')), (
+        'the isolated build runs once per distro'
+    )
+
+
+def test_the_release_call_sets_pic_sim_explicitly():
+    """Pic-sim needs a private image and an external package grant, so the tag
+    keeps it off and the isolated build gates the publish instead."""
+    doc = workflow()
+    (caller,) = [
+        job for job in doc['jobs'].values() if 'nightly-jobs.yml' in str(job.get('uses', ''))
+    ]
+    assert (caller.get('with') or {}).get('pic_sim') is False, (
+        'the release caller leaves pic_sim to its default: pic-sim blocks the publish'
+    )
