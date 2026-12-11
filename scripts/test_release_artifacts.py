@@ -394,6 +394,19 @@ def notices_text() -> str:
     return (ROOT / 'THIRD_PARTY_NOTICES').read_text(encoding='utf-8')
 
 
+def notices_table() -> dict[str, tuple[str, str]]:
+    """Every message package row of the notices table, mapped to licence and repo."""
+    rows = {}
+    for line in notices_text().splitlines():
+        stripped = line.strip()
+        if not stripped.startswith('|'):
+            continue
+        cells = [cell.strip() for cell in stripped.strip('|').split('|')]
+        if len(cells) == 3 and cells[0] in PACKAGE_REPOS:
+            rows[cells[0]] = (cells[1], cells[2])
+    return rows
+
+
 def test_the_notices_cover_every_bundled_message_package():
     """The notices name every snapshotted message package with its pins."""
     text = notices_text()
@@ -403,6 +416,12 @@ def test_the_notices_cover_every_bundled_message_package():
     for name in sorted(first):
         assert name in text, name
     assert 'Apache-2.0' in text and 'BSD-3-Clause' in text
+    # A swapped licence cell would still pass the substring checks above, so
+    # each table row must carry its own package's licence and repository.
+    table = notices_table()
+    assert set(table) == set(first), 'the notices table and the snapshots name different packages'
+    for package, (repo, licence) in sorted(PACKAGE_REPOS.items()):
+        assert table[package] == (licence, repo), package
     for distro, hashes in sorted(readme_snapshot_commits().items()):
         for commit in hashes:
             assert commit in text, (distro, commit)
