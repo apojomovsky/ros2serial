@@ -880,7 +880,8 @@ payload: ""
         'messages/flood.yaml/message: demo_msgs/msg/A.data must be exactly '
         'representable in binary32',
         'messages/flood.yaml/message: the reference does not make it: '
-        'maximum recursion depth exceeded',
+        f'demo_msgs/msg/A: nested deeper than {msgs.MAX_DEPTH} levels; '
+        'flatten the chain of nested types',
     ]
 
 
@@ -908,7 +909,8 @@ payload: ""
         'messages/flood_array.yaml/message: demo_msgs/msg/A.data must be exactly '
         'representable in binary32',
         'messages/flood_array.yaml/message: the reference does not make it: '
-        'maximum recursion depth exceeded',
+        f'demo_msgs/msg/A: nested deeper than {msgs.MAX_DEPTH} levels; '
+        'flatten the chain of nested types',
     ]
 
 
@@ -1207,7 +1209,8 @@ payload: ""
     assert problems == [
         'messages/cycle.yaml: cyclic YAML alias',
         'messages/cycle.yaml/message: the reference does not make it: '
-        'maximum recursion depth exceeded',
+        f'demo_msgs/msg/B: nested deeper than {msgs.MAX_DEPTH} levels; '
+        'flatten the chain of nested types',
         'messages/cycle_array.yaml: cyclic YAML alias',
         'messages/cycle_array.yaml/message: the reference does not make it: '
         'demo_msgs/msg/Arr.items[0].demo_msgs/msg/Single.items: unknown field',

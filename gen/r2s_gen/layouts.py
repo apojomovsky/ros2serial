@@ -296,25 +296,21 @@ def write_depfile(path: str, out: str, files: dict[str, str], inputs: list[str])
 
 
 def run(args: argparse.Namespace) -> int:
-    """Write the layout files for the config; a bad input is exit 1 with its message."""
-    try:
-        loaded = config.load(args.config)
-        repository = _repository(args, loaded.distro)
-        roots = (
-            [topic.type_name for topic in loaded.topics]
-            + services.roots(loaded)
-            + actions.roots(loaded)
-        )
-        resolved = bounds.resolve(repository, roots, bounds=dict(loaded.bounds))
-        files = generate(loaded, resolved, repository, args.layout, args.config, args.cpp)
-        _write(args.out, files)
-        if args.depfile is not None:
-            inputs = [str(Path(args.config).absolute())]
-            inputs.extend(str(path) for path in repository.files_read)
-            write_depfile(args.depfile, args.out, files, inputs)
-    except (MessageError, OSError) as error:
-        print(f'r2s-gen: error: {error}', file=sys.stderr)
-        return 1
+    """Write the layout files for the config; a bad input raises for cli.main to report."""
+    loaded = config.load(args.config)
+    repository = _repository(args, loaded.distro)
+    roots = (
+        [topic.type_name for topic in loaded.topics]
+        + services.roots(loaded)
+        + actions.roots(loaded)
+    )
+    resolved = bounds.resolve(repository, roots, bounds=dict(loaded.bounds))
+    files = generate(loaded, resolved, repository, args.layout, args.config, args.cpp)
+    _write(args.out, files)
+    if args.depfile is not None:
+        inputs = [str(Path(args.config).absolute())]
+        inputs.extend(str(path) for path in repository.files_read)
+        write_depfile(args.depfile, args.out, files, inputs)
     for name in files:
         print(name)
     return 0

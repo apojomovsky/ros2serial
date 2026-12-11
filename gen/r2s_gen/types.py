@@ -23,7 +23,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import sys
 from collections.abc import Iterable
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -651,35 +650,31 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
 
 
 def run(args: argparse.Namespace) -> int:
-    """Write the type library; a bad input is exit 1 with its message."""
-    try:
-        entries = list(read_list(args.types_file)) if args.types_file else []
-        entries += [Entry(name) for name in args.types]
-        flagged = _flagged(args.bound)
-        library = plan(
-            entries,
-            distro=_distro(args.distro, args.types_file),
-            msg_paths=args.msg_path,
-            source=args.types_file or 'the command line',
-            flagged=flagged,
+    """Write the type library; a bad input raises for cli.main to report."""
+    entries = list(read_list(args.types_file)) if args.types_file else []
+    entries += [Entry(name) for name in args.types]
+    flagged = _flagged(args.bound)
+    library = plan(
+        entries,
+        distro=_distro(args.distro, args.types_file),
+        msg_paths=args.msg_path,
+        source=args.types_file or 'the command line',
+        flagged=flagged,
+    )
+    files = emit(library, args.layout)
+    if args.zip and args.layout != 'arduino':
+        # The IDE reads the archive as a library folder, so only the layout
+        # whose wrapper it reads can become one.
+        raise MessageError(
+            '--zip',
+            f'the {args.layout} layout is not an Arduino library',
+            'drop --zip, or pass --layout arduino',
         )
-        files = emit(library, args.layout)
-        if args.zip and args.layout != 'arduino':
-            # The IDE reads the archive as a library folder, so only the layout
-            # whose wrapper it reads can become one.
-            raise MessageError(
-                '--zip',
-                f'the {args.layout} layout is not an Arduino library',
-                'drop --zip, or pass --layout arduino',
-            )
-        if args.write_config:
-            write_config(args.write_config, library)
-        layouts._write(args.out, files)
-        if args.zip:
-            arduino.write_archive(args.zip, library, files)
-    except (MessageError, OSError, ValueError) as error:
-        print(f'r2s-gen: error: {error}', file=sys.stderr)
-        return 1
+    if args.write_config:
+        write_config(args.write_config, library)
+    layouts._write(args.out, files)
+    if args.zip:
+        arduino.write_archive(args.zip, library, files)
     for name in files:
         print(name)
     if args.zip:

@@ -20,7 +20,9 @@ from r2s_gen import config
 from r2s_gen import msgs
 from r2s_gen import services
 from r2s_gen import topics
+from r2s_gen import wire
 from r2s_gen.msgs import MessageError
+from support import deep_resolved
 
 TOPIC_TEXT = """\
 node: wire_check
@@ -211,3 +213,10 @@ def test_an_action_feedback_sizes_the_frame(tmp_path):
     # The feedback carries 1 length byte and 100 text bytes; the feedback
     # frame adds its 3 header bytes and the frame its 4 framing bytes.
     assert table.max_frame == 101 + 3 + 4
+
+
+def test_a_thousand_deep_chain_has_no_wire_size():
+    with pytest.raises(MessageError) as caught:
+        wire.payload_size(deep_resolved(), 'demo_msgs/msg/Chain0', False, {})
+
+    assert 'nest' in str(caught.value)
