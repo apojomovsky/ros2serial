@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sys
 from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
@@ -190,7 +189,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
 
 
 def run(args: argparse.Namespace) -> int:
-    """Validate the config file; a bad config is exit 1 with its golden message."""
+    """Validate the config file; a bad config raises for cli.main to report."""
     # Check runs what generate runs up to emission and drops the files, so a
     # config generate rejects fails here with the same message. The default
     # layout keeps the run free of wrapper choices check takes no stance on.
@@ -200,19 +199,15 @@ def run(args: argparse.Namespace) -> int:
     from r2s_gen import layouts
     from r2s_gen import services
 
-    try:
-        loaded = load(Path(args.config))
-        repository = layouts.repository(args.msg_path, loaded.distro)
-        roots = (
-            [topic.type_name for topic in loaded.topics]
-            + services.roots(loaded)
-            + actions.roots(loaded)
-        )
-        resolved = bounds.resolve(repository, roots, bounds=dict(loaded.bounds))
-        layouts.generate(loaded, resolved, repository, 'arduino', args.config)
-    except (MessageError, OSError) as error:
-        print(f'r2s-gen: error: {error}', file=sys.stderr)
-        return 1
+    loaded = load(Path(args.config))
+    repository = layouts.repository(args.msg_path, loaded.distro)
+    roots = (
+        [topic.type_name for topic in loaded.topics]
+        + services.roots(loaded)
+        + actions.roots(loaded)
+    )
+    resolved = bounds.resolve(repository, roots, bounds=dict(loaded.bounds))
+    layouts.generate(loaded, resolved, repository, 'arduino', args.config)
     return 0
 
 

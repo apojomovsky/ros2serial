@@ -115,6 +115,7 @@ void test_fake_port_reset_restores_every_control(void)
   uint8_t b;
 
   fake_port_queue_rx_hex("01");
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_port_read(&b, 8));
   r2s_port_write(&b, 1);
   fake_port_set_tick(9);
   fake_port_set_tx_free(3);
@@ -128,6 +129,8 @@ void test_fake_port_reset_restores_every_control(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_take_overruns());
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_write_calls());
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_write_max());
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_rx_read_calls());
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_rx_read_max());
 }
 
 void test_fake_port_unlimited_tx_free_never_shrinks(void)
@@ -183,6 +186,20 @@ void test_fake_port_records_each_write_and_the_longest(void)
 
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_write_calls());
   TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_write_max());
+}
+
+void test_fake_port_records_each_read_and_the_longest(void)
+{
+  uint8_t buf[8];
+
+  fake_port_queue_rx_hex("10 02 00 05");
+
+  TEST_ASSERT_EQUAL_UINT16(2, r2s_port_read(buf, 2));
+  TEST_ASSERT_EQUAL_UINT16(2, r2s_port_read(buf + 2, 8));
+  TEST_ASSERT_EQUAL_UINT16(0, r2s_port_read(buf, 8));
+
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_rx_read_calls());
+  TEST_ASSERT_EQUAL_UINT16(8, fake_port_rx_read_max());
 }
 
 void test_fake_port_scripts_a_full_exchange_byte_by_byte(void)

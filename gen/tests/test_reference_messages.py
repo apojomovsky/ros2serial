@@ -34,6 +34,7 @@ BUNDLED = (
     'geometry_msgs/msg/TransformStamped',
     'geometry_msgs/msg/Twist',
     'geometry_msgs/msg/Vector3',
+    'rcl_interfaces/msg/ListParametersResult',
     'sensor_msgs/msg/BatteryState',
     'sensor_msgs/msg/Imu',
     'sensor_msgs/msg/JointState',
@@ -73,6 +74,45 @@ def repository_for(tmp_path, vector) -> msgs.MessageRepository:
 def demo(tmp_path, type_name: str, text: str) -> msgs.MessageRepository:
     write_message(tmp_path / 'messages', type_name, text)
     return msgs.MessageRepository(msg_paths=[tmp_path / 'messages'])
+
+
+def deep_chain(tmp_path, depth: int = 1000) -> msgs.MessageRepository:
+    """A repository holding a chain of `depth` nested message types."""
+    root = tmp_path / 'messages'
+    for index in range(depth):
+        text = f'demo_msgs/msg/Chain{index + 1} child\n' if index < depth - 1 else 'uint8 value\n'
+        write_message(root, f'demo_msgs/msg/Chain{index}', text)
+    return msgs.MessageRepository(msg_paths=[root])
+
+
+def deep_values(depth: int = 1000) -> dict:
+    """A message value nesting `depth` levels deep through the `child` field."""
+    top: dict = {}
+    current = top
+    for _ in range(depth - 1):
+        nested: dict = {}
+        current['child'] = nested
+        current = nested
+    current['value'] = 1
+    return top
+
+
+def test_encoding_a_thousand_deep_chain_names_the_nesting(tmp_path):
+    repo = deep_chain(tmp_path)
+
+    with pytest.raises(msgs.MessageError) as caught:
+        messages.encode(repo, 'demo_msgs/msg/Chain0', deep_values())
+
+    assert 'nest' in str(caught.value)
+
+
+def test_decoding_a_thousand_deep_chain_names_the_nesting(tmp_path):
+    repo = deep_chain(tmp_path)
+
+    with pytest.raises(msgs.MessageError) as caught:
+        messages.decode(repo, 'demo_msgs/msg/Chain0', b'\x01')
+
+    assert 'nest' in str(caught.value)
 
 
 # covers: ENC-3, ENC-4

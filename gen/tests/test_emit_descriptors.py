@@ -16,6 +16,7 @@ from r2s_gen import emit
 from r2s_gen import msgs
 from r2s_gen.reference import messages
 from support import SEED
+from support import deep_resolved
 from support import matches
 from support import random_message
 from support import require_checkout
@@ -1008,3 +1009,17 @@ def test_core_codec_round_trips_generated_tables(narrow, tmp_path):
         else:
             assert out == payload
     assert pos == len(run.stdout)
+
+
+def test_a_thousand_deep_chain_has_no_descriptor_form():
+    with pytest.raises(msgs.MessageError) as caught:
+        descriptors.build(deep_resolved(), ['demo_msgs/msg/Chain0'])
+
+    assert 'nest' in str(caught.value)
+
+
+def test_a_thousand_deep_chain_has_no_emitted_structs():
+    with pytest.raises(msgs.MessageError) as caught:
+        emit.emit_types(deep_resolved())
+
+    assert 'nest' in str(caught.value)

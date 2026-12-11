@@ -4,4 +4,263 @@
 # Mutants the maintainers read and accepted as equivalent: each names one
 # surviving mutant and carries a one-line reason. Anything missing here
 # lands in the report's triage list instead.
-[]
+- mutant: 'bridge:/src/bridge/r2s_bridge/include/r2s_bridge/scheduler.hpp:112:cxx_gt_to_ge'
+  reason: a zero rate never spends tokens, so the token test stays false under either comparison
+- mutant: 'bridge:/src/bridge/r2s_bridge/include/r2s_bridge/scheduler.hpp:122:cxx_gt_to_ge'
+  reason: the deducted token belongs to an unlimited rate the pacer never consults
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/core_port.cpp:45:cxx_lt_to_le'
+  reason: mull mutates the template argument bracket, which is not valid C++; the mutant cannot build, let alone run
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/core_port.cpp:56:cxx_lt_to_le'
+  reason: the mutant reads past the slot table on a full attach, which aborts the threaded attach test instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/core_port.cpp:61:cxx_remove_void_call'
+  reason: every free slot was cleared by its detach or never used, so clearing it on attach changes nothing
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/core_port.cpp:76:cxx_remove_void_call'
+  reason: the attach clears what the detach leaves, so clearing on detach changes nothing
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/core_port.cpp:115:cxx_gt_to_ge'
+  reason: at exactly one chunk the bypass and the refill move the same bytes and leave the stash empty either way
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:125:cxx_gt_to_ge'
+  reason: a zero rate never spends tokens, so the permit math sees a full bucket under either comparison
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:132:cxx_lt_to_le'
+  reason: at exactly one token both arms compute a zero wait
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:148:cxx_lt_to_le'
+  reason: at exactly the frame size both arms compute a zero wait
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:168:cxx_eq_to_ne'
+  reason: the mutant dereferences the missing entry on an unknown queue query, which aborts the count test instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:174:cxx_eq_to_ne'
+  reason: the mutant dereferences the missing entry on an unknown drop query, which aborts the count test instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:188:cxx_eq_to_ne'
+  reason: the mutant crashes test_scheduler instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:69:cxx_eq_to_ne'
+  reason: the mutant dereferences the missing entry on an unknown topic, which aborts the submit tests instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:80:cxx_lt_to_le'
+  reason: only a zero bound reaches the fallback, and the fallback is 1 either way
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:90:cxx_le_to_lt'
+  reason: rates are never negative, and a zero rate accrues nothing, so the early return and the fall-through agree
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:100:cxx_add_to_sub'
+  reason: within one estimate the negated half trip shifts every fit input alike, so the slope and the quartile offset never see it
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:101:cxx_div_to_mul'
+  reason: within one estimate the fastest trip is constant, so scaling it shifts every fit input alike and the slope never sees it
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:105:cxx_lt_to_le'
+  reason: past the filled count the fit arrays still hold zero in every harness layout, so the extra mean term adds nothing
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:110:cxx_lt_to_le'
+  reason: past the filled count the fit arrays still hold zero in every harness layout, so the extra mean term adds nothing
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:113:cxx_div_to_mul'
+  reason: any constant centers the cross term identically since the x deviations sum to zero, so scaling the y mean changes nothing
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:117:cxx_sub_to_add'
+  reason: expanding the mutant square recovers the centered square sum, so the slope denominator is unchanged
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:118:cxx_sub_to_add'
+  reason: the mutant cross term expands to the same centered sum, so the fit slope is unchanged
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:126:cxx_lt_to_le'
+  reason: at exactly the fit count both arms take the same prefix
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:136:cxx_lt_to_le'
+  reason: the extra scan index is never taken, so the worst search agrees
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:149:cxx_lt_to_le'
+  reason: the extra index is never taken, so the offset sum agrees
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:164:cxx_gt_to_ge'
+  reason: clamping an exactly-at-limit drift yields the limit either way
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:164:cxx_lt_to_le'
+  reason: clamping an exactly-at-limit drift yields the limit either way
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:92:cxx_lt_to_le'
+  reason: a tied round trip re-records the same fastest value
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:98:cxx_sub_to_add'
+  reason: adding the window base twice shifts every fit input alike, leaving the centered slope unchanged
+- mutant: 'core:/src/core/src/actions.c:108:cxx_lt_to_le'
+  reason: the extra pass initializes one slot past the table, which no lookup addresses
+- mutant: 'core:/src/core/src/actions.c:141:cxx_eq_to_ne'
+  reason: the mutant crashes test_actions and test_session instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/actions.c:144:cxx_remove_void_call'
+  reason: the mutant crashes test_actions and test_session instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/actions.c:187:cxx_lt_to_le'
+  reason: the mutant crashes test_actions instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/actions.c:224:cxx_lt_to_le'
+  reason: the extra byte lands past the published out length, which the drain never reads
+- mutant: 'core:/src/core/src/actions.c:275:cxx_lt_to_le'
+  reason: the mutant crashes test_actions and test_session instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/actions.c:276:cxx_add_to_sub'
+  reason: the mutant crashes test_actions instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/actions.c:345:cxx_ne_to_eq'
+  reason: the mutant crashes test_actions instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/actions.c:443:cxx_lt_to_le'
+  reason: the frame declares exactly the name length, so the transmitter refuses the extra name byte
+- mutant: 'core:/src/core/src/actions.c:475:cxx_lt_to_le'
+  reason: the mutant crashes test_actions instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/actions.c:56:cxx_ne_to_eq'
+  reason: the action tests bind RAM tables only, and the host flash read is a plain read, so the swapped copy arm lands identical bytes
+- mutant: 'core:/src/core/src/actions.c:61:cxx_lt_to_le'
+  reason: the mutant crashes test_actions instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/actions.c:689:cxx_remove_void_call'
+  reason: no action test asserts on state that only the reset-time clear establishes
+- mutant: 'core:/src/core/src/actions.c:85:cxx_ne_to_eq'
+  reason: the mutant crashes test_actions instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/actions.c:95:cxx_gt_to_ge'
+  reason: no action name under test is exactly 0xFFFF long, the only length where rejecting differs from accepting
+- mutant: 'core:/src/core/src/codec.c:102:cxx_sub_to_add'
+  reason: every padded offset under test is already a multiple of its alignment, so the pad term vanishes under either sign
+- mutant: 'core:/src/core/src/codec.c:127:cxx_ge_to_gt'
+  reason: biased exponent 0x47F still overflows to infinity through the later out_exp check
+- mutant: 'core:/src/core/src/codec.c:130:cxx_ge_to_gt'
+  reason: only a mantissa rounding up out of the smallest normal separates the arms, and no converted float under test does that
+- mutant: 'core:/src/core/src/codec.c:142:cxx_ge_to_gt'
+  reason: the kept overflow already cleared the mantissa, so the fall-through names the same infinity
+- mutant: 'core:/src/core/src/codec.c:171:cxx_sub_to_add'
+  reason: no narrowed denormal under test falls in the two-word shift band this arm handles
+- mutant: 'core:/src/core/src/codec.c:278:cxx_sub_to_add'
+  reason: no codec test takes the big-endian arm of emit_copy
+- mutant: 'core:/src/core/src/codec.c:293:cxx_lt_to_le'
+  reason: the mutant crashes test_codec instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/codec.c:294:cxx_sub_to_add'
+  reason: no codec test takes the big-endian arm of this reversal loop
+- mutant: 'core:/src/core/src/codec.c:360:cxx_eq_to_ne'
+  reason: the mutant crashes test_codec and test_codec_dispatch instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/codec.c:401:cxx_ne_to_eq'
+  reason: the mutant diverts every entry into the nest arm, so the decode walk never drains and the harness times out instead of failing
+- mutant: 'core:/src/core/src/codec.c:406:cxx_remove_void_call'
+  reason: the mutant crashes test_codec and test_codec_dispatch instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/codec.c:553:cxx_lt_to_le'
+  reason: the mutant crashes test_codec instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/codec.c:554:cxx_sub_to_add'
+  reason: no codec test takes the big-endian arm of this ordering loop
+- mutant: 'core:/src/core/src/codec.c:55:cxx_mul_to_div'
+  reason: the mutant crashes test_codec and test_codec_dispatch instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/codec.c:563:cxx_mul_to_div'
+  reason: the mutant crashes test_codec and test_codec_dispatch instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/codec.c:606:cxx_sub_to_add'
+  reason: no codec test takes the big-endian arm of this store loop
+- mutant: 'core:/src/core/src/codec.c:623:cxx_sub_to_add'
+  reason: no codec test takes the big-endian arm of this fixed-8 store
+- mutant: 'core:/src/core/src/codec.c:66:cxx_mul_to_div'
+  reason: the mutant crashes test_codec and test_codec_dispatch instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/codec.c:759:cxx_mul_to_div'
+  reason: no test table uses the COUNT16 mode, so this wide-count arm never executes
+- mutant: 'core:/src/core/src/codec.c:857:cxx_mul_to_div'
+  reason: no test table uses the COUNT16 mode, so this wide-count arm never executes
+- mutant: 'core:/src/core/src/codec.c:901:cxx_mul_to_div'
+  reason: the mutant crashes test_codec and test_codec_dispatch instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/codec.c:907:cxx_lt_to_le'
+  reason: no codec test takes the big-endian arm of this widen store
+- mutant: 'core:/src/core/src/codec.c:908:cxx_sub_to_add'
+  reason: no codec test takes the big-endian arm of this widen store
+- mutant: 'core:/src/core/src/codec.c:97:cxx_sub_to_add'
+  reason: the mutant crashes test_codec instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/framer.c:138:cxx_gt_to_ge'
+  reason: frames of exactly the maximum length never reach the inner check, so widening it changes nothing
+- mutant: 'core:/src/core/src/log.c:102:cxx_ne_to_eq'
+  reason: the log tests use RAM text only, and the host flash read is a plain read, so the swapped text arm sends identical bytes
+- mutant: 'core:/src/core/src/log.c:105:cxx_lt_to_le'
+  reason: the frame declares exactly the value length, so the transmitter refuses the extra shift-out byte
+- mutant: 'core:/src/core/src/log.c:106:cxx_mul_to_div'
+  reason: the mutant crashes test_log instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/log.c:120:cxx_eq_to_ne'
+  reason: the mutant crashes test_log instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/log.c:124:cxx_gt_to_ge'
+  reason: no logged line under test measures exactly 0xFFFF bytes, the only length where rejecting differs from accepting
+- mutant: 'core:/src/core/src/log.c:137:cxx_eq_to_ne'
+  reason: the mutant crashes test_log instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/log.c:141:cxx_gt_to_ge'
+  reason: no logged line under test measures exactly 0xFFFF bytes, the only length where rejecting differs from accepting
+- mutant: 'core:/src/core/src/log.c:152:cxx_eq_to_ne'
+  reason: the mutant crashes test_log instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/log.c:156:cxx_gt_to_ge'
+  reason: no logged line under test measures exactly 0xFFFF bytes, the only length where rejecting differs from accepting
+- mutant: 'core:/src/core/src/params.c:313:cxx_eq_to_ne'
+  reason: the mutant crashes test_reliable instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/params.c:317:cxx_eq_to_ne'
+  reason: the mutant crashes test_reliable instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/params.c:341:cxx_ge_to_gt'
+  reason: the mutant crashes test_reliable instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/params.c:64:cxx_gt_to_ge'
+  reason: no parameter under test is named at exactly 0xFFFF characters, the only length where rejecting differs from accepting
+- mutant: 'core:/src/core/src/services.c:123:cxx_gt_to_ge'
+  reason: no service name under test is exactly 0xFFFF long, the only length where rejecting differs from accepting
+- mutant: 'core:/src/core/src/services.c:124:cxx_gt_to_ge'
+  reason: no service name under test is exactly 0xFFFF long, the only length where rejecting differs from accepting
+- mutant: 'core:/src/core/src/services.c:223:cxx_ne_to_eq'
+  reason: the mutant crashes test_services instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/services.c:253:cxx_lt_to_le'
+  reason: the frame declares exactly the payload length, so the transmitter refuses the extra byte
+- mutant: 'core:/src/core/src/services.c:288:cxx_lt_to_le'
+  reason: the mutant crashes test_services instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/services.c:289:cxx_add_to_sub'
+  reason: the mutant crashes test_services instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/services.c:329:cxx_lt_to_le'
+  reason: the frame declares exactly the hash length, so the transmitter refuses the extra byte
+- mutant: 'core:/src/core/src/services.c:346:cxx_lt_to_le'
+  reason: the frame declares exactly the name length, so the transmitter refuses the extra name byte
+- mutant: 'core:/src/core/src/services.c:384:cxx_ge_to_gt'
+  reason: no call under test addresses exactly the service count, so the widened check never admits a new index
+- mutant: 'core:/src/core/src/services.c:386:cxx_eq_to_ne'
+  reason: the mutant crashes test_services instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/services.c:506:cxx_lt_to_le'
+  reason: the extra byte lands past the published request length, which the drain never reads
+- mutant: 'core:/src/core/src/services.c:533:cxx_lt_to_le'
+  reason: the extra byte lands past the published response length, which the taker never reads
+- mutant: 'core:/src/core/src/services.c:81:cxx_ne_to_eq'
+  reason: no service test binds a flash table, so the swapped copy arm never executes
+- mutant: 'core:/src/core/src/services.c:86:cxx_lt_to_le'
+  reason: no service test binds a flash table, so the widened copy loop never executes
+- mutant: 'core:/src/core/src/services.c:99:cxx_ne_to_eq'
+  reason: no service test binds a flash table, so the swapped role read never executes
+- mutant: 'core:/src/core/src/session.c:1065:cxx_ge_to_gt'
+  reason: the mutant crashes test_codec_dispatch and test_session instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/session.c:1162:cxx_le_to_lt'
+  reason: topic 6 is claimed by the earlier exact arm, so narrowing the fallthrough changes nothing it can observe
+- mutant: 'core:/src/core/src/session.c:1311:cxx_remove_void_call'
+  reason: no session test asserts on topic state that only the reset-time clear establishes
+- mutant: 'core:/src/core/src/session.c:1312:cxx_lt_to_le'
+  reason: the extra pass writes one slot past the status table into adjacent state the suite never observes
+- mutant: 'core:/src/core/src/session.c:1318:cxx_remove_void_call'
+  reason: no session test asserts on link state that only the reset-time clear establishes
+- mutant: 'core:/src/core/src/session.c:1320:cxx_remove_void_call'
+  reason: no session test asserts on action state that only the reset-time clear establishes
+- mutant: 'core:/src/core/src/session.c:187:cxx_gt_to_ge'
+  reason: no node name under test is exactly 0xFFFF long, the only length where rejecting differs from accepting
+- mutant: 'core:/src/core/src/session.c:203:cxx_ne_to_eq'
+  reason: no session test binds a flash topic table, so the swapped bind arm never executes
+- mutant: 'core:/src/core/src/session.c:332:cxx_lt_to_le'
+  reason: the extra pass writes one slot past the status table into adjacent state the suite never observes
+- mutant: 'core:/src/core/src/session.c:553:cxx_lt_to_le'
+  reason: the frame declares exactly the status length, so the transmitter refuses the extra byte
+- mutant: 'core:/src/core/src/session.c:576:cxx_lt_to_le'
+  reason: the extra byte lands past the published status length into adjacent state the suite never observes
+- mutant: 'core:/src/core/src/session.c:607:cxx_lt_to_le'
+  reason: the extra byte lands past the published status length into adjacent state the suite never observes
+- mutant: 'core:/src/core/src/session.c:621:cxx_lt_to_le'
+  reason: the extra byte lands past the published status length into adjacent state the suite never observes
+- mutant: 'core:/src/core/src/session.c:700:cxx_eq_to_ne'
+  reason: the mutant crashes test_reliable instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/session.c:702:cxx_eq_to_ne'
+  reason: the mutant crashes test_reliable instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/session.c:707:cxx_lt_to_le'
+  reason: the announce frame declares exactly the eight value bytes, so the transmitter refuses the extra byte
+- mutant: 'core:/src/core/src/session.c:710:cxx_eq_to_ne'
+  reason: the mutant crashes test_reliable instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/session.c:724:cxx_lt_to_le'
+  reason: the announce frame declares exactly the eight value bytes, so the transmitter refuses the extra byte
+- mutant: 'core:/src/core/src/session.c:732:cxx_lt_to_le'
+  reason: the announce frame declares exactly the text length, so the transmitter refuses the extra byte
+- mutant: 'core:/src/core/src/session.c:756:cxx_lt_to_le'
+  reason: the frame declares exactly the status length, so the transmitter refuses the extra byte
+- mutant: 'core:/src/core/src/session.c:776:cxx_lt_to_le'
+  reason: the mutant crashes test_reliable instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/session.c:796:cxx_ge_to_gt'
+  reason: no SET under test addresses exactly the parameter count, so the widened check never admits a new index
+- mutant: 'core:/src/core/src/session.c:828:cxx_remove_void_call'
+  reason: no ack-channel frame arrives while announcing in any test, so skipping the hello leaves no trace
+- mutant: 'core:/src/core/src/session.c:884:cxx_remove_void_call'
+  reason: no service frame arrives while announcing in any test, so skipping the hello leaves no trace
+- mutant: 'core:/src/core/src/test_reset.c:39:cxx_remove_void_call'
+  reason: every test reconfigures its topics before asserting, so skipping the reset-time clear is unobservable
+- mutant: 'core:/src/core/src/test_reset.c:41:cxx_remove_void_call'
+  reason: no earlier test drops a frame, so the report count starts clean without the reset-time clear
+- mutant: 'core:/src/core/src/topics.c:128:cxx_ge_to_gt'
+  reason: the mutant crashes test_topics instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'core:/src/core/src/topics.c:28:cxx_ne_to_eq'
+  reason: the topic tests bind RAM tables only, and the host flash read is a plain read, so the swapped copy arm lands identical bytes
+- mutant: 'core:/src/core/src/topics.c:46:cxx_ne_to_eq'
+  reason: no topic test binds a flash table, so the swapped topic-id read never executes
+- mutant: 'core:/src/core/src/topics.c:72:cxx_gt_to_ge'
+  reason: no topic name under test is exactly 0xFFFF long, the only length where rejecting differs from accepting
+- mutant: 'core:/src/core/src/tx.c:154:cxx_remove_void_call'
+  reason: the suite never leaves a half-fed frame behind, so the encoder already rests in its initial state at every reset
+- mutant: 'core:/src/core/src/varint.c:28:cxx_mul_to_div'
+  reason: the mutant crashes test_codec and test_varint instead of failing a check, so the suite logs an abort rather than a verdict

@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ROBUSTNESS = ROOT / 'tools' / 'robustness.yaml'
 DOCS = ROOT / 'docs' / 'robustness.md'
 
-SECTION_6_FLOORS = {'core': 76, 'cpp': 75, 'gen': 80, 'bridge': 68}
+SECTION_6_FLOORS = {'core': 85, 'cpp': 75, 'gen': 80, 'bridge': 70}
 
 
 def robustness():
