@@ -57,7 +57,7 @@ firmware:
     flash: 11200
     ram: 760
     stack: 224
-  custom_interfaces/custom_firmware.elf:
+  r2s_examples/custom_firmware.elf:
     flash: 20200
     ram: 1320
     stack: 350

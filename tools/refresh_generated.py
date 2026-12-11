@@ -326,7 +326,7 @@ def _refresh_custom_example() -> None:
     The example's types come from the package beside it, so the repository
     resolves them from `examples/` before the snapshots.
     """
-    config_path = EXAMPLES / 'custom_interfaces' / 'custom_firmware' / 'r2s.yaml'
+    config_path = EXAMPLES / 'r2s_examples' / 'custom_firmware' / 'r2s.yaml'
     loaded = config.load(config_path)
     prefixes = [
         Path(entry) for entry in os.environ.get('AMENT_PREFIX_PATH', '').split(os.pathsep) if entry
