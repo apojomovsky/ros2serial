@@ -4,4 +4,49 @@
 # Mutants the maintainers read and accepted as equivalent: each names one
 # surviving mutant and carries a one-line reason. Anything missing here
 # lands in the report's triage list instead.
-[]
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:92:cxx_lt_to_le'
+  reason: an equal round trip leaves the fastest value unchanged
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:98:cxx_sub_to_add'
+  reason: adding the base instead of subtracting it shifts every sample by the same constant, which the mean-centering removes
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:100:cxx_add_to_sub'
+  reason: negating the half round trip shifts every sample by the same constant, which the mean-centering removes
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:101:cxx_div_to_mul'
+  reason: doubling instead of halving the fastest round trip shifts every sample by the same constant, which the mean-centering removes
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:105:cxx_lt_to_le'
+  reason: the extra iteration adds the zero-initialized spare element, so the sums are unchanged
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:110:cxx_lt_to_le'
+  reason: the extra iteration adds the zero-initialized spare element, so the sums are unchanged
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:113:cxx_div_to_mul'
+  reason: any error in the vertical mean is multiplied by the summed horizontal deviations, which are zero
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:117:cxx_sub_to_add'
+  reason: the injected term is a multiple of a summed deviation from the mean, which is zero
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:118:cxx_sub_to_add'
+  reason: the injected term is a multiple of a summed deviation from the mean, which is zero
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:126:cxx_lt_to_le'
+  reason: both branches equal the same count when the window holds exactly the fit size
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:136:cxx_lt_to_le'
+  reason: the extra pass reads the false spare take slot, so the lowest set is unchanged
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:137:cxx_eq_to_ne'
+  reason: a real round trip is positive and the spare slot is zero, so the first taken entry still wins
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/time_sync.cpp:149:cxx_lt_to_le'
+  reason: the extra pass reads the false spare take slot, so the offset sum is unchanged
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:80:cxx_lt_to_le'
+  reason: a bound of one stays one either way
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:90:cxx_le_to_lt'
+  reason: a zero rate never accrues or spends tokens, so skipping the accrual changes nothing
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:125:cxx_gt_to_ge'
+  reason: a zero rate holds a whole token, so the permit is never the wait
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:132:cxx_lt_to_le'
+  reason: a whole token names a zero wait either way
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:148:cxx_lt_to_le'
+  reason: exact bytes name a zero wait either way
+- mutant: 'bridge:/src/bridge/r2s_bridge/include/r2s_bridge/scheduler.hpp:112:cxx_gt_to_ge'
+  reason: a zero rate never accrues or spends tokens, so the permit check reads the same whole token
+- mutant: 'bridge:/src/bridge/r2s_bridge/include/r2s_bridge/scheduler.hpp:122:cxx_gt_to_ge'
+  reason: a zero rate never spends its token, so the decrement guard reads the same whole token
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/core_port.cpp:61:cxx_remove_void_call'
+  reason: every free slot was cleared by its detach or never used, so clearing it on attach changes nothing
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/core_port.cpp:76:cxx_remove_void_call'
+  reason: the attach clears what the detach leaves, so clearing on detach changes nothing
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/core_port.cpp:115:cxx_gt_to_ge'
+  reason: at exactly one chunk both refill paths read the same bytes
