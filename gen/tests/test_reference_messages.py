@@ -75,6 +75,45 @@ def demo(tmp_path, type_name: str, text: str) -> msgs.MessageRepository:
     return msgs.MessageRepository(msg_paths=[tmp_path / 'messages'])
 
 
+def deep_chain(tmp_path, depth: int = 1000) -> msgs.MessageRepository:
+    """A repository holding a chain of `depth` nested message types."""
+    root = tmp_path / 'messages'
+    for index in range(depth):
+        text = f'demo_msgs/msg/Chain{index + 1} child\n' if index < depth - 1 else 'uint8 value\n'
+        write_message(root, f'demo_msgs/msg/Chain{index}', text)
+    return msgs.MessageRepository(msg_paths=[root])
+
+
+def deep_values(depth: int = 1000) -> dict:
+    """A message value nesting `depth` levels deep through the `child` field."""
+    top: dict = {}
+    current = top
+    for _ in range(depth - 1):
+        nested: dict = {}
+        current['child'] = nested
+        current = nested
+    current['value'] = 1
+    return top
+
+
+def test_encoding_a_thousand_deep_chain_names_the_nesting(tmp_path):
+    repo = deep_chain(tmp_path)
+
+    with pytest.raises(msgs.MessageError) as caught:
+        messages.encode(repo, 'demo_msgs/msg/Chain0', deep_values())
+
+    assert 'nest' in str(caught.value)
+
+
+def test_decoding_a_thousand_deep_chain_names_the_nesting(tmp_path):
+    repo = deep_chain(tmp_path)
+
+    with pytest.raises(msgs.MessageError) as caught:
+        messages.decode(repo, 'demo_msgs/msg/Chain0', b'\x01')
+
+    assert 'nest' in str(caught.value)
+
+
 # covers: ENC-3, ENC-4
 @pytest.mark.parametrize('vector', accept_vectors())
 def test_the_reference_makes_every_message_vector(vector, tmp_path):
