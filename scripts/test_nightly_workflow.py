@@ -54,7 +54,7 @@ def test_the_scheduled_nightly_keeps_the_long_fuzzing():
             assert (job.get('with') or {}).get('fuzz', True) is True
 
 
-def test_the_reusable_workflow_holds_fuzzing_soak_mutation_big_endian_pic_sim_and_tsan():
+def test_the_reusable_workflow_holds_fuzzing_soak_mutation_big_endian_pic_sim_tsan_and_model():
     assert set(workflow(JOBS)['jobs']) == {
         'fuzz-long',
         'soak',
@@ -62,6 +62,7 @@ def test_the_reusable_workflow_holds_fuzzing_soak_mutation_big_endian_pic_sim_an
         'big-endian',
         'pic-sim',
         'bridge-tsan',
+        'model',
     }
 
 
@@ -111,6 +112,60 @@ def test_the_tsan_leg_runs_the_threaded_bridge_tests_in_the_dev_image():
 
 def test_make_forwards_the_tsan_switch_into_the_image():
     assert 'R2S_SANITIZE' in pass_vars(), 'make drops R2S_SANITIZE before the container'
+
+
+def model_job():
+    return workflow(JOBS)['jobs']['model']
+
+
+def test_the_model_leg_runs_unless_the_caller_turns_it_off():
+    doc = workflow(JOBS)
+    model = triggers(doc)['workflow_call']['inputs']['model']
+    assert (model['type'], model['default']) == ('boolean', True)
+    assert doc['jobs']['model'].get('if') == '${{ inputs.model }}'
+
+
+def test_the_scheduled_nightly_keeps_the_model_leg():
+    for job in workflow(NIGHTLY)['jobs'].values():
+        if 'nightly-jobs.yml' in str(job.get('uses', '')):
+            assert (job.get('with') or {}).get('model', True) is True
+
+
+def test_pr_ci_turns_the_model_leg_off():
+    job = ci_nightly_call()
+    assert (job.get('with') or {}).get('model') is False
+
+
+def test_the_release_call_skips_the_model_leg():
+    calls = [
+        job
+        for job in workflow(RELEASE)['jobs'].values()
+        if 'nightly-jobs.yml' in str(job.get('uses', ''))
+    ]
+    assert len(calls) == 1
+    assert (calls[0].get('with') or {}).get('model') is False
+
+
+def test_the_model_leg_runs_the_session_model_scaled_in_the_dev_image():
+    steps = model_job()['steps']
+    assert any('./.github/actions/dev-image' in str(step.get('uses', '')) for step in steps)
+    runs = [
+        step for step in steps if 'gen/tests/test_session_model.py' in str(step.get('run', ''))
+    ]
+    assert len(runs) == 1
+    assert str(runs[0].get('env', {}).get('R2S_MODEL_EXAMPLES')) == '3000'
+
+
+def test_the_model_leg_prints_a_fresh_seed_for_replay():
+    body = ' '.join(str(step.get('run', '')) for step in model_job()['steps'])
+    assert 'R2S_MODEL_SEED' in body
+    assert 'GITHUB_STEP_SUMMARY' in body
+
+
+def test_make_forwards_the_model_switches_into_the_image():
+    forwarded = pass_vars()
+    assert 'R2S_MODEL_EXAMPLES' in forwarded, 'make drops R2S_MODEL_EXAMPLES'
+    assert 'R2S_MODEL_SEED' in forwarded, 'make drops R2S_MODEL_SEED'
 
 
 def test_the_isolation_job_lives_in_ci_not_the_reusable_workflow():
