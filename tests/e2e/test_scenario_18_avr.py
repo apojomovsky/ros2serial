@@ -34,14 +34,14 @@ from pathlib import Path
 import launch_testing.markers
 import rclpy
 from action_msgs.msg import GoalStatus
-from custom_interfaces.action import Run
-from custom_interfaces.msg import SensorReading
-from custom_interfaces.srv import Calibrate
 from diagnostic_msgs.msg import DiagnosticArray
 from e2e_support import avr as avr_support
 from e2e_support import bridge as bridge_support
 from e2e_support import checks
 from e2e_support import teardown
+from r2s_examples.action import Run
+from r2s_examples.msg import SensorReading
+from r2s_examples.srv import Calibrate
 from rclpy.action import ActionClient
 from rclpy.qos import qos_profile_sensor_data
 
