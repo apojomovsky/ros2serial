@@ -1227,32 +1227,40 @@ struct Router::Impl
 
   void on_handshake(bool identical)
   {
-    std::lock_guard<std::recursive_mutex> guard(mutex);
-    refill_creation_budget(clock.now());
-    // A new handshake renews the repair attempts: a still-missing route
-    // retries from scratch instead of inheriting a spent episode.
-    repairs_.fill(RepairState{});
-    if (identical && !routes.empty()) {
-      // The endpoints stay, but the MCU's new limits may exceed the old
-      // bucket: refresh the burst without touching the queues.
-      scheduler_.set_max_burst(
-                static_cast<double>(Scheduler::encoded_frame_bound(session_.mcu_max_frame())));
-    } else {
-      sync_routes();
+    {
+      std::lock_guard<std::recursive_mutex> guard(mutex);
+      refill_creation_budget(clock.now());
+      // A new handshake renews the repair attempts: a still-missing route
+      // retries from scratch instead of inheriting a spent episode.
+      repairs_.fill(RepairState{});
+      if (identical && !routes.empty()) {
+        // The endpoints stay, but the MCU's new limits may exceed the old
+        // bucket: refresh the burst without touching the queues.
+        scheduler_.set_max_burst(
+                  static_cast<double>(Scheduler::encoded_frame_bound(session_.mcu_max_frame())));
+      } else {
+        sync_routes();
+      }
     }
     // Every handshake re-syncs the parameters: a reboot resets the MCU
-    // to its defaults, so the current values go out again ([PAR-9]).
+    // to its defaults, so the current values go out again ([PAR-9]). This
+    // runs without the router lock: the middleware calls inside take the
+    // node's own parameter lock, which the on-set hook takes the router
+    // lock under, so holding it here would lock the two in opposite orders.
     sync_params();
-    // Services rebuild the same way: a re-handshake drops every
-    // in-flight call on both sides ([SVR-8], [REL-5]), so no ROS caller
-    // survives it.
-    sync_services();
-    // Actions rebuild the same way: a re-handshake aborts every active
-    // goal ([SES-35], [REL-5]), so no ROS client waits on a dead MCU.
-    sync_actions();
-    // Past this first handshake every creation spends the budget, so an
-    // alternating table cannot flap endpoints without bound ([SES-39]).
-    ever_handshook_ = true;
+    {
+      std::lock_guard<std::recursive_mutex> guard(mutex);
+      // Services rebuild the same way: a re-handshake drops every
+      // in-flight call on both sides ([SVR-8], [REL-5]), so no ROS caller
+      // survives it.
+      sync_services();
+      // Actions rebuild the same way: a re-handshake aborts every active
+      // goal ([SES-35], [REL-5]), so no ROS client waits on a dead MCU.
+      sync_actions();
+      // Past this first handshake every creation spends the budget, so an
+      // alternating table cannot flap endpoints without bound ([SES-39]).
+      ever_handshook_ = true;
+    }
   }
 
   void sync_routes()
@@ -2698,22 +2706,30 @@ struct Router::Impl
 
   // The parameters layer: the walk's DECLAREs become ROS parameters with
   // the MCU defaults, and every current value that differs goes out with
-  // SET, on this handshake and every re-handshake ([PAR-9]).
+  // SET, on this handshake and every re-handshake ([PAR-9]). None of the
+  // middleware calls below runs under the router lock: the on-set hook
+  // answers ROS sets while the node holds its own parameter lock and takes
+  // the router lock inside, so the opposite order here would lock the two
+  // in opposite orders.
   void sync_params()
   {
     if (node_params_ == nullptr) {
       return;
     }
+    // The session guards its own table, so this copy stays valid past it.
     const std::vector<ParamInfo> announced = session_.params();
-    for (auto & entry : mcu_params_) {
-      const bool kept =
-        std::any_of(announced.begin(), announced.end(),
-          [&entry](const ParamInfo & info) {return info.name == entry.first;});
-      if (!kept && !entry.second.stale) {
-        entry.second.stale = true;
-        emit(SessionLog::kWarning,
-                     "parameter '" + entry.first +
+    {
+      std::lock_guard<std::recursive_mutex> guard(mutex);
+      for (auto & entry : mcu_params_) {
+        const bool kept =
+          std::any_of(announced.begin(), announced.end(),
+            [&entry](const ParamInfo & info) {return info.name == entry.first;});
+        if (!kept && !entry.second.stale) {
+          entry.second.stale = true;
+          emit(SessionLog::kWarning,
+                       "parameter '" + entry.first +
             "': no longer announced, its sets fail until it returns");
+        }
       }
     }
     for (const ParamInfo & info : announced) {
@@ -2721,12 +2737,20 @@ struct Router::Impl
         emit(SessionLog::kWarning, "parameter index " + std::to_string(info.index) + ": no name");
         continue;
       }
-      if (mcu_params_.count(info.name) == 0u && node_params_->has_parameter(info.name)) {
+      bool tracked = false;
+      {
+        std::lock_guard<std::recursive_mutex> guard(mutex);
+        tracked = mcu_params_.count(info.name) != 0u;
+      }
+      // One lookup: declared above or already present, the get below it
+      // cannot miss.
+      const bool exists = node_params_->has_parameter(info.name);
+      if (!tracked && exists) {
         emit(SessionLog::kWarning,
                      "parameter '" + info.name + "': the node already has it, not tracked");
         continue;
       }
-      if (!node_params_->has_parameter(info.name)) {
+      if (!exists) {
         try {
           rcl_interfaces::msg::ParameterDescriptor descriptor;
           descriptor.read_only = (info.flags & kParamReadOnly) != 0u;
@@ -2737,10 +2761,10 @@ struct Router::Impl
           continue;
         }
       }
+      const rclcpp::Parameter current = node_params_->get_parameter(info.name);
+      std::lock_guard<std::recursive_mutex> guard(mutex);
       // A returning name unstales: the entry below overwrites the flag.
       mcu_params_[info.name] = McuParam{info.index, info.type, false};
-      // Declared above or already present: the get cannot miss.
-      const rclcpp::Parameter current = node_params_->get_parameter(info.name);
       // The middleware fixes a ROS type at declare, so a mismatch
       // means the MCU reflashed the type: nothing goes out ([PAR-9]).
       if (current.get_type() != kRosType[info.type]) {
