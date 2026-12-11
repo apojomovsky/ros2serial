@@ -314,8 +314,8 @@ TEST(CorePortBuffering, ServesPatternedBytesPastOneChunk)
 
     for (std::size_t i = 0; i < bytes.size(); ++i) {
     std::uint8_t byte = 0;
-    ASSERT_EQ(r2s_port_read_link(link, &byte, 1u), 1u) << "byte " << i << " is served";
-    EXPECT_EQ(byte, static_cast<std::uint8_t>(i & 0xFFu)) << "byte " << i << " keeps the line order";
+    ASSERT_EQ(r2s_port_read_link(link, &byte, 1u), 1u) << "byte " << i;
+    EXPECT_EQ(byte, static_cast<std::uint8_t>(i & 0xFFu)) << "byte " << i;
     }
 
     detach_core_port(link);
