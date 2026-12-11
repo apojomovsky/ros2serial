@@ -608,12 +608,12 @@ with its verdict ([SES-43]).
 
 `r2s-gen` is a standalone Python tool (pip-installable, with no ROS installation required). It parses the `.msg` grammar itself, since `rosidl_parser` ships only with a ROS installation and the bundled snapshots make the ROS-free path complete. Its inputs are `.msg` files and `r2s.yaml`. Its outputs are C99 headers and sources; the C++ headers and the compact-mode node map are specified and not emitted yet, and the generator refuses both rather than writing something incomplete. It also builds the bundled Arduino library (common types with the chosen bounds in `BUNDLE_BOUNDS`) that the X-macro path uses. Outputs are laid out to be usable as:
 
-- an Arduino library (Library Manager), the default path;
+- an Arduino library, the default path;
 - a PlatformIO library;
 - a CMake or Makefile include for bare-metal and vendor toolchains;
 - an epic-hal module (serial and tick) for PIC (Phase 5).
 
-The generator targets a ROS distro explicitly (`distro:` in the config, default `jazzy`), because type hashes can differ between distros. It bundles a `common_interfaces` snapshot per supported distro. A thin rosidl plugin (`rosidl/r2s_rosidl`) wraps it for users who want generation inside `colcon build`: a firmware package calls `r2s_generate_firmware(CONFIG r2s.yaml)` and the build runs `r2s-gen generate --layout cmake`. The bridge, the generator and a bundle of the standard messages are released as ROS packages through the buildfarm.
+The generator targets a ROS distro explicitly (`distro:` in the config, default `jazzy`), because type hashes can differ between distros. It bundles a `common_interfaces` snapshot per supported distro. A thin rosidl plugin (`rosidl/r2s_rosidl`) wraps it for users who want generation inside `colcon build`: a firmware package calls `r2s_generate_firmware(CONFIG r2s.yaml)` and the build runs `r2s-gen generate --layout cmake`. A buildfarm release of the bridge, the generator and a bundle of the standard messages stays future work; until then each release ships its artifacts on GitHub (see the [release policy](releasing.md#artifacts)).
 
 ## Host bridge
 
@@ -794,7 +794,7 @@ ros2serial/
 ├── README.md                 the walkthrough
 ├── LICENSE                   MIT
 ├── ci/                        pinned versions (versions.env), the PIC canary baseline
-├── docker/                   image layers: bigendian, mutation
+├── docker/                   image layers: bigendian, esp32-qemu, mutation
 ├── mutation/                 nightly mutation inputs: the ROS-free bridge harness, equivalent.yaml
 ├── spec/
 │   ├── protocol.md           the normative protocol specification (grows from Part I + this Part II)
@@ -811,7 +811,7 @@ ros2serial/
 │   └── fuzz/                 libFuzzer targets and seed corpora
 ├── cpp/                      r2s_cpp package: C++ layer with runtime API (r2s/runtime.hpp), per-message headers and the static API (ros2serial.hpp)
 ├── gen/                      r2s-gen: Python package (pip) and ament_python package (ROS); the wheel carries no firmware trees
-│   ├── r2s_gen/              cli.py, config.py, msgs.py, bounds.py, emit.py, descriptors.py, topics.py, services.py, actions.py, cpp.py, static_api.py, layouts.py, bundle.py, types.py, limits.py, arduino.py, vectors.py, typehash.py, version.py, reference/ (Python reference codec), schema/, snapshots/
+│   ├── r2s_gen/              cli.py, config.py, msgs.py, bounds.py, emit.py, descriptors.py, topics.py, services.py, actions.py, cpp.py, static_api.py, layouts.py, bundle.py, types.py, limits.py, arduino.py, vectors.py, typehash.py, version.py, wire.py, docs.py, reference/ (Python reference codec), schema/, snapshots/
 │   └── tests/                pytest: unit, golden-file, property-based
 ├── rosidl/
 │   └── r2s_rosidl/           the colcon plugin wrapping the generator for firmware packages
@@ -827,7 +827,7 @@ ros2serial/
 │   ├── rp2040/               RP2040 glue
 │   ├── common/               firmware shared by the stm32 and rp2040 ports
 │   ├── template/             the skeleton a new port copies (see docs/04-porting.md)
-│   └── epic-hal/             Phase 5: epic-hal serial and tick glue for PIC (placeholder)
+│   └── epic-hal/             PIC18F4550 serial and tick glue, host-tested in CI
 ├── examples/                 one directory per example, each built in CI
 ├── tests/
 │   ├── e2e/                  shared end-to-end scenarios, run against posix and simavr (MPLAB SIM in Phase 5)
