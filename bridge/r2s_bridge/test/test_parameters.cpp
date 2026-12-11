@@ -38,6 +38,7 @@ TEST_F(BridgeParameters, DeclaresEverySpecifiedParameterWithItsDefault)
     rclcpp::Parameter("heartbeat_period_ms", 500),
     rclcpp::Parameter("link_timeout_ms", 2000),
     rclcpp::Parameter("max_resets_per_minute", 10),
+    rclcpp::Parameter("max_mcu_params", 255),
     rclcpp::Parameter("mcu_log.max_lines_per_sec", 20),
     rclcpp::Parameter("time_sync.enabled", true),
     rclcpp::Parameter("time_sync.period_ms", 5000),
@@ -69,6 +70,13 @@ TEST_F(BridgeParameters, UnknownQosOptionThrowsAtConstruction)
     rclcpp::NodeOptions options;
     options.append_parameter_override(
       "qos.overrides", std::vector<std::string>{"battery=reliable,latched"});
+    EXPECT_THROW(std::make_shared<r2s_bridge::Bridge>(options), std::invalid_argument);
+}
+
+TEST_F(BridgeParameters, NonsenseMaxMcuParamsThrowsAtConstruction)
+{
+    rclcpp::NodeOptions options;
+    options.append_parameter_override("max_mcu_params", 0);
     EXPECT_THROW(std::make_shared<r2s_bridge::Bridge>(options), std::invalid_argument);
 }
 

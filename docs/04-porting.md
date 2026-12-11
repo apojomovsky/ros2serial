@@ -81,7 +81,8 @@ targets only, as in `ports/arduino/`.
 
 ## Host tests with stubs
 
-Every port tests its contract on the host, in the `core` scope. The
+Every port except the STM32 and RP2040 ports, which predate the host-test
+rule, tests its contract on the host, in the `core` scope. The
 pattern is a fake peripheral plus a `run.sh` pair:
 
 - Fake registers behind the port init, as in
