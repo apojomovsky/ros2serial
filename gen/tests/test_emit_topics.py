@@ -362,9 +362,9 @@ def test_display_source_names_a_path_relative_to_the_root():
 def test_display_source_label_overrides_the_root():
     assert (
         topics.display_source(
-            '/tmp/pkg/fw/r2s.yaml', source_root='/tmp/pkg', source_label='fw/r2s.yaml'
+            '/tmp/pkg/fw/r2s.yaml', source_root='/tmp/pkg', source_label='custom/label.yaml'
         )
-        == 'fw/r2s.yaml'
+        == 'custom/label.yaml'
     )
 
 

@@ -443,6 +443,8 @@ def test_generate_source_label_overrides_the_path(tmp_path):
                 str(out),
                 '--layout',
                 'cmake',
+                '--source-root',
+                str(tmp_path),
                 '--source-label',
                 'fw/r2s.yaml',
             ]
@@ -455,6 +457,34 @@ def test_generate_source_label_overrides_the_path(tmp_path):
     assert str(tmp_path) not in header
     wrapper = (out / 'CMakeLists.txt').read_text(encoding='utf-8')
     assert 'from fw/r2s.yaml (config ' in wrapper.splitlines()[0]
+
+
+def test_generate_empty_source_names_fall_back_to_the_basename(tmp_path):
+    path = write_config(POSIX_TEXT, tmp_path)
+    out = tmp_path / 'out'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(path),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--source-root',
+                '',
+                '--source-label',
+                '',
+            ]
+        )
+        == 0
+    )
+
+    header = (out / 'r2s_generated.h').read_text(encoding='utf-8')
+    assert 'from r2s.yaml (config ' in header.splitlines()[0]
+    assert str(tmp_path) not in header
 
 
 def test_generate_hostile_source_label_stays_inside_the_comment(tmp_path):
@@ -480,6 +510,9 @@ def test_generate_hostile_source_label_stays_inside_the_comment(tmp_path):
 
     header = (out / 'r2s_generated.h').read_text(encoding='utf-8')
     assert header.splitlines()[0].endswith('do not edit. */')
+    wrapper = (out / 'CMakeLists.txt').read_text(encoding='utf-8')
+    assert wrapper.splitlines()[0].endswith('do not edit.')
+    assert 'x * /' in wrapper
     build = tmp_path / 'hostile'
     build.mkdir()
     completed = run_encode(

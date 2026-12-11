@@ -880,8 +880,9 @@ def display_source(
     """Name the config for a banner: the label, a root-relative path, or the basename.
 
     Banners carry no absolute checkout layout, so the same config generates
-    byte-identical files from any directory. A label wins verbatim; a root
-    names the config relative to it, falling back to the basename outside it.
+    byte-identical files from any directory. A label wins verbatim as the
+    caller's explicit choice; a root names the config relative to it, falling
+    back to the basename outside it.
 
     :param source: the config path the errors name.
     :param source_root: the directory the banner shows the config relative to.
