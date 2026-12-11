@@ -2859,17 +2859,16 @@ struct Router::Impl
         session_.send_param_set(info.index, wire);
       }
     }
-    // Names the walk dropped are undeclared unless read-only: the node
-    // runs the middleware call outside the map lock, so a set racing the
-    // prune still sees either the old tracked entry or nothing declared.
+    // Names the walk dropped are undeclared unless read-only: every
+    // announced name was unstaled above, so a stale entry missed the walk.
+    // The node runs the middleware call outside the map lock, so a set
+    // racing the prune still sees either the old tracked entry or nothing
+    // declared.
     std::vector<std::string> pruned;
     {
       std::lock_guard<std::mutex> guard(params_mutex_);
       for (const auto & entry : mcu_params_) {
-        const bool announced_now =
-          std::any_of(announced.begin(), announced.end(),
-            [&entry](const ParamInfo & info) {return info.name == entry.first;});
-        if (entry.second.stale && !announced_now && !entry.second.read_only) {
+        if (entry.second.stale && !entry.second.read_only) {
           pruned.push_back(entry.first);
         }
       }
@@ -2878,11 +2877,13 @@ struct Router::Impl
       if (node_params_->has_parameter(name)) {
         try {
           node_params_->undeclare_parameter(name);
+        // GCOV_EXCL_START: undeclare raced an external undeclare after the check above
         } catch (const std::exception & error) {
           emit(SessionLog::kWarning,
             "parameter '" + name + "': not pruned (" + error.what() + ")");
           continue;
         }
+        // GCOV_EXCL_STOP
       }
       std::lock_guard<std::mutex> guard(params_mutex_);
       mcu_params_.erase(name);

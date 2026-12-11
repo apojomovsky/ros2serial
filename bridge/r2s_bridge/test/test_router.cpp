@@ -2115,6 +2115,33 @@ TEST_F(RouterNode, RetiredParametersArePruned)
 }
 
 // covers: PAR-9
+TEST_F(RouterNode, ExternallyUndeclaredParameterHealsAndPrunes)
+{
+  // A user undeclare leaves the tracking behind: the next full handshake
+  // re-declares the name without consuming a lifetime slot, and a walk
+  // that drops the missing name prunes the tracking without a warning.
+    RouterFixture fixture("heal", remapped(), RouterParams{});
+    fixture.handshake_with_params();
+    ASSERT_TRUE(fixture.node()->has_parameter("rate"));
+    fixture.node()->undeclare_parameter("rate");
+    fixture.handshake_with_params(8u, true);
+    EXPECT_TRUE(fixture.node()->has_parameter("rate")) << "the walk re-declares a missing name";
+    EXPECT_EQ(fixture.router().diagnostics().mcu_params_lifetime, 5u)
+      << "a returning name holds no new slot";
+    const auto live = fixture.node()->set_parameters({rclcpp::Parameter("rate", 4)});
+    ASSERT_EQ(live.size(), 1u);
+    EXPECT_TRUE(live[0].successful) << live[0].reason;
+    fixture.node()->undeclare_parameter("rate");
+    fixture.handshake_with_params(9u, false);
+    EXPECT_FALSE(fixture.node()->has_parameter("rate"));
+    EXPECT_EQ(fixture.router().diagnostics().mcu_params, 2u)
+      << "led and the stale read-only ro stay tracked";
+    for (const auto & line : fixture.logged()) {
+      EXPECT_EQ(line.find("not pruned"), std::string::npos) << line;
+    }
+}
+
+// covers: PAR-9
 TEST_F(RouterNode, WrongTypedSetFailsBeforeTheEncode)
 {
   // The declaration is dynamically typed so stale names can be undeclared,
