@@ -4,7 +4,7 @@
 """Scenario 17: a custom message, service and action from the interface package
 reach a firmware built from the generated static API.
 
-The firmware is `examples/r2s_example_interfaces/custom_firmware`: `r2s-gen`
+The firmware is `examples/r2s_examples/custom_firmware`: `r2s-gen`
 emits its C sources from the example's `r2s.yaml` against the interface
 package beside it, so the types on the wire are the package's own
 definitions, not bundled ones. The scenario publishes and reads the custom
@@ -33,9 +33,9 @@ from e2e_support import avr as avr_support
 from e2e_support import bridge as bridge_support
 from e2e_support import checks
 from e2e_support import teardown
-from r2s_example_interfaces.action import Run
-from r2s_example_interfaces.msg import SensorReading
-from r2s_example_interfaces.srv import Calibrate
+from r2s_examples.action import Run
+from r2s_examples.msg import SensorReading
+from r2s_examples.srv import Calibrate
 from rclpy.action import ActionClient
 from rclpy.qos import qos_profile_sensor_data
 

@@ -33,9 +33,9 @@ EXAMPLES = ROOT / 'examples'
 CORE_INCLUDE = ROOT / 'core' / 'include'
 CORE_SRC = ROOT / 'core' / 'src'
 
-TYPE_NAME = 'r2s_example_interfaces/msg/SensorReading'
-C_TYPE = 'r2s_example_interfaces__msg__SensorReading'
-CPP_TYPE = 'r2s_example_interfaces::msg::SensorReading'
+TYPE_NAME = 'r2s_examples/msg/SensorReading'
+C_TYPE = 'r2s_examples__msg__SensorReading'
+CPP_TYPE = 'r2s_examples::msg::SensorReading'
 
 WARNINGS = (
     '-pedantic',
