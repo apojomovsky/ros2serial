@@ -120,17 +120,23 @@ static int check_init_starts_the_tick(void)
 
 static int check_tick_masks_the_interrupt(void)
 {
+  uint16_t masks;
+
   reset_all();
   /* The interrupt runs and the counter holds a value. */
   R2S_TEMPLATE_TEST_gie = 1u;
   R2S_TEMPLATE_TEST_timer.CNT = 60000u;
+  masks = R2S_TEMPLATE_TEST_mask_count;
   CHECK(r2s_port_tick() == 60000u);
-  /* The read masked the interrupt and restored it. */
+  /* The read masked the interrupt around the load and restored it. */
+  CHECK(R2S_TEMPLATE_TEST_mask_count == (uint16_t)(masks + 1u));
   CHECK(R2S_TEMPLATE_TEST_gie == 1u);
   /* A masked reader still reads the counter and leaves the mask alone. */
   R2S_TEMPLATE_TEST_gie = 0u;
   R2S_TEMPLATE_TEST_timer.CNT = 60001u;
+  masks = R2S_TEMPLATE_TEST_mask_count;
   CHECK(r2s_port_tick() == 60001u);
+  CHECK(R2S_TEMPLATE_TEST_mask_count == (uint16_t)(masks + 1u));
   CHECK(R2S_TEMPLATE_TEST_gie == 0u);
   return 0;
 }

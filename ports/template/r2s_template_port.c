@@ -20,6 +20,7 @@ r2s_template_timer_t R2S_TEMPLATE_TEST_timer;
 uint8_t R2S_TEMPLATE_TEST_tx[256];
 uint16_t R2S_TEMPLATE_TEST_tx_count;
 uint8_t R2S_TEMPLATE_TEST_gie;
+uint16_t R2S_TEMPLATE_TEST_mask_count;
 
 void r2s_template_test_regs_reset(void)
 {
@@ -34,6 +35,7 @@ void r2s_template_test_regs_reset(void)
   }
   R2S_TEMPLATE_TEST_tx_count = 0u;
   R2S_TEMPLATE_TEST_gie = 1u;
+  R2S_TEMPLATE_TEST_mask_count = 0u;
 }
 #endif
 

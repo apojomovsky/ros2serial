@@ -44,6 +44,9 @@ extern uint16_t R2S_TEMPLATE_TEST_tx_count;
 /* 1 while interrupts run: the mask helpers flip it on host, so the test
  * reads back the masking the tick performs. */
 extern uint8_t R2S_TEMPLATE_TEST_gie;
+/* How many times the tick masked the interrupt: the test proves the mask
+ * wraps the read by watching it grow across one tick. */
+extern uint16_t R2S_TEMPLATE_TEST_mask_count;
 
 #define R2S_TEMPLATE_UART (&R2S_TEMPLATE_TEST_uart)
 #define R2S_TEMPLATE_TIMER (&R2S_TEMPLATE_TEST_timer)
@@ -134,6 +137,7 @@ static inline uint8_t r2s_template_irq_mask(void)
   uint8_t was = R2S_TEMPLATE_TEST_gie;
 
   R2S_TEMPLATE_TEST_gie = 0u;
+  R2S_TEMPLATE_TEST_mask_count++;
   return was;
 #else
   return 0u;
