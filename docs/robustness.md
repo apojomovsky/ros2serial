@@ -96,15 +96,21 @@ them), plus hand-written edge cases beside them.
 
 ## Regression inputs
 
-A timed fuzz run keeps whatever libFuzzer adds beyond the copied seeds:
-crashers, timeouts and new coverage-increasing inputs, under
-`R2S_FUZZ_ARTIFACTS_DIR`. The nightly uploads them as the
-`fuzz-new-inputs` artifact. A finding becomes a permanent seed by hand:
+A timed fuzz run keeps whatever libFuzzer adds beyond the copied seeds
+under `R2S_FUZZ_ARTIFACTS_DIR`: crashers, timeouts, OOM and leak inputs
+under `crashers/<target>`, new coverage-increasing inputs under
+`new-inputs/<target>`. The nightly uploads them as the `fuzz-crashers`
+and `fuzz-new-inputs` artifacts. A finding becomes a permanent seed by
+hand:
 
 ```sh
-cp fuzz-artifacts/framer/crash-deadbeef core/fuzz/corpus/framer/regression_deadbeef
+cp fuzz-artifacts/crashers/framer/crash-deadbeef core/fuzz/corpus/framer/regression_deadbeef
 R2S_FUZZ_SECONDS=0 make test FUZZ=1
 ```
+
+Every run prints its seed as `-- fuzz: seed <n>`, and `R2S_FUZZ_SEED=<n>`
+replays it; the PR smoke fuzzes from a fixed seed, the nightly from a
+fresh one.
 
 Anything named `regression_*` is kept as committed: the corpus check only
 polices the generated `vector_*`, `step_*` and `transcript_*` names, and
