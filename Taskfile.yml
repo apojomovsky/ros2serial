@@ -57,6 +57,8 @@ tasks:
       - Dockerfile
       - .dockerignore
       - ci/versions.env
+      # The docs-surface check reads the user-visible surface list.
+      - ci/docs-surface.txt
       - Makefile
       - scripts/pass-vars.list
       - scripts/ci-test.sh
