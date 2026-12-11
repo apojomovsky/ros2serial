@@ -579,6 +579,25 @@ TEST_F(LinkWaitableTest, ClearWaitsForAnInFlightCallback)
   EXPECT_TRUE(cleared.load()) << "the clear must return once the callback leaves";
 }
 
+// A trigger from inside the callback nests two invocations: the inner
+// return leaves the count above zero, so only the outer return wakes a
+// waiting clear. Counting only the outer run would let a clear slip
+// between the two and miss the one still running.
+TEST_F(LinkWaitableTest, ANestedTriggerCountsBothInvocations)
+{
+  LinkWaitable waitable(rclcpp::contexts::get_global_default_context(), []() {});
+  int calls = 0;
+  waitable.set_on_ready_callback([&](std::size_t, int) {
+      ++calls;
+      if (calls == 1) {
+        waitable.trigger();
+      }
+    });
+  waitable.trigger();
+  EXPECT_EQ(calls, 2) << "the nested trigger must run the callback again";
+  waitable.clear_on_ready_callback();
+}
+
 TEST_F(LinkWaitableTest, ArmsAgainAfterAnotherWatch)
 {
   Pty pty;
