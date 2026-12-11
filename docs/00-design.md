@@ -1134,6 +1134,7 @@ void r2s_on_<name>(const <Type> *msg);               /* subscribed topics: proto
 
 ```
 r2s-gen generate --config r2s.yaml --out <dir> [--msg-path <dir>]... [--layout cmake|arduino|platformio] [--cpp]
+               [--source-root <dir>] [--source-label <text>]
 r2s-gen bundle   --distro <name> --out <dir>                    # the Arduino library with bundled types
 r2s-gen types    <pkg/msg/Type>... | --types-file <yaml> --out <dir> [--msg-path <dir>]...
                  [--bound <pkg/msg/Type.field>=<n>]... [--layout arduino|platformio|cmake]
