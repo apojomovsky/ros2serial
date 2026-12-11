@@ -469,6 +469,9 @@ jobs:
       # The TSan leg is advisory and nightly-only: a pull request never
       # runs it, and the scheduled run keeps it.
       tsan: false
+      # The scaled session model is schedule-only too: pull requests run
+      # the 30-example PR run through the gen scope instead.
+      model: false
 
   # Blocking since #785: a broken example fails the pull request. A sketch
   # that cannot build yet skips by name with its ticket instead, through
