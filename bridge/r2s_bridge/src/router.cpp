@@ -1242,9 +1242,10 @@ struct Router::Impl
     }
     // Every handshake re-syncs the parameters: a reboot resets the MCU
     // to its defaults, so the current values go out again ([PAR-9]). The
-    // map below has its own lock, since the on-set hook reads it while
-    // the node holds its parameter lock and must never wait on this one.
-    sync_params();
+    // walk is collected here under the session lock; the declare and
+    // push run after the poll returns, since the middleware calls take
+    // the node's lock and must not run under it.
+    collect_params();
     // Services rebuild the same way: a re-handshake drops every
     // in-flight call on both sides ([SVR-8], [REL-5]), so no ROS caller
     // survives it.
@@ -2705,8 +2706,10 @@ struct Router::Impl
   // SET, on this handshake and every re-handshake ([PAR-9]). The tracked
   // map has its own lock: the on-set hook reads it while the node holds
   // its parameter lock, so this layer never waits on the router lock
-  // under it.
-  void sync_params()
+  // under it. The handshake collects the walk under the session lock and
+  // the push below runs after the poll returns, since the middleware
+  // calls take the node's lock and must not run under it either.
+  void collect_params()
   {
     if (node_params_ == nullptr) {
       return;
@@ -2725,10 +2728,30 @@ struct Router::Impl
           dropped.push_back(entry.first);
         }
       }
+      pending_params_ = announced;
+      param_sync_pending_ = true;
     }
     for (const std::string & name : dropped) {
       emit(SessionLog::kWarning,
                    "parameter '" + name + "': no longer announced, its sets fail until it returns");
+    }
+  }
+
+  // The declare and push half of the handshake sync: runs after the
+  // session poll or receive returns, with the session lock released.
+  void push_params()
+  {
+    if (node_params_ == nullptr) {
+      return;
+    }
+    std::vector<ParamInfo> announced;
+    {
+      std::lock_guard<std::mutex> guard(params_mutex_);
+      if (!param_sync_pending_) {
+        return;
+      }
+      param_sync_pending_ = false;
+      announced = std::move(pending_params_);
     }
     for (const ParamInfo & info : announced) {
       if (info.name.empty()) {
@@ -2948,6 +2971,12 @@ struct Router::Impl
     // lock under it would risk the opposite order somewhere else.
   std::mutex params_mutex_;
   std::map<std::string, McuParam> mcu_params_;
+  // The walk the last handshake collected, pushed to the middleware after
+  // the poll returns: the declare and push take the node's lock and must
+  // not run under the session lock. Guarded by the map's lock, like the
+  // map itself.
+  std::vector<ParamInfo> pending_params_;
+  bool param_sync_pending_ = false;
   Converter converter_;
   Scheduler scheduler_;
     // The per-key hold behind the repeated data-path drop warnings
@@ -3010,6 +3039,10 @@ void Router::poll()
   // the whole pass instead of interleaving with it.
   std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   impl_->session_.poll();
+  // The handshake collects the parameter walk under the session lock;
+  // the declare and push run here instead, with the session lock
+  // released but before the pass moves on.
+  impl_->push_params();
   const std::chrono::nanoseconds now = impl_->clock.now();
   impl_->repair_missing_routes(now);
   impl_->repair_missing_services(now);
@@ -3053,7 +3086,11 @@ std::optional<std::chrono::nanoseconds> Router::next_deadline() const
 bool Router::receive()
 {
   std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
-  return impl_->session_.receive();
+  const bool worked = impl_->session_.receive();
+  // A handshake can complete on the receive path too, so the collected
+  // walk is pushed here the same way the poll does it.
+  impl_->push_params();
+  return worked;
 }
 
 bool Router::receive_pending() const
