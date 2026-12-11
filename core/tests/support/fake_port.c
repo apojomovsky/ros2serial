@@ -21,6 +21,8 @@ static struct
   uint16_t tx_len;
   uint16_t tx_write_calls;
   uint16_t tx_write_max;
+  uint16_t rx_read_calls;
+  uint16_t rx_read_max;
   uint16_t tx_free;
   uint16_t tx_overruns;
   uint32_t tick[R2S_MAX_LINKS];
@@ -95,6 +97,16 @@ uint16_t fake_port_tx_write_calls(void)
 uint16_t fake_port_tx_write_max(void)
 {
   return port.tx_write_max;
+}
+
+uint16_t fake_port_rx_read_calls(void)
+{
+  return port.rx_read_calls;
+}
+
+uint16_t fake_port_rx_read_max(void)
+{
+  return port.rx_read_max;
 }
 
 uint16_t fake_port_tx_len(void)
@@ -175,6 +187,10 @@ static uint16_t read_from(uint8_t link, uint8_t *buf, uint16_t max)
 {
   uint16_t n = fake_port_rx_pending_link(link);
 
+  port.rx_read_calls++;
+  if (max > port.rx_read_max) {
+    port.rx_read_max = max;
+  }
   if (n > max) {
     n = max;
   }

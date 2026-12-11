@@ -112,7 +112,7 @@ def test_the_report_scores_each_component_against_its_floor(tmp_path):
     mull, mutmut = weakened_crc_results()
     result, report = run_triage(tmp_path, mull, mutmut)
     assert result.returncode == 0, result.stderr
-    for component, floor in (('core', '76'), ('cpp', '75'), ('gen', '80'), ('bridge', '68')):
+    for component, floor in (('core', '85'), ('cpp', '75'), ('gen', '80'), ('bridge', '70')):
         assert component in report
         assert floor in report
 
@@ -193,7 +193,7 @@ def test_the_gate_fails_a_measured_score_below_its_floor(tmp_path):
     assert result.returncode != 0
     assert 'core' in result.stderr
     assert '50%' in result.stderr
-    assert '76%' in result.stderr
+    assert '85%' in result.stderr
     assert report.strip() != ''
 
 
@@ -273,7 +273,7 @@ def test_the_gate_fails_a_bridge_score_below_its_floor(tmp_path):
     assert result.returncode != 0
     assert 'bridge' in result.stderr
     assert '50%' in result.stderr
-    assert '68%' in result.stderr
+    assert '70%' in result.stderr
     assert report.strip() != ''
 
 

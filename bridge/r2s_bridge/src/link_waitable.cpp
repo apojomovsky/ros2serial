@@ -131,9 +131,27 @@ void LinkWaitable::call_on_ready()
   {
     std::lock_guard<std::mutex> guard(on_ready_mutex_);
     callback = on_ready_callback_;
+    ++in_flight_;
   }
+  // The guard below returns the count when it leaves scope, even when the
+  // call throws, so a throwing callback never wedges the next clear.
+  const struct Flight {
+    Flight(std::mutex & mutex, std::condition_variable & idle, std::size_t & count)
+    : mutex_(mutex), idle_(idle), count_(count) {}
+    ~Flight()
+    {
+      std::lock_guard<std::mutex> guard(mutex_);
+      if (--count_ == 0u) {
+        idle_.notify_all();
+      }
+    }
+    std::mutex & mutex_;
+    std::condition_variable & idle_;
+    std::size_t & count_;
+  } flight{on_ready_mutex_, on_ready_idle_, in_flight_};
   // One entity wakes at most once per trigger, so the count the events
-  // executor reads is always 1 and the entity id is always 0.
+  // executor reads is always 1 and the entity id is always 0. The call
+  // runs without the lock, since the executor must stay free to clear.
   if (callback) {
     callback(1u, 0);
   }
@@ -254,8 +272,11 @@ void LinkWaitable::set_on_ready_callback(std::function<void(std::size_t, int)> c
 
 void LinkWaitable::clear_on_ready_callback()
 {
-  std::lock_guard<std::mutex> guard(on_ready_mutex_);
+  std::unique_lock<std::mutex> lock(on_ready_mutex_);
   on_ready_callback_ = nullptr;
+  // An invocation already past the copy above runs without the lock, so
+  // this waits until it leaves before returning.
+  on_ready_idle_.wait(lock, [this] {return in_flight_ == 0u;});
 }
 
 #if RCLCPP_VERSION_MAJOR >= 29

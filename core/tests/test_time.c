@@ -285,6 +285,19 @@ void test_time_drift_can_carry_into_the_next_second(void)
   TEST_ASSERT_EQUAL_UINT32(18979999u, got.nanosec);
 }
 
+/* covers: TIM-9 */
+void test_time_drift_of_exactly_one_second_carries(void)
+{
+  r2s_time_t got;
+
+  /* 980 ms of anchor plus 1000 ms at 20000 ppm drift lands exactly on the
+   * second: only the carry arm keeps the nanoseconds below one second. */
+  TEST_ASSERT_EQUAL_UINT8(
+    1, r2s_time_compute(1000u, 0u, 100, 980000000u, 20000, 1000u, &got));
+  TEST_ASSERT_EQUAL_INT32(102, got.sec);
+  TEST_ASSERT_EQUAL_UINT32(0u, got.nanosec);
+}
+
 void test_time_anchor_older_than_the_maximum_is_unsynced(void)
 {
   r2s_time_t got;
