@@ -4,7 +4,7 @@
 # The example interface package: one message, one service and one action, so
 # the custom-type walkthrough and the firmware example share one definition.
 cmake_minimum_required(VERSION 3.22)
-project(custom_interfaces)
+project(r2s_examples)
 
 find_package(ament_cmake REQUIRED)
 find_package(rosidl_default_generators REQUIRED)

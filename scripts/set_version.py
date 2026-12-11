@@ -28,7 +28,7 @@ BRIDGE_MANIFEST = Path('bridge') / 'r2s_bridge' / 'package.xml'
 BRIDGE_TESTS_MANIFEST = Path('bridge') / 'r2s_bridge_tests' / 'package.xml'
 # The example interface package is a ROS package in the tree, so the cut
 # carries its version too.
-EXAMPLE_MANIFEST = Path('examples') / 'custom_interfaces' / 'package.xml'
+EXAMPLE_MANIFEST = Path('examples') / 'r2s_examples' / 'package.xml'
 
 SEMVER = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z')
 PACKAGE_VERSION_LINE = re.compile(r"^__version__ = '.*'$", re.MULTILINE)
