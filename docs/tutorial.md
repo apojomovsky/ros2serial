@@ -221,10 +221,11 @@ for odd ones.
 ## 7. Optional: one service call
 
 The `service` example serves a `reset` service through the reliable
-channel. Open *File > Examples > ros2serial > service*, enable the channel
-in the installed library's `src/r2s_config.h` by uncommenting
-`R2S_WITH_SERVICES` and setting `R2S_MAX_FRAME` to `64`, and upload the
-sketch. With the bridge still running, call it once:
+channel. It needs feature flags, so the shipped library leaves it out:
+open `examples/arduino_service` from the repository checkout instead,
+enable the channel in the installed library's `src/r2s_config.h` by
+uncommenting `R2S_WITH_SERVICES` and setting `R2S_MAX_FRAME` to `64`,
+and upload the sketch. With the bridge still running, call it once:
 
 ```sh
 ros2 service call /reset std_srvs/srv/Trigger {}
