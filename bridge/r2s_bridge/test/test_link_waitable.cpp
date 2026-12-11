@@ -447,6 +447,11 @@ TEST_F(LinkWaitableTest, TriggerFromASubscriptionRunsTheCallbackUnderEventsCBG)
   EXPECT_EQ(subscriptions.load(), 1) << "the subscription event must still run under the executor";
   EXPECT_EQ(ready.load(), 1) << "the executor must run the transmit kick, not the next timer tick";
   node->get_node_waitables_interface()->remove_waitable(waitable, group);
+  // The helper reports into the executor, so it stops before the executor
+  // dies: dropping both pins the join before the teardown below.
+  executor.remove_node(node);
+  node.reset();
+  waitable.reset();
 }
 
 // The receive path under the same executor: a byte on the port must run the
@@ -484,6 +489,11 @@ TEST_F(LinkWaitableTest, AByteRunsTheCallbackUnderEventsCBG)
   // because it stops spinning after the first.
   EXPECT_GE(ready.load(), 1) << "the executor must run the receive path on the byte's wakeup";
   node->get_node_waitables_interface()->remove_waitable(waitable, group);
+  // The helper reports into the executor, so it stops before the executor
+  // dies: dropping both pins the join before the teardown below.
+  executor.remove_node(node);
+  node.reset();
+  waitable.reset();
 }
 
 // A byte that lands before the events executor syncs its groups must
@@ -526,6 +536,11 @@ TEST_F(LinkWaitableTest, AByteFromBeforeTheSyncStillRunsUnderEventsCBG)
 
   EXPECT_GE(ready.load(), 1) << "the pre-sync edge must not stay latched behind pending_";
   node->get_node_waitables_interface()->remove_waitable(waitable, group);
+  // The helper reports into the executor, so it stops before the executor
+  // dies: dropping both pins the join before the teardown below.
+  executor.remove_node(node);
+  node.reset();
+  waitable.reset();
 }
 
 TEST_F(LinkWaitableTest, ArmsAgainAfterAnotherWatch)

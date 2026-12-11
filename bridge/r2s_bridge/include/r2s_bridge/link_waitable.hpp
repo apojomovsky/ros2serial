@@ -18,6 +18,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <thread>
 #include <vector>
 
@@ -181,9 +182,11 @@ private:
 
   rclcpp::GuardCondition::SharedPtr guard_;
   ReadyCallback ready_;
-  // Its own mutex: notify_ready() runs with the state mutex held, and the
-  // callback must never wait on that lock.
-  std::mutex on_ready_mutex_;
+  // A reader lock for every invocation, the writer for every register and
+  // unregister: clearing the callback waits out the in-flight invocations,
+  // so no invocation reaches the executor past the clear. The executor is
+  // destroyed before the waitable, so the teardown clears first.
+  std::shared_mutex on_ready_mutex_;
   std::function<void(std::size_t, int)> on_ready_callback_;
   bool pending_ = false;
   std::thread thread_;

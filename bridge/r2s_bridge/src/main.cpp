@@ -17,6 +17,12 @@ int main(int argc, char **argv)
   rclcpp::executors::EventsCBGExecutor executor(rclcpp::ExecutorOptions(), 1u);
   executor.add_node(node);
   executor.spin();
+  // The waitables report into the executor from their helper threads, so
+  // the node and its helpers are torn down before the executor is: the
+  // waitable destructor joins its helper, which orders its last report
+  // before the executor's teardown.
+  executor.remove_node(node);
+  node.reset();
   rclcpp::shutdown();
   return 0;
 }

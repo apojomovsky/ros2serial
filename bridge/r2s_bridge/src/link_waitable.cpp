@@ -52,6 +52,10 @@ LinkWaitable::~LinkWaitable()
     quit_ = true;
     armed_ = false;
   }
+  // No invocation may outlive the executor it reports to, and the executor
+  // dies first: clear under the writer lock, which waits out the
+  // in-flight invocations, then join the helper it reports from.
+  clear_on_ready_callback();
   wake();
   idle_.notify_all();
   thread_.join();
@@ -129,7 +133,7 @@ void LinkWaitable::call_on_ready()
 {
   std::function<void(std::size_t, int)> callback;
   {
-    std::lock_guard<std::mutex> guard(on_ready_mutex_);
+    std::shared_lock<std::shared_mutex> guard(on_ready_mutex_);
     callback = on_ready_callback_;
   }
   // One entity wakes at most once per trigger, so the count the events
@@ -231,7 +235,7 @@ std::shared_ptr<void> LinkWaitable::take_data_by_entity_id(std::size_t id)
 void LinkWaitable::set_on_ready_callback(std::function<void(std::size_t, int)> callback)
 {
   {
-    std::lock_guard<std::mutex> guard(on_ready_mutex_);
+    std::unique_lock<std::shared_mutex> guard(on_ready_mutex_);
     on_ready_callback_ = std::move(callback);
   }
   bool replay = false;
@@ -254,7 +258,7 @@ void LinkWaitable::set_on_ready_callback(std::function<void(std::size_t, int)> c
 
 void LinkWaitable::clear_on_ready_callback()
 {
-  std::lock_guard<std::mutex> guard(on_ready_mutex_);
+  std::unique_lock<std::shared_mutex> guard(on_ready_mutex_);
   on_ready_callback_ = nullptr;
 }
 
