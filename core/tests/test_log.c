@@ -139,6 +139,34 @@ void test_log_text_past_the_frame_limit_sends_nothing(void)
   assert_log(0, 0, 20u, "kept", 0u, NULL, 0u);
 }
 
+void test_log_line_at_the_frame_limit_still_sends(void)
+{
+  /* Level, two length bytes and 504 text bytes fill the frame exactly. */
+  static char text[505];
+  static uint8_t payload[512];
+  static uint8_t built[WIRE_MAX];
+  uint16_t text_len = sizeof text - 1u;
+  uint16_t n = 0u;
+  uint16_t built_len;
+  const uint8_t *encoded;
+  uint16_t encoded_len;
+
+  memset(text, 'l', text_len);
+  text[text_len] = '\0';
+  r2s_log_error_ram(text);
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  payload[n++] = 40u;
+  n += r2s_varint_encode(text_len, payload + n);
+  memcpy(payload + n, text, text_len);
+  n = (uint16_t)(n + text_len);
+  payload[n++] = 0u;
+  built_len = r2s_test_frame(built, 2u, 0u, payload, n);
+  encoded = fake_port_tx_frame(0, &encoded_len);
+  TEST_ASSERT_NOT_NULL(encoded);
+  /* The captured frame stops at its delimiter, which the built wire keeps. */
+  R2S_ASSERT_BYTES(built, (uint16_t)(built_len - 1u), encoded, encoded_len, "limit line");
+}
+
 void test_log_seq_increments_per_frame(void)
 {
   R2S_LOG_INFO("a");
