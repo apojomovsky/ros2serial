@@ -54,6 +54,7 @@ add_library(r2s_bridge_component SHARED
   src/link_waitable.cpp
   src/ros_clock.cpp
   src/router.cpp
+  src/sanitize.cpp
   src/scheduler.cpp
   src/service_types.cpp
   src/session.cpp
@@ -197,6 +198,11 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_manual_clock test/test_manual_clock.cpp)
   target_link_libraries(test_manual_clock r2s_bridge_test_support)
+
+  # The sanitiser and the drop throttle are plain C++ with no clock or ROS
+  # context, so their tests need neither.
+  ament_add_gtest(test_sanitize test/test_sanitize.cpp)
+  target_link_libraries(test_sanitize r2s_bridge_test_support)
 
   # The scheduler is plain C++ over a nanosecond clock, so its tests need no
   # ROS context.

@@ -197,6 +197,13 @@ struct SessionConfig
    */
   bool time_sync_enabled = true;
   int time_sync_period_ms = 5000;  ///< Delay between PINGs, 1 to 5000 ms.
+  /// MCU log lines per steady second ([LOG-6]).
+  /**
+   * Past this many lines in one second the session drops the rest and
+   * reports the count with the next second's first line. At least 1, or 0
+   * for no limit.
+   */
+  int mcu_log_max_lines_per_sec = 20;
   /// The port's descriptor, or -1 when the link has none.
   /**
    * Called on every open and close so the receiver can wait on readiness

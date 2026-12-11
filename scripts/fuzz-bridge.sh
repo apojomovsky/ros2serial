@@ -7,7 +7,11 @@
 # (bridge_session, bridge_converter), default both; env R2S_FUZZ_SECONDS
 # sets the fuzz time per target, default 60; 0 only runs the seeds.
 # R2S_FUZZ_ARTIFACTS_DIR keeps whatever libFuzzer adds beyond the copied
-# seeds under that directory for upload. Exits 1 on any build, seed or crash.
+# seeds under that directory for upload: crashers (crash, timeout, OOM and
+# leak inputs) under crashers/<target>, other new inputs under
+# new-inputs/<target>. Every run prints its seed; R2S_FUZZ_SEED replays a
+# printed seed, and an unset seed picks a fresh one (fuzz.sh exports the
+# seed it printed, so one run shares it). Exits 1 on any build, seed or crash.
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root" || exit 2
@@ -39,6 +43,11 @@ for target in "${targets[@]}"; do
 done
 seconds=${R2S_FUZZ_SECONDS:-60}
 artifacts=${R2S_FUZZ_ARTIFACTS_DIR:-}
+# Same seed contract as fuzz.sh; fuzz.sh exports its seed first, so a full
+# run fuzzes the core and the bridge targets from one printed seed.
+seed=${R2S_FUZZ_SEED:-$RANDOM}
+echo "-- fuzz: seed $seed (replay with R2S_FUZZ_SEED=$seed)"
+export R2S_FUZZ_SEED="$seed"
 export LSAN_OPTIONS="suppressions=$root/bridge/lsan_suppressions.txt"
 export UBSAN_OPTIONS="print_stacktrace=1"
 
@@ -99,26 +108,40 @@ for target in "${targets[@]}"; do
   }
   ok=1
   if [ "$seconds" = 0 ]; then
-    "$binary" -runs=0 -timeout=30 -artifact_prefix="$work/" "$work" || {
+    "$binary" -runs=0 -timeout=30 -seed="$seed" -artifact_prefix="$work/" "$work" || {
       echo "-- fuzz: $target seed FAILED"
       failed+=("$target")
       ok=0
     }
   else
-    "$binary" -max_total_time="$seconds" -timeout=30 -print_final_stats=1 -artifact_prefix="$work/" "$work" || {
+    "$binary" -max_total_time="$seconds" -timeout=30 -print_final_stats=1 -seed="$seed" -artifact_prefix="$work/" "$work" || {
       echo "-- fuzz: $target fuzz FAILED"
       failed+=("$target")
       ok=0
     }
   fi
+  # Crashers (crash, timeout, OOM and leak inputs) land apart from ordinary
+  # new inputs, so the CI uploads each under its own artifact name.
   if [ -n "$artifacts" ]; then
-    mkdir -p "$artifacts/$target" || exit 1
+    crashers=0
+    kept=0
     for entry in "$work"/*; do
       name=${entry##*/}
-      [ -e "$corpus/$name" ] || cp "$entry" "$artifacts/$target/$name"
+      [ -e "$corpus/$name" ] && continue
+      case "$name" in
+        crash-* | timeout-* | oom-* | leak-*)
+          mkdir -p "$artifacts/crashers/$target" || exit 1
+          cp "$entry" "$artifacts/crashers/$target/$name" || exit 1
+          crashers=$((crashers + 1))
+          ;;
+        *)
+          mkdir -p "$artifacts/new-inputs/$target" || exit 1
+          cp "$entry" "$artifacts/new-inputs/$target/$name" || exit 1
+          kept=$((kept + 1))
+          ;;
+      esac
     done
-    kept=$(ls "$artifacts/$target" | wc -l)
-    echo "-- fuzz: $target kept $kept new inputs in $artifacts/$target"
+    echo "-- fuzz: $target kept $crashers crashers and $kept new inputs in $artifacts"
   fi
   rm -rf "$work"
   [ "$ok" = 1 ] && echo "-- fuzz: $target ok"

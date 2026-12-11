@@ -175,6 +175,13 @@ Alongside the levels, these test kinds apply where they fit:
 
 - Property-based and fuzz tests use a fixed seed on PRs and a fresh seed nightly. Every random test prints its seed, and a failure is reproducible from the seed alone.
 - Every input that ever failed is added permanently: to the hypothesis example database, the fuzz corpus or a vector file.
+- A fuzz failure replays from its seed alone. The log prints the seed as `-- fuzz: seed <n>`, and rerunning with that seed repeats the run, for one target or for all of them:
+
+```console
+R2S_FUZZ_SEED=<n> TARGET=<target> make fuzz
+```
+
+Crash, timeout and OOM inputs survive a red run under `crashers/<target>` in `R2S_FUZZ_ARTIFACTS_DIR`: the PR smoke uploads them as `fuzz-smoke-crashers`, the nightly as `fuzz-crashers`, so a rerun starts from the seed and the kept input.
 
 ### 5.3 Test doubles
 
