@@ -120,8 +120,8 @@ board: uno
 port: /dev/ttyACM0
 firmware: arduino_button_led arduino:avr:uno
 core: arduino:avr@1.8.6
-flash: 11640 bytes
-ram: 1181 bytes
+flash: 12050 bytes
+ram: 1217 bytes
 handshake: 4.3 s
 button rate: 10.0 Hz from 297 messages
 longest gap: 120 ms
