@@ -18,7 +18,7 @@ hardware.
 | `03-sketch-open.png` | The IDE with `tutorial.ino` open from *File > Examples > ros2serial > tutorial*, the whole sketch visible. |
 | `04-board-menu.png` | The board picker open with the Mega 2560 entry checked. |
 | `05-port-menu.png` | *Tools > Port* open with the Mega 2560 port checked. |
-| `06-upload-done.png` | The IDE after Upload, with the Mega 2560 still selected. |
+| `06-upload-done.png` | The IDE after a successful Upload, whose output panel ends with `Done uploading.`, with the Mega 2560 still selected. |
 | `07-topic-list.png` | A terminal showing `ros2 topic list` with `/count` and `/led` among the topics. Waits for #1002. |
 | `08-host-node-led.png` | A terminal showing `ros2 topic echo /led` printing a reading, with the host node running. Waits for #1002. |
 

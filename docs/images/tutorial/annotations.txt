@@ -22,7 +22,7 @@ callout 1 180 150 Opened from File > Examples
 [04-board-menu.png]
 rect 122 32 212 40
 arrow 355 100 332 74
-callout 1 360 112 Board and port picked
+callout 1 360 112 Board picked
 
 [05-port-menu.png]
 rect 585 372 420 40

@@ -65,7 +65,9 @@ def test_a_missing_display_server_is_reported_as_its_shot(tmp_path):
     assert 'ide-window' in (result.stdout + result.stderr)
 
 
-def test_a_failed_bridge_run_names_the_terminal_shot(tmp_path):
+def test_an_unusable_device_names_the_terminal_shot(tmp_path):
+    # The char-device gate fires before any bridge run, so this names the
+    # shot attribution, not a bridge failure.
     port = tmp_path / 'ttyACM9'
     port.write_bytes(b'')
     (tmp_path / 'empty.zip').write_bytes(b'')
@@ -110,3 +112,7 @@ def test_the_page_references_every_captured_file():
             f'shot {number} is captured but the page never references it'
         )
     assert '#1002' in page, 'the page never says shots 07-08 wait for #1002'
+    for name in ('07', '08'):
+        assert f'images/tutorial/{name}' not in page, (
+            f'shot {name} waits for #1002 but the page embeds its image'
+        )

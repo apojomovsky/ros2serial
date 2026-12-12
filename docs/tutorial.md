@@ -39,7 +39,7 @@ the message headers, and the examples.
 The output panel confirms the install, and the library appears under
 *Contributed libraries* in the same menu.
 
-![IDE output panel confirming the library install](images/tutorial/02-library-listed.png)
+![IDE listing ros2serial under Contributed libraries, output panel confirming the install](images/tutorial/02-library-listed.png)
 
 *The IDE lists ros2serial under Contributed libraries after the install.*
 
