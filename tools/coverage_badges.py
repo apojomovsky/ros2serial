@@ -42,8 +42,8 @@ class BadgeError(Exception):
 def _parse_moment(text: str) -> datetime:
     try:
         moment = datetime.fromisoformat(text.replace('Z', '+00:00'))
-    except ValueError:
-        raise BadgeError(f'coverage badges: bad timestamp {text!r}')
+    except ValueError as exc:
+        raise BadgeError(f'coverage badges: bad timestamp {text!r}') from exc
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
     return moment
@@ -59,7 +59,7 @@ def collect(core_path: str, bridge_path: str, gen_path: str, measured_at: str) -
             'gen': coverage_gate.read_totals('gen', gen_path),
         }
     except (OSError, ValueError, KeyError) as exc:
-        raise BadgeError(f'coverage badges: cannot read a gate report: {exc}')
+        raise BadgeError(f'coverage badges: cannot read a gate report: {exc}') from exc
     packages = {}
     for component in COMPONENTS:
         figure = figures[component]

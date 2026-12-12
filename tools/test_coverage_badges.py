@@ -12,9 +12,8 @@ measurement date in the badge text.
 import json
 from pathlib import Path
 
-import pytest
-
 import coverage_badges
+import pytest
 
 
 def write_gcovr_summary(path, covered, total, branch_covered, branch_total):
