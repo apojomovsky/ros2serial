@@ -233,6 +233,12 @@ PAGES = (
         'Release policy',
         'Distros, cadence, versions and artifacts.',
     ),
+    Page(
+        'docs/release-signoff.md',
+        'release-signoff.html',
+        'Release sign-off',
+        'The signed audit of this release.',
+    ),
     Page('LICENSE', 'license.html', 'License', 'The MIT terms.'),
 )
 

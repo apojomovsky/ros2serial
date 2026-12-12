@@ -218,3 +218,12 @@ def test_build_dead_link_is_a_problem(tmp_path):
 
 def test_real_tree_builds_without_problems():
     assert site_build.build_site(site_build.ROOT, site_build.ROOT / 'build' / 'site') == []
+
+
+def test_signoff_page_is_listed_linked_and_built(tmp_path):
+    page = next(p for p in site_build.PAGES if p.source == 'docs/release-signoff.md')
+    assert page.output == 'release-signoff.html'
+    out = tmp_path / 'site'
+    assert site_build.build_site(site_build.ROOT, out) == []
+    assert (out / 'release-signoff.html').is_file()
+    assert 'href="release-signoff.html"' in (out / 'index.html').read_text()
