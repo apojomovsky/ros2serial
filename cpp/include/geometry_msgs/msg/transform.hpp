@@ -25,6 +25,16 @@ struct Transform
 {
   geometry_msgs::msg::Vector3 translation;
   geometry_msgs::msg::Quaternion rotation;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static Transform zeroed()
+  {
+    Transform out{};
+
+    return out;
+  }
 };
 
 } // namespace msg

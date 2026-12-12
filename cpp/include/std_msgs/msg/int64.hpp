@@ -21,6 +21,16 @@ namespace msg
 struct Int64
 {
   int64_t data;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static Int64 zeroed()
+  {
+    Int64 out{};
+
+    return out;
+  }
 };
 
 } // namespace msg

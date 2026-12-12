@@ -22,6 +22,16 @@ struct TF2Error
 {
   uint8_t error;
   char error_string[17];
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static TF2Error zeroed()
+  {
+    TF2Error out{};
+
+    return out;
+  }
 };
 
 } // namespace msg

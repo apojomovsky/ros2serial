@@ -24,6 +24,16 @@ struct Twist
 {
   geometry_msgs::msg::Vector3 linear;
   geometry_msgs::msg::Vector3 angular;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static Twist zeroed()
+  {
+    Twist out{};
+
+    return out;
+  }
 };
 
 } // namespace msg

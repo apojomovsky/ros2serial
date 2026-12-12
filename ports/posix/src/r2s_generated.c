@@ -693,7 +693,8 @@ typedef union r2s_rx_buf {
 static r2s_rx_buf_t r2s_rx_buf;
 
 /* Decodes the subscribed topics into the buffer above and calls the
- * handler of the frame's topic; anything else is refused and counted. */
+ * handler of the frame's topic; the slot resets before each decode,
+ * so a shorter message reads clean; anything else is refused and counted. */
 void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, uint16_t len)
 {
   uint8_t index;
@@ -709,6 +710,7 @@ void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, u
         }
         narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);
         (void)r2s_session_note_rx_seq(index, seq);
+        r2s_rx_buf.cmd_vel = (geometry_msgs__msg__Twist) {0};
         switch (r2s_codec_decode(
           &r2s_generated_table, R2S_TOPIC_CMD_VEL_TYPE, payload, len, narrow, &r2s_rx_buf.cmd_vel,
           &field))
@@ -736,6 +738,7 @@ void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, u
         }
         narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);
         (void)r2s_session_note_rx_seq(index, seq);
+        r2s_rx_buf.joints = (sensor_msgs__msg__JointState) {0};
         switch (r2s_codec_decode(
           &r2s_generated_table, R2S_TOPIC_JOINTS_TYPE, payload, len, narrow, &r2s_rx_buf.joints,
           &field))

@@ -22,6 +22,16 @@ struct Duration
 {
   int32_t sec;
   uint32_t nanosec;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static Duration zeroed()
+  {
+    Duration out{};
+
+    return out;
+  }
 };
 
 } // namespace msg

@@ -21,6 +21,16 @@ namespace msg
 struct UInt32
 {
   uint32_t data;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static UInt32 zeroed()
+  {
+    UInt32 out{};
+
+    return out;
+  }
 };
 
 } // namespace msg

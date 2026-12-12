@@ -21,6 +21,16 @@ namespace msg
 struct Int16
 {
   int16_t data;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static Int16 zeroed()
+  {
+    Int16 out{};
+
+    return out;
+  }
 };
 
 } // namespace msg

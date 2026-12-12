@@ -25,6 +25,16 @@ struct PoseStamped
 {
   std_msgs::msg::Header header;
   geometry_msgs::msg::Pose pose;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static PoseStamped zeroed()
+  {
+    PoseStamped out{};
+
+    return out;
+  }
 };
 
 } // namespace msg
