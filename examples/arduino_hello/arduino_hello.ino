@@ -22,7 +22,7 @@ void loop()
     // Twice a second is plenty for a greeting; a publish every loop
     // would flood the link and hit TX_BUSY instead.
     if (millis() - s_last >= 500u) {
-        std_msgs::msg::String msg;
+        std_msgs::msg::String msg = std_msgs::msg::String::zeroed();
 
         s_last = millis();
         snprintf(msg.data, sizeof(msg.data), "hello %lu", s_count++);

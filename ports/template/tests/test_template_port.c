@@ -5,7 +5,8 @@
  * plus the shared handshake conformance through the core. Fails unless the
  * glue computes the USART divisor, converts the timer count to
  * milliseconds, enables the port on init, moves bytes both ways through
- * the faked UART, and carries a full handshake. */
+ * the faked UART, masks the timer interrupt around the tick read, and
+ * carries a full handshake. */
 #include <stdint.h>
 #include <stdio.h>
 
@@ -111,9 +112,41 @@ static int check_init_starts_the_tick(void)
 {
   reset_all();
   r2s_template_init(48000000u, 115200u);
-  /* The tick source runs free from init, which the port claims. */
+  /* The tick source counts from init, which the port claims. */
   CHECK((R2S_TEMPLATE_TEST_timer.CTL & R2S_TEMPLATE_TIMER_STE) != 0u);
   CHECK(r2s_port_tick() == 0u);
+  return 0;
+}
+
+static int check_tick_masks_the_interrupt(void)
+{
+  uint16_t masks;
+
+  reset_all();
+  /* The interrupt runs and the counter holds a value. */
+  R2S_TEMPLATE_TEST_gie = 1u;
+  R2S_TEMPLATE_TEST_timer.CNT = 60000u;
+  masks = R2S_TEMPLATE_TEST_mask_count;
+  CHECK(r2s_port_tick() == 60000u);
+  /* The read masked the interrupt around the load and restored it. */
+  CHECK(R2S_TEMPLATE_TEST_mask_count == (uint16_t)(masks + 1u));
+  CHECK(R2S_TEMPLATE_TEST_gie == 1u);
+  /* A masked reader still reads the counter and leaves the mask alone. */
+  R2S_TEMPLATE_TEST_gie = 0u;
+  R2S_TEMPLATE_TEST_timer.CNT = 60001u;
+  masks = R2S_TEMPLATE_TEST_mask_count;
+  CHECK(r2s_port_tick() == 60001u);
+  CHECK(R2S_TEMPLATE_TEST_mask_count == (uint16_t)(masks + 1u));
+  CHECK(R2S_TEMPLATE_TEST_gie == 0u);
+  return 0;
+}
+
+static int check_tick_isr_advances_the_counter(void)
+{
+  reset_all();
+  r2s_template_tick_isr();
+  r2s_template_tick_isr();
+  CHECK(r2s_port_tick() == 2u);
   return 0;
 }
 
@@ -180,6 +213,8 @@ int main(void)
   failures += check_read_stops_at_empty();
   failures += check_tick_reads_the_timer();
   failures += check_init_starts_the_tick();
+  failures += check_tick_masks_the_interrupt();
+  failures += check_tick_isr_advances_the_counter();
   failures += check_tx_reports_blocking();
   failures += check_handshake_through_the_core();
   if (failures != 0) {

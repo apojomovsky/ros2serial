@@ -16,6 +16,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read
 
 concurrency:
   group: pages
@@ -29,6 +30,27 @@ jobs:
       - uses: actions/checkout@v4.2.2
       - uses: ./.github/actions/dev-image
       - run: make test DOCS=1
+      # Fresh figures from the latest green coverage job overlay the
+      # last-good badges the site build carries. Best effort: a missing
+      # artifact keeps the old badges and the docs still deploy.
+      - name: Refresh coverage badges
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tmp="$(mktemp -d)"
+          id="$(gh run list --workflow=ci.yml --branch=master --status=success \
+            --limit=1 --json databaseId --jq '.[0].databaseId')"
+          if [ -n "$id" ] && gh run download "$id" --name coverage-badges --dir "$tmp" && \
+            python3 -c "import json,sys; d=json.load(open(sys.argv[1] + '/coverage.json')); \
+              assert d['version'] == 1 and \
+              set(d['packages']) == {'core', 'bridge', 'gen'}" "$tmp"; then
+            mkdir -p build/site/coverage
+            cp "$tmp/coverage.json" "$tmp/coverage-core.svg" \
+              "$tmp/coverage-bridge.svg" "$tmp/coverage-gen.svg" build/site/coverage/
+          else
+            echo 'keeping the last good badges'
+          fi
+          rm -rf "$tmp"
       - uses: actions/upload-pages-artifact@v3.0.1
         with:
           path: build/site

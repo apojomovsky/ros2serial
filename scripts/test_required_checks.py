@@ -72,7 +72,7 @@ def write_tree(root):
         yaml.safe_dump({'jobs': {'commits': {}, 'merge-settings': {}}}), encoding='utf-8'
     )
     (workflows / 'pr-body.yml').write_text(
-        yaml.safe_dump({'jobs': {'newlines': {}}}), encoding='utf-8'
+        yaml.safe_dump({'jobs': {'newlines': {}, 'docs-surface': {}}}), encoding='utf-8'
     )
     (workflows / 'farm.yml').write_text(
         yaml.safe_dump({'jobs': {'pins': {}, 'farm': {}}}), encoding='utf-8'
@@ -129,6 +129,7 @@ def test_each_job_shape_derives_its_check_names(tmp_path):
         'commits',
         'merge-settings',
         'newlines',
+        'docs-surface',
         'pins',
     }
 
@@ -146,8 +147,8 @@ def test_an_unknown_matrix_job_fails_instead_of_guessing(tmp_path):
 
 
 def test_the_tree_requires_the_decided_gates_and_nothing_advisory():
-    """The live tree derives the 35 ci.yml gates plus the four extras."""
+    """The live tree derives the 35 ci.yml gates plus the five extras."""
     names = required_checks.expected_checks(ROOT)
-    assert len(names) == 39, sorted(names)
-    assert {'commits', 'merge-settings', 'newlines', 'pins'} <= names
+    assert len(names) == 40, sorted(names)
+    assert {'commits', 'merge-settings', 'newlines', 'docs-surface', 'pins'} <= names
     assert not (ADVISORY & names), sorted(ADVISORY & names)

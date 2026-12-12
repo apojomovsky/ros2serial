@@ -428,6 +428,20 @@ def _struct(message: ResolvedMessage) -> list[str]:
         # C99 has no empty struct and C++ no empty class, and an empty .msg
         # is valid.
         lines.append(f'{INDENT}uint8_t structure_needs_at_least_one_member;')
+    lines.extend(
+        [
+            '',
+            '  /* A value-initialized copy: a message declared without an',
+            '   * initializer is indeterminate, so this spells the zeroed one.',
+            '   * A static member keeps the struct an aggregate. */',
+            f'  static {name} zeroed()',
+            '  {',
+            f'    {name} out{{}};',
+            '',
+            '    return out;',
+            '  }',
+        ]
+    )
     lines.extend(['};', '', f'}} // namespace {kind}', '} // namespace ' + package])
     return lines
 

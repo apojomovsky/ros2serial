@@ -267,6 +267,10 @@ private:
       return;
     }
 
+    /* Each request starts from a fresh slot: the same object serves every
+     * callback, so bytes a shorter request leaves alone would otherwise
+     * carry the previous one. */
+    self->m_req = Request();
     switch (r2s_codec_decode(msg_traits<Request>::table(), msg_traits<Request>::type_index(),
         payload, len, R2S_SERVICE_NARROW, &self->m_req, &field))
     {
@@ -478,6 +482,10 @@ public:
       if (status != R2S_SVC_OK) {
         return false;
       }
+      /* The answer decodes into the caller's object, so it starts fresh:
+       * bytes a shorter answer leaves alone would otherwise carry older
+       * stack contents. The object is valid only on a true return. */
+      res = Response();
       return r2s_codec_decode(msg_traits<Response>::table(), msg_traits<Response>::type_index(),
                  payload, len, R2S_SERVICE_NARROW, &res, &field) == R2S_OK;
     }

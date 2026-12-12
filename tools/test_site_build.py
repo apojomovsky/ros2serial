@@ -208,6 +208,23 @@ def test_build_publishes_tutorial_images(tmp_path):
     assert (out / 'docs/images/tutorial/01-zip-menu.png').read_bytes() == image
 
 
+def test_build_publishes_coverage_badges(tmp_path):
+    root = write_tree(
+        tmp_path,
+        {
+            'README.md': '# T\n',
+            'docs/coverage/coverage.json': '{"version": 1}\n',
+            'docs/coverage/coverage-core.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>\n',
+        },
+    )
+    pages = (site_build.Page('README.md', 'walkthrough.html', 'Walkthrough', 'Start here.'),)
+    out = tmp_path / 'site'
+
+    assert site_build.build_site(root, out, pages) == []
+    assert (out / 'coverage/coverage.json').read_text() == '{"version": 1}\n'
+    assert (out / 'coverage/coverage-core.svg').is_file()
+
+
 def test_build_missing_source_is_a_problem(tmp_path):
     root = write_tree(tmp_path, {'README.md': '# T\n'})
     pages = (
@@ -236,3 +253,12 @@ def test_build_dead_link_is_a_problem(tmp_path):
 
 def test_real_tree_builds_without_problems():
     assert site_build.build_site(site_build.ROOT, site_build.ROOT / 'build' / 'site') == []
+
+
+def test_signoff_page_is_listed_linked_and_built(tmp_path):
+    page = next(p for p in site_build.PAGES if p.source == 'docs/release-signoff.md')
+    assert page.output == 'release-signoff.html'
+    out = tmp_path / 'site'
+    assert site_build.build_site(site_build.ROOT, out) == []
+    assert (out / 'release-signoff.html').is_file()
+    assert 'href="release-signoff.html"' in (out / 'index.html').read_text()

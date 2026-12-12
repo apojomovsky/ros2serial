@@ -132,11 +132,19 @@ esac
 # 12. Hooks installed.
 [ "$(git config core.hooksPath)" = .githooks ] || fix "git hooks are not installed: make setup-hooks"
 
-# 13. README and docs freshness (advisory).
-if grep -qE '^(core/include/|cpp/|gen/r2s_gen/cli.py|bridge/r2s_bridge/config/)' <<<"$changed" \
-  && ! grep -qE '^(README.md|docs/)' <<<"$changed" \
-  && ! { [ -n "${PR_BODY:-}" ] && grep -q 'README: n/a' "$PR_BODY" 2>/dev/null; }; then
-  note "user-visible files changed without README.md or docs/: update them or write README: n/a in the PR body"
+# 13. Docs surface in ci/docs-surface.txt: a user-visible change brings docs or a reason.
+if git rev-parse --verify -q "$base" >/dev/null; then
+  surface_args=()
+  [ -n "${PR_BODY:-}" ] && surface_args+=(--body-file "$PR_BODY")
+  surface_out=$(python3 "$root/scripts/docs_surface_check.py" --base "$base" "${surface_args[@]}" 2>&1)
+  surface_status=$?
+  if [ "$surface_status" = 1 ]; then
+    while read -r line; do
+      [ -n "$line" ] && fix "docs surface: $line"
+    done <<<"$surface_out"
+  elif [ "$surface_status" != 0 ]; then
+    note "docs surface check did not run: $surface_out"
+  fi
 fi
 
 # 14. The stale tasks locally: what the tree owes, the checksums decide.

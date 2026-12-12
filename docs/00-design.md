@@ -296,7 +296,7 @@ The core never registers an interrupt or touches a UART. It pulls received bytes
 ```c
 #include <stdint.h>
 void r2s_spin_some(void);   /* pull bytes, decode, dispatch, heartbeats, time */
-void r2s_rx_push(uint8_t byte);   /* ISR-safe; only with R2S_WITH_RX_RING */
+void r2s_rx_push(uint8_t byte);   /* the only ISR-safe call; only with R2S_WITH_RX_RING */
 ```
 
 **Receive.** `spin_some` reads bytes through `r2s_port_read()` (non-blocking) one at a time until a frame is complete or no data is left, then decodes and dispatches it, up to `R2S_SPIN_MAX_FRAMES` frames per call. Because the core decides how much to read, a complete frame is never overwritten by the next one: unread bytes simply stay in the port's buffer. Handlers run only from `spin_some`, never from inside a publish or an interrupt. The framer records the tick at which each frame's delimiter arrived; the time sync uses it.
@@ -307,7 +307,7 @@ For ports without a ring, `R2S_WITH_RX_RING` enables a single-producer, single-c
 
 - The ring is at most 256 bytes, so head and tail are `uint8_t`. A one-byte store is atomic on every MCU we target, so no locks or disabling interrupts are needed.
 - Only the ISR writes `head` and only `spin_some` writes `tail`. Both are `volatile`.
-- An optional `R2S_MEMORY_BARRIER()` hook (empty by default) covers cores that reorder memory accesses.
+- `R2S_MEMORY_BARRIER()` defaults to a compiler barrier on GCC and Clang and to empty elsewhere; a port whose core reorders memory accesses defines its own.
 
 rCOBS decoding runs backwards in place in the frame buffer once the delimiter arrives (the decoded frame ends up right-aligned in the buffer), followed by one CRC pass. Neither step needs a second copy.
 
@@ -1024,7 +1024,7 @@ typedef struct { int32_t sec; uint32_t nanosec; } r2s_time_t;   /* builtin_inter
 
 void r2s_init(void);
 void r2s_spin_some(void);
-void r2s_rx_push(uint8_t byte);                         /* R2S_WITH_RX_RING only, ISR-safe */
+void r2s_rx_push(uint8_t byte);           /* R2S_WITH_RX_RING only, the only ISR-safe call */
 uint8_t r2s_connected(void);
 r2s_time_t r2s_now(void);                               /* R2S_WITH_TIME only; {0,0} while unsynced */
 uint8_t r2s_time_synced(void);                          /* R2S_WITH_TIME only */
@@ -1266,6 +1266,7 @@ Scenario numbers in the tickets below refer to the key end-to-end scenarios in `
 | `nightly-jobs.yml` | Reusable | `fuzz-long` (30 min per target); `soak` (two hours per backend); `mutation` (mutation testing with a triage report); `big-endian` (core suite under qemu); `pic-sim` (the PIC18F4550 firmware in MPLAB SIM, pulling its private image from ghcr.io with the job token); `bridge-tsan` (the threaded bridge tests under TSan, advisory, in the jazzy dev image); `model` (the session model at 100 times the PR example count with a fresh seed, printed for replay) |
 | `release.yml` | Tag | Runs `nightly-jobs.yml` (with the long legs off, including pic-sim, which needs a private image and an external package grant), the e2e isolation pairs, and the reusable `isolated-package-build.yml` once per distro on a tag first, then the release with the Arduino library zip and the Python sdist and wheel attached: a full release marked Latest, or a pre-release when the tag carries a SemVer pre-release suffix; the publish job needs the build and the isolated build and accepts only a tag on the release commit (last VERSION change, release subject) reachable from master, and runs in the approval-gated `release` environment on a per-run App installation token scoped to this repository; publishes nowhere else |
 | `isolated-package-build.yml` | Reusable | Builds every released package from its own directory, once per distro: each package builds alone against the isolated installs before it, runs its tests and installed entry points, and fails on any path outside its copy; called from `release.yml` on a version tag, so the tag run gates the publish |
+| `cut-release.yml` | Manual and push | `prepare` (computes the next version, updates the version files and the changelog, and opens the release pull request, or prints the version on a dry run); `docs-gate` (refuses the tag without a docs sign-off naming the release commit, then runs the link check and the example builds on that commit); `tag` (tags the signed commit once the gate passes) |
 | `ci-infra-retry.yml` | Completed `ci` run | Reruns the failed jobs once when a failed `master` push run's every failed job died of an infrastructure error (an HTTP 5xx in its log, before the tests ran); keeps the conclusion on any test failure |
 
 Rules:
@@ -1275,7 +1276,7 @@ Rules:
 - A reusable workflow's permissions are capped by its caller, and GitHub rejects the caller at startup, before any `if` runs, when a called job asks for more than the call grants. A job added to `nightly-jobs.yml` therefore comes with the same scope on all three calls (`ci.yml`, `nightly.yml`, `release.yml`), even the ones whose inputs turn it off; `scripts/test_nightly_workflow.py` fails on any shortfall.
 - Every job runs on GitHub-hosted `ubuntu-24.04` runners; hardware validation stays a manual checklist tracked in #95.
 - Pull request runs supersede each other; `master` runs never cancel, so every merged commit keeps its own conclusion.
-- Required checks on `master`: everything in `ci.yml` except advisory jobs and jobs whose prerequisites haven't landed yet, plus `commits` and `merge-settings` (`pr-title.yml`), `newlines` (`pr-body.yml`) and `pins` (`farm.yml`); each advisory job is marked `continue-on-error` with a link to its ticket until it lands, and the `farm` matrix stays advisory by decision on #900. A matrix job's required names are its expanded ones (`bridge (jazzy)`, `scripts (0)`), and GitHub reports a job-level skip of a matrix job under the bare job name without expanding the matrix, so a matrix job gates its steps and never the job (#702). `scripts/required-checks.sh` compares the ruleset against these names from the base commit and fails on drift.
+- Required checks on `master`: everything in `ci.yml` except advisory jobs and jobs whose prerequisites haven't landed yet, plus `commits` and `merge-settings` (`pr-title.yml`), `newlines` and `docs-surface` (`pr-body.yml`) and `pins` (`farm.yml`); each advisory job is marked `continue-on-error` with a link to its ticket until it lands, and the `farm` matrix stays advisory by decision on #900. A matrix job's required names are its expanded ones (`bridge (jazzy)`, `scripts (0)`), and GitHub reports a job-level skip of a matrix job under the bare job name without expanding the matrix, so a matrix job gates its steps and never the job (#702). `scripts/required-checks.sh` compares the ruleset against these names from the base commit and fails on drift.
 
 ## Research tickets
 

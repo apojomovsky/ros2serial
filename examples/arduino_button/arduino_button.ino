@@ -26,7 +26,7 @@ void setup()
 void loop()
 {
     uint8_t reading = (uint8_t)digitalRead(2);
-    std_msgs::msg::Bool msg;
+    std_msgs::msg::Bool msg = std_msgs::msg::Bool::zeroed();
 
     if (reading != s_last) {
         s_since = millis();

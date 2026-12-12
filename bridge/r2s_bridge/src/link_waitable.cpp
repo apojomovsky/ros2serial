@@ -214,6 +214,18 @@ void LinkWaitable::run()
 
 void LinkWaitable::add_to_wait_set(rcl_wait_set_t & wait_set)
 {
+  {
+    std::lock_guard<std::mutex> guard(mutex_);
+    // A latched edge outlives its trigger: each wait spends the guard even
+    // when the executor runs another entity on that pass instead of this
+    // waitable. The helper stays parked on pending_ meanwhile, so without
+    // this the edge would never fire again. Re-firing turns the edge into
+    // the level the next wait still sees; execute() clears pending_ and
+    // drops the level once the callback has run.
+    if (armed_ && pending_) {
+      guard_->trigger();
+    }
+  }
   // GCOVR_EXCL_START: the wait set is the executor's own, sized from the
   // same count this class reports, so the add cannot refuse its entry.
   const rcl_ret_t status = rcl_wait_set_add_guard_condition(

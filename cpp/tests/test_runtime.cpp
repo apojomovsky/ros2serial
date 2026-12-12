@@ -435,6 +435,28 @@ void test_runtime_dispatch_reports_a_bound_violation_with_its_field(void)
   assert_tx(0, 5u, 0u, report, sizeof report);
 }
 
+/* A shorter second message must read clean: the dispatch slot resets
+ * before each decode, so bytes past the new NUL carry no older text. */
+void test_runtime_second_shorter_string_reads_clean(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Subscription<String> log_text_sub(node, "log_text", on_string);
+  const uint8_t long_text[] = {0x08u, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'};
+  const uint8_t short_text[] = {0x02u, 'h', 'i'};
+
+  s_got_string_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  feed_host(FIRST_TOPIC_ID, 0u, long_text, sizeof long_text);
+  TEST_ASSERT_EQUAL_UINT8(1, s_got_string_calls);
+  feed_host(FIRST_TOPIC_ID, 1u, short_text, sizeof short_text);
+  TEST_ASSERT_EQUAL_UINT8(2, s_got_string_calls);
+  TEST_ASSERT_EQUAL_MEMORY("hi", s_got_string.data, 2u);
+  TEST_ASSERT_EQUAL_UINT8(0u, (uint8_t)s_got_string.data[2]);
+  TEST_ASSERT_EQUAL_UINT8(0u, (uint8_t)s_got_string.data[3]);
+  TEST_ASSERT_EQUAL_UINT8(0u, (uint8_t)s_got_string.data[8]);
+}
+
 void test_runtime_topic_declared_after_the_first_spin_sets_the_error(void)
 {
   r2s::Node node("base_controller");

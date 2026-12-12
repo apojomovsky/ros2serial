@@ -233,4 +233,13 @@ else
   gate_component bridge "$work/bridge-head.json" "$work/bridge-base.json" || failed=1
   gate_component gen "$work/gen-head.json" "$work/gen-base.json" || failed=1
 fi
+# After a green gate the publish step draws the badges from this run's head
+# reports, so the site figures are never typed by hand. The directory stays
+# unset on pull requests: only master publishes.
+if [ "$failed" -eq 0 ] && [ -n "${R2S_COVERAGE_BADGES_DIR:-}" ]; then
+  echo "== coverage: badges in $R2S_COVERAGE_BADGES_DIR"
+  python3 tools/coverage_badges.py --core "$work/core-head.json" \
+    --bridge "$work/bridge-head.json" --gen "$work/gen-head.json" \
+    --out-dir "$R2S_COVERAGE_BADGES_DIR" || failed=1
+fi
 exit $failed

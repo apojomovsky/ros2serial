@@ -27,7 +27,7 @@ VERSIONS = ROOT / 'ci' / 'versions.env'
 # Gates outside ci.yml that the ruleset requires, by file and job name.
 EXTRA_JOBS = {
     'pr-title.yml': ('commits', 'merge-settings'),
-    'pr-body.yml': ('newlines',),
+    'pr-body.yml': ('newlines', 'docs-surface'),
     'farm.yml': ('pins',),
 }
 

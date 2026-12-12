@@ -415,6 +415,24 @@ def _assign_lines(indent: str, lhs: str, head: str, arg: str, last: str, limit: 
     return [f'{indent}{lhs} =', *_call_lines(f'{cont}{head}', [arg], last, limit, cont)]
 
 
+def _reset_lines(c_name: str, ctype: str, limit: int = 100) -> list[str]:
+    """
+    Wrap a dispatch slot reset the way uncrustify wraps one.
+
+    A single line when it fits, else the member access split after its
+    dot with the equals sign and the value one level past the line.
+    """
+    single = f'        r2s_rx_buf.{c_name} = ({ctype}) {{0}};'
+    if len(single) <= limit:
+        return [single]
+    return [
+        '        r2s_rx_buf.',
+        f'        {c_name}',
+        '          =',
+        f'          ({ctype}) {{0}};',
+    ]
+
+
 def _member_lines(indent: str, kind: str, name: str, last: str = ';', limit: int = 100) -> list:
     """Wrap a struct member the way uncrustify wraps one: after the type."""
     if len(f'{indent}{kind} {name}{last}') <= limit:
@@ -750,7 +768,8 @@ def emit_c(table: TopicTable) -> str:
                 'static r2s_rx_buf_t r2s_rx_buf;',
                 '',
                 '/* Decodes the subscribed topics into the buffer above and calls the',
-                " * handler of the frame's topic; anything else is refused and counted. */",
+                " * handler of the frame's topic; the slot resets before each decode,",
+                ' * so a shorter message reads clean; anything else is refused and counted. */',
                 'void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t '
                 '*payload, uint16_t len)',
                 '{',
@@ -785,6 +804,7 @@ def emit_c(table: TopicTable) -> str:
                     '        }',
                     '        narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);',
                     '        (void)r2s_session_note_rx_seq(index, seq);',
+                    *_reset_lines(entry.c_name, emit._c_name(entry.type_name)),
                     *_switch_call_lines(
                         '        switch (r2s_codec_decode(',
                         [

@@ -257,6 +257,17 @@ jobs:
           COMMIT_RANGE="$range" make test COVERAGE=1
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
+          # Only master publishes: the gate draws the badges from this run's
+          # head reports when the directory is set, and PRs leave it unset.
+          R2S_COVERAGE_BADGES_DIR: ${{ github.ref == 'refs/heads/master' && 'build/coverage-badges' || '' }}
+      # The pages workflow overlays these files onto the last-good badges it
+      # builds in from the checkout, so a missing artifact keeps the old ones.
+      - if: github.ref == 'refs/heads/master'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-badges
+          path: build/coverage-badges/
+          if-no-files-found: error
 
   e2e-avr:
     needs: plan

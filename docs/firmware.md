@@ -113,6 +113,14 @@ classes. Strings are bounded NUL-terminated arrays. Variable-length sequences
 carry storage plus a length field. Inspect the generated header before assigning
 these fields. Out-of-bounds payloads fail rather than silently truncating.
 
+A message declared without an initializer is indeterminate, like any C++ local:
+every byte stays unreadable until assigned. Spell the zeroed message as
+`std_msgs::msg::String msg = {};` or as
+`auto msg = std_msgs::msg::String::zeroed();`, then assign the fields. The
+firmware resets its own slots before every dispatch, so a callback never reads
+stale bytes past a shorter message, but user-owned messages need the explicit
+zeroing above.
+
 The default bundle supports common scalar, geometry, sensor and TF types. Its
 limits are chosen, not inherited from the definitions, so check them before
 relying on a capacity you did not pick: [message bounds](message-bounds.md) has

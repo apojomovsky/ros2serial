@@ -1,0 +1,34 @@
+Third-party notices for ros2serial
+==================================
+
+ros2serial itself is MIT licensed; see LICENSE.
+
+The release artifacts bundle message, service and action definitions copied
+from three upstream ROS 2 repositories. The Python sdist and wheel carry the
+snapshot definitions the generator resolves without a ROS installation; the
+Arduino library zip carries the firmware headers generated from the subset
+its bundled types reach. This file lists every message package any artifact
+carries, with its licence and its upstream repository. The snapshot commits
+below are the pins gen/r2s_gen/snapshots/README.md records.
+
+| Message package    | Licence      | Upstream repository                       |
+| ------------------ | ------------ | ----------------------------------------- |
+| builtin_interfaces | Apache-2.0   | https://github.com/ros2/rcl_interfaces    |
+| rcl_interfaces     | Apache-2.0   | https://github.com/ros2/rcl_interfaces    |
+| geometry_msgs      | Apache-2.0   | https://github.com/ros2/common_interfaces |
+| sensor_msgs        | Apache-2.0   | https://github.com/ros2/common_interfaces |
+| std_msgs           | Apache-2.0   | https://github.com/ros2/common_interfaces |
+| std_srvs           | Apache-2.0   | https://github.com/ros2/common_interfaces |
+| tf2_msgs           | BSD-3-Clause | https://github.com/ros2/geometry2         |
+
+Apache-2.0: https://www.apache.org/licenses/LICENSE-2.0
+BSD-3-Clause: https://opensource.org/licenses/BSD-3-Clause
+
+Snapshot commits
+----------------
+
+| Distro | common_interfaces | rcl_interfaces | geometry2 |
+| ------ | ----------------- | -------------- | --------- |
+| jazzy | a941f14bb318d8d904505ed935ccbb97f24a70a4 | 7aa3caf43377ea6ad615bc1040832e2c7566bfbe | f702874b1c8535d6a038230ab2cda0ba5d521ebd |
+| lyrical | ea081d8a282f08f4df5f93527c3248674aed954b | b90e36e4adf5ed878efa2f365a84798f782618cd | 0b06614aaf3a50ddd1298cb0d95224b0e3821b25 |
+| rolling | 803f3d532cbfbabd4fdf1b35a8bcd9aa6b27585f | 56800da135660030bb816c72794afba15fe3a538 | 6554db56521f3dfc6647797e832b109abbac722b |

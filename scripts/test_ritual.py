@@ -242,7 +242,9 @@ def test_a_local_spec_change_needs_no_vector(tmp_path):
     spec = '# spec\n\n## 9. Descriptors (local)\n\n- [DSC-1] A type record is 5 bytes.\n'
     commit(wt, {'spec/protocol.md': spec}, 'docs(spec): describe the tables')
     body = tmp_path / 'body.md'
-    body.write_text(GOOD_BODY)
+    body.write_text(
+        GOOD_BODY + 'docs: not needed: a local-only section changes no wire behavior.\n'
+    )
     result = ritual(wt, PR_BODY=str(body))
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'without spec/vectors' not in result.stdout

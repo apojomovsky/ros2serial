@@ -482,3 +482,117 @@ def test_the_action_trait_carries_the_worst_part_payload():
 
     assert 'max_payload' in trait
     assert 'return 116u;' in trait
+
+
+def test_the_header_provides_a_zeroed_factory(tmp_path):
+    header = emit_for(tmp_path, {'pkg/msg/One': 'int32 value\n'}, 'pkg/msg/One')
+
+    assert 'static One zeroed()' in header
+
+
+def test_the_zeroed_factory_returns_a_value_initialized_message(tmp_path):
+    header = emit_for(
+        tmp_path,
+        {'pkg/msg/One': 'int32 value\nstring<=16 name\n'},
+        'pkg/msg/One',
+    )
+
+    assert 'One out{};' in header or 'return One();' in header or 'return One{};' in header
+
+
+def test_the_zeroed_factory_zeroes_every_member(tmp_path):
+    from r2s_gen import emit as c_emit
+
+    definitions = {'pkg/msg/One': 'int32 value\nstring<=16 name\nint32[] values\n'}
+    bound_map = {'pkg/msg/One.values': 4}
+    root_messages = tmp_path / 'messages'
+    for name, text in definitions.items():
+        write_message(root_messages, name, text)
+    repository = msgs.MessageRepository(msg_paths=[root_messages])
+    resolved = bounds.resolve(repository, ['pkg/msg/One'], bounds=bound_map)
+    header = cpp.emit_message_hpp(resolved, 'pkg/msg/One', repository=repository, banner=BANNER)
+    root = tmp_path / 'zeroed_check'
+    root.mkdir()
+    (root / 'one.hpp').write_text(header, encoding='utf-8')
+    (root / 'r2s_bundled.h').write_text(c_emit.emit_types(resolved), encoding='utf-8')
+    source = root / 'check.cpp'
+    source.write_text(
+        '#include <string.h>\n'
+        '#include "one.hpp"\n'
+        'int main(void)\n'
+        '{\n'
+        '  pkg::msg::One msg = pkg::msg::One::zeroed();\n'
+        '  static const uint8_t zero[sizeof(msg)] = {0u};\n'
+        '  return memcmp(&msg, zero, sizeof(msg)) == 0 ? 0 : 1;\n'
+        '}\n',
+        encoding='utf-8',
+    )
+    compiled = subprocess.run(
+        [
+            'g++',
+            '-std=c++11',
+            '-Wall',
+            '-Wextra',
+            '-Werror',
+            '-I',
+            str(core_include()),
+            '-I',
+            str(frozen_include()),
+            str(source),
+            '-o',
+            str(root / 'check'),
+        ],
+        capture_output=True,
+        text=True,
+    )
+
+    assert compiled.returncode == 0, compiled.stderr
+    run = subprocess.run([str(root / 'check')], capture_output=True)
+
+    assert run.returncode == 0
+
+
+def test_an_aggregate_initialization_still_compiles(tmp_path):
+    from r2s_gen import emit as c_emit
+
+    root_messages = tmp_path / 'messages'
+    write_message(root_messages, 'pkg/msg/One', 'float32 value\n')
+    repository = msgs.MessageRepository(msg_paths=[root_messages])
+    resolved = bounds.resolve(repository, ['pkg/msg/One'], bounds={})
+    header = cpp.emit_message_hpp(resolved, 'pkg/msg/One', repository=repository, banner=BANNER)
+    root = tmp_path / 'aggregate_check'
+    root.mkdir()
+    (root / 'one.hpp').write_text(header, encoding='utf-8')
+    (root / 'r2s_bundled.h').write_text(c_emit.emit_types(resolved), encoding='utf-8')
+    source = root / 'check.cpp'
+    source.write_text(
+        '#include "one.hpp"\n'
+        'int main(void)\n'
+        '{\n'
+        '  pkg::msg::One empty = {};\n'
+        '  pkg::msg::One valued = {1.5f};\n'
+        '  (void)empty;\n'
+        '  (void)valued;\n'
+        '  return 0;\n'
+        '}\n',
+        encoding='utf-8',
+    )
+    compiled = subprocess.run(
+        [
+            'g++',
+            '-std=c++11',
+            '-Wall',
+            '-Wextra',
+            '-Werror',
+            '-fsyntax-only',
+            '-I',
+            str(core_include()),
+            '-I',
+            str(frozen_include()),
+            str(source),
+        ],
+        capture_output=True,
+        text=True,
+    )
+
+    assert compiled.returncode == 0, compiled.stderr

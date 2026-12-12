@@ -241,7 +241,7 @@ void test_tx_starts_a_frame_only_when_none_is_active(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_len());
 
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_begin(16, 0, 1u));
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_tx_begin(16, 1, 1u));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_TX_BUSY, r2s_tx_begin(16, 1, 1u));
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_byte(payload[0]));
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_end());
 

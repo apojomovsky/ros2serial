@@ -42,6 +42,11 @@ setup(
     version=__version__,
     description='The ros2serial code generator',
     license='MIT',
+    # The release stages the MIT licence and the third-party notices beside
+    # setup.py, so the sdist and the wheel carry both as licence files. A
+    # plain build from gen/ alone names files that are not there, which
+    # setuptools skips, so it still ships without them instead of failing.
+    license_files=('LICENSE', 'THIRD_PARTY_NOTICES'),
     packages=packages,
     package_dir=package_dir,
     package_data=package_data,

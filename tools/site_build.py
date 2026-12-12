@@ -233,6 +233,12 @@ PAGES = (
         'Release policy',
         'Distros, cadence, versions and artifacts.',
     ),
+    Page(
+        'docs/release-signoff.md',
+        'release-signoff.html',
+        'Release sign-off',
+        'The signed audit of this release.',
+    ),
     Page('LICENSE', 'license.html', 'License', 'The MIT terms.'),
 )
 
@@ -582,6 +588,11 @@ def build_site(root: Path, outdir: Path, pages: tuple[Page, ...] = PAGES) -> lis
     images = root / 'docs' / 'images'
     if images.is_dir():
         shutil.copytree(images, outdir / 'docs' / 'images', dirs_exist_ok=True)
+    # The committed last-good badges ride with the site; the pages refresh
+    # step overlays the fresh figures from the latest green coverage job.
+    badges = root / 'docs' / 'coverage'
+    if badges.is_dir():
+        shutil.copytree(badges, outdir / 'coverage', dirs_exist_ok=True)
     for page in pages:
         source = root / page.source
         if not source.is_file():

@@ -69,6 +69,24 @@ void on_cmd_vel(const geometry_msgs::msg::Twist &msg)
 }
 EOF
 sources+=("$build/check_static_sketch.cpp")
+# The generated zeroed factory and both aggregate spellings, so the
+# lifetime pattern the firmware docs describe compiles for the board.
+cat >"$build/check_zeroed.cpp" <<'EOF'
+#include <std_msgs/msg/float32.hpp>
+#include <std_msgs/msg/string.hpp>
+void use_zeroed()
+{
+    std_msgs::msg::Float32 empty = {};
+    std_msgs::msg::Float32 valued = {1.5f};
+    std_msgs::msg::Float32 battery = std_msgs::msg::Float32::zeroed();
+    std_msgs::msg::String text = std_msgs::msg::String::zeroed();
+    (void)empty;
+    (void)valued;
+    (void)battery;
+    (void)text;
+}
+EOF
+sources+=("$build/check_zeroed.cpp")
 # An action server sketch, runtime and static: the Fibonacci-like action
 # rides on the bundled Float32 descriptors for its goal, result and
 # feedback, proving both declaration paths compile for the board. The
