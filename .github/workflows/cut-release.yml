@@ -6,7 +6,8 @@ name: cut-release
 # Manual release cut. `prepare` computes the next version from the commits,
 # updates VERSION, the generator version files and CHANGELOG.md, regenerates
 # the version-stamped generated files, and opens a release PR set to
-# auto-merge; `tag` tags the merge when VERSION changes on master. The cut
+# auto-merge; `docs-gate` then refuses the tag until the docs audit signs the
+# release commit, and `tag` tags that signed commit. The cut
 # runs in the dev image, where the generator is importable for the
 # regeneration. The release commit is authored by the release token owner
 # (read with `gh api user`), so the commit author matches the pull request
@@ -33,7 +34,7 @@ on:
         default: true
   push:
     branches: [master]
-    paths: [VERSION]
+    paths: [VERSION, docs/release-signoff.md]
 
 permissions:
   contents: read
@@ -84,11 +85,42 @@ jobs:
           git branch -m "release/v${version}"
           git push -u origin "release/v${version}"
           gh pr create --base master --title "chore(release): v${version}" \
-            --body "Release v${version}: VERSION, the generator's version files, the regenerated version-stamped files and CHANGELOG.md from scripts/release.sh."
+            --body "Release v${version}: VERSION, the generator's version files, the regenerated version-stamped files and CHANGELOG.md from scripts/release.sh. docs: not needed: version stamps and regenerated files only; docs ship in the audit PR before the tag."
           gh pr merge --auto --squash
+
+  # The docs gate: no tag without a docs sign-off on the release commit.
+  # The audit writes docs/release-signoff.md naming the release commit after
+  # the release pull request merges. This job resolves it, runs the link
+  # check and the example builds on that commit, and the tag job below tags
+  # it once the gate passes. A manual dispatch dry-runs the resolve on the
+  # branch, refusing without a matching sign-off.
+  docs-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.signoff.outputs.commit }}
+      version: ${{ steps.signoff.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/dev-image
+      - name: Resolve the signed release commit
+        id: signoff
+        run: python3 scripts/docs_signoff_check.py --github-output "$GITHUB_OUTPUT"
+      - name: Check out the release commit
+        run: git checkout --detach "${{ steps.signoff.outputs.commit }}"
+      - name: Link check on the release commit
+        run: python3 tools/site_build.py && python3 tools/site_links.py
+      - name: Example builds on the release commit
+        run: make exec CMD='bash scripts/build-examples.sh'
 
   tag:
     if: github.event_name == 'push'
+    needs: [docs-gate]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4.2.2
@@ -99,7 +131,8 @@ jobs:
         env:
           TOKEN: ${{ secrets.R2S_RELEASE_TOKEN }}
         run: |
-          version=$(cat VERSION)
+          commit="${{ needs.docs-gate.outputs.commit }}"
+          version="${{ needs.docs-gate.outputs.version }}"
           subject=$(git log -1 --format=%s -- VERSION)
           if [ "$version" = 0.0.0 ]; then
             echo "VERSION is 0.0.0: nothing has been released yet"
@@ -112,6 +145,6 @@ jobs:
             echo "set the R2S_RELEASE_TOKEN secret: a tag pushed with the default token would not start release.yml"
             exit 1
           else
-            git tag "v${version}"
+            git tag "v${version}" "$commit"
             git push origin "v${version}"
           fi

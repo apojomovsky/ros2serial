@@ -117,7 +117,7 @@ Work is plain GitHub issues.
 9. Prose: `scripts/prose_check.py` lists every added comment block; the mechanical rules (20-line cap, no separator art, no narrative, no em-dashes) fail the ritual. Content judgment stays with the author.
 10. PR body: real newlines, `Closes #N`, a `## Review` section.
 11. Hooks installed.
-12. README and docs freshness: user-visible changes update `README.md` or `docs/` in the same PR, or the PR body says `README: n/a` (advisory).
+12. README and docs freshness: a pull request touching the user-visible surface in `ci/docs-surface.txt` updates `README.md` or `docs/` in the same PR, or its body carries a `docs: not needed` line with the reason; the `docs-surface` check blocks the merge otherwise.
 13. `make pre-pr-check TEST=1` runs only the stale fast gates locally (the `local` task: `lint`, `commits`, `core`, `gen`, `cpp`, `docs`), leaving the rest to CI; a fresh tree is a fast no-op once every checksum matches. Scopes named on the command line and `R2S_FULL=1` still run locally. CI is where the suite runs: it still runs everything on the merge with master, and a PR merges only on green CI. A green push does not mean a green PR.
 
 Write PR bodies to a unique file under the cache, which the dev image can see (`mktemp "$HOME/.cache/ros2serial/pr-<issue>-XXXXXX.md"`), and pass it as `make pre-pr-check PR_BODY=<file>`. Never use an inline `\n` string, and never a shared fixed path such as `/tmp/pr_body.md`, which another agent can overwrite.
