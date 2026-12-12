@@ -201,6 +201,34 @@ def test_the_publish_job_runs_only_for_a_version_tag_after_the_build():
     assert 'dry_run' in condition, 'a dry run still reaches the write scope: ' + condition
 
 
+def test_the_publish_job_survives_a_skipped_gate():
+    """The publish survives a skipped gate upstream: an `if` without a
+    status function carries an implicit success check over the whole needs
+    chain, so the nightly caller concluding skipped (every leg off on a
+    tag) would skip the publish even with a green build. The publish carries
+    `always()` and names the results it accepts, the way the build does."""
+    doc = workflow()
+    job = publish_of(doc)
+    needs = job.get('needs', [])
+    if isinstance(needs, str):
+        needs = [needs]
+    assert 'build' in needs, 'the publish job does not wait for the build'
+    _, caller = isolated_caller_of(doc)
+    assert caller, 'release.yml calls the isolated package build once'
+    assert 'isolated' in needs, 'the publish job does not wait for the isolated build'
+    condition = str(job.get('if', ''))
+    assert 'always()' in condition, 'a skipped gate upstream skips the publish: ' + condition
+    assert "needs.build.result == 'success'" in condition, (
+        'a red build still publishes: ' + condition
+    )
+    assert "needs.isolated.result == 'success'" in condition, (
+        'an isolated failure still publishes: ' + condition
+    )
+    assert "'skipped'" not in condition, 'a skipped build still publishes: ' + condition
+    assert 'refs/tags/v' in condition, 'the publish job is not bound to a version tag'
+    assert 'dry_run' in condition, 'a dry run still reaches the write scope: ' + condition
+
+
 def test_the_publish_job_downloads_the_built_artifact_and_runs_no_repository_script():
     """The publish job carries no build tooling: branch code it never runs
     cannot reach the write scope through a repository script."""

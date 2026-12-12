@@ -177,7 +177,12 @@ jobs:
   # release subject.
   publish:
     needs: [build, isolated]
-    if: startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && needs.isolated.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run == false)
+    # `always()` lifts the implicit success check over the needs chain:
+    # without it the nightly caller concluding skipped (every leg off on
+    # a tag) skips this job even with a green build, the way the build
+    # job's own `always()` already handles. The explicit result checks
+    # below keep every guard: a red build or isolated build still skips.
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && needs.isolated.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run == false)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: release
