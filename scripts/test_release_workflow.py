@@ -493,3 +493,84 @@ def test_the_release_call_sets_pic_sim_explicitly():
     assert (caller.get('with') or {}).get('pic_sim') is False, (
         'the release caller leaves pic_sim to its default: pic-sim blocks the publish'
     )
+
+
+def rehearsal_of(doc):
+    """The rehearsal dispatch input."""
+    on = doc.get(True, doc.get('on'))
+    return on['workflow_dispatch']['inputs']['rehearsal']
+
+
+def test_the_release_offers_a_rehearsal_dispatch():
+    """A rehearsal walks the tag run without publishing: the gates run, the
+    build runs, and the publish job starts and stops before the token step,
+    without pushing a tag."""
+    doc = workflow()
+    on = doc.get(True, doc.get('on'))
+    assert on['workflow_dispatch']['inputs']['dry_run']['default'] is True
+    rehearsal = rehearsal_of(doc)
+    assert rehearsal.get('type') == 'boolean'
+    assert rehearsal.get('default') is False
+
+
+def test_the_gates_run_on_a_rehearsal():
+    """The gates keep their tag trigger and also run on a rehearsal, so the
+    rehearsal walks the same job graph a tag run walks."""
+    doc = workflow()
+    for name in ('nightly', 'e2e-isolation', 'isolated'):
+        condition = str(doc['jobs'][name].get('if', ''))
+        assert 'refs/tags/v' in condition, name + ' lost its tag gate: ' + condition
+        assert 'rehearsal' in condition, name + ' skips the rehearsal: ' + condition
+
+
+def test_the_publish_starts_on_a_rehearsal():
+    """The publish still needs a green build and isolated build and still
+    names the tag, and a rehearsal starts it even with the dry run on."""
+    doc = workflow()
+    condition = str(publish_of(doc).get('if', ''))
+    assert 'refs/tags/v' in condition, 'the publish lost its tag gate: ' + condition
+    assert 'rehearsal' in condition, 'a rehearsal skips the publish: ' + condition
+    assert "needs.build.result == 'success'" in condition
+    assert "needs.isolated.result == 'success'" in condition
+    assert 'dry_run' in condition, 'a rehearsal needs the dry run off: ' + condition
+
+
+def test_the_tag_guard_runs_on_a_tag_only():
+    """The tag identity guard names the release commit, which a rehearsal
+    has no tag to check, so it runs on a tag and stays skipped otherwise."""
+    doc = workflow()
+    (guard,) = [
+        step
+        for step in publish_of(doc)['steps']
+        if step.get('name') == 'Refuse a tag off the release commit'
+    ]
+    assert 'refs/tags/v' in str(guard.get('if', '')), 'the tag guard runs off a tag'
+
+
+def test_a_rehearsal_stops_before_the_token_step():
+    """The mint, download and create steps stay skipped on a rehearsal, and
+    a rehearsal-only step confirms the guard held without reading a secret
+    or running a repository script."""
+    doc = workflow()
+    job = publish_of(doc)
+    (mint,) = [
+        step
+        for step in job['steps']
+        if str(step.get('uses', '')).startswith('actions/create-github-app-token@')
+    ]
+    assert 'rehearsal' in str(mint.get('if', '')), 'a rehearsal mints the App token'
+    (download,) = [
+        step for step in job['steps'] if 'download-artifact' in str(step.get('uses', ''))
+    ]
+    assert 'rehearsal' in str(download.get('if', '')), 'a rehearsal downloads the artifacts'
+    (create,) = [step for step in job['steps'] if 'gh release create' in str(step.get('run', ''))]
+    assert 'rehearsal' in str(create.get('if', '')), 'a rehearsal creates the release'
+    (verdict,) = [
+        step for step in job['steps'] if 'rehearsal' in str(step.get('name', '')).lower()
+    ]
+    assert 'rehearsal' in str(verdict.get('if', '')), 'the verdict runs past the rehearsal'
+    assert 'secrets.' not in str(verdict), 'the verdict reads a secret'
+    run = str(verdict.get('run', ''))
+    assert 'rehearsal' in run, 'the verdict never says it rehearsed'
+    bad = [marker for marker in ('scripts/', 'tools/', 'make ', 'task ') if marker in run]
+    assert not bad, 'the verdict runs a repository script: ' + ', '.join(bad)
