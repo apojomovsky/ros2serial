@@ -197,7 +197,12 @@ jobs:
     if: always() && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true') && needs.build.result == 'success' && needs.isolated.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run == false || github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    environment: release
+    # The release environment holds the App credential, so the tag run
+    # deploys into it and the approval gate guards the publish. A
+    # rehearsal spends no credential, so it deploys into no environment:
+    # an empty name means no environment, and the branch policy would
+    # otherwise reject the rehearsal before the verdict runs.
+    environment: ${{ (startsWith(github.ref, 'refs/tags/v') && github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true') && 'release' || '' }}
     permissions:
       contents: write
     steps:
