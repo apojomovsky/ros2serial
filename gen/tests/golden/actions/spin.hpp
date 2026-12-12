@@ -21,6 +21,16 @@ namespace action
 struct Spin_Goal
 {
   int32_t order;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static Spin_Goal zeroed()
+  {
+    Spin_Goal out{};
+
+    return out;
+  }
 };
 
 } // namespace action
@@ -101,6 +111,16 @@ struct Spin_Result
     uint8_t size;
   };
   sequence_sequence sequence;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static Spin_Result zeroed()
+  {
+    Spin_Result out{};
+
+    return out;
+  }
 };
 
 } // namespace action
@@ -183,6 +203,16 @@ struct Spin_Feedback
     uint8_t size;
   };
   partial_sequence_sequence partial_sequence;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static Spin_Feedback zeroed()
+  {
+    Spin_Feedback out{};
+
+    return out;
+  }
 };
 
 } // namespace action

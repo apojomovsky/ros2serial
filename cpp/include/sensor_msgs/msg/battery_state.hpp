@@ -48,6 +48,16 @@ struct BatteryState
   cell_temperature_sequence cell_temperature;
   char location[17];
   char serial_number[17];
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static BatteryState zeroed()
+  {
+    BatteryState out{};
+
+    return out;
+  }
 };
 
 } // namespace msg

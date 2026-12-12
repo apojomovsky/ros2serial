@@ -25,6 +25,16 @@ struct Temperature
   std_msgs::msg::Header header;
   double temperature;
   double variance;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static Temperature zeroed()
+  {
+    Temperature out{};
+
+    return out;
+  }
 };
 
 } // namespace msg

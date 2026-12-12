@@ -24,6 +24,16 @@ struct Quaternion
   double y;
   double z;
   double w;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static Quaternion zeroed()
+  {
+    Quaternion out{};
+
+    return out;
+  }
 };
 
 } // namespace msg

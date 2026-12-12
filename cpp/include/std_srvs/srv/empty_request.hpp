@@ -21,6 +21,16 @@ namespace srv
 struct Empty_Request
 {
   uint8_t structure_needs_at_least_one_member;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static Empty_Request zeroed()
+  {
+    Empty_Request out{};
+
+    return out;
+  }
 };
 
 } // namespace srv

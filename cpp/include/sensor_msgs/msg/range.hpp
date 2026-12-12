@@ -29,6 +29,16 @@ struct Range
   float max_range;
   float range;
   float variance;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static Range zeroed()
+  {
+    Range out{};
+
+    return out;
+  }
 };
 
 } // namespace msg

@@ -461,6 +461,10 @@ private:
     Server<T> *self = static_cast<Server<T> *>(record);
     uint8_t field = 0xFFu;
 
+    /* Each goal starts from a fresh slot: the same object serves every
+     * goal, so bytes a shorter goal leaves alone would otherwise carry
+     * the previous one. */
+    self->m_goal = typename T::Goal();
     switch (r2s_codec_decode(msg_traits<typename T::Goal>::table(),
                                  msg_traits<typename T::Goal>::type_index(), payload, len,
           R2S_ACTION_NARROW,

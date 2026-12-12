@@ -32,6 +32,16 @@ struct LookupTransform_Goal
   builtin_interfaces::msg::Time target_time;
   char fixed_frame[17];
   uint8_t advanced;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static LookupTransform_Goal zeroed()
+  {
+    LookupTransform_Goal out{};
+
+    return out;
+  }
 };
 
 } // namespace action
@@ -128,6 +138,16 @@ struct LookupTransform_Result
 {
   geometry_msgs::msg::TransformStamped transform;
   tf2_msgs::msg::TF2Error error;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static LookupTransform_Result zeroed()
+  {
+    LookupTransform_Result out{};
+
+    return out;
+  }
 };
 
 } // namespace action
@@ -209,6 +229,16 @@ namespace action
 struct LookupTransform_Feedback
 {
   uint8_t structure_needs_at_least_one_member;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static LookupTransform_Feedback zeroed()
+  {
+    LookupTransform_Feedback out{};
+
+    return out;
+  }
 };
 
 } // namespace action

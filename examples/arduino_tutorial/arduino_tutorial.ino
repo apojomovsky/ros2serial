@@ -26,7 +26,7 @@ void loop()
     static unsigned long last;
     if (millis() - last >= 500u) {
         last = millis();
-        std_msgs::msg::UInt32 msg;
+        std_msgs::msg::UInt32 msg = std_msgs::msg::UInt32::zeroed();
         msg.data = count++;
         count_pub.publish(msg);
     }

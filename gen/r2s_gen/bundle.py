@@ -1154,6 +1154,7 @@ def _sketch_h_c(
         '        } \\',
         '        narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u); \\',
         '        (void)r2s_session_note_rx_seq(index, seq); \\',
+        '        r2s_rx_buf.ONAME = (CTYPE) {0}; \\',
         '        switch (r2s_codec_decode(R2S_CTYPE_TABLE_ ## CTYPE, (uint16_t)R2S_CTYPE_INDEX_ '
         '## CTYPE, \\',
         '      payload, len, \\',
@@ -1469,6 +1470,7 @@ def _sketch_h(
         '        } \\',
         '        narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u); \\',
         '        (void)r2s_session_note_rx_seq(index, seq); \\',
+        '        r2s_rx_buf.ONAME = CTYPE(); \\',
         '        switch (r2s_codec_decode(R2S_TABLE_OF(CTYPE), (uint16_t)R2S_INDEX_OF(CTYPE), '
         'payload, len, \\',
         '      narrow, \\',

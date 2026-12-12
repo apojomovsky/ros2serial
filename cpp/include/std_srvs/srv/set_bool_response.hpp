@@ -22,6 +22,16 @@ struct SetBool_Response
 {
   uint8_t success;
   char message[17];
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static SetBool_Response zeroed()
+  {
+    SetBool_Response out{};
+
+    return out;
+  }
 };
 
 } // namespace srv

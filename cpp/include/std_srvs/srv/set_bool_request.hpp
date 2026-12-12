@@ -21,6 +21,16 @@ namespace srv
 struct SetBool_Request
 {
   uint8_t data;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static SetBool_Request zeroed()
+  {
+    SetBool_Request out{};
+
+    return out;
+  }
 };
 
 } // namespace srv

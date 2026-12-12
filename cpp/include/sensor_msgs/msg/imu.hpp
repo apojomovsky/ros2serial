@@ -31,6 +31,16 @@ struct Imu
   double angular_velocity_covariance[9];
   geometry_msgs::msg::Vector3 linear_acceleration;
   double linear_acceleration_covariance[9];
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static Imu zeroed()
+  {
+    Imu out{};
+
+    return out;
+  }
 };
 
 } // namespace msg

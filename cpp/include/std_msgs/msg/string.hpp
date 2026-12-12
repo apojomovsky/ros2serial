@@ -21,6 +21,16 @@ namespace msg
 struct String
 {
   char data[17];
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static String zeroed()
+  {
+    String out{};
+
+    return out;
+  }
 };
 
 } // namespace msg

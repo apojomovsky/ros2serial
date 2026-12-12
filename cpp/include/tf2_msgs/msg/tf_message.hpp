@@ -28,6 +28,16 @@ struct TFMessage
     uint8_t size;
   };
   transforms_sequence transforms;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static TFMessage zeroed()
+  {
+    TFMessage out{};
+
+    return out;
+  }
 };
 
 } // namespace msg

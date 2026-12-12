@@ -21,6 +21,16 @@ namespace msg
 struct Float64
 {
   double data;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static Float64 zeroed()
+  {
+    Float64 out{};
+
+    return out;
+  }
 };
 
 } // namespace msg

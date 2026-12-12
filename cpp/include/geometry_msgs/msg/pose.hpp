@@ -25,6 +25,16 @@ struct Pose
 {
   geometry_msgs::msg::Point position;
   geometry_msgs::msg::Quaternion orientation;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static Pose zeroed()
+  {
+    Pose out{};
+
+    return out;
+  }
 };
 
 } // namespace msg

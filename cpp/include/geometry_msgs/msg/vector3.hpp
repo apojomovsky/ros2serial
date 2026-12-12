@@ -23,6 +23,16 @@ struct Vector3
   double x;
   double y;
   double z;
+
+  /* A value-initialized copy: a message declared without an
+   * initializer is indeterminate, so this spells the zeroed one.
+   * A static member keeps the struct an aggregate. */
+  static Vector3 zeroed()
+  {
+    Vector3 out{};
+
+    return out;
+  }
 };
 
 } // namespace msg
