@@ -231,7 +231,7 @@ def stub_toolbox(path: Path) -> Path:
         "echo '008001eb b r2s_rx_buf'\n"
         'case "$*" in\n'
         '    *arduino_minimal*|*arduino_hello*|*arduino_blink*|*arduino_button*|'
-        '*arduino_servo*|*arduino_range*)\n'
+        '*arduino_servo*|*arduino_range*|*arduino_tutorial*)\n'
         "        echo '00800460 000000e0 b r2s_runtime_topics'\n"
         "        echo '00800410 00000050 b r2s_runtime_subscribers'\n"
         "        echo '00800540 00000050 b r2s_runtime_publishers'\n"

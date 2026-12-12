@@ -78,6 +78,9 @@ tasks:
       - cliff.toml
       - AGENTS.md
       - VERSION
+      # The release tests assert the artifacts carry these licence texts.
+      - LICENSE
+      - THIRD_PARTY_NOTICES
       # Conformance vectors and the fuzzer seeds generated from them.
       - spec/**
       # The overlap, skip and bound tests load the legs they gate.
@@ -600,6 +603,15 @@ tasks:
       - scripts/check-walkthrough-arduino-ide.sh
       - tools/docs_walkthrough.py
       - docs/arduino-ide-custom-messages.md
+      # The tutorial section compiles the tutorial sketch, runs it on the
+      # harness against a built bridge, and reads back both its topics.
+      # The check runs the file-block test itself, so that file is an
+      # input too.
+      - scripts/check-tutorial.sh
+      - tools/test_tutorial_files.py
+      - docs/tutorial.md
+      - docs/tutorial-screenshots.md
+      - examples/arduino_tutorial/**
       - README.md
       - docs/installation.md
       - docs/without-hardware.md

@@ -3,6 +3,7 @@
 
 """The release artifacts: an Arduino library that compiles, and the Python sdist and wheel."""
 
+import json
 import re
 import shutil
 import subprocess
@@ -18,6 +19,7 @@ SCRIPT = ROOT / 'scripts' / 'build-release-artifacts.sh'
 
 sys.path.insert(0, str(ROOT / 'gen'))
 
+from r2s_gen import bundle  # noqa: E402
 from r2s_gen import layouts  # noqa: E402
 
 
@@ -101,13 +103,14 @@ def test_the_arduino_zip_is_the_platformio_artifact(tmp_path):
     files = [path for path in lib.rglob('*') if path.is_file()]
     assert files, 'the zip stages no files'
     # An Arduino library keeps its sketches beside src/, which is what the
-    # IDE's File > Examples menu lists.
+    # IDE's File > Examples menu lists. The licence texts ride at the root
+    # beside the manifest.
     assert not [
         path
         for path in files
         if path.relative_to(lib).parts[0] not in ('src', 'examples')
-        and path.name != 'library.properties'
-    ], 'every staged file but the manifest sits under src/ or examples/'
+        and path.name not in ('library.properties', 'LICENSE', 'THIRD_PARTY_NOTICES')
+    ], 'every staged file but the manifest and the licence texts sits under src/ or examples/'
     for name in (
         'src/ros2serial.h',
         'src/r2s_bundled.h',
@@ -139,9 +142,27 @@ SHIPPED_EXAMPLES = (
     'range',
     'servo',
     'static',
+    'tutorial',
     'xmacro',
     'xmacro_c',
 )
+
+
+def test_the_tutorial_page_opens_only_shipped_examples():
+    """The tutorial page opens sketches from the IDE menu, which lists the shipped library.
+
+    A menu entry the ZIP lacks sends a Library Manager reader nowhere, so
+    every sketch the page opens through File > Examples > ros2serial must ship.
+    """
+    entries = re.findall(
+        r'File > Examples > ros2serial > (\w+)',
+        (ROOT / 'docs' / 'tutorial.md').read_text(encoding='utf-8'),
+    )
+    assert entries, 'the tutorial page names no IDE menu entry'
+    for entry in entries:
+        assert entry in SHIPPED_EXAMPLES, (
+            f'docs/tutorial.md opens {entry}, which the ZIP never ships'
+        )
 
 
 def test_the_arduino_zip_ships_the_examples_a_first_run_opens(tmp_path):
@@ -255,7 +276,7 @@ def test_the_shipped_examples_compile_with_no_build_properties(tmp_path):
     work = tmp_path / 'work'
     work.mkdir()
 
-    for sketch in ('hello', 'button_led'):
+    for sketch in ('hello', 'button_led', 'tutorial'):
         for board in ('uno', 'mega'):
             compiled = _plain_compile(library, sketch, board, work)
             assert compiled.returncode == 0, compiled.stdout + compiled.stderr
@@ -350,3 +371,160 @@ def test_release_wheel_contains_no_firmware_assets(tmp_path):
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
     assert not [name for name in names if '/firmware/' in name or '/cpp/' in name]
+
+
+def snapshot_packages() -> dict[str, set[str]]:
+    """Every message package the snapshots carry, per distro, from the tree itself."""
+    return {
+        distro: {
+            path.name
+            for path in (ROOT / 'gen' / 'r2s_gen' / 'snapshots' / distro).iterdir()
+            if path.is_dir()
+        }
+        for distro in bundle.DISTROS
+    }
+
+
+COMMIT = re.compile(r'[0-9a-f]{40}')
+
+
+def readme_snapshot_commits() -> dict[str, list[str]]:
+    """Every pinned upstream commit per distro, from the snapshots README table."""
+    text = (ROOT / 'gen' / 'r2s_gen' / 'snapshots' / 'README.md').read_text(encoding='utf-8')
+    rows = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith('|'):
+            continue
+        cells = [cell.strip().strip('`') for cell in stripped.strip('|').split('|')]
+        if (
+            len(cells) == 4
+            and cells[0] in bundle.DISTROS
+            and all(COMMIT.fullmatch(cell) for cell in cells[1:])
+        ):
+            rows[cells[0]] = cells[1:]
+    assert set(rows) == set(bundle.DISTROS), 'the snapshots README pins no commit table'
+    return rows
+
+
+def notices_text() -> str:
+    """The checked-in third-party notices the artifacts must carry byte-identical."""
+    return (ROOT / 'THIRD_PARTY_NOTICES').read_text(encoding='utf-8')
+
+
+def notices_table() -> dict[str, tuple[str, str]]:
+    """Every message package row of the notices table, mapped to licence and repo."""
+    rows = {}
+    for line in notices_text().splitlines():
+        stripped = line.strip()
+        if not stripped.startswith('|'):
+            continue
+        cells = [cell.strip() for cell in stripped.strip('|').split('|')]
+        if len(cells) == 3 and cells[0] in PACKAGE_REPOS:
+            rows[cells[0]] = (cells[1], cells[2])
+    return rows
+
+
+def test_the_notices_cover_every_bundled_message_package():
+    """The notices name every snapshotted message package with its pins."""
+    text = notices_text()
+    packages = snapshot_packages()
+    first, *rest = (packages[distro] for distro in sorted(packages))
+    assert all(other == first for other in rest), 'distros snapshot different package sets'
+    for name in sorted(first):
+        assert name in text, name
+    assert 'Apache-2.0' in text and 'BSD-3-Clause' in text
+    # A swapped licence cell would still pass the substring checks above, so
+    # each table row must carry its own package's licence and repository.
+    table = notices_table()
+    assert set(table) == set(first), 'the notices table and the snapshots name different packages'
+    for package, (repo, licence) in sorted(PACKAGE_REPOS.items()):
+        assert table[package] == (licence, repo), package
+    for distro, hashes in sorted(readme_snapshot_commits().items()):
+        for commit in hashes:
+            assert commit in text, (distro, commit)
+
+
+def test_the_zip_contains_the_licence_texts(tmp_path):
+    """The Arduino zip carries the MIT licence and the third-party notices."""
+    out, result = build(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    (zip_path,) = sorted(out.glob('ros2serial-arduino-*.zip'))
+    archive = zipfile.ZipFile(zip_path)
+    assert 'ros2serial/LICENSE' in archive.namelist()
+    assert 'ros2serial/THIRD_PARTY_NOTICES' in archive.namelist()
+    assert archive.read('ros2serial/LICENSE') == (ROOT / 'LICENSE').read_bytes()
+    assert (
+        archive.read('ros2serial/THIRD_PARTY_NOTICES')
+        == (ROOT / 'THIRD_PARTY_NOTICES').read_bytes()
+    )
+
+
+def licensed_names(names: list[str], leaf: str) -> list[str]:
+    """Every archive member carrying one licence leaf, whatever its directory."""
+    return [name for name in names if name == leaf or name.endswith('/' + leaf)]
+
+
+def test_the_sdist_contains_the_licence_texts(tmp_path):
+    """The sdist carries the MIT licence and the third-party notices on top."""
+    out, result = build(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    (tarball,) = sorted(out.glob('r2s_gen-*.tar.gz'))
+    with tarfile.open(tarball) as archive:
+        names = archive.getnames()
+        for leaf in ('LICENSE', 'THIRD_PARTY_NOTICES'):
+            (member,) = licensed_names(names, leaf)
+            assert archive.extractfile(member).read() == (ROOT / leaf).read_bytes()
+
+
+def test_the_wheel_contains_the_licence_texts(tmp_path):
+    """The wheel carries the MIT licence and the third-party notices."""
+    out, result = build(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    (wheel,) = sorted(out.glob('r2s_gen-*.whl'))
+    with zipfile.ZipFile(wheel) as archive:
+        names = archive.namelist()
+        for leaf in ('LICENSE', 'THIRD_PARTY_NOTICES'):
+            (member,) = licensed_names(names, leaf)
+            assert archive.read(member) == (ROOT / leaf).read_bytes()
+
+
+# The upstream repository and the SPDX licence id of every message package the
+# release bundles, pinned against the snapshot tree and the notices by the
+# tests below. The column selects the repo's commit in the README table.
+PACKAGE_REPOS = {
+    'builtin_interfaces': ('https://github.com/ros2/rcl_interfaces', 'Apache-2.0'),
+    'geometry_msgs': ('https://github.com/ros2/common_interfaces', 'Apache-2.0'),
+    'rcl_interfaces': ('https://github.com/ros2/rcl_interfaces', 'Apache-2.0'),
+    'sensor_msgs': ('https://github.com/ros2/common_interfaces', 'Apache-2.0'),
+    'std_msgs': ('https://github.com/ros2/common_interfaces', 'Apache-2.0'),
+    'std_srvs': ('https://github.com/ros2/common_interfaces', 'Apache-2.0'),
+    'tf2_msgs': ('https://github.com/ros2/geometry2', 'BSD-3-Clause'),
+}
+REPO_COLUMN = {
+    'https://github.com/ros2/common_interfaces': 0,
+    'https://github.com/ros2/rcl_interfaces': 1,
+    'https://github.com/ros2/geometry2': 2,
+}
+
+
+def test_the_build_emits_an_spdx_sbom_next_to_the_artifacts(tmp_path):
+    """The release directory carries an SPDX SBOM naming every bundled package."""
+    out, result = build(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    (sbom_path,) = sorted(out.glob('sbom.spdx.json'))
+    doc = json.loads(sbom_path.read_text(encoding='utf-8'))
+    assert doc['spdxVersion'] == 'SPDX-2.3'
+    assert doc['dataLicense'] == 'CC0-1.0'
+    assert doc['name'] == 'ros2serial'
+    version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+    assert version in doc['documentNamespace']
+    by_name = {package['name']: package for package in doc['packages']}
+    assert set(snapshot_packages()['jazzy']) <= set(by_name)
+    commits = readme_snapshot_commits()['jazzy']
+    for package, (repo, licence) in sorted(PACKAGE_REPOS.items()):
+        assert package in by_name, package
+        entry = by_name[package]
+        assert entry['licenseDeclared'] == licence, package
+        assert entry['downloadLocation'] == repo, package
+        assert commits[REPO_COLUMN[repo]] in entry['versionInfo'], package

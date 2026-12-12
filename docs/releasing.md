@@ -84,6 +84,12 @@ same tag's artifacts (see `.github/workflows/release.yml` and
   separate PlatformIO package.
 - The generator as a Python sdist and wheel, built from `gen/`.
 
+The Arduino library zip, the Python sdist and the wheel each contain
+`LICENSE` and `THIRD_PARTY_NOTICES`, the latter covering every bundled
+upstream message package. The release also attaches an SPDX SBOM
+(`sbom.spdx.json`) naming the release and every bundled upstream message
+package with its licence, repository and snapshot commit.
+
 Nothing is published elsewhere: no ROS apt or buildfarm release (source
 installation stays the supported path, see
 [Installation](installation.md)), no Arduino Library Manager entry, and no
