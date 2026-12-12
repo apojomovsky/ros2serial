@@ -30,6 +30,12 @@ typedef int8_t r2s_status_t;
 /// The topic the call names is refused.
 #define R2S_ERR_TOPIC_REJECTED (-4)
 
+/* Interrupt contract: r2s_rx_push() is the only call that runs in an
+ * interrupt, and only with R2S_WITH_RX_RING, fed from the UART receive
+ * interrupt. Every other call runs in thread context, next to
+ * r2s_spin_some(): never call one from an interrupt, since it can
+ * interleave with the thread-context call it preempts. */
+
 #ifdef __cplusplus
 extern "C" {
 #endif

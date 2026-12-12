@@ -55,9 +55,10 @@ uint16_t r2s_tx_wire_bound(uint16_t payload_len);
  * \param[in] topic_id the frame's topic.
  * \param[in] seq the frame's sequence number.
  * \param[in] payload_len how many payload bytes will follow.
- * \return R2S_OK, R2S_ERR_TX_BUSY when the port cannot take the frame now so
- * the caller may try later, or R2S_ERR_BOUNDS, writing nothing, when the
- * frame would be longer than R2S_MAX_FRAME (FRM-11) or one is already active.
+ * \return R2S_OK, R2S_ERR_TX_BUSY, writing nothing, when a frame is
+ * already active or the port cannot take the frame now, or R2S_ERR_BOUNDS,
+ * writing nothing, when the frame would be longer than R2S_MAX_FRAME
+ * (FRM-11).
  */
 r2s_status_t r2s_tx_begin(uint8_t topic_id, uint8_t seq, uint16_t payload_len);
 

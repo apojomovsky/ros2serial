@@ -50,14 +50,16 @@ single-byte path.
 
 The core reads time only through `r2s_port_tick()`: it never waits,
 sleeps, or busy-loops. The tick is a free-running counter that wraps at
-2^32 with no interrupt needed; a 32-bit aligned read is atomic on most
-cores, so the reader needs no lock. It must never block or sleep, and
-it should stay near 1 ms accuracy, since the host estimates the MCU
-clock from it during time sync. The rate is announced in the handshake.
-The template runs its timer at 1 kHz and reads the counter as the tick; ch32v
-accumulates the SysTick count into a millisecond tick; Arduino reads `millis()`,
-whose 32-bit millisecond counter already wraps where the core expects it;
-the posix port reads `CLOCK_MONOTONIC`.
+2^32. An unlocked 32-bit read is safe only on 32-bit cores: on an 8-bit
+core it tears while the timer interrupt writes, so the port masks that
+interrupt around the read, as the template shows. It must never block or
+sleep, and it should stay near 1 ms accuracy, since the host estimates
+the MCU clock from it during time sync. The rate is announced in the
+handshake. The template advances its counter from the timer interrupt
+and reads it masked; ch32v accumulates the SysTick count into a
+millisecond tick; Arduino reads `millis()`, whose 32-bit millisecond
+counter already wraps where the core expects it and which masks
+internally; the posix port reads `CLOCK_MONOTONIC`.
 
 ## Transport and budgets
 
@@ -158,7 +160,8 @@ placeholder, not a port yet.
 
 - The four functions behave as the table above says, including the
   empty-read and zero-length cases.
-- The tick runs free at 1000 Hz, wraps at 2^32, and never blocks.
+- The tick runs free at 1000 Hz, wraps at 2^32, never blocks, and reads
+  atomically on the port's core: masked on 8-bit, plain on 32-bit.
 - The host test passes, and `build.sh` compiles the port against the
   real core and proves its four symbols.
 - The shared handshake conformance passes through the new port, covering
