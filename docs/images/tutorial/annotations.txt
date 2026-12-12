@@ -1,0 +1,35 @@
+# Tutorial screenshot annotations: one section per raw capture in
+# docs/images/tutorial/raw/, rendered by scripts/annotate-tutorial-shots.sh
+# into docs/images/tutorial/. Coordinates are raw-capture pixels
+# (1280x860). Shots 07-08 return with #1002; until then the spec covers
+# only the six landed IDE shots.
+
+[01-zip-menu.png]
+rect 410 318 260 44
+callout 1 340 420 Pick the zip here
+
+[02-library-listed.png]
+rect 290 392 200 44
+rect 30 685 220 32
+callout 1 520 430 Listed after install
+callout 2 270 668 Install confirmed
+
+[03-sketch-open.png]
+rect 40 92 95 30
+arrow 168 106 138 106
+callout 1 180 150 Opened from File > Examples
+
+[04-board-menu.png]
+rect 122 32 212 40
+arrow 355 100 332 74
+callout 1 360 112 Board picked
+
+[05-port-menu.png]
+rect 585 372 420 40
+arrow 600 445 600 414
+callout 1 600 457 Checked port stays selected
+
+[06-upload-done.png]
+rect 965 834 285 22
+arrow 740 805 965 845
+callout 1 700 790 Upload done, board kept

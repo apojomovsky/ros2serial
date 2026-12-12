@@ -74,7 +74,7 @@ source "$build/bridge/install/setup.bash"
 set -u
 
 # The tutorial sketch, compiled against the staged library the way the page
-# compiles it: the IDE installs the same files through the Library Manager.
+# compiles it: the IDE installs the same files from the bundle zip.
 work=$build/work
 lib=$work/lib
 rm -rf "$work"

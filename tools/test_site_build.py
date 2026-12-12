@@ -190,6 +190,24 @@ def test_build_publishes_readme_artwork(tmp_path):
     ).read_bytes()
 
 
+def test_build_publishes_tutorial_images(tmp_path):
+    root = write_tree(
+        tmp_path,
+        {
+            'README.md': '# ros2serial\n\n![a step](images/tutorial/01-zip-menu.png)\n',
+        },
+    )
+    image = b'\x89PNG\r\n\x1a\n'
+    (root / 'docs/images/tutorial/01-zip-menu.png').parent.mkdir(parents=True, exist_ok=True)
+    (root / 'docs/images/tutorial/01-zip-menu.png').write_bytes(image)
+    pages = (site_build.Page('README.md', 'walkthrough.html', 'Walkthrough', 'Start here.'),)
+    out = tmp_path / 'site'
+
+    assert site_build.build_site(root, out, pages) == []
+    assert 'src="images/tutorial/01-zip-menu.png"' in (out / 'walkthrough.html').read_text()
+    assert (out / 'docs/images/tutorial/01-zip-menu.png').read_bytes() == image
+
+
 def test_build_publishes_coverage_badges(tmp_path):
     root = write_tree(
         tmp_path,

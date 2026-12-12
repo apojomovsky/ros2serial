@@ -585,6 +585,9 @@ def build_site(root: Path, outdir: Path, pages: tuple[Page, ...] = PAGES) -> lis
     artwork = root / 'docs' / 'artwork'
     if artwork.is_dir():
         shutil.copytree(artwork, outdir / 'docs' / 'artwork', dirs_exist_ok=True)
+    images = root / 'docs' / 'images'
+    if images.is_dir():
+        shutil.copytree(images, outdir / 'docs' / 'images', dirs_exist_ok=True)
     # The committed last-good badges ride with the site; the pages refresh
     # step overlays the fresh figures from the latest green coverage job.
     badges = root / 'docs' / 'coverage'
