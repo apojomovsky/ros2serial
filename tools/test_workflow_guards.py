@@ -77,6 +77,9 @@ def test_the_pre_fix_publish_fails_the_guard(tmp_path):
     (out / 'release.yml').write_text(fixed, encoding='utf-8')
     errors = workflow_guards.check_all(out)
     assert any('publish' in error and 'build' in error for error in errors), errors
+    assert any('nightly' in error for error in errors), (
+        'the guard never names the skipped caller that caused the incident: ' + repr(errors)
+    )
 
 
 def test_a_need_with_an_if_skips_a_downstream_without_a_status_function(tmp_path):
@@ -281,6 +284,94 @@ jobs:
 """,
         },
     )
+    assert any('downstream' in error and 'gate' in error for error in errors), errors
+
+
+def test_a_skipped_caller_reaches_through_a_tolerant_middle(tmp_path):
+    """The incident shape: the caller concludes skipped with every leg
+    off, the middle tolerates it with `always()`, and the downstream has
+    no status function, so the downstream goes out with the caller."""
+    errors = check_files(
+        tmp_path,
+        {
+            'flow.yml': """\
+jobs:
+  caller:
+    uses: ./.github/workflows/called.yml
+    permissions:
+      contents: read
+  middle:
+    needs: caller
+    if: always() && (needs.caller.result == 'success' || needs.caller.result == 'skipped')
+    runs-on: ubuntu-24.04
+    steps:
+      - run: true
+  downstream:
+    needs: middle
+    if: needs.middle.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: true
+""",
+            'called.yml': """\
+on:
+  workflow_call:
+jobs:
+  leg:
+    if: inputs.run
+    runs-on: ubuntu-24.04
+    steps:
+      - run: true
+""",
+        },
+    )
+    assert any('downstream' in error and 'caller' in error for error in errors), errors
+
+
+def test_a_caller_with_needs_checks_both_chains(tmp_path):
+    """A caller with its own needs can be skipped through either chain:
+    the called workflow or its own needs."""
+    errors = check_files(
+        tmp_path,
+        {
+            'flow.yml': """\
+jobs:
+  gate:
+    if: github.ref == 'refs/tags/v'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: true
+  call:
+    needs: gate
+    uses: ./.github/workflows/called.yml
+    permissions:
+      contents: read
+  downstream:
+    needs: call
+    if: needs.call.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: true
+""",
+            'called.yml': """\
+on:
+  workflow_call:
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: true
+""",
+        },
+    )
+    assert any('downstream' in error and 'gate' in error for error in errors), errors
+
+
+def test_a_yaml_workflow_is_checked_too(tmp_path):
+    out = tmp_path / '.github' / 'workflows'
+    out.mkdir(parents=True)
+    (out / 'flow.yaml').write_text(GATE_AND_DOWNSTREAM, encoding='utf-8')
+    errors = workflow_guards.check_all(out)
     assert any('downstream' in error and 'gate' in error for error in errors), errors
 
 
