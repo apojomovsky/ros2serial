@@ -26,6 +26,7 @@ AVR_SKETCHES = [
     'arduino_button',
     'arduino_servo',
     'arduino_range',
+    'arduino_tutorial',
     'arduino_xmacro',
     'arduino_static',
     'arduino_xmacro_c',

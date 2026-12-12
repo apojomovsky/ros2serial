@@ -7,6 +7,25 @@ fresh read.
 This page states what each release supports and carries: the ROS distros, the
 cadence, the response intentions, the version rule, and the artifacts.
 
+## Cutting a release
+
+The tag is the last step, and the docs gate stands before it. In order:
+
+1. The maintainer dispatches the release cut, which opens a release pull
+   request with the version, the changelog and the regenerated files. The
+   auto body carries a `docs: not needed` waiver for the version stamps,
+   since the docs arrive in the audit pull request.
+2. The release pull request merges. The tag workflow refuses to tag at
+   this point, because the sign-off still names the previous release.
+   That refusal is the gate working, not a breakage.
+3. The docs audit reads the tree at the release commit and opens an audit
+   pull request. Besides the page updates, the audit writes
+   `docs/release-signoff.md`: the full 40-character release commit SHA on
+   the first line, then the date, the ticket and the scope.
+4. The audit pull request merges. The tag workflow resolves the signed
+   commit, runs the link check and the example builds on that commit, and
+   tags it. The release workflow then publishes from the tag.
+
 ## Supported distros
 
 ros2serial supports the Jazzy and Lyrical ROS distros. Rolling follows best
@@ -64,6 +83,12 @@ same tag's artifacts (see `.github/workflows/release.yml` and
   archive, since it installs Arduino-format libraries, so there is no
   separate PlatformIO package.
 - The generator as a Python sdist and wheel, built from `gen/`.
+
+The Arduino library zip, the Python sdist and the wheel each contain
+`LICENSE` and `THIRD_PARTY_NOTICES`, the latter covering every bundled
+upstream message package. The release also attaches an SPDX SBOM
+(`sbom.spdx.json`) naming the release and every bundled upstream message
+package with its licence, repository and snapshot commit.
 
 Nothing is published elsewhere: no ROS apt or buildfarm release (source
 installation stays the supported path, see

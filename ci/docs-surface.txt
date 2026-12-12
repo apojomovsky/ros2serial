@@ -1,0 +1,26 @@
+# The user-visible surface: one path per line, read by
+# scripts/docs_surface_check.py. A pull request touching one of these paths
+# must also touch docs/ or README.md, or its body must carry a `docs: not
+# needed` line with the reason. AGENTS.md, CONTRIBUTING.md and the takeoff
+# ritual point at this file, so the list lives here alone. A file matches
+# itself; a directory matches everything under it. Tooling-only paths stay
+# out: tests, harnesses and CI plumbing change no user-visible behavior.
+
+# The bytes on the wire.
+spec/protocol.md
+# The firmware behavior and the C API sketches include.
+core/include/
+core/src/
+# The generator: its CLI, the config schema and the emitted output.
+gen/r2s_gen/
+# The bridge node: parameters, topics and behavior.
+bridge/r2s_bridge/
+# The C++ layer sketches include.
+cpp/include/
+cpp/src/
+# The example sketches users copy.
+examples/
+# Supported distributions ride the image pins.
+ci/versions.env
+# The list itself: narrowing the surface is a user-visible change.
+ci/docs-surface.txt

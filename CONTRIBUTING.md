@@ -130,6 +130,13 @@ ticket gets one branch and one pull request.
    in the body. The link closes the issue on merge. The maintainer adds
    the issue's `area:*` labels, since outside contributors cannot label.
 
+A pull request that touches user-visible surface must also update the
+docs. The surface list lives in one file, `ci/docs-surface.txt`: the CLI,
+the config schema, the wire format, the generator output, the bridge, the
+C++ layer, the examples and the distro pins. Touch one of those and the
+`docs-surface` check requires a change under `docs/` or `README.md`, or a
+`docs: not needed` line in the pull request body with the reason.
+
 ## When CI is red
 
 Each CI job in `.github/workflows/ci.yml` maps to one local target.
