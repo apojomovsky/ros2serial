@@ -32,7 +32,8 @@ typedef struct
 #define R2S_TEMPLATE_CTL_TE (1u << 1u)
 #define R2S_TEMPLATE_CTL_RE (1u << 2u)
 
-/* The timer runs free once STE is set; the tick reads CNT with no interrupt. */
+/* The timer interrupt advances CNT once STE is set; the tick reads CNT with
+ * that interrupt masked, so an 8-bit load never tears mid-write. */
 #define R2S_TEMPLATE_TIMER_STE (1u << 0u)
 
 #ifdef R2S_TEMPLATE_HOST_TEST
@@ -40,6 +41,12 @@ extern r2s_template_uart_t R2S_TEMPLATE_TEST_uart;
 extern r2s_template_timer_t R2S_TEMPLATE_TEST_timer;
 extern uint8_t R2S_TEMPLATE_TEST_tx[256];
 extern uint16_t R2S_TEMPLATE_TEST_tx_count;
+/* 1 while interrupts run: the mask helpers flip it on host, so the test
+ * reads back the masking the tick performs. */
+extern uint8_t R2S_TEMPLATE_TEST_gie;
+/* How many times the tick masked the interrupt: the test proves the mask
+ * wraps the read by watching it grow across one tick. */
+extern uint16_t R2S_TEMPLATE_TEST_mask_count;
 
 #define R2S_TEMPLATE_UART (&R2S_TEMPLATE_TEST_uart)
 #define R2S_TEMPLATE_TIMER (&R2S_TEMPLATE_TEST_timer)
@@ -68,7 +75,7 @@ static inline uint16_t r2s_template_brr(uint32_t clk_hz, uint32_t baud)
   return (uint16_t)(clk_hz / baud);
 }
 
-/// Milliseconds from a free-running counter.
+/// Milliseconds from the timer counter.
 /**
  * Wraps with the counter, the same way the tick the core reads does.
  * A zero rate would divide by zero, so the helper reports 0 instead.
@@ -113,6 +120,43 @@ static inline uint8_t r2s_template_uart_recv(r2s_template_uart_t *uart)
   uart->STAT &= (uint32_t)(~R2S_TEMPLATE_STAT_RXNE);
 #endif
   return byte;
+}
+
+/// Masks the timer interrupt around a multi-byte tick read.
+/**
+ * An 8-bit load tears while the interrupt writes, so the tick reads CNT
+ * between this mask and the unmask below. The host form flips a fake flag
+ * the test reads back; the target form is the porting point, for example
+ * a SREG save with cli() on AVR.
+ *
+ * \return The interrupt state before the mask.
+ */
+static inline uint8_t r2s_template_irq_mask(void)
+{
+#ifdef R2S_TEMPLATE_HOST_TEST
+  uint8_t was = R2S_TEMPLATE_TEST_gie;
+
+  R2S_TEMPLATE_TEST_gie = 0u;
+  R2S_TEMPLATE_TEST_mask_count++;
+  return was;
+#else
+  return 0u;
+#endif
+}
+
+/// Undoes the mask above.
+/**
+ * Restores the state the mask reported, so a masked caller stays masked.
+ *
+ * \param[in] was the state r2s_template_irq_mask() reported.
+ */
+static inline void r2s_template_irq_unmask(uint8_t was)
+{
+#ifdef R2S_TEMPLATE_HOST_TEST
+  R2S_TEMPLATE_TEST_gie = was;
+#else
+  (void)was;
+#endif
 }
 
 #endif

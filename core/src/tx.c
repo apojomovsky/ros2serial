@@ -69,7 +69,10 @@ r2s_status_t r2s_tx_begin(uint8_t topic_id, uint8_t seq, uint16_t payload_len)
   uint16_t bound;
   uint16_t free_bytes;
 
-  if (tx.active != 0u || payload_len > max_payload) {
+  if (tx.active != 0u) {
+    return R2S_ERR_TX_BUSY;
+  }
+  if (payload_len > max_payload) {
     return R2S_ERR_BOUNDS;
   }
   /* The whole frame is reserved before the first byte moves: a port that
