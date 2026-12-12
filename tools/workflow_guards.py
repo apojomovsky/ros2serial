@@ -114,7 +114,6 @@ def check_workflow(path: Path, workflows_dir: Path) -> list:
                     + reason
                     + ')'
                 )
-                break
     return errors
 
 
