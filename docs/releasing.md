@@ -11,19 +11,20 @@ cadence, the response intentions, the version rule, and the artifacts.
 
 The tag is the last step, and the docs gate stands before it. In order:
 
-1. The maintainer dispatches the release cut, which opens a release pull
+1. The maintainer rehearses the publish path from the release branch: `gh workflow run release.yml --ref <branch> -F rehearsal=true`. The rehearsal runs the same gates and build a tag run runs, and the publish job starts and stops before minting the App token: no tag is pushed and no release is created. The publish must reach its rehearsal verdict with the mint, download and create steps skipped; a skipped publish fails the rehearsal, and the tag waits until the rehearsal is green. The rehearsal is a dispatch input rather than a rehearsal tag on purpose: no ref is pushed, so a rehearsal can never be mistaken for a release, and it runs from any branch.
+2. The maintainer dispatches the release cut, which opens a release pull
    request with the version, the changelog and the regenerated files. The
    auto body carries a `docs: not needed` waiver for the version stamps,
    since the docs arrive in the audit pull request.
-2. The release pull request merges. The tag workflow refuses to tag at
+3. The release pull request merges. The tag workflow refuses to tag at
    this point, because the sign-off still names the previous release.
    That refusal is the gate working, not a breakage.
-3. The docs audit reads the tree at the release commit and opens an audit
+4. The docs audit reads the tree at the release commit and opens an audit
    pull request. Besides the page updates, the audit writes
    [`docs/release-signoff.md`](release-signoff.md): the full 40-character
    release commit SHA on the first line, then the date, the ticket and the
    scope.
-4. The audit pull request merges. The tag workflow resolves the signed
+5. The audit pull request merges. The tag workflow resolves the signed
    commit, runs the link check and the example builds on that commit, and
    tags it. The release workflow then publishes from the tag.
 
