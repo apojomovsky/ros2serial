@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "measured_at": "2026-12-12T14:12:07.316918+00:00",
+  "packages": {
+    "core": {
+      "line": 99.79,
+      "branch": 98.47
+    },
+    "bridge": {
+      "line": 99.47,
+      "branch": 97.92
+    },
+    "gen": {
+      "line": 98.63,
+      "branch": 96.65
+    }
+  }
+}
