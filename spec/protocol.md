@@ -326,13 +326,13 @@ BOOT --init, send HELLO--> ANNOUNCING --READY--> CONNECTED
 ### 8.2 The host session
 
 ```
-DISCONNECTED --port open--> BOOT_WAIT --HELLO or boot_wait_ms--> HANDSHAKING --all topics resolved, READY sent--> CONNECTED
+DISCONNECTED --port open--> BOOT_WAIT --boot_wait_ms--> HANDSHAKING --all topics resolved, READY sent--> CONNECTED
 ^                                                                ^                                                |
 +-- port error                                                   +--- link timeout or reset detected              +
 ```
 
 - [SES-12] In DISCONNECTED the host tries to open the port every 1000 ms.
-- [SES-13] After it opens the port, the host waits up to 2500 ms for an unsolicited HELLO before it sends anything, so that a board reset by DTR is not talking to its bootloader.
+- [SES-13] After it opens the port, the host stays transmit-silent for 2500 ms: a HELLO that arrives during the wait is recorded with the newest winning and nothing is sent, and at the wait's expiry the walk starts from the recorded HELLO, or with HELLO_REQ when none was seen, so that a board reset by DTR is not talking to its bootloader.
 - [SES-14] In HANDSHAKING the host sends HELLO_REQ every 500 ms until a HELLO arrives.
 - [SES-15] The host refuses a HELLO whose protocol version it does not support, and logs an error naming both versions.
 - [SES-16] For each topic index, the host sends TOPIC_REQ with a 200 ms timeout and at most 3 retries, resolves the type support, checks the hash, sends TOPIC_STATUS, and creates or reuses the publisher or subscription. When the retries are spent without a TOPIC, it abandons the walk and returns to HANDSHAKING.

@@ -256,6 +256,20 @@ TEST(TermiosTransport, ConfiguresThePortForRawNonBlockingIo)
     EXPECT_EQ(attributes.c_cc[VTIME], 0);
 }
 
+// Bytes the board sent before the open, such as HELLOs from the boot the
+// open reset, must not greet the session: the constructor discards them.
+TEST(TermiosTransport, DiscardsPendingInputOnOpen)
+{
+    Pty pty;
+    const std::uint8_t stale[] = {0x01, 0x02, 0x03};
+    ASSERT_EQ(::write(pty.master(), stale, sizeof stale),
+        static_cast<ssize_t>(sizeof stale));
+    TermiosTransport transport(OptionsFor(pty));
+
+    std::uint8_t buffer[8]{};
+    EXPECT_EQ(transport.read(buffer, sizeof buffer), (IoResult{0, IoStatus::kWouldBlock}));
+}
+
 TEST(TermiosTransport, AppliesTheBaudRate)
 {
     Pty pty;

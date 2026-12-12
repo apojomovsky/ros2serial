@@ -749,13 +749,46 @@ TEST(SessionBootWait, AsksForHelloWhenBootWaitExpires)
     ASSERT_EQ(units.size(), 1u);
 }
 
-TEST(SessionBootWait, LeavesBootWaitOnAnUnsolicitedHello)
+TEST(SessionBootWait, RecordsHelloDuringBootWaitAndStartsWalkAtExpiry)
 {
     Fixture fixture;
     fixture.advance_to(100);
     fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
+    EXPECT_TRUE(fixture.session().seen_hello());
+    EXPECT_TRUE(fixture.drain_units().empty()) << "the boot wait stays transmit-silent";
+    fixture.advance_to(2499);
+    EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
+    EXPECT_TRUE(fixture.drain_units().empty());
+    fixture.advance_to(2500);
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+    const auto units = fixture.drain_units();
+    ASSERT_EQ(units.size(), 1u);
     EXPECT_EQ(fixture.session().token(), 1u) << "the completed handshake assigns token 1";
+}
+
+// A stale HELLO buffered across the open must not start the walk: the board
+// it came from is already gone, and answering it transmits into the
+// bootloader. The walk starts at the wait's expiry from the newest HELLO.
+TEST(SessionBootWait, StaleHelloAtOpenSendsNothingUntilExpiry)
+{
+    Fixture fixture;
+    fixture.deliver_frame(kControl, 0u, hello_payload(38u, 2u));
+    EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
+    EXPECT_TRUE(fixture.session().seen_hello());
+    EXPECT_TRUE(fixture.drain_units().empty()) << "a stale HELLO sends nothing";
+    fixture.advance_to(900);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 1u));
+    EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
+    EXPECT_TRUE(fixture.drain_units().empty()) << "the window stays silent";
+    fixture.advance_to(2500);
+    EXPECT_EQ(fixture.session().state(), SessionState::kHandshaking);
+    const auto units = fixture.drain_units();
+    ASSERT_EQ(units.size(), 1u) << "the walk starts at the expiry";
+    EXPECT_EQ(units[0][2], 0x03u) << "a TOPIC_REQ, not a HELLO_REQ";
+    fixture.deliver_frame(kControl, 0u, topic_payload(0u, 0x10u, "battery"));
+    EXPECT_EQ(fixture.session().state(), SessionState::kConnected)
+        << "one TOPIC answers the one-topic HELLO, so the newest HELLO won";
 }
 
 TEST(SessionBootWait, ReportsNoExpiryWhenHelloArrivesFirst)
@@ -763,10 +796,12 @@ TEST(SessionBootWait, ReportsNoExpiryWhenHelloArrivesFirst)
     Fixture fixture;
     fixture.advance_to(100);
     fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
+    fixture.advance_to(2500);
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
     EXPECT_FALSE(fixture.session().boot_wait_expired())
-        << "an unsolicited HELLO starts the handshake before the wait runs out";
-    EXPECT_EQ(fixture.session().connected_at_ns(), 100000000LL)
+        << "a HELLO during the wait starts the walk at the expiry";
+    EXPECT_EQ(fixture.session().connected_at_ns(), 2500000000LL)
         << "the transition time is the steady clock at the handshake's end";
 }
 
