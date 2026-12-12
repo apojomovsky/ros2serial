@@ -115,9 +115,15 @@ def environment_of(job):
 
 def test_the_publish_job_runs_in_the_release_environment():
     """Only the publish job may read the release credential, so it alone
-    names the approval-gated release environment."""
+    names the approval-gated release environment, and only for a version
+    tag: a rehearsal spends no credential, so it enters no environment,
+    which the branch policy would otherwise reject before the verdict."""
     doc = workflow()
-    assert environment_of(doc['jobs']['publish']) == 'release'
+    environment = environment_of(doc['jobs']['publish'])
+    assert "'release'" in environment, 'the publish lost the release environment: ' + environment
+    assert 'refs/tags/v' in environment, 'the environment is not bound to a tag: ' + environment
+    assert 'rehearsal' in environment, 'a rehearsal deploys into the release environment'
+    assert "|| ''" in environment, 'a rehearsal enters an environment: ' + environment
     others = sorted(
         name for name, job in doc['jobs'].items() if name != 'publish' and 'environment' in job
     )
