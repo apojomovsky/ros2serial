@@ -375,6 +375,37 @@ def test_a_yaml_workflow_is_checked_too(tmp_path):
     assert any('downstream' in error and 'gate' in error for error in errors), errors
 
 
+def test_every_skippable_need_is_reported(tmp_path):
+    """One fixed need must not hide the next: a job with two skippable
+    needs reports both, so the second cannot land after the first."""
+    errors = check_files(
+        tmp_path,
+        {
+            'flow.yml': """\
+jobs:
+  first:
+    if: github.ref == 'refs/tags/v'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: true
+  second:
+    if: github.ref == 'refs/tags/v'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: true
+  downstream:
+    needs: [first, second]
+    if: needs.first.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: true
+""",
+        },
+    )
+    assert any('downstream' in error and 'first' in error for error in errors), errors
+    assert any('downstream' in error and 'second' in error for error in errors), errors
+
+
 def test_a_workflow_change_runs_the_guard():
     """Workflow files select the full matrix, so the scripts job holding
     this guard runs on every pull request that touches one."""
