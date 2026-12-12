@@ -5,26 +5,52 @@ lighting its LED. You install the library, flash one tiny sketch, start the
 bridge, and talk to the board from ROS 2. About 15 minutes, one path, no
 wiring: the sketch uses the board's built-in LED.
 
-You need an Arduino Uno with its USB cable, the Arduino IDE 2.x, and Linux
-with ROS 2 Jazzy and a workspace set up as [installation](installation.md)
-describes. Lyrical works the same way. When the board misbehaves, start at
-[troubleshooting](troubleshooting.md).
+You need an Arduino Mega 2560 with its USB cable, the Arduino IDE 2.x, and
+Linux with ROS 2 Jazzy and a workspace set up as
+[installation](installation.md) describes. An Uno works the same way: where
+the page names the Mega entry, pick the Uno entry instead. When the board
+misbehaves, start at [troubleshooting](troubleshooting.md).
+
+The screenshots below come from a real run on a Mega 2560, captured with
+Arduino IDE 2.3.11. The [shot
+list](tutorial-screenshots.md) names every state for a re-capture.
 
 ## 1. Install the library
 
-Open the Library Manager in the IDE (the books icon on the left), search for
-`ros2serial`, and install the latest version.
+Build the library zip from a checkout of the repository. Until the project
+publishes release assets, the checkout is the only source of the zip; after
+that, download it from the release instead.
 
-![Library Manager search for ros2serial](artwork/tutorial-01-library-search.png)
+```sh
+git clone https://github.com/apojomovsky/ros2serial.git
+cd ros2serial
+bash scripts/build-release-artifacts.sh --out dist
+```
 
-![Installed ros2serial library with its version](artwork/tutorial-02-library-installed.png)
+The zip lands at `dist/ros2serial-arduino-<version>.zip`. Install it
+through *Sketch > Include Library > Add .ZIP Library* and pick the file.
+The IDE never visits the Library Manager: the zip already holds the core,
+the message headers, and the examples.
+
+![Sketch menu with Include Library open on Add .ZIP Library](images/tutorial/01-zip-menu.png)
+
+*Adding the library zip through Sketch > Include Library.*
+
+The output panel confirms the install, and the library appears under
+*Contributed libraries* in the same menu.
+
+![IDE output panel confirming the library install](images/tutorial/02-library-listed.png)
+
+*The IDE lists ros2serial under Contributed libraries after the install.*
 
 ## 2. Open the sketch
 
 Choose *File > Examples > ros2serial > tutorial*. The sketch publishes a
 counter and listens for the LED command:
 
-![The tutorial sketch open in the IDE](artwork/tutorial-03-sketch-open.png)
+![The tutorial sketch open in the IDE](images/tutorial/03-sketch-open.png)
+
+*The tutorial example, opened from File > Examples.*
 
 <!-- tutorial-file: examples/arduino_tutorial/arduino_tutorial.ino -->
 ```text
@@ -69,17 +95,25 @@ second and drives the built-in LED from whatever arrives on `led`.
 
 ## 3. Select the board and port, then upload
 
-Under *Tools > Board* select *Arduino AVR Boards > Arduino Uno*, and under
-*Tools > Port* select the port the Uno appears on (often `/dev/ttyACM0` on
-Linux). Press Upload.
+Open the board picker at the top of the window, the *Select Board* box,
+and choose the entry naming your board with its port. The shots show the
+Mega 2560 on `/dev/ttyACM1`; on an Uno the same box names the Uno entry.
 
-![Board menu with Arduino Uno selected](artwork/tutorial-04-board-select.png)
+![Board picker with Arduino Mega 2560 selected](images/tutorial/04-board-menu.png)
 
-![Port menu with the Uno port selected](artwork/tutorial-05-port-select.png)
+*The board picker with the Mega 2560 entry selected.*
 
-The output panel ends with `Done uploading.`
+Under *Tools > Port* the same port stays checked beside the board's name.
 
-![IDE output panel showing Done uploading](artwork/tutorial-06-upload-done.png)
+![Port menu with the Mega 2560 port selected](images/tutorial/05-port-menu.png)
+
+*The port menu with the Mega 2560 port selected.*
+
+Press Upload. The output panel ends with `Done uploading.`
+
+![IDE output panel showing Done uploading](images/tutorial/06-upload-done.png)
+
+*Upload finishes with Done uploading.*
 
 ## 4. Build the bridge workspace
 
@@ -104,15 +138,16 @@ and host packages come from the same checkout.
 
 ## 5. Start the bridge and see the counter
 
-Launch the bridge on the Uno's port in a terminal with the workspace
-sourced. Keep this terminal running.
+Launch the bridge on the board's port in a terminal with the workspace
+sourced. Keep this terminal running. Substitute the port your board
+appeared on for `/dev/ttyACM0` below.
 
 ```sh
 ros2 launch r2s_bridge r2s_bridge.launch.py port:=/dev/ttyACM0
 ```
 
-Opening the port resets the Uno, so allow the bootloader and the handshake
-to finish. In a second sourced terminal, list the topics:
+Opening the port resets the board, so allow the bootloader and the
+handshake to finish. In a second sourced terminal, list the topics:
 
 ```sh
 ros2 topic list
@@ -126,7 +161,9 @@ ros2 topic list
 /rosout
 ```
 
-![Terminal listing the bridge topics](artwork/tutorial-07-topic-list.png)
+![Terminal listing the bridge topics](images/tutorial/07-topic-list.png)
+
+*The bridge announces the board's pair, /count and /led.*
 
 The board's pair is `/count` and `/led`; the rest belongs to the node
 itself. Read one counter value:
@@ -216,7 +253,9 @@ data: false
 The board's built-in LED follows the counter now: on for even counts, off
 for odd ones.
 
-![Terminal echoing the LED topic beside the board](artwork/tutorial-08-host-node-led.png)
+![Terminal echoing the LED topic beside the board](images/tutorial/08-host-node-led.png)
+
+*The host node answers the counter on /led.*
 
 ## 7. Optional: one service call
 
@@ -249,8 +288,12 @@ Add publishing and subscriptions to your own sketch in the [firmware
 guide](firmware.md), or try the same path without a board in [without
 hardware](without-hardware.md).
 
-## Capturing the screenshots
+## About the screenshots
 
-The illustrations above are placeholders: the [shot
-list](tutorial-screenshots.md) names each state and file name for the
-pass that captures them on a real machine.
+Every illustration above is a capture of the real IDE and terminals, taken
+by `make capture-tutorial-shots PORT=/dev/ttyACM1` with Arduino IDE 2.3.11
+on a Mega 2560. The raw frames live under `docs/images/tutorial/raw/`, the
+annotated page images beside them, and `docs/images/tutorial/annotations.txt`
+says which arrow each image draws. Re-running the capture and
+`scripts/annotate-tutorial-shots.sh` redraws every image from the new
+frames.
