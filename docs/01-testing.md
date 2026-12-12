@@ -318,6 +318,10 @@ Coverage is a floor that catches untested code; mutation score is the measure of
 - Core, bridge and gen are judged per changed line and against their floors; the `cpp/` and `scripts/`/`tools/` floors are not gated yet. The base is still measured with the same command and reported next to the head figure, so the comparison stays honest.
 - The floors start at these values from the first ticket of each component, rather than being raised later: tests are written first, so there is no untested backlog to catch up on. The core and bridge mutation floors returned to 85% and 70% with #926, which triaged the 2026-12-06 survivors.
 
+### Coverage badges
+
+The README carries one badge per measured package: core, bridge and gen. Each badge shows the line coverage under the exclusion rules above, drawn from the coverage gate's own reports after a green coverage job on master, never typed by hand. The branch figures ride along in the machine-readable file the badges render from, and a figure older than thirty days carries its measurement date in the badge text. Coverage says what ran; mutation testing runs on top of it, and the nightly scores live on the [robustness page](robustness.md).
+
 ## 7. When tests run
 
 | Moment | What runs | Time budget |

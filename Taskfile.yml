@@ -291,6 +291,7 @@ tasks:
       - scripts/coverage-filters.sh
       - scripts/build-host-lib.sh
       - tools/coverage_gate.py
+      - tools/coverage_badges.py
       # The gate measures the core and the bridge builds.
       - core/**
       - bridge/**

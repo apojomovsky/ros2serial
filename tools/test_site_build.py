@@ -190,6 +190,23 @@ def test_build_publishes_readme_artwork(tmp_path):
     ).read_bytes()
 
 
+def test_build_publishes_coverage_badges(tmp_path):
+    root = write_tree(
+        tmp_path,
+        {
+            'README.md': '# T\n',
+            'docs/coverage/coverage.json': '{"version": 1}\n',
+            'docs/coverage/coverage-core.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>\n',
+        },
+    )
+    pages = (site_build.Page('README.md', 'walkthrough.html', 'Walkthrough', 'Start here.'),)
+    out = tmp_path / 'site'
+
+    assert site_build.build_site(root, out, pages) == []
+    assert (out / 'coverage/coverage.json').read_text() == '{"version": 1}\n'
+    assert (out / 'coverage/coverage-core.svg').is_file()
+
+
 def test_build_missing_source_is_a_problem(tmp_path):
     root = write_tree(tmp_path, {'README.md': '# T\n'})
     pages = (
