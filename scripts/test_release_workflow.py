@@ -515,12 +515,17 @@ def test_the_release_offers_a_rehearsal_dispatch():
 
 def test_the_gates_run_on_a_rehearsal():
     """The gates keep their tag trigger and also run on a rehearsal, so the
-    rehearsal walks the same job graph a tag run walks."""
+    rehearsal walks the same job graph a tag run walks. The dispatch sends
+    the input as text, so the gates accept the string spelling too: a
+    boolean-only check would skip the rehearsal with no signal."""
     doc = workflow()
     for name in ('nightly', 'e2e-isolation', 'isolated'):
         condition = str(doc['jobs'][name].get('if', ''))
         assert 'refs/tags/v' in condition, name + ' lost its tag gate: ' + condition
         assert 'rehearsal' in condition, name + ' skips the rehearsal: ' + condition
+        assert "rehearsal == 'true'" in condition, (
+            name + ' misses the text spelling of the input: ' + condition
+        )
 
 
 def test_the_publish_starts_on_a_rehearsal():
@@ -533,6 +538,9 @@ def test_the_publish_starts_on_a_rehearsal():
     assert "needs.build.result == 'success'" in condition
     assert "needs.isolated.result == 'success'" in condition
     assert 'dry_run' in condition, 'a rehearsal needs the dry run off: ' + condition
+    assert "rehearsal == 'true'" in condition, (
+        'the publish misses the text spelling of the input: ' + condition
+    )
 
 
 def test_the_tag_guard_runs_on_a_tag_only():
@@ -559,16 +567,25 @@ def test_a_rehearsal_stops_before_the_token_step():
         if str(step.get('uses', '')).startswith('actions/create-github-app-token@')
     ]
     assert 'rehearsal' in str(mint.get('if', '')), 'a rehearsal mints the App token'
+    assert "rehearsal != 'true'" in str(mint.get('if', '')), (
+        'the mint step misses the text spelling of the input: ' + str(mint.get('if', ''))
+    )
     (download,) = [
         step for step in job['steps'] if 'download-artifact' in str(step.get('uses', ''))
     ]
     assert 'rehearsal' in str(download.get('if', '')), 'a rehearsal downloads the artifacts'
     (create,) = [step for step in job['steps'] if 'gh release create' in str(step.get('run', ''))]
     assert 'rehearsal' in str(create.get('if', '')), 'a rehearsal creates the release'
+    assert "rehearsal != 'true'" in str(create.get('if', '')), (
+        'the create step misses the text spelling of the input: ' + str(create.get('if', ''))
+    )
     (verdict,) = [
         step for step in job['steps'] if 'rehearsal' in str(step.get('name', '')).lower()
     ]
     assert 'rehearsal' in str(verdict.get('if', '')), 'the verdict runs past the rehearsal'
+    assert "rehearsal == 'true'" in str(verdict.get('if', '')), (
+        'the verdict misses the text spelling of the input: ' + str(verdict.get('if', ''))
+    )
     assert 'secrets.' not in str(verdict), 'the verdict reads a secret'
     run = str(verdict.get('run', ''))
     assert 'rehearsal' in run, 'the verdict never says it rehearsed'
