@@ -1,7 +1,7 @@
 # Release policy
 
-Audit: read against the tree at commit `7ac42060` on 2026-12-11 for the
-0.6.0 release candidate (ticket #981). The next release starts from a
+Audit: read against the tree at commit `7c4fc7b9` on 2026-12-12 for the
+0.6.0 release (ticket #988). The next release starts from a
 fresh read.
 
 This page states what each release supports and carries: the ROS distros, the
@@ -20,8 +20,9 @@ The tag is the last step, and the docs gate stands before it. In order:
    That refusal is the gate working, not a breakage.
 3. The docs audit reads the tree at the release commit and opens an audit
    pull request. Besides the page updates, the audit writes
-   `docs/release-signoff.md`: the full 40-character release commit SHA on
-   the first line, then the date, the ticket and the scope.
+   [`docs/release-signoff.md`](release-signoff.md): the full 40-character
+   release commit SHA on the first line, then the date, the ticket and the
+   scope.
 4. The audit pull request merges. The tag workflow resolves the signed
    commit, runs the link check and the example builds on that commit, and
    tags it. The release workflow then publishes from the tag.
@@ -60,8 +61,8 @@ minor release; from 1.0 a protocol bump needs a major package version.
 
 ## Compatibility
 
-Newest release last: the bottom row is the current pairing, and a script test
-pins it to the protocol version constant in the tree.
+Newest release last: the bottom row is the current pairing; the docs audit
+checks it against the protocol version constant in the tree.
 
 | Package | Protocol |
 | --- | --- |
