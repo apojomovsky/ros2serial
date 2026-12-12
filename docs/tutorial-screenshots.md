@@ -7,16 +7,16 @@ images beside them from `docs/images/tutorial/annotations.txt` with
 `scripts/annotate-tutorial-shots.sh`. Keep the IDE at its default light
 theme, English locale, and a 1280-pixel-wide window; the annotations name
 the panel each shot points at. The page references the annotated copies
-already, so capturing a shot lights it up with no page edit. Shots 01-06
-landed; 07-08 wait for #1002, which tracks the bridge capture on real
-hardware.
+of 01-06 already, so re-capturing one of those lights it up with no page
+edit. Shots 01-06 landed; 07-08 wait for #1002, which tracks the bridge
+capture on real hardware.
 
 | File | State to capture |
 | --- | --- |
 | `01-zip-menu.png` | *Sketch > Include Library* open with *Add .ZIP Library* visible, before the zip is installed. |
 | `02-library-listed.png` | The IDE after the zip install, with the library listed under *Contributed libraries* and the output panel confirming the install. |
 | `03-sketch-open.png` | The IDE with `tutorial.ino` open from *File > Examples > ros2serial > tutorial*, the whole sketch visible. |
-| `04-board-menu.png` | The board picker open with the Mega 2560 entry checked. |
+| `04-board-menu.png` | The *Select Board* box with the Mega 2560 entry chosen. |
 | `05-port-menu.png` | *Tools > Port* open with the Mega 2560 port checked. |
 | `06-upload-done.png` | The IDE after a successful Upload, whose output panel ends with `Done uploading.`, with the Mega 2560 still selected. |
 | `07-topic-list.png` | A terminal showing `ros2 topic list` with `/count` and `/led` among the topics. Waits for #1002. |

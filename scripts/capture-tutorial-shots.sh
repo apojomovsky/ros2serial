@@ -81,7 +81,7 @@ need() {
 
 # The library zip the tutorial installs, from the repository bundle task.
 if [ -z "$ZIP" ]; then
-  need make zip-menu "needs make on PATH"
+  need make 01-zip-menu "needs make on PATH"
   make -C "$root" exec CMD="bash scripts/build-release-artifacts.sh --out $SCRATCH/dist" || die "01-zip-menu" "the bundle task failed"
   ZIP=$(ls "$SCRATCH"/dist/ros2serial-arduino-*.zip 2>/dev/null | head -1)
   [ -n "$ZIP" ] || die "01-zip-menu" "the bundle task built no zip"
