@@ -21,6 +21,8 @@ SCRIPT = ROOT / 'scripts' / 'annotate-tutorial-shots.sh'
 SPEC = ROOT / 'docs' / 'images' / 'tutorial' / 'annotations.txt'
 SECTION = re.compile(r'^\[(.+\.png)\]$')
 
+# Shots 07-08 return with #1002, which tracks the bridge capture on real
+# hardware; until then the spec, the raws, and the page cover 01-06.
 SHOTS = (
     '01-zip-menu.png',
     '02-library-listed.png',
@@ -28,8 +30,6 @@ SHOTS = (
     '04-board-menu.png',
     '05-port-menu.png',
     '06-upload-done.png',
-    '07-topic-list.png',
-    '08-host-node-led.png',
 )
 
 needs_convert = pytest.mark.skipif(

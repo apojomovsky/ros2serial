@@ -97,7 +97,9 @@ second and drives the built-in LED from whatever arrives on `led`.
 
 Open the board picker at the top of the window, the *Select Board* box,
 and choose the entry naming your board with its port. The shots show the
-Mega 2560 on `/dev/ttyACM1`; on an Uno the same box names the Uno entry.
+Mega 2560 on `/dev/ttyACM2`; the node number changes when the board is
+replugged, so your machine may report another one. On an Uno the same box
+names the Uno entry.
 
 ![Board picker with Arduino Mega 2560 selected](images/tutorial/04-board-menu.png)
 
@@ -111,9 +113,9 @@ Under *Tools > Port* the same port stays checked beside the board's name.
 
 Press Upload. The output panel ends with `Done uploading.`
 
-![IDE output panel showing Done uploading](images/tutorial/06-upload-done.png)
+![IDE after upload with the Mega 2560 still selected](images/tutorial/06-upload-done.png)
 
-*Upload finishes with Done uploading.*
+*Upload done: the Mega 2560 stays selected.*
 
 ## 4. Build the bridge workspace
 
@@ -161,12 +163,9 @@ ros2 topic list
 /rosout
 ```
 
-![Terminal listing the bridge topics](images/tutorial/07-topic-list.png)
-
-*The bridge announces the board's pair, /count and /led.*
-
 The board's pair is `/count` and `/led`; the rest belongs to the node
-itself. Read one counter value:
+itself. (A screenshot of this terminal waits for #1002, which tracks the
+bridge capture on real hardware.) Read one counter value:
 
 ```sh
 ros2 topic echo /count std_msgs/msg/UInt32 --once
@@ -251,11 +250,8 @@ data: false
 ```
 
 The board's built-in LED follows the counter now: on for even counts, off
-for odd ones.
-
-![Terminal echoing the LED topic beside the board](images/tutorial/08-host-node-led.png)
-
-*The host node answers the counter on /led.*
+for odd ones. (A screenshot of this terminal waits for #1002 with the
+topic-list shot above.)
 
 ## 7. Optional: one service call
 
@@ -290,10 +286,11 @@ hardware](without-hardware.md).
 
 ## About the screenshots
 
-Every illustration above is a capture of the real IDE and terminals, taken
-by `make capture-tutorial-shots PORT=/dev/ttyACM1` with Arduino IDE 2.3.11
-on a Mega 2560. The raw frames live under `docs/images/tutorial/raw/`, the
-annotated page images beside them, and `docs/images/tutorial/annotations.txt`
-says which arrow each image draws. Re-running the capture and
+The six IDE illustrations above are captures of the real IDE, taken by
+`make capture-tutorial-shots` with Arduino IDE 2.3.11 on a Mega 2560.
+The raw frames live under `docs/images/tutorial/raw/`, the annotated page
+images beside them, and `docs/images/tutorial/annotations.txt` says which
+arrow each image draws. Re-running the capture and
 `scripts/annotate-tutorial-shots.sh` redraws every image from the new
-frames.
+frames. The terminal shots 07-08 wait for #1002, which tracks the bridge
+capture on real hardware, so sections 5 and 6 carry no screenshots yet.

@@ -1,26 +1,27 @@
 # Tutorial screenshots
 
 Pass 2 captures these on a real machine with
-`make capture-tutorial-shots PORT=/dev/ttyACM1`, which writes the raw
+`make capture-tutorial-shots PORT=<the board's port>`, which writes the raw
 frames to `docs/images/tutorial/raw/` and renders the annotated page
 images beside them from `docs/images/tutorial/annotations.txt` with
 `scripts/annotate-tutorial-shots.sh`. Keep the IDE at its default light
-theme, English locale, and a 1280-pixel-wide window; each shot is
-cropped to the panel the alt text names. The page references the
-annotated copies already, so capturing a shot lights it up with no page
-edit.
+theme, English locale, and a 1280-pixel-wide window; the annotations name
+the panel each shot points at. The page references the annotated copies
+already, so capturing a shot lights it up with no page edit. Shots 01-06
+landed; 07-08 wait for #1002, which tracks the bridge capture on real
+hardware.
 
 | File | State to capture |
 | --- | --- |
 | `01-zip-menu.png` | *Sketch > Include Library* open with *Add .ZIP Library* visible, before the zip is installed. |
-| `02-library-listed.png` | The IDE after the zip install, with the success toast naming the `ros2serial-arduino-` zip. |
+| `02-library-listed.png` | The IDE after the zip install, with the library listed under *Contributed libraries* and the output panel confirming the install. |
 | `03-sketch-open.png` | The IDE with `tutorial.ino` open from *File > Examples > ros2serial > tutorial*, the whole sketch visible. |
-| `04-board-menu.png` | *Tools > Board > Arduino AVR Boards* open with the Mega 2560 entry checked. |
+| `04-board-menu.png` | The board picker open with the Mega 2560 entry checked. |
 | `05-port-menu.png` | *Tools > Port* open with the Mega 2560 port checked. |
-| `06-upload-done.png` | The output panel after Upload, ending with `Done uploading.` |
-| `07-topic-list.png` | A terminal showing `ros2 topic list` with `/count` and `/led` among the topics. |
-| `08-host-node-led.png` | A terminal showing `ros2 topic echo /led` printing a reading, with the host node running. |
+| `06-upload-done.png` | The IDE after Upload, with the Mega 2560 still selected. |
+| `07-topic-list.png` | A terminal showing `ros2 topic list` with `/count` and `/led` among the topics. Waits for #1002. |
+| `08-host-node-led.png` | A terminal showing `ros2 topic echo /led` printing a reading, with the host node running. Waits for #1002. |
 
-All eight annotated images land in `docs/images/tutorial/` next to
+The six landed annotated images live in `docs/images/tutorial/` next to
 `annotations.txt`; the raw captures stay under `raw/` as the
-re-render source. The page references each annotated image already.
+re-render source. Shots 07-08 join them when #1002 lands.
