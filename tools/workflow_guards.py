@@ -53,40 +53,39 @@ def _matrix_can_be_empty(job) -> bool:
 
 
 def _job_can_be_skipped(name, jobs, workflows_dir: Path, stack) -> str | None:
-    """The reason one job can conclude skipped, or None when it cannot."""
+    """The reasons one job can conclude skipped, or None when it cannot."""
     if name in stack:
         return None
     job = jobs.get(name)
     if not isinstance(job, dict):
         return None
+    causes = []
     if job.get('if') is not None:
-        return 'it has an if that can be false'
+        causes.append('it has an if that can be false')
     if _matrix_can_be_empty(job):
-        return 'its matrix can be empty'
+        causes.append('its matrix can be empty')
     if job.get('uses') is not None:
         called = _called_path(job.get('uses'), workflows_dir)
         if called is None or not called.is_file():
-            return 'it calls a workflow this check cannot read'
-        try:
-            called_jobs = yaml.safe_load(called.read_text(encoding='utf-8')).get('jobs') or {}
-        except yaml.YAMLError:
-            return 'it calls a workflow this check cannot read'
-        if not called_jobs:
-            return None
-        running = [
-            called_name
-            for called_name in called_jobs
-            if _job_can_be_skipped(called_name, called_jobs, called.parent, stack + (name,))
-            is not None
-        ]
-        if len(running) == len(called_jobs):
-            return 'its called workflow ' + called.name + ' can conclude skipped'
-        return None
+            causes.append('it calls a workflow this check cannot read')
+        else:
+            try:
+                called_jobs = yaml.safe_load(called.read_text(encoding='utf-8')).get('jobs') or {}
+            except yaml.YAMLError:
+                called_jobs = None
+            if called_jobs is None:
+                causes.append('it calls a workflow this check cannot read')
+            elif called_jobs and all(
+                _job_can_be_skipped(called_name, called_jobs, called.parent, stack + (name,))
+                is not None
+                for called_name in called_jobs
+            ):
+                causes.append('its called workflow ' + called.name + ' can conclude skipped')
     for need in _needs_of(job):
         reason = _job_can_be_skipped(need, jobs, workflows_dir, stack + (name,))
         if reason is not None:
-            return "it needs '" + need + "' which can be skipped: " + reason
-    return None
+            causes.append("it needs '" + need + "' which can be skipped: " + reason)
+    return '; '.join(causes) or None
 
 
 def check_workflow(path: Path, workflows_dir: Path) -> list:
@@ -122,7 +121,7 @@ def check_workflow(path: Path, workflows_dir: Path) -> list:
 def check_all(workflows_dir: Path = DEFAULT_WORKFLOWS) -> list:
     """The skipped-gate errors in every workflow file of one directory."""
     errors = []
-    for path in sorted(workflows_dir.glob('*.yml')):
+    for path in sorted([*workflows_dir.glob('*.yml'), *workflows_dir.glob('*.yaml')]):
         errors.extend(check_workflow(path, workflows_dir))
     return errors
 

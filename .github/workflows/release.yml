@@ -234,12 +234,13 @@ jobs:
       # The rehearsal verdict runs only on a rehearsal: the job started,
       # so its guard held and the same needs results would publish on a
       # tag. The steps below stay skipped, so the run spends no App
-      # credential and creates no release.
+      # credential and creates no release. Off a dispatch the inputs
+      # object is missing, which reads as not a rehearsal.
       - name: Confirm the publish guard on a rehearsal
         if: github.event.inputs.rehearsal == true
         run: |
           echo "rehearsal: publish started with build ${{ needs.build.result }} and isolated ${{ needs.isolated.result }}"
-          echo 'rehearsal: on a version tag these results mint the token and create the release'
+          echo 'rehearsal: on a version tag these results keep the publish on its path to the mint and the release'
       # Minted after the guard refuses a bad tag, so a bad tag never
       # spends the App credential. The owner and repositories default to
       # this repository, so the token never reaches past it. The App ID
