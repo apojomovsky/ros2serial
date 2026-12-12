@@ -69,7 +69,8 @@ def test_ignored_trees_keep_their_own_entry_points():
     for tree, entry in IGNORED_TREES.items():
         entry_path = ROOT / entry
         assert entry_path.is_file(), f'{tree} keeps building through {entry}'
-        if entry.startswith(tree + '/'):
-            continue
         text = entry_path.read_text(encoding='utf-8')
+        if entry.startswith(tree + '/'):
+            assert 'cmake -S' in text, f'{entry} must still configure {tree}'
+            continue
         assert tree in text, f'{entry} must still build {tree}'
