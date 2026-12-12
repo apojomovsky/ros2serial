@@ -755,3 +755,112 @@ void test_service_destroyed_server_after_spin_sets_the_error(void)
   }
   TEST_ASSERT_TRUE(r2s::service::registration_error());
 }
+
+/* covers: SVR-6 */
+void test_service_second_request_answers_busy_while_answer_pending(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
+  /* REQUEST rel 1, req 10, index 0, empty Trigger request. */
+  const uint8_t request2[] = {0x04u, 0x01u, 0x0Au, 0x00u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  const uint8_t ack1[] = {0x07u, 0x01u};
+  /* RESPONSE rel 0, req 10, busy: the first answer still waits. */
+  const uint8_t busy[] = {0x05u, 0x00u, 0x0Au, 0x03u};
+  /* RESPONSE rel 1, req 9, ok, success true and "ok". */
+  const uint8_t response[] = {0x05u, 0x01u, 0x09u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
+  /* code 6, services, three occurrences, server 0. */
+  const uint8_t report[] = {0x06u, 0x07u, 0x03u, 0x00u, 0x00u};
+
+  (void)battery;
+  s_reset_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  /* A tx_free that takes acks and busy answers but not a full answer
+   * wedges the first answer while the second request arrives. The port
+   * reports the same small space again after each frame it took. */
+  fake_port_set_tx_free(12u);
+  feed_host(7u, 0u, request, sizeof request);
+  fake_port_set_tx_free(12u);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_tx(0, 6u, 0u, ack, sizeof ack);
+  fake_port_set_tx_free(12u);
+  feed_host(7u, 1u, request2, sizeof request2);
+  fake_port_set_tx_free(12u);
+  node.spin_some();
+  /* The second request never reaches the callback: it answers busy while
+   * the first answer stays pending. */
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(1, 6u, 1u, ack1, sizeof ack1);
+  assert_tx(2, 7u, 0u, busy, sizeof busy);
+  fake_port_set_tx_free(0xFFFFu);
+  node.spin_some();
+  feed_host(6u, 0u, ack, sizeof ack);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(3, 7u, 1u, response, sizeof response);
+  feed_host(6u, 1u, ack1, sizeof ack1);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  /* The wedged flushes report once per second. */
+  fake_port_tx_clear();
+  fake_port_advance(1000u);
+  node.spin_some();
+  assert_tx(0, 5u, 0u, report, sizeof report);
+}
+
+/* covers: SVR-6 */
+void test_service_wedged_link_keeps_the_first_answer_and_counts(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
+  /* REQUEST rel 1, req 10, index 0, empty Trigger request. */
+  const uint8_t request2[] = {0x04u, 0x01u, 0x0Au, 0x00u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  /* RESPONSE rel 0, req 9, ok, success true and "ok". */
+  const uint8_t response[] = {0x05u, 0x00u, 0x09u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
+  /* code 6, services, five occurrences, server 0. */
+  const uint8_t report[] = {0x06u, 0x07u, 0x05u, 0x00u, 0x00u};
+
+  (void)battery;
+  s_reset_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  /* A tx_free that takes nothing wedges acks and the busy answer too:
+   * the second request stays unanswered, the first answer stays, and
+   * the busy transmitter is counted. */
+  fake_port_set_tx_free(2u);
+  feed_host(7u, 0u, request, sizeof request);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+  feed_host(7u, 1u, request2, sizeof request2);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+  fake_port_set_tx_free(0xFFFFu);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_tx(0, 7u, 0u, response, sizeof response);
+  feed_host(6u, 0u, ack, sizeof ack);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  /* The wedged link reports once per second. */
+  fake_port_tx_clear();
+  fake_port_advance(1000u);
+  node.spin_some();
+  assert_tx(0, 5u, 0u, report, sizeof report);
+}
