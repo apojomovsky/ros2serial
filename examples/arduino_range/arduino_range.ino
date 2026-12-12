@@ -17,7 +17,7 @@ static float read_sonar(void) { return 1.0f; }
 void setup() { node.begin(Serial, 115200); }
 void loop()
 {
-    sensor_msgs::msg::Range msg;
+    sensor_msgs::msg::Range msg = sensor_msgs::msg::Range::zeroed();
 
 #ifdef R2S_WITH_TIME
     msg.header.stamp = node.stamp();

@@ -149,6 +149,10 @@ void dispatch_subscriber(
   subscriber<T> *sub = static_cast<subscriber<T> *>(record);
   uint8_t field = 0xFFu;
 
+  /* Each dispatch starts from a value-initialized slot: the same storage
+   * serves every callback, so bytes a shorter message leaves alone would
+   * otherwise carry the previous one. */
+  *sub->storage = T();
   switch (r2s_codec_decode(sub->table, sub->type_index, payload, len, narrow, sub->storage,
         &field))
   {

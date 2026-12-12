@@ -61,7 +61,7 @@ void loop()
     }
     // Repeat state for late subscribers and reconnects, without blocking spin.
     if (node.connected() && now - published_at >= 100u) {
-        std_msgs::msg::Bool msg;
+        std_msgs::msg::Bool msg = std_msgs::msg::Bool::zeroed();
         msg.data = (uint8_t)(stable_reading == LOW);
         if (button_pub.publish(msg) == R2S_OK) {
             published_at = now;
