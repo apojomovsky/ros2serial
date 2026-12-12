@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+// Tutorial sketch: publish a counter, drive the LED from the host.
+// Try it with: ros2 topic echo /count std_msgs/msg/UInt32 --once
+// (bridge launch as in docs/tutorial.md).
+#include <ros2serial.h>
+#include <std_msgs/msg/bool.hpp>
+#include <std_msgs/msg/u_int32.hpp>
+
+r2s::Node node("tutorial");
+r2s::Publisher<std_msgs::msg::UInt32> count_pub(node, "count");
+
+void on_led(const std_msgs::msg::Bool &msg) { digitalWrite(LED_BUILTIN, msg.data ? HIGH : LOW); }
+r2s::Subscription<std_msgs::msg::Bool> led_sub(node, "led", on_led);
+
+void setup()
+{
+    pinMode(LED_BUILTIN, OUTPUT);
+    node.begin(Serial, 115200);
+}
+
+void loop()
+{
+    static uint32_t count;
+    static unsigned long last;
+    if (millis() - last >= 500u) {
+        last = millis();
+        std_msgs::msg::UInt32 msg;
+        msg.data = count++;
+        count_pub.publish(msg);
+    }
+    node.spin_some();
+}

@@ -139,9 +139,27 @@ SHIPPED_EXAMPLES = (
     'range',
     'servo',
     'static',
+    'tutorial',
     'xmacro',
     'xmacro_c',
 )
+
+
+def test_the_tutorial_page_opens_only_shipped_examples():
+    """The tutorial page opens sketches from the IDE menu, which lists the shipped library.
+
+    A menu entry the ZIP lacks sends a Library Manager reader nowhere, so
+    every sketch the page opens through File > Examples > ros2serial must ship.
+    """
+    entries = re.findall(
+        r'File > Examples > ros2serial > (\w+)',
+        (ROOT / 'docs' / 'tutorial.md').read_text(encoding='utf-8'),
+    )
+    assert entries, 'the tutorial page names no IDE menu entry'
+    for entry in entries:
+        assert entry in SHIPPED_EXAMPLES, (
+            f'docs/tutorial.md opens {entry}, which the ZIP never ships'
+        )
 
 
 def test_the_arduino_zip_ships_the_examples_a_first_run_opens(tmp_path):
@@ -255,7 +273,7 @@ def test_the_shipped_examples_compile_with_no_build_properties(tmp_path):
     work = tmp_path / 'work'
     work.mkdir()
 
-    for sketch in ('hello', 'button_led'):
+    for sketch in ('hello', 'button_led', 'tutorial'):
         for board in ('uno', 'mega'):
             compiled = _plain_compile(library, sketch, board, work)
             assert compiled.returncode == 0, compiled.stdout + compiled.stderr

@@ -400,7 +400,7 @@ rm -rf "$ide_scratch"
 # their topics while they run, so the staged bundle above serves them all
 # with no new stage. Each firmware links the runtime topic table, which a
 # static sketch would not.
-for sketch in arduino_hello arduino_blink arduino_button arduino_button_led arduino_servo arduino_range; do
+for sketch in arduino_hello arduino_blink arduino_button arduino_button_led arduino_servo arduino_range arduino_tutorial; do
   skip_example "$sketch" && continue
   for board in uno mega; do
     out="$build/$sketch/$board"
@@ -637,7 +637,7 @@ fi
 # differs, and the deeper non-LTO paths overestimate rather than hide.
 if [ -n "${R2S_STACK_BUILD:-}" ]; then
   for sketch in arduino_minimal arduino_action arduino_service arduino_hello arduino_blink arduino_button \
-    arduino_button_led arduino_servo arduino_range arduino_xmacro arduino_static arduino_xmacro_c \
+    arduino_button_led arduino_servo arduino_range arduino_tutorial arduino_xmacro arduino_static arduino_xmacro_c \
     arduino_xmacro_custom; do
     skip_example "$sketch" && continue
     # The runtime sketches share the minimal stage; the static C++ and C

@@ -67,7 +67,7 @@ from pathlib import Path
 
 root, out = Path(sys.argv[1]), Path(sys.argv[2])
 for name in ("hello", "blink", "button", "button_led", "minimal", "range", "servo", "static",
-             "xmacro", "xmacro_c"):
+             "tutorial", "xmacro", "xmacro_c"):
     source = root / "examples" / f"arduino_{name}"
     target = out / "ros2serial" / "examples" / name
     target.mkdir(parents=True, exist_ok=True)
