@@ -49,7 +49,9 @@ export R2S_HOST_LIB_DIR="$workspace/host"
 
 # Every released package is under one of these roots, so colcon discovers
 # the firmware packages, r2s_gen, r2s_rosidl and both bridge packages without
-# naming each package.
+# naming each package. This scoping stays fixed: the whole-workspace shape
+# (no plain CMake tree joins a repository-root build) is pinned instead by
+# scripts/test_colcon_workspace.py.
 colcon --log-base "$workspace/log" build \
   --base-paths core cpp ports/arduino gen rosidl bridge \
   --build-base "$workspace/build" \
