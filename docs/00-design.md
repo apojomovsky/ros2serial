@@ -774,7 +774,7 @@ Decided since v2: MIT for every component, personal repository, runtime registra
 
 ## Repository layout
 
-One repository, one colcon workspace root. Every directory has its own tests next to its code.
+One repository, one colcon workspace root. Every directory has its own tests next to its code. Every directory colcon discovers is a ROS package or is ignored: a standalone CMake tree that is not meant to be built as a package carries a `COLCON_IGNORE` marker and keeps building through its own entry point (the mutation harness through `scripts/run-mutation.sh`, the example firmware through `scripts/build-examples.sh`, the posix virtual MCU through `ports/posix/run.sh`). `scripts/test_colcon_workspace.py` pins this shape, so a new plain CMake project cannot silently join a whole-workspace build such as the build farm dev job.
 
 ```
 ros2serial/
