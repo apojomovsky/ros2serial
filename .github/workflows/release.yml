@@ -12,7 +12,13 @@ name: release
 # v0.2.0-rc.1) becomes a pre-release. Only the publish job needs write
 # access, and only for a version tag: the build job stays read-only, so
 # pull requests touching this workflow or the artifact script, and manual
-# dispatches, run the same build without publishing. The publish job alone
+# dispatches, run the same build without publishing. A rehearsal dispatch
+# walks the same job graph a tag run walks, up to and including the publish
+# job's guard, without minting the App token or creating a release: the
+# gates run, the build runs, and the publish job starts and stops before
+# the mint step. A rehearsal never pushes a tag, so a skipped or
+# unreachable publish shows up as a red run before the tag, not after it.
+# The publish job alone
 # runs in the release environment, whose approval gate and secrets hold the
 # release credential: a GitHub App installation token minted per run for
 # this repository, so no other job can read it. The tag is pushed by
@@ -28,6 +34,10 @@ on:
         description: Build the artifacts without publishing
         type: boolean
         default: true
+      rehearsal:
+        description: Walk the tag run without publishing
+        type: boolean
+        default: false
   pull_request:
     paths:
       - .github/workflows/release.yml
@@ -44,7 +54,7 @@ jobs:
   # below without publishing, and so does a manual dispatch. The long
   # fuzzing stays on the schedule: its findings land in the seed corpus.
   nightly:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true'
     uses: ./.github/workflows/nightly-jobs.yml
     # The called workflow's pic-sim job asks for packages: read, and a call
     # granting less makes this whole workflow invalid before any job runs.
@@ -78,7 +88,7 @@ jobs:
   # before anything is published (#728). Skipped off a tag, like the
   # nightly caller.
   e2e-isolation:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -108,7 +118,7 @@ jobs:
   # waits for it. Skipped off a tag, like the nightly caller. A reusable
   # workflow call takes no timeout-minutes; the called jobs carry theirs.
   isolated:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true'
     uses: ./.github/workflows/isolated-package-build.yml
     # The called workflow only reads the checkout, so the call grants no
     # more, and a call granting less makes this whole workflow invalid
@@ -182,10 +192,17 @@ jobs:
     # a tag) skips this job even with a green build, the way the build
     # job's own `always()` already handles. The explicit result checks
     # below keep every guard: a red build or isolated build still skips.
-    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && needs.isolated.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run == false)
+    # A rehearsal dispatch starts the job without a tag and stops before
+    # the mint step, so the run proves the graph reaches the publish.
+    if: always() && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true') && needs.build.result == 'success' && needs.isolated.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run == false || github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    environment: release
+    # The release environment holds the App credential, so the tag run
+    # deploys into it and the approval gate guards the publish. A
+    # rehearsal spends no credential, so it deploys into no environment:
+    # an empty name means no environment, and the branch policy would
+    # otherwise reject the rehearsal before the verdict runs.
+    environment: ${{ (startsWith(github.ref, 'refs/tags/v') && github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true') && 'release' || '' }}
     permissions:
       contents: write
     steps:
@@ -198,6 +215,7 @@ jobs:
       # Inline on purpose: a repository script here would run branch code
       # beside the write token.
       - name: Refuse a tag off the release commit
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           tagged=$(git rev-parse "$GITHUB_REF_NAME^{commit}")
           git merge-base --is-ancestor "$tagged" origin/master || {
@@ -218,23 +236,36 @@ jobs:
               exit 1
               ;;
           esac
+      # The rehearsal verdict runs only on a rehearsal: the job started,
+      # so its guard held and the same needs results would publish on a
+      # tag. The steps below stay skipped, so the run spends no App
+      # credential and creates no release. Off a dispatch the inputs
+      # object is missing, which reads as not a rehearsal.
+      - name: Confirm the publish guard on a rehearsal
+        if: github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true'
+        run: |
+          echo "rehearsal: publish started with build ${{ needs.build.result }} and isolated ${{ needs.isolated.result }}"
+          echo 'rehearsal: on a version tag these results keep the publish on its path to the mint and the release'
       # Minted after the guard refuses a bad tag, so a bad tag never
       # spends the App credential. The owner and repositories default to
       # this repository, so the token never reaches past it. The App ID
       # and private key are release environment secrets, readable only
       # by this job.
       - name: Mint the release installation token
+        if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
         id: release-token
         uses: actions/create-github-app-token@v3.4.0
         with:
           app-id: ${{ secrets.R2S_RELEASE_APP_ID }}
           private-key: ${{ secrets.R2S_RELEASE_APP_PRIVATE_KEY }}
       - name: Download the built artifacts
+        if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
         uses: actions/download-artifact@v4
         with:
           name: release-artifacts
           path: .
       - name: Create the release
+        if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
         run: |
