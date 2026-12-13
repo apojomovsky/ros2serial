@@ -17,8 +17,9 @@ the same SET again: the clean library applies it twice and agrees with the
 model, while the injected one mistakes it for a duplicate, acks it without
 applying it, and sends no verdict, so a real caller would exhaust its
 request retry. The sequence needs a SET, a re-handshake and the same rel
-again in one run, which the 30-example PR profile rarely assembles and the
-3000-example nightly profile does.
+again in one run, which the 30-example PR profile rarely assembles; the
+3000-example nightly profile covers such runs against the clean library,
+and the tests below pin the exact sequence against the injected one.
 """
 
 import pytest

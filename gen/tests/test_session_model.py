@@ -264,11 +264,20 @@ class SessionMachine(RuleBasedStateMachine):
     def act_ack_any(self, rel: int) -> None:
         self.pair.feed_frame(6, self._seq(6), bytes((model.ACT_CHANNEL, rel)))
 
-    @rule(ping_id=st.sampled_from([0, 1, 0xFF]))
-    def ping(self, ping_id: int) -> None:
-        self.pair.feed_frame(1, self._seq(1), bytes((model.OP_PING, ping_id)))
+    @rule(
+        ping_id=st.sampled_from([0, 1, 0xFF]),
+        shape=st.sampled_from(['ok', 'short', 'long']),
+    )
+    def ping(self, ping_id: int, shape: str) -> None:
+        if shape == 'short':
+            payload = bytes((model.OP_PING,))
+        elif shape == 'long':
+            payload = bytes((model.OP_PING, ping_id, 0x00))
+        else:
+            payload = bytes((model.OP_PING, ping_id))
+        self.pair.feed_frame(1, self._seq(1), payload)
 
-    @rule(kind=st.sampled_from(['valid', 'short', 'bad_drift', 'bad_nsec', 'bad_op']))
+    @rule(kind=st.sampled_from(['valid', 'short', 'bad_drift', 'neg_drift', 'bad_nsec', 'bad_op']))
     def correction(self, kind: str) -> None:
         if kind == 'valid':
             payload = (
@@ -287,6 +296,14 @@ class SessionMachine(RuleBasedStateMachine):
                 + (1700000000).to_bytes(4, 'little', signed=True)
                 + (123456789).to_bytes(4, 'little')
                 + (20001).to_bytes(2, 'little', signed=True)
+            )
+        elif kind == 'neg_drift':
+            payload = (
+                bytes((model.OP_CORRECTION,))
+                + (1000).to_bytes(4, 'little')
+                + (1700000000).to_bytes(4, 'little', signed=True)
+                + (123456789).to_bytes(4, 'little')
+                + (-20001).to_bytes(2, 'little', signed=True)
             )
         elif kind == 'bad_nsec':
             payload = (
