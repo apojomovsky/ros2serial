@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 name: nul_name_refused
-covers: [SES-47, SES-16, SES-17]
+covers: [SES-49, SES-16, SES-17]
 steps:
   - from: mcu
     frame: "00 00 02 05 00 00 00 00 00 00 02 03 02 40 42 0f 00 00 02 00 00 00 04 6e 6f 64 65 8e 8d"

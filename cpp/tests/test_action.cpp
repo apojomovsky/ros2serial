@@ -136,6 +136,24 @@ static void on_lost_spinning(r2s::action::ServerGoalHandle<Spin> & handle)
   s_lost_node->spin_some();
 }
 
+/* Null dispatch ends for the seam refusal tests: they never run. */
+static void action_null_goal(
+  void *server, uint8_t index, uint8_t goal_seq, const uint8_t *payload, uint16_t len)
+{
+  (void)server;
+  (void)index;
+  (void)goal_seq;
+  (void)payload;
+  (void)len;
+}
+
+static void action_null_cancel(void *server, uint8_t index, uint8_t goal_seq)
+{
+  (void)server;
+  (void)index;
+  (void)goal_seq;
+}
+
 static void reset_calls(void)
 {
   s_goal_seen.data = 0.0f;
@@ -1069,4 +1087,505 @@ void test_action_spin_from_a_lost_callback_dispatches_nothing_twice(void)
   TEST_ASSERT_TRUE(s_lost_saw_dispatch);
   node.spin_some();
   TEST_ASSERT_EQUAL_UINT8(1, s_lost_spinning_calls);
+}
+
+/* covers: ACT-3, ACT-8 */
+void test_action_goal_with_trailing_bytes_is_rejected(void)
+{
+  uint8_t goal_payload[R2S_MAX_FRAME];
+  uint8_t goal[4 + R2S_MAX_FRAME];
+  const uint8_t goal_ack[] = {0x08u, 0x00u};
+  const uint8_t rejected[] = {0x05u, 0x00u, 0x00u, 0x01u};
+  uint16_t goal_len;
+  uint16_t i;
+  r2s::Node node("base_controller");
+  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+
+  reset_calls();
+  connect_resolved(node);
+  fake_port_tx_clear();
+  /* A trailing byte past the Float32 goal breaks an encoding rule, so the
+   * dispatch rejects the goal without running the callback. */
+  goal_len = pack_float(5.0f, goal_payload);
+  goal[0] = 0x04u;
+  goal[1] = 0x00u;
+  goal[2] = 0x00u;
+  goal[3] = 0x00u;
+  for (i = 0u; i < goal_len; i++) {
+    goal[4u + i] = goal_payload[i];
+  }
+  goal[4u + goal_len] = 0xFFu;
+  feed_host(8, 0, goal, (uint16_t)(5u + goal_len));
+  TEST_ASSERT_EQUAL_UINT8(0, s_goal_calls);
+  TEST_ASSERT_EQUAL_UINT8(0, s_accepted_calls);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 6, 0, goal_ack, sizeof goal_ack);
+  assert_tx(1, 8, 1, rejected, sizeof rejected);
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(0));
+}
+
+/* covers: ACT-3, ACT-8 */
+void test_action_second_goal_answer_waits_behind_the_first(void)
+{
+  uint8_t goal_payload[R2S_MAX_FRAME];
+  uint8_t goal[4 + R2S_MAX_FRAME];
+  const uint8_t query[] = {0x01u, 0x00u};
+  const uint8_t query1[] = {0x01u, 0x01u};
+  const uint8_t verdict0[] = {0x03u, 0x00u, 0x00u, 0x00u};
+  const uint8_t verdict1[] = {0x03u, 0x00u, 0x01u, 0x00u};
+  const uint8_t ready[] = {0x06u, 0x01u, 0x00u, 0x00u, 0x00u};
+  const uint8_t goal_ack[] = {0x08u, 0x00u};
+  const uint8_t accepted[] = {0x05u, 0x00u, 0x00u, 0x00u};
+  const uint8_t goal_ack1[] = {0x08u, 0x01u};
+  /* GOAL_RESP rel 1, goal 1, accepted: staged behind the first answer,
+   * sent once the host acks that one. */
+  const uint8_t accepted1[] = {0x05u, 0x01u, 0x01u, 0x00u};
+  uint16_t goal_len;
+  uint16_t i;
+  r2s::Node node("base_controller");
+  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib2("spin2", on_goal, on_cancel, on_accepted);
+
+  reset_calls();
+  node.spin_some();
+  feed_host(8, 0, query, sizeof query);
+  feed_host(8, 1, verdict0, sizeof verdict0);
+  feed_host(8, 2, query1, sizeof query1);
+  feed_host(8, 3, verdict1, sizeof verdict1);
+  feed_host(0, 0, ready, sizeof ready);
+  TEST_ASSERT_TRUE(node.connected());
+  fake_port_tx_clear();
+  goal_len = pack_float(5.0f, goal_payload);
+  goal[0] = 0x04u;
+  goal[1] = 0x00u;
+  goal[2] = 0x00u;
+  goal[3] = 0x00u;
+  for (i = 0u; i < goal_len; i++) {
+    goal[4u + i] = goal_payload[i];
+  }
+  feed_host(8, 0, goal, (uint16_t)(4u + goal_len));
+  /* The second server is idle, so its goal dispatches too: both callbacks
+   * run, the first answer sends at once and the second stages behind it. */
+  goal[1] = 0x01u;
+  goal[2] = 0x01u;
+  goal[3] = 0x01u;
+  feed_host(8, 1, goal, (uint16_t)(4u + goal_len));
+  TEST_ASSERT_EQUAL_UINT8(2, s_goal_calls);
+  TEST_ASSERT_EQUAL_UINT8(2, s_accepted_calls);
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(1));
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(0, 6, 0, goal_ack, sizeof goal_ack);
+  assert_tx(1, 8, 2, accepted, sizeof accepted);
+  assert_tx(2, 6, 1, goal_ack1, sizeof goal_ack1);
+  /* The host ack of the first answer frees it, and the staged one follows
+   * on the next rel of the channel. */
+  feed_host(6, 0, goal_ack, sizeof goal_ack);
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(3, 8, 3, accepted1, sizeof accepted1);
+}
+
+/* covers: ACT-5, ACT-8 */
+void test_action_cancel_rejected_leaves_the_goal_running(void)
+{
+  uint8_t payload[R2S_MAX_FRAME];
+  uint8_t frame[4 + R2S_MAX_FRAME];
+  const uint8_t goal_ack[] = {0x08u, 0x00u};
+  const uint8_t accepted[] = {0x05u, 0x00u, 0x00u, 0x00u};
+  const uint8_t cancel[] = {0x06u, 0x01u, 0x00u};
+  const uint8_t cancel_ack[] = {0x08u, 0x01u};
+  const uint8_t cancel_rejected[] = {0x07u, 0x01u, 0x00u, 0x01u};
+  uint8_t result_payload[R2S_MAX_FRAME];
+  uint8_t want[4 + R2S_MAX_FRAME];
+  uint16_t len;
+  uint16_t i;
+  r2s::Node node("base_controller");
+  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  Float32 result;
+
+  reset_calls();
+  s_cancel_decision = r2s::action::CancelResponse::REJECT;
+  connect_resolved(node);
+  fake_port_tx_clear();
+  len = pack_float(5.0f, payload);
+  frame[0] = 0x04u;
+  frame[1] = 0x00u;
+  frame[2] = 0x00u;
+  frame[3] = 0x00u;
+  for (i = 0u; i < len; i++) {
+    frame[4u + i] = payload[i];
+  }
+  feed_host(8, 0, frame, (uint16_t)(4u + len));
+  feed_host(6, 0, goal_ack, sizeof goal_ack);
+  feed_host(8, 1, cancel, sizeof cancel);
+  feed_host(6, 1, cancel_ack, sizeof cancel_ack);
+  TEST_ASSERT_EQUAL_UINT8(1, s_cancel_calls);
+  TEST_ASSERT_TRUE(s_handle->is_active());
+  TEST_ASSERT_FALSE(s_handle->is_canceling());
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(0, 6, 0, goal_ack, sizeof goal_ack);
+  assert_tx(1, 8, 1, accepted, sizeof accepted);
+  assert_tx(2, 6, 1, cancel_ack, sizeof cancel_ack);
+  assert_tx(3, 8, 2, cancel_rejected, sizeof cancel_rejected);
+  fake_port_tx_clear();
+  result.data = 3.0f;
+  len = pack_float(3.0f, result_payload);
+  want[0] = 0x09u;
+  want[1] = 0x02u;
+  want[2] = 0x00u;
+  want[3] = 0x04u;
+  for (i = 0u; i < len; i++) {
+    want[4u + i] = result_payload[i];
+  }
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->succeed(result));
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(0));
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_tx(0, 8, 3, want, (uint16_t)(4u + len));
+}
+
+/* covers: ACT-5, ACT-8 */
+void test_action_cancel_answer_fails_silently_when_wedged(void)
+{
+  uint8_t payload[R2S_MAX_FRAME];
+  uint8_t frame[4 + R2S_MAX_FRAME];
+  const uint8_t goal_ack[] = {0x08u, 0x00u};
+  const uint8_t accepted[] = {0x05u, 0x00u, 0x00u, 0x00u};
+  const uint8_t cancel[] = {0x06u, 0x01u, 0x00u};
+  const uint8_t cancel_ack[] = {0x08u, 0x01u};
+  /* CANCEL_RESP rel 1, goal 0, accepted: staged behind the accepted goal
+   * answer, sent once the host acks that one. */
+  const uint8_t cancel_accepted[] = {0x07u, 0x01u, 0x00u, 0x00u};
+  uint16_t len;
+  uint16_t i;
+  r2s::Node node("base_controller");
+  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+
+  reset_calls();
+  connect_resolved(node);
+  fake_port_tx_clear();
+  len = pack_float(5.0f, payload);
+  frame[0] = 0x04u;
+  frame[1] = 0x00u;
+  frame[2] = 0x00u;
+  frame[3] = 0x00u;
+  for (i = 0u; i < len; i++) {
+    frame[4u + i] = payload[i];
+  }
+  /* The accepted answer goes out unacked, so the cancel answer stages
+   * behind it: the callback runs, but the answer waits for the host ack.
+   * The ack then frees the first answer and the staged one follows. */
+  feed_host(8, 0, frame, (uint16_t)(4u + len));
+  feed_host(8, 1, cancel, sizeof cancel);
+  feed_host(6, 0, goal_ack, sizeof goal_ack);
+  TEST_ASSERT_EQUAL_UINT8(1, s_cancel_calls);
+  TEST_ASSERT_TRUE(s_handle->is_active());
+  TEST_ASSERT_TRUE(s_handle->is_canceling());
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_CANCELING, r2s_actions_state(0));
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(0, 6, 0, goal_ack, sizeof goal_ack);
+  assert_tx(1, 8, 1, accepted, sizeof accepted);
+  assert_tx(2, 6, 1, cancel_ack, sizeof cancel_ack);
+  assert_tx(3, 8, 2, cancel_accepted, sizeof cancel_accepted);
+}
+
+/* covers: ACT-8, ACT-9 */
+void test_action_dropped_goal_without_a_lost_callback_clears_silently(void)
+{
+  uint8_t payload[R2S_MAX_FRAME];
+  uint8_t frame[4 + R2S_MAX_FRAME];
+  const uint8_t goal_ack[] = {0x08u, 0x00u};
+  uint16_t len;
+  uint16_t i;
+  r2s::Node node("base_controller");
+  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+
+  reset_calls();
+  connect_resolved(node);
+  fake_port_tx_clear();
+  len = pack_float(5.0f, payload);
+  frame[0] = 0x04u;
+  frame[1] = 0x00u;
+  frame[2] = 0x00u;
+  frame[3] = 0x00u;
+  for (i = 0u; i < len; i++) {
+    frame[4u + i] = payload[i];
+  }
+  feed_host(8, 0, frame, (uint16_t)(4u + len));
+  feed_host(6, 0, goal_ack, sizeof goal_ack);
+  TEST_ASSERT_TRUE(s_handle->is_active());
+  /* The link drops with no lost callback installed: the pump clears the
+   * watch without firing one. */
+  r2s_test_reset();
+  node.spin_some();
+  TEST_ASSERT_FALSE(s_handle->is_active());
+  node.spin_some();
+  TEST_ASSERT_FALSE(s_handle->is_active());
+}
+
+/* covers: ACT-3, ACT-8 */
+void test_action_goal_for_an_unknown_index_is_rejected(void)
+{
+  uint8_t goal_payload[R2S_MAX_FRAME];
+  uint8_t goal[4 + R2S_MAX_FRAME];
+  const uint8_t goal_ack[] = {0x08u, 0x00u};
+  /* GOAL_RESP rel 0, goal 0, unknown action: index 5 is past the table. */
+  const uint8_t rejected[] = {0x05u, 0x00u, 0x00u, 0x03u};
+  uint16_t goal_len;
+  uint16_t i;
+  r2s::Node node("base_controller");
+  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+
+  reset_calls();
+  connect_resolved(node);
+  fake_port_tx_clear();
+  goal_len = pack_float(5.0f, goal_payload);
+  goal[0] = 0x04u;
+  goal[1] = 0x00u;
+  goal[2] = 0x00u;
+  goal[3] = 0x05u;
+  for (i = 0u; i < goal_len; i++) {
+    goal[4u + i] = goal_payload[i];
+  }
+  /* The goal names an index past the table, so the core refuses it before
+   * any dispatch runs. */
+  feed_host(8, 0, goal, (uint16_t)(4u + goal_len));
+  TEST_ASSERT_EQUAL_UINT8(0, s_goal_calls);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 6, 0, goal_ack, sizeof goal_ack);
+  assert_tx(1, 8, 1, rejected, sizeof rejected);
+}
+
+/* covers: ACT-5, ACT-8 */
+void test_action_cancel_for_a_dead_server_is_rejected(void)
+{
+  uint8_t payload[R2S_MAX_FRAME];
+  uint8_t frame[4 + R2S_MAX_FRAME];
+  const uint8_t goal_ack[] = {0x08u, 0x00u};
+  const uint8_t accepted[] = {0x05u, 0x00u, 0x00u, 0x00u};
+  const uint8_t cancel_ack[] = {0x08u, 0x01u};
+  /* CANCEL_RESP rel 1, goal 0, rejected: the server died after accepting. */
+  const uint8_t cancel_rejected[] = {0x07u, 0x01u, 0x00u, 0x01u};
+  const uint8_t cancel[] = {0x06u, 0x01u, 0x00u};
+  uint16_t len;
+  uint16_t i;
+  r2s::Node node("base_controller");
+
+  reset_calls();
+  {
+    r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+
+    connect_resolved(node);
+    fake_port_tx_clear();
+    len = pack_float(5.0f, payload);
+    frame[0] = 0x04u;
+    frame[1] = 0x00u;
+    frame[2] = 0x00u;
+    frame[3] = 0x00u;
+    for (i = 0u; i < len; i++) {
+      frame[4u + i] = payload[i];
+    }
+    feed_host(8, 0, frame, (uint16_t)(4u + len));
+    feed_host(6, 0, goal_ack, sizeof goal_ack);
+    TEST_ASSERT_EQUAL_UINT8(1, s_goal_calls);
+    TEST_ASSERT_EQUAL_UINT8(1, s_accepted_calls);
+  }
+  /* The registration died with the server, so the cancel for its running
+   * goal is rejected without running a callback. */
+  feed_host(8, 1, cancel, sizeof cancel);
+  feed_host(6, 1, cancel_ack, sizeof cancel_ack);
+  TEST_ASSERT_EQUAL_UINT8(0, s_cancel_calls);
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(0, 6, 0, goal_ack, sizeof goal_ack);
+  assert_tx(1, 8, 1, accepted, sizeof accepted);
+  assert_tx(2, 6, 1, cancel_ack, sizeof cancel_ack);
+  assert_tx(3, 8, 2, cancel_rejected, sizeof cancel_rejected);
+}
+
+/* covers: ACT-1 */
+void test_action_destroyed_server_with_a_running_goal_clears_the_watch(void)
+{
+  uint8_t payload[R2S_MAX_FRAME];
+  uint8_t frame[4 + R2S_MAX_FRAME];
+  const uint8_t goal_ack[] = {0x08u, 0x00u};
+  const uint8_t accepted[] = {0x05u, 0x00u, 0x00u, 0x00u};
+  uint16_t len;
+  uint16_t i;
+  r2s::Node node("base_controller");
+
+  reset_calls();
+  {
+    r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted, on_lost);
+
+    connect_resolved(node);
+    fake_port_tx_clear();
+    len = pack_float(5.0f, payload);
+    frame[0] = 0x04u;
+    frame[1] = 0x00u;
+    frame[2] = 0x00u;
+    frame[3] = 0x00u;
+    for (i = 0u; i < len; i++) {
+      frame[4u + i] = payload[i];
+    }
+    feed_host(8, 0, frame, (uint16_t)(4u + len));
+    feed_host(6, 0, goal_ack, sizeof goal_ack);
+    TEST_ASSERT_TRUE(s_handle->is_active());
+    /* A spin with the goal still running reaches the already-watched goal
+     * and leaves it alone. */
+    node.spin_some();
+    TEST_ASSERT_TRUE(s_handle->is_active());
+    TEST_ASSERT_EQUAL_UINT8(0, s_lost_calls);
+    TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+    assert_tx(0, 6, 0, goal_ack, sizeof goal_ack);
+    assert_tx(1, 8, 1, accepted, sizeof accepted);
+  }
+  /* The server died with the goal still watching it: the pump clears the
+   * dead registration without firing the lost callback. */
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(0, s_lost_calls);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+}
+
+/* covers: ACT-9 */
+void test_action_mismatched_watch_fires_lost(void)
+{
+  uint8_t payload[R2S_MAX_FRAME];
+  uint8_t frame[4 + R2S_MAX_FRAME];
+  const uint8_t goal_ack[] = {0x08u, 0x00u};
+  uint16_t len;
+  uint16_t i;
+  r2s::Node node("base_controller");
+  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted, on_lost);
+
+  reset_calls();
+  connect_resolved(node);
+  fake_port_tx_clear();
+  len = pack_float(5.0f, payload);
+  frame[0] = 0x04u;
+  frame[1] = 0x00u;
+  frame[2] = 0x00u;
+  frame[3] = 0x00u;
+  for (i = 0u; i < len; i++) {
+    frame[4u + i] = payload[i];
+  }
+  feed_host(8, 0, frame, (uint16_t)(4u + len));
+  feed_host(6, 0, goal_ack, sizeof goal_ack);
+  TEST_ASSERT_TRUE(s_handle->is_active());
+  /* A watch for a seq the core never ran cannot match the running goal:
+   * the pump drops it and fires lost. */
+  r2s::action::detail::note_accepted(0u, 9u);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_lost_calls);
+}
+
+/* covers: ACT-1 */
+void test_action_seam_refusals_are_silent(void)
+{
+  static uint8_t hash[8] = {0x11u, 0x12u, 0x13u, 0x14u, 0x15u, 0x16u, 0x17u, 0x18u};
+  static uint8_t record;
+  const uint8_t *const type_hash = hash;
+
+  reset_calls();
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::action::detail::register_server(NULL, "test", type_hash, &record, &action_null_goal,
+      &action_null_cancel));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::action::detail::register_server("spin", NULL, type_hash, &record, &action_null_goal,
+      &action_null_cancel));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::action::detail::register_server("spin", "test", NULL, &record, &action_null_goal,
+      &action_null_cancel));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::action::detail::register_server("spin", "test", type_hash, NULL, &action_null_goal,
+      &action_null_cancel));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::action::detail::register_server("spin", "test", type_hash, &record, NULL,
+      &action_null_cancel));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::action::detail::register_server("spin", "test", type_hash, &record, &action_null_goal,
+      NULL));
+  r2s::action::detail::unregister_server(0xFFu);
+  r2s::action::detail::note_accepted(0xFFu, 0u);
+  r2s::action::detail::note_terminal(0xFFu, 0u);
+  /* A terminal for an unwatched goal and one for a stale seq both clear
+   * nothing and fire nothing; the matching one clears the watch. */
+  r2s::action::detail::note_terminal(0u, 6u);
+  r2s::action::detail::note_accepted(0u, 5u);
+  r2s::action::detail::note_terminal(0u, 6u);
+  r2s::action::detail::note_terminal(0u, 5u);
+  TEST_ASSERT_EQUAL_UINT8(0, s_lost_calls);
+  TEST_ASSERT_TRUE(r2s::action::registration_error());
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_actions_count());
+}
+
+/* covers: ACT-3, ACT-8 */
+void test_action_direct_dispatch_for_a_dead_server_answers_rejected(void)
+{
+  uint8_t payload[R2S_MAX_FRAME];
+  /* GOAL_RESP rel 0, goal 7, rejected: the dead server cannot run it. */
+  const uint8_t rejected[] = {0x05u, 0x00u, 0x07u, 0x01u};
+  uint16_t len;
+  r2s::Node node("base_controller");
+
+  reset_calls();
+  {
+    r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  }
+  connect_resolved(node);
+  fake_port_tx_clear();
+  len = pack_float(5.0f, payload);
+  /* The registration died with the server, so the goal for its index is
+   * refused without running a callback. */
+  r2s_action_on_goal(0u, 7u, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(0, s_goal_calls);
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_tx(0, 8, 1, rejected, sizeof rejected);
+  /* An index past the table never reaches the core: silence, no crash. */
+  r2s_action_on_goal(9u, 7u, payload, len);
+  r2s_action_on_cancel(9u, 7u);
+  TEST_ASSERT_EQUAL_UINT8(0, s_goal_calls);
+  TEST_ASSERT_EQUAL_UINT8(0, s_cancel_calls);
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+}
+
+/* covers: ACT-1 */
+void test_action_full_table_refuses_one_more(void)
+{
+  r2s::action::Server<Spin> a0("a00", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> a1("a01", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> a2("a02", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> a3("a03", on_goal, on_cancel, on_accepted);
+
+  reset_calls();
+  TEST_ASSERT_FALSE(r2s::action::registration_error());
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACTION_MAX_COUNT, r2s_actions_count());
+  {
+    r2s::action::Server<Spin> overflow("overflow", on_goal, on_cancel, on_accepted);
+
+    TEST_ASSERT_EQUAL_UINT8(0xFFu, overflow.index());
+  }
+  TEST_ASSERT_TRUE(r2s::action::registration_error());
+}
+
+/* covers: ACT-2 */
+void test_action_register_with_a_null_name_is_refused(void)
+{
+  r2s::action::Server<Spin> nameless(NULL, on_goal, on_cancel, on_accepted);
+
+  reset_calls();
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, nameless.index());
+  TEST_ASSERT_TRUE(r2s::action::registration_error());
+}
+
+/* covers: ACT-2 */
+void test_action_register_with_an_oversize_name_is_refused(void)
+{
+  static char long_name[R2S_MAX_FRAME];
+
+  (void)memset(long_name, 'a', sizeof long_name - 1u);
+  long_name[sizeof long_name - 1u] = '\0';
+  r2s::action::Server<Spin> oversize(long_name, on_goal, on_cancel, on_accepted);
+
+  reset_calls();
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, oversize.index());
+  TEST_ASSERT_TRUE(r2s::action::registration_error());
 }

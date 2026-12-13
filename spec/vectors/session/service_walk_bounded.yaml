@@ -6,19 +6,19 @@ covers: [CTL-18, SVR-11]
 steps:
   - from: mcu
     frame: "00 00 02 05 00 00 00 00 00 00 04 80 00 e8 03 00 00 48 00 00 01 00 04 6e 6f 64 65 3b dd"
-    at_ms: 0
-    note: "HELLO announces one service and nothing else past the topics"
+    at_ms: 2300
+    note: "HELLO announces one service and nothing else past the topics; the host stays silent during the wait"
   - from: host
     frame: "07 00 01 00 d8 4d"
-    at_ms: 50
+    at_ms: 2500
     note: "service walk starts with no parameter walk"
   - from: mcu
     frame: "07 00 02 00 00 01 02 03 04 05 06 07 08 14 73 74 64 5f 73 72 76 73 2f 73 72 76 2f 54 72 69 67 67 65 72 05 72 65 73 65 74 f6 9c"
-    at_ms: 100
+    at_ms: 2550
   - from: host
     frame: "07 01 03 00 00 00 28 3a"
-    at_ms: 100
+    at_ms: 2550
   - from: host
     frame: "00 00 06 01 00 00 00 ac 54"
-    at_ms: 100
+    at_ms: 2550
     note: "the announced count ends the walk with no STATUS 1 and no QUERY for index 1"
