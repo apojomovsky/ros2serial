@@ -113,9 +113,9 @@ Under *Tools > Port* the same port stays checked beside the board's name.
 
 Press Upload. The output panel ends with `Done uploading.`
 
-![IDE after upload with the Mega 2560 still selected](images/tutorial/06-upload-done.png)
+![IDE with the Mega 2560 still selected](images/tutorial/06-upload-done.png)
 
-*Upload done: the Mega 2560 stays selected.*
+*The Mega 2560 stays selected in the status bar.*
 
 ## 4. Build the bridge workspace
 
@@ -149,7 +149,11 @@ ros2 launch r2s_bridge r2s_bridge.launch.py port:=/dev/ttyACM0
 ```
 
 Opening the port resets the board, so allow the bootloader and the
-handshake to finish. In a second sourced terminal, list the topics:
+handshake to finish. The bridge stays silent for `boot_wait_ms` (2.5 s)
+after opening: HELLOs arriving in that window are recorded, and the topic
+walk starts only at its expiry, so a stale HELLO from before the reset
+never starts a walk the bootloader cannot answer. In a second sourced
+terminal, list the topics:
 
 ```sh
 ros2 topic list

@@ -7,12 +7,22 @@
 # over the port value here. Uncomment the overrides line to pace one topic.
 r2s_bridge:
   ros__parameters:
+    # Prefer the stable name under /dev/serial/by-id/ over ttyACM0 or
+    # ttyUSB0: a bare number can be reused after a USB renumbering, and USB
+    # serial numbers can be spoofed, so the path alone never proves which
+    # board is attached. Set expected_node_name below to check it instead.
     port: /dev/ttyACM0
     baud: 115200
     low_latency: true
     hupcl: true
     boot_wait_ms: 2500
     node_map: ""
+    # The MCU node name this bridge serves; empty allows any. A HELLO with
+    # another name is refused with an error, since a swapped board behind
+    # the same port would otherwise inherit the old board's endpoints and
+    # parameter values. USB serial numbers can be spoofed, so this checks
+    # the announced name and is not authentication.
+    expected_node_name: ""
     reconnect_period_ms: 1000
     heartbeat_period_ms: 500
     link_timeout_ms: 2000

@@ -121,6 +121,16 @@ public:
    */
   virtual int set_attributes(int fd, int action, const termios *attributes) const noexcept;
 
+  /// Discards pending input on the port.
+  /**
+   * Drops bytes the peer sent before the open, such as HELLOs from the
+   * boot the open reset, so the session never greets stale input.
+   *
+   * \param[in] fd the open port.
+   * \return 0 on success, -1 on failure.
+   */
+  virtual int flush_input(int fd) const noexcept;
+
   /// Reads bytes from the port.
   /**
    * \param[in] fd the open port.

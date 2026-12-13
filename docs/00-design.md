@@ -622,7 +622,7 @@ The generator targets a ROS distro explicitly (`distro:` in the config, default 
 - C++ (rclcpp), packaged as a component so several bridges (one per serial port) can share a process. The framing gives each link its own framer instance, so one process serves up to 16 live links (#122).
 - Generic publishers and subscriptions, plus introspection-based conversion from packed to CDR.
 - Serial I/O behind a small interface; termios first (research ticket R8).
-- Board quirks handled explicitly: opening a Uno's port toggles DTR and resets the board, and the bootloader runs for up to about 2 s. The bridge waits for the MCU's unsolicited `HELLO` (up to `boot_wait_ms`) before sending `HELLO_REQ`, so it does not talk to the bootloader. `hupcl:=false` avoids the reset where the adapter allows it.
+- Board quirks handled explicitly: opening a Uno's port toggles DTR and resets the board, and the bootloader runs for up to about 2 s. The bridge stays transmit-silent for `boot_wait_ms` after opening the port, recording HELLOs until the wait expires, so it does not talk to the bootloader. `hupcl:=false` avoids the reset where the adapter allows it.
 - MCU log frames are forwarded to the bridge's logger under a child name (`<node>.mcu`), so they appear in `/rosout`.
 - Compact mode: refused for now. The node map is neither generated nor loaded, and a compact HELLO is rejected with that reason.
 - P1 parameters: the MCU declares name, type and default in the handshake. The bridge declares them as ROS parameters on its own node, so `ros2 param set` works, and pushes changes to the MCU over the reliable channel.
@@ -970,13 +970,13 @@ BOOT ──init, send HELLO──► ANNOUNCING ──READY──► CONNECTED
 **Host**
 
 ```
-DISCONNECTED ──port open──► BOOT_WAIT ──HELLO or boot_wait_ms──► HANDSHAKING ──all topics resolved, READY sent──► CONNECTED
+DISCONNECTED ──port open──► BOOT_WAIT ──boot_wait_ms──► HANDSHAKING ──all topics resolved, READY sent──► CONNECTED
      ▲                                                               ▲                                               │
      └── port error ─────────────────────────────────────────────────┴──── link timeout or reset detected ────────────┘
 ```
 
 - DISCONNECTED: tries to open the port every `reconnect_period_ms` (default 1000).
-- BOOT_WAIT: after opening the port, waits for an unsolicited HELLO for up to `boot_wait_ms` (default 2500) before sending anything, so a board reset by DTR is not talking to its bootloader.
+- BOOT_WAIT: after opening the port, stays transmit-silent for `boot_wait_ms` (default 2500): a HELLO that arrives during the wait is recorded with the newest winning and nothing is sent, and at the wait's expiry the walk starts from the recorded HELLO, or with HELLO_REQ when none was seen, so a board reset by DTR is not talking to its bootloader.
 - HANDSHAKING: sends HELLO_REQ every 500 ms until HELLO arrives. Rejects a protocol version it does not support, and logs an error naming both versions. Then, for each index, sends TOPIC_REQ with a 200 ms timeout and 3 retries. Resolves the type support, checks the hash, sends TOPIC_STATUS, creates or reuses the publisher or subscription. Walks parameters, services and actions the same way, bounded by the HELLO counts and the `max_params`, `max_services` and `max_actions` caps, with a 10 s total handshake deadline, and finally sends READY with a nonzero token assigned for the handshake.
 - CONNECTED: heartbeat every 500 ms, time sync (see below), forwarding.
 - Reset detected: a HELLO arrives while connected, or a HELLO carries no token or a different token than the one recorded.
@@ -1204,12 +1204,13 @@ The generator computes the REP-2011 RIHS01 hash for each type in `gen/r2s_gen/ty
 
 | Parameter | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `port` | string | `/dev/ttyACM0` | Serial device |
+| `port` | string | `/dev/ttyACM0` | Serial device; prefer a stable `/dev/serial/by-id/...` path, since a bare number can be reused after a USB renumbering and USB serial numbers can be spoofed |
 | `baud` | int | 115200 | Baud rate |
 | `low_latency` | bool | true | Request low-latency mode on the port when supported |
 | `hupcl` | bool | true | Keep the default DTR behavior (resets a Uno on open); false avoids the reset where the adapter allows it |
 | `boot_wait_ms` | int | 2500 | How long to wait for an unsolicited HELLO after opening the port |
 | `node_map` | string | empty | Declared for compact mode, unread until the loader lands |
+| `expected_node_name` | string | empty | The MCU node name this bridge serves; a HELLO with another name is refused with an error and reported in /diagnostics, while an empty value allows any ([SES-47]). A changed name between handshakes rebuilds every endpoint from the new announcement's defaults ([SES-48]). USB serial numbers can be spoofed, so this checks the announced name and is not authentication |
 | `reconnect_period_ms` | int | 1000 | |
 | `heartbeat_period_ms` | int | 500 | |
 | `link_timeout_ms` | int | 2000 | |

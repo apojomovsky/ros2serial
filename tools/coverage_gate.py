@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
 
-FLOORS = {'core': (95.0, 90.0), 'bridge': (90.0, 80.0), 'gen': (95.0, 90.0)}
+FLOORS = {'core': (95.0, 90.0), 'bridge': (90.0, 80.0), 'gen': (95.0, 90.0), 'cpp': (90.0, 85.0)}
 
 
 @dataclass
