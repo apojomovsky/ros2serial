@@ -282,6 +282,26 @@ void test_runtime_table_announces_the_type_name_and_hash(void)
   TEST_ASSERT_EQUAL_MEMORY(s_float32_hash, r2s_topic_get(0)->type_hash, 8u);
 }
 
+/* covers: CTL-4 */
+void test_runtime_static_arrays_and_names_announce(void)
+{
+  static const char node_name[] = "base_controller";
+  static const char pub_name[] = "battery";
+  static const char sub_name[] = "cmd_vel";
+  static const char * computed_name = "log_text";
+  r2s::Node node(node_name);
+  r2s::Publisher<Float32> battery_pub(node, pub_name);
+  r2s::Subscription<Twist> cmd_vel_sub(node, sub_name, on_twist);
+  r2s::Subscription<String> log_text_sub(node, r2s::static_name(computed_name), on_string);
+
+  node.spin_some();
+  TEST_ASSERT_FALSE(node.registration_error());
+  TEST_ASSERT_EQUAL_UINT8(3, r2s_topic_count());
+  TEST_ASSERT_EQUAL_STRING("battery", r2s_topic_get(0)->topic_name);
+  TEST_ASSERT_EQUAL_STRING("cmd_vel", r2s_topic_get(1)->topic_name);
+  TEST_ASSERT_EQUAL_STRING("log_text", r2s_topic_get(2)->topic_name);
+}
+
 /* covers: SES-4, ERR-1, ERR-2, ERR-3, ERR-6 */
 void test_runtime_publish_before_the_handshake_reports_not_connected_once(void)
 {
