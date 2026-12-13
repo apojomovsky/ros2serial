@@ -42,6 +42,10 @@ extern "C" {
 #define R2S_SPIN_MAX_TX 2u
 #endif
 
+#if R2S_SPIN_MAX_TX < 1 || R2S_SPIN_MAX_TX > 255
+#error "R2S_SPIN_MAX_TX is a per-spin frame count from 1 to 255"
+#endif
+
 /// Opens the per-spin transmit window.
 /**
  * Resets the count of frames begun in this spin and arms the
