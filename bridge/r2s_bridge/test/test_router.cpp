@@ -2554,6 +2554,29 @@ TEST(RouterOverrides, DropsAGarbageOverrideWithoutASink)
     EXPECT_TRUE(rates.empty()) << "a garbage override is dropped even when no sink logs it";
 }
 
+namespace
+{
+std::size_t count_logged(const std::vector<std::string> & logged, const std::string & part)
+{
+  return static_cast<std::size_t>(std::count_if(logged.begin(), logged.end(),
+    [&part](const std::string & line) {return line.find(part) != std::string::npos;}));
+}
+}  // namespace
+
+TEST_F(RouterNode, OverridesNamingNoAnnouncedTopicWarnOncePerHandshake)
+{
+    RouterParams params;
+    params.rate_limits = {{"ghost", 5.0}};
+    params.qos_overrides = {{"phantom", QosOverride{}}};
+    RouterFixture fixture("unused", remapped(), std::move(params));
+    fixture.handshake();
+    EXPECT_EQ(count_logged(fixture.logged(), "ghost"), 1u);
+    EXPECT_EQ(count_logged(fixture.logged(), "phantom"), 1u);
+    fixture.handshake(0x01u, 8u);
+    EXPECT_EQ(count_logged(fixture.logged(), "ghost"), 2u);
+    EXPECT_EQ(count_logged(fixture.logged(), "phantom"), 2u);
+}
+
 TEST_F(RouterNode, MalformedLengthPrefixIsABadVarint)
 {
   // A string length past the 16-bit wire limit is malformed, never a huge
