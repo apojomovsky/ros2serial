@@ -83,21 +83,21 @@ typedef struct
 } r2s_recv_loss_t;
 
 static const r2s_recv_loss_t replay_dropped[] = {
-  {"param_set_after_host_giveup", 10u, 3u, 0x03u},
-  {"param_set_after_host_giveup", 510u, 3u, 0x03u},
-  {"param_set_after_host_giveup", 1010u, 3u, 0x03u},
-  {"param_set_after_host_giveup", 1510u, 3u, 0x03u},
-  {"param_set_after_host_giveup", 2030u, 6u, 0x03u},
-  {"service_after_host_giveup", 20u, 7u, 0x04u},
-  {"service_after_host_giveup", 520u, 7u, 0x04u},
-  {"service_after_host_giveup", 1020u, 7u, 0x04u},
-  {"service_after_host_giveup", 1520u, 7u, 0x04u},
-  {"service_after_host_giveup", 2030u, 6u, 0x07u},
-  {"action_after_host_giveup", 20u, 8u, 0x04u},
-  {"action_after_host_giveup", 520u, 8u, 0x04u},
-  {"action_after_host_giveup", 1020u, 8u, 0x04u},
-  {"action_after_host_giveup", 1520u, 8u, 0x04u},
-  {"action_after_host_giveup", 2030u, 6u, 0x08u},
+  {"param_set_after_host_giveup", 2510u, 3u, 0x03u},
+  {"param_set_after_host_giveup", 3010u, 3u, 0x03u},
+  {"param_set_after_host_giveup", 3510u, 3u, 0x03u},
+  {"param_set_after_host_giveup", 4010u, 3u, 0x03u},
+  {"param_set_after_host_giveup", 4530u, 6u, 0x03u},
+  {"service_after_host_giveup", 2520u, 7u, 0x04u},
+  {"service_after_host_giveup", 3020u, 7u, 0x04u},
+  {"service_after_host_giveup", 3520u, 7u, 0x04u},
+  {"service_after_host_giveup", 4020u, 7u, 0x04u},
+  {"service_after_host_giveup", 4530u, 6u, 0x07u},
+  {"action_after_host_giveup", 2520u, 8u, 0x04u},
+  {"action_after_host_giveup", 3020u, 8u, 0x04u},
+  {"action_after_host_giveup", 3520u, 8u, 0x04u},
+  {"action_after_host_giveup", 4020u, 8u, 0x04u},
+  {"action_after_host_giveup", 4530u, 6u, 0x08u},
 };
 
 /* Whether the step models a frame lost on the wire, left out of the feed. */
@@ -221,7 +221,10 @@ void r2s_vec_check_session(const r2s_vec_session_t *v)
   uint16_t produced = 0u;
   uint16_t last_mcu = 0u;
 
-  fake_port_set_tick(0u);
+  /* The exchange starts when the handshake ends: the clock starts at the
+   * first step, so no idle heartbeats fall between the two. */
+  now = v->nsteps > 0u ? v->steps[0].at_ms : 0u;
+  fake_port_set_tick(now * (uint32_t)(R2S_TICK_HZ / 1000u));
   configure_and_connect(v);
   for (uint16_t i = 0u; i < v->nsteps; i++) {
     advance_to(&now, v->steps[i].at_ms);
