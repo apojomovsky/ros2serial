@@ -505,9 +505,13 @@ public:
    */
   std::string handshake_refused() const;
 
-  /// The recorded session token, 0 before any READY and after every reboot.
+  /// The recorded session token, 0 when no HELLO is recorded.
   /**
-   * \return The token ([SES-19]).
+   * The MCU's announced token until READY assigns one ([SES-19]). A
+   * reopen clears the recording, so the previous link's token never
+   * leaks into the new boot wait.
+   *
+   * \return The token, or 0 when no usable HELLO is recorded.
    */
   std::uint32_t token() const;
 

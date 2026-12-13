@@ -2894,7 +2894,7 @@ std::string Session::handshake_refused() const
 std::uint32_t Session::token() const
 {
   std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
-  return impl_->hello.token;
+  return impl_->seen_hello ? impl_->hello.token : 0u;
 }
 
 std::string Session::node_name() const

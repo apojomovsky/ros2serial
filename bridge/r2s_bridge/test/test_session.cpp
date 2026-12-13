@@ -1292,6 +1292,25 @@ TEST(SessionLink, DoesNotResumeAWalkOnAReopenedLink)
     EXPECT_EQ(units[0][2], 0x01u);
 }
 
+// A reopen clears the recording: the new boot wait reports no token until
+// its own HELLO arrives, instead of the previous link's one.
+TEST(SessionLink, ReopenedLinkReportsNoTokenDuringBootWait)
+{
+    Fixture fixture;
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u));
+    fixture.advance_to(2500);
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    ASSERT_EQ(fixture.session().token(), 1u);
+    fixture.script_read(IoStatus::kClosed);
+    fixture.advance_to(2600);
+    ASSERT_EQ(fixture.session().state(), SessionState::kDisconnected);
+    fixture.reopen_link();
+    fixture.advance_to(3700);
+    ASSERT_EQ(fixture.session().state(), SessionState::kBootWait);
+    EXPECT_EQ(fixture.session().token(), 0u) << "the previous link's token stays on the old open";
+}
+
 TEST(SessionLink, RefusedHelloLogsAtErrorAgainAfterAReopen)
 {
     ManualClock clock;
