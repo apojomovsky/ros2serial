@@ -386,12 +386,12 @@ public:
 #endif
   }
 
-  /// The registration the Publisher and the Subscription call.
+  /// The registration a sketch calls directly.
   /**
-   * They are public because the templates reach them, and a topic they
-   * refuse leaves the node with its registration error set. The default
-   * serves the topic best effort, so existing sketches keep announcing
-   * what they always announced.
+   * The templates register through the detail seam instead, which needs
+   * no constructed node. A topic this refuses leaves the node with its
+   * registration error set. The default serves the topic best effort,
+   * so existing sketches keep announcing what they always announced.
    *
    * \param[in] topic what to announce.
    * \param[in] table the codec table of the message type.
@@ -400,19 +400,20 @@ public:
    * \param[in] type_hash the first eight bytes of the type hash.
    * \param[out] topic_id where the announced id lands.
    * \param[in] qos how the bridge serves the topic.
-   * \return R2S_OK with the id stored, R2S_ERR_BOUNDS when the node is
-   * a second one, or the table is closed or full.
+   * \return R2S_OK with the id stored, R2S_ERR_BOUNDS when the table is
+   * closed or full, or a name is null.
    */
   r2s_status_t register_publisher(
     const char *topic, const r2s_codec_table_t *table, uint16_t type_index,
     const char *type_name, const uint8_t *type_hash, uint8_t *topic_id,
     QoS qos = QoS::BestEffort);
-  /// The registration the Subscription calls.
+  /// The registration a sketch calls directly.
   /**
-   * Public because the template reaches it, and a topic it refuses
-   * leaves the node with its registration error set. The default serves
-   * the topic best effort, so existing sketches keep announcing what
-   * they always announced.
+   * The Subscription template registers through the detail seam instead,
+   * which needs no constructed node. A topic this refuses leaves the
+   * node with its registration error set. The default serves the topic
+   * best effort, so existing sketches keep announcing what they always
+   * announced.
    *
    * \param[in] topic what to listen on.
    * \param[in] type_name the announced type name.
@@ -421,8 +422,8 @@ public:
    * \param[in] dispatch how to reach the record.
    * \param[out] topic_id where the announced id lands.
    * \param[in] qos how the bridge serves the topic.
-   * \return R2S_OK with the id stored, R2S_ERR_BOUNDS when the node is
-   * a second one, or the table is closed or full.
+   * \return R2S_OK with the id stored, R2S_ERR_BOUNDS when the table is
+   * closed or full, or a name is null.
    */
   r2s_status_t register_subscriber(
     const char *topic, const char *type_name, const uint8_t *type_hash,
@@ -452,11 +453,13 @@ class Publisher
 public:
   /// Announces the topic against the node.
   /**
-   * A node whose table already closed refuses it, and the node keeps
-   * its registration error. The parameter is not named node, since a
-   * sketch names its own node that way and the warning would fire on
-   * every such sketch. The default announces best effort, so a sketch
-   * without the argument keeps its old announce.
+   * The registry is zero-initialized, so a publisher constructed before
+   * its node still announces: construction order across source files
+   * never matters. A table that already closed refuses it, and the node
+   * keeps its registration error. The parameter is not named node,
+   * since a sketch names its own node that way and the warning would
+   * fire on every such sketch. The default announces best effort, so a
+   * sketch without the argument keeps its old announce.
    *
    * \param[in,out] owner the node to announce against.
    * \param[in] topic what to announce.
@@ -471,10 +474,10 @@ public:
       "r2s::Publisher payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
     uint8_t id = 0xFFu;
 
+    (void)owner;
     m_topic_id = 0xFFu;
-    (void)owner.register_publisher(topic, msg_traits<T>::table(), msg_traits<T>::type_index(),
-                                       msg_traits<T>::type_name(), msg_traits<T>::type_hash(), &id,
-        qos);
+    (void)detail::register_publisher(topic, msg_traits<T>::table(), msg_traits<T>::type_index(),
+      msg_traits<T>::type_name(), msg_traits<T>::type_hash(), &id, qos);
     m_topic_id = id;
   }
 
@@ -546,11 +549,13 @@ class Subscription
 public:
   /// Announces the topic against the node and stores the handler.
   /**
-   * A capture-less lambda converts to the function pointer the handler
-   * takes. The parameter is not named node, since a sketch names its
-   * own node that way and the warning would fire on every such sketch.
-   * The default announces best effort, so a sketch without the argument
-   * keeps its old announce.
+   * The registry is zero-initialized, so a subscription constructed
+   * before its node still announces: construction order across source
+   * files never matters. A capture-less lambda converts to the function
+   * pointer the handler takes. The parameter is not named node, since a
+   * sketch names its own node that way and the warning would fire on
+   * every such sketch. The default announces best effort, so a sketch
+   * without the argument keeps its old announce.
    *
    * \param[in,out] owner the node to announce against.
    * \param[in] topic what to listen on.
@@ -568,13 +573,14 @@ public:
       "r2s::Subscription payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
     uint8_t id = 0xFFu;
 
+    (void)owner;
     m_topic_id = 0xFFu;
     m_subscriber.table = msg_traits<T>::table();
     m_subscriber.type_index = msg_traits<T>::type_index();
     m_subscriber.storage = &m_storage;
     m_subscriber.callback = callback;
-    (void)owner.register_subscriber(topic, msg_traits<T>::type_name(), msg_traits<T>::type_hash(),
-                                        &m_subscriber, &detail::dispatch_subscriber<T>, &id, qos);
+    (void)detail::register_subscriber(topic, msg_traits<T>::type_name(), msg_traits<T>::type_hash(),
+      &m_subscriber, &detail::dispatch_subscriber<T>, &id, qos);
     m_topic_id = id;
   }
 
