@@ -244,6 +244,14 @@ def boxes_overlap(first, second):
     )
 
 
+def disc_overlaps_rect(disc_x, disc_y, radius, rect):
+    """Report whether a disc at (disc_x, disc_y) touches a rect box."""
+    x, y, w, h = rect
+    nearest_x = min(max(disc_x, x), x + w)
+    nearest_y = min(max(disc_y, y), y + h)
+    return (disc_x - nearest_x) ** 2 + (disc_y - nearest_y) ** 2 < radius**2
+
+
 @needs_convert
 def test_callout_layout_matches_the_measured_geometry():
     style = read_style()
@@ -284,6 +292,10 @@ def test_callout_layout_matches_the_measured_geometry():
             assert disc_r <= disc_y < height - disc_r, (
                 f'{name} disc {disc_y} leaves the raw capture'
             )
+            for x, y, w, h in ops['rects']:
+                assert not disc_overlaps_rect(disc_x, disc_y, disc_r, (x, y, w, h)), (
+                    f'{name} disc {(disc_x, disc_y)} covers rect {(x, y, w, h)}'
+                )
             plate = plate_box(disc_x, disc_y, text, style)
             assert 0 <= plate[0] and 0 <= plate[1], f'{name} plate {plate} leaves the raw capture'
             assert plate[2] <= width and plate[3] <= height, (
