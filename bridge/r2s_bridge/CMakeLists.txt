@@ -182,7 +182,7 @@ if(BUILD_TESTING)
   target_compile_options(r2s_bridge_test_support PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
   ament_add_gtest(test_parameters test/test_parameters.cpp)
-  target_link_libraries(test_parameters r2s_bridge_component)
+  target_link_libraries(test_parameters r2s_bridge_component r2s_bridge_test_support)
 
   ament_add_gtest(test_component_load test/test_component_load.cpp)
   target_compile_definitions(test_component_load PRIVATE
@@ -191,7 +191,8 @@ if(BUILD_TESTING)
     class_loader::class_loader
     diagnostic_msgs::diagnostic_msgs__rosidl_typesupport_cpp
     rclcpp_components::component
-    rclcpp::rclcpp)
+    rclcpp::rclcpp
+    r2s_bridge_test_support)
 
   ament_add_gtest(test_fake_transport test/test_fake_transport.cpp)
   target_link_libraries(test_fake_transport r2s_bridge_test_support)
@@ -362,6 +363,7 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
   target_link_libraries(test_bridge_diagnostics
     r2s_bridge_component
+    r2s_bridge_test_support
     r2s_core::r2s_core_framing
     diagnostic_msgs::diagnostic_msgs__rosidl_typesupport_cpp)
 

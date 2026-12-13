@@ -40,6 +40,7 @@
 
 #include "frame_helpers.hpp"
 #include "manual_clock.hpp"
+#include "slot_guard.hpp"
 #include "r2s_bridge/action_types.hpp"
 #include "r2s_bridge/converter.hpp"
 #include "r2s_bridge/link_waitable.hpp"
@@ -438,6 +439,8 @@ public:
   }
 
 private:
+  // First, so it is destroyed last: the router below holds the only slot.
+  SlotLeakGuard leak_guard_;
   std::uint16_t max_frame_;
   FakeTransport transport_;
   ManualClock clock_;
@@ -458,6 +461,10 @@ protected:
   {
     rclcpp::shutdown();
   }
+
+  // The table is process-global: the guard fails the test that leaks a
+  // slot instead of a later one.
+  SlotLeakGuard leak_guard_;
 };
 
 // A three-topic walk whose echo_vel the middleware refuses: the type

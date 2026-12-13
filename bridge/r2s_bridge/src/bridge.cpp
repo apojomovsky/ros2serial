@@ -22,6 +22,7 @@
 #include <rclcpp_components/register_node_macro.hpp>
 
 #include "r2s_bridge/diagnostics.hpp"
+#include "r2s_bridge/steady_clock.hpp"
 #include "r2s_bridge/termios_transport.hpp"
 
 namespace r2s_bridge
@@ -40,6 +41,13 @@ constexpr std::chrono::microseconds kTimerFloor{1};
 // period does not drift when polling slows.
 constexpr std::chrono::seconds kDiagnosticsPeriod{1};
 
+// The production clock the public constructor reads: stateless, so one
+// instance serves every node built with the defaults.
+const SteadyClock & default_clock()
+{
+  static const SteadyClock clock;
+  return clock;
+}
 // Every construction-time parameter is read-only: a runtime set fails,
 // so a launch file or a startup override fixes the link before it opens.
 rcl_interfaces::msg::ParameterDescriptor read_only()
@@ -102,7 +110,15 @@ std::string baud_constraints()
 
 }  // namespace
 Bridge::Bridge(const rclcpp::NodeOptions & options)
-: rclcpp::Node("r2s_bridge", options), ros_clock_([this]() {return now().nanoseconds();})
+: Bridge(options, TransportFactory{}, default_clock())
+{
+}
+
+Bridge::Bridge(
+  const rclcpp::NodeOptions & options, TransportFactory open,
+  const Clock & clock)
+: rclcpp::Node("r2s_bridge", options), clock_(clock),
+  ros_clock_([this]() {return now().nanoseconds();})
 {
   rcl_interfaces::msg::ParameterDescriptor baud_descriptor = read_only();
   baud_descriptor.additional_constraints = baud_constraints();
@@ -234,13 +250,17 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   node_services.base = get_node_base_interface();
   node_services.graph = get_node_graph_interface();
   node_services.services = get_node_services_interface();
+  // An empty factory means the serial port named above: tests pass their
+  // own link, while production opens the port on every reconnect.
+  if (!open) {
+    open = [serial]() {
+        return std::unique_ptr<Transport>(new TermiosTransport(serial));
+      };
+  }
   router_ = std::make_unique<Router>(
-        get_node_topics_interface(),
-    [serial]() {
-      return std::unique_ptr<Transport>(new TermiosTransport(serial));
-      }, clock_, ros_clock_,
-        std::move(pacing), forward_log, std::move(link), forward_mcu_log,
-      get_node_parameters_interface(), std::move(node_services));
+    get_node_topics_interface(), std::move(open), clock_, ros_clock_,
+    std::move(pacing), forward_log, std::move(link), forward_mcu_log,
+    get_node_parameters_interface(), std::move(node_services));
   // One group for every entity: the default mutually exclusive group the
   // timer and the routes already share, so a multi-threaded executor
   // still runs one bridge callback at a time.

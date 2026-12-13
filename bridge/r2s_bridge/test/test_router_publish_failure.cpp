@@ -21,6 +21,7 @@
 
 #include "frame_helpers.hpp"
 #include "manual_clock.hpp"
+#include "slot_guard.hpp"
 #include "r2s_bridge/router.hpp"
 #include "rosidl_runtime_c/type_hash.h"
 
@@ -154,6 +155,8 @@ public:
   }
 
 private:
+  // First, so it is destroyed last: the router below holds the only slot.
+  SlotLeakGuard leak_guard_;
   FakeTransport transport_;
   ManualClock clock_;
   rclcpp::Node::SharedPtr node_;
@@ -172,6 +175,10 @@ protected:
   {
     rclcpp::shutdown();
   }
+
+  // The table is process-global: the guard fails the test that leaks a
+  // slot instead of a later one.
+  SlotLeakGuard leak_guard_;
 };
 
 TEST_F(RouterPublishFailure, FailedPublishIsLoggedCountedAndSurvived)
