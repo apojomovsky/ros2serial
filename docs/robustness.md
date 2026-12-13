@@ -11,27 +11,32 @@ runs on every pull request.
 
 Mull mutates the core C code and runs the core unit binaries; mutmut
 mutates the generator and runs the generator suite; Mull also mutates
-the bridge's ROS-free classes and runs their harness binaries. Each run
+the bridge's ROS-free classes and runs their harness binaries, and the
+C++ layer sources with theirs. Each run
 normalizes its tool output and `scripts/mutation_triage.py` scores every
 area:
 
 | area | floor | measured by |
 | --- | --- | --- |
 | core | 85% | Mull over the core unit binaries |
-| cpp | 75% | not measured yet, reads no data |
+| cpp | 75% | Mull over the harness in `mutation/cpp` |
 | gen | 80% | mutmut over the generator suite |
 | bridge | 70% | Mull over the harness in `mutation/bridge` |
 
 The floors repeat `tools/robustness.yaml`, which is the single source the
 triage script reads; `scripts/test_robustness.py` fails when this page or
 the script drifts from that file. The core and bridge floors returned to 85% and 70% with #926, which
-triaged the 2026-12-06 survivors. Only the C++ layer still
-reads no data. The bridge harness compiles the scheduler, the time sync, the
-framing and the core port slot with their gtest binaries, all without
+triaged the 2026-12-06 survivors. The bridge harness compiles the scheduler,
+the time sync, the framing, the core port slot, the verdict cache and the
+session with their gtest binaries, all without
 ROS, so the existing mutation image measures them with no ROS install.
 The rclcpp shell around those classes has no harness yet and stays out
 of the score; the core framing sources the harness links stay out too,
-since the core row owns them.
+since the core row owns them. The session's converter arrives as a stub
+without the ROS introspection libraries, and the one field-path test that
+needs them stays in the bridge suite. The C++ layer harness compiles the runtime,
+action and service sources over the core with their Unity binaries, and
+the core sources and the test support stay out of its score the same way.
 
 A measured score below its floor fails the nightly job after the report
 is written, and the scheduled failure reporter files the regression.
