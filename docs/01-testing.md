@@ -315,12 +315,12 @@ Coverage is a floor that catches untested code; mutation score is the measure of
 - Lines excluded from coverage carry an exclusion comment with a reason, and the exclusions are counted in the report. A changed line that is excluded without a reason fails the gate, naming the file and line.
 - A changed line in a generated file, or in a file the package does not measure, is ignored and reported as ignored, never silently dropped.
 - Branch coverage excludes compiler-generated exception edges: every gcovr measurement passes `--exclude-throw-branches`, so the arcs of calls that never throw in tests never enter the denominator.
-- Core, bridge and gen are judged per changed line and against their floors; the `cpp/` and `scripts/`/`tools/` floors are not gated yet. The base is still measured with the same command and reported next to the head figure, so the comparison stays honest.
+- Core, bridge, gen and cpp are judged per changed line and against their floors; the `scripts/`/`tools/` floors are not gated yet. The base is still measured with the same command and reported next to the head figure, so the comparison stays honest.
 - The floors start at these values from the first ticket of each component, rather than being raised later: tests are written first, so there is no untested backlog to catch up on. The core and bridge mutation floors returned to 85% and 70% with #926, which triaged the 2026-12-06 survivors.
 
 ### Coverage badges
 
-The README carries one badge per measured package: core, bridge and gen. Each badge shows the line coverage under the exclusion rules above, drawn from the coverage gate's own reports after a green coverage job on master, never typed by hand. The branch figures ride along in the machine-readable file the badges render from, and a figure older than thirty days carries its measurement date in the badge text. Coverage says what ran; mutation testing runs on top of it, and the nightly scores live on the [robustness page](robustness.md).
+The README carries one badge per measured package: core, bridge, gen and cpp. Each badge shows the line coverage under the exclusion rules above, drawn from the coverage gate's own reports after a green coverage job on master, never typed by hand. The branch figures ride along in the machine-readable file the badges render from, and a figure older than thirty days carries its measurement date in the badge text. Coverage says what ran; mutation testing runs on top of it, and the nightly scores live on the [robustness page](robustness.md).
 
 ## 7. When tests run
 

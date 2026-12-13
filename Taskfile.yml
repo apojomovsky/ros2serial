@@ -290,11 +290,13 @@ tasks:
       - scripts/coverage-gate.sh
       - scripts/coverage-filters.sh
       - scripts/build-host-lib.sh
+      - scripts/cpp-test.sh
       - tools/coverage_gate.py
       - tools/coverage_badges.py
-      # The gate measures the core and the bridge builds.
+      # The gate measures the core, bridge and C++ layer builds.
       - core/**
       - bridge/**
+      - cpp/**
       # The gate measures the generator tests under coverage.py.
       - gen/r2s_gen/**
       - gen/tests/**

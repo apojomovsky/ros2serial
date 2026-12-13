@@ -85,6 +85,7 @@ DOCUMENTED_PARAMETERS = frozenset(
         'hupcl',
         'boot_wait_ms',
         'node_map',
+        'expected_node_name',
         'reconnect_period_ms',
         'heartbeat_period_ms',
         'link_timeout_ms',
