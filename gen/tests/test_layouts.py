@@ -11,8 +11,11 @@ file names the generator version and the config hash, and unsupported
 layouts, C++ output and compact handshakes fail precisely.
 """
 
+import argparse
+import os
 import re
 import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -312,6 +315,57 @@ def test_cpp_output_is_rejected_precisely(tmp_path):
         layouts.generate(loaded, resolved, repository, 'cmake', cpp=True)
 
     assert str(caught.value) == '--cpp: C++ output is not emitted yet; drop --cpp'
+
+
+def _generate_help(monkeypatch) -> str:
+    """The generate help at a fixed width, so the golden pins every line."""
+    monkeypatch.setenv('COLUMNS', '80')
+    parser = cli.build_parser()
+    subparsers = next(
+        action for action in parser._actions if isinstance(action, argparse._SubParsersAction)
+    )
+    return subparsers.choices['generate'].format_help()
+
+
+def test_generate_help_is_pinned_and_names_no_cpp(monkeypatch):
+    help_text = _generate_help(monkeypatch)
+
+    assert '--cpp' not in help_text
+    assert help_text == (GOLDEN / 'generate_help.txt').read_text(encoding='utf-8')
+
+
+def test_the_cpp_flag_is_not_accepted(tmp_path, capsys):
+    out = tmp_path / 'out'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(write_config(POSIX_TEXT, tmp_path)),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--cpp',
+            ]
+        )
+        == 2
+    )
+    assert 'unrecognized arguments: --cpp' in capsys.readouterr().err
+
+
+def test_no_assert_remains_in_the_generator_package():
+    """Asserts vanish under -O, so every guard raises instead: none remain."""
+    root = Path(layouts.__file__).resolve().parent
+    offenders = sorted(
+        f'{path.relative_to(root.parent)}:{number}'
+        for path in root.rglob('*.py')
+        for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1)
+        if re.match(r'\s*assert(\s|$)', line)
+    )
+
+    assert offenders == []
 
 
 def test_a_compact_handshake_is_rejected_precisely(tmp_path):

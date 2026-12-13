@@ -10,8 +10,10 @@ name collision checks. The golden pair pins the exact bytes; the compile test
 proves they are C99.
 """
 
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -377,6 +379,46 @@ def test_the_golden_pair_is_emitted(tmp_path):
 
     assert header == (GOLDEN / 'posix.h').read_text(encoding='utf-8')
     assert source == (GOLDEN / 'posix.c').read_text(encoding='utf-8')
+
+
+def test_the_topics_header_matches_golden_under_optimization(tmp_path):
+    """The pair splicing holds without asserts: normal and -O emits are golden."""
+    golden = (GOLDEN / 'posix.h').read_text(encoding='utf-8')
+    package = Path(topics.__file__).resolve().parent.parent
+    script = tmp_path / 'emit_pair.py'
+    script.write_text(
+        '\n'.join(
+            [
+                'import sys',
+                'from pathlib import Path',
+                'from r2s_gen import bounds, config, msgs, topics',
+                f'TEXT = {POSIX_TEXT!r}',
+                'path = Path(sys.argv[1]) / "r2s.yaml"',
+                'path.parent.mkdir(parents=True, exist_ok=True)',
+                'path.write_text(TEXT, encoding="utf-8")',
+                'loaded = config.load(path)',
+                'repository = msgs.MessageRepository()',
+                'resolved = bounds.resolve(',
+                '    repository,',
+                '    [topic.type_name for topic in loaded.topics],',
+                '    bounds=dict(loaded.bounds),',
+                ')',
+                'header, _ = topics.generate(loaded, resolved, repository)',
+                'sys.stdout.write(header)',
+            ]
+        ),
+        encoding='utf-8',
+    )
+    for flag in ([], ['-O']):
+        emitted = subprocess.run(
+            [sys.executable, *flag, str(script), str(tmp_path / f'out{len(flag)}')],
+            capture_output=True,
+            text=True,
+            env={**os.environ, 'PYTHONPATH': str(package)},
+        )
+
+        assert emitted.returncode == 0, emitted.stderr
+        assert emitted.stdout == golden
 
 
 def compile_pair(tmp_path, header, source):

@@ -12,8 +12,10 @@ dispatch against the Python reference; an unknown type in the list must fail
 naming it.
 """
 
+import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -241,6 +243,27 @@ def test_the_golden_static_header_is_emitted():
 
 def test_the_golden_bundled_header_is_emitted():
     assert files()['src/r2s_bundled.h'] == (GOLDEN / 'r2s_bundled.h').read_text(encoding='utf-8')
+
+
+def test_the_bundled_header_matches_golden_under_optimization():
+    """The header splicing holds without asserts: normal and -O emits are golden."""
+    golden = (GOLDEN / 'r2s_bundled.h').read_text(encoding='utf-8')
+    package = Path(bundle.__file__).resolve().parent.parent
+    command = [
+        'from r2s_gen import bundle',
+        'import sys',
+        'sys.stdout.write(bundle.bundle()["src/r2s_bundled.h"])',
+    ]
+    for flag in ([], ['-O']):
+        emitted = subprocess.run(
+            [sys.executable, *flag, '-c', '; '.join(command)],
+            capture_output=True,
+            text=True,
+            env={**os.environ, 'PYTHONPATH': str(package)},
+        )
+
+        assert emitted.returncode == 0, emitted.stderr
+        assert emitted.stdout == golden
 
 
 def test_the_golden_bundled_source_is_emitted():
