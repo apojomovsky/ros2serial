@@ -511,6 +511,19 @@ def test_not_connected_count_wraps_past_65535():
     pair.check('wrapped count flushes on READY')
 
 
+# covers: REL-2, ACT-5
+def test_action_response_retransmits_then_gives_up():
+    pair = Pair()
+    handshake(pair)
+    pair.feed_frame(8, 0, bytes((model.OP_ACT_GOAL, 0, 0, 0)))
+    pair.advance(500)
+    pair.check('action response retransmits at 500 ms')
+    pair.advance(500)
+    pair.advance(500)
+    pair.advance(500)
+    pair.check('action response drops after its retries')
+
+
 # covers: SES-1
 def test_spin_limit_holds_backlog_frames():
     pair = Pair()
