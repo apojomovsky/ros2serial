@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+name: action_after_host_giveup
+covers: [REL-2, REL-8, ACT-3, ACT-4, ACT-8]
+# Exchange only, like action_goal: the harness handshakes first, then drives
+# the host goals. This vector pins the MCU receiver over a host-side give-up:
+# the host gives up GOAL rel 1 after 3 retries, and the MCU applies GOAL
+# rel 2 past the gap, answering busy while goal 0 runs. Its mirror
+# action_after_giveup pins the host receiver over an MCU-side give-up.
+steps:
+  - from: host
+    frame: "08 03 04 00 00 00 05 00 00 00 20 5b"
+    at_ms: 0
+    note: "goal 0, order 5"
+  - from: mcu
+    frame: "06 00 08 00 7b 86"
+    at_ms: 5
+  - from: mcu
+    frame: "08 01 05 00 00 00 3b 4c"
+    at_ms: 10
+    note: "GOAL_RESP rel 0, goal 0, accepted"
+  - from: host
+    frame: "06 00 08 00 7b 86"
+    at_ms: 10
+  - from: host
+    frame: "08 04 04 01 01 00 06 00 00 00 f1 0c"
+    at_ms: 20
+    note: "goal 1, order 6; lost on the wire"
+  - from: mcu
+    frame: "04 00 05 00 00 00 00 00 00 00 7a bb"
+    at_ms: 500
+  - from: host
+    frame: "04 00 d8 97"
+    at_ms: 500
+  - from: host
+    frame: "08 05 04 01 01 00 06 00 00 00 0c 41"
+    at_ms: 520
+    note: "first retry; lost on the wire"
+  - from: mcu
+    frame: "04 01 06 00 00 00 00 00 00 00 57 7c"
+    at_ms: 1000
+  - from: host
+    frame: "04 01 51 86"
+    at_ms: 1000
+  - from: host
+    frame: "08 06 04 01 01 00 06 00 00 00 0b 97"
+    at_ms: 1020
+    note: "second retry; lost on the wire"
+  - from: mcu
+    frame: "04 02 07 00 00 00 00 00 00 00 ef 2b"
+    at_ms: 1500
+  - from: host
+    frame: "04 02 ca b4"
+    at_ms: 1500
+  - from: host
+    frame: "08 07 04 01 01 00 06 00 00 00 f6 da"
+    at_ms: 1520
+    note: "third retry; the sender drops it after this"
+  - from: mcu
+    frame: "04 03 08 00 00 00 00 00 00 00 a0 d7"
+    at_ms: 2000
+  - from: host
+    frame: "04 03 43 a5"
+    at_ms: 2000
+    note: "the link is alive; the give-up wait ends next"
+  - from: host
+    frame: "08 08 04 02 01 00 06 00 00 00 b0 e4"
+    at_ms: 2020
+    note: "goal 1, order 6: GOAL rel 1 and its 3 retries never arrived, so the host gave it up and this one applies on the MCU"
+  - from: mcu
+    frame: "06 01 08 02 b5 ff"
+    at_ms: 2025
+  - from: mcu
+    frame: "08 02 05 01 01 02 e1 31"
+    at_ms: 2030
+    note: "GOAL_RESP rel 1, goal 1, busy: goal 0 still runs, and the MCU numbers its own stream"
+  - from: host
+    frame: "06 01 08 01 2e cd"
+    at_ms: 2030
+    note: "the ack is lost, so the MCU repeats GOAL_RESP rel 1"
+  - from: mcu
+    frame: "04 04 0a 00 00 00 00 00 00 00 2d 35"
+    at_ms: 2500
+  - from: host
+    frame: "04 04 fc d1"
+    at_ms: 2500
+  - from: mcu
+    frame: "08 03 05 01 01 02 a5 3a"
+    at_ms: 2530
+    note: "the ack was lost, so the MCU repeats GOAL_RESP rel 1"
+  - from: host
+    frame: "06 02 08 01 4a 22"
+    at_ms: 2530
+    note: "the duplicate is acked again, not applied"

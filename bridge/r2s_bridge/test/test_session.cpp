@@ -419,18 +419,21 @@ std::vector<std::string> transcript_vectors()
     "param_set_reliable.yaml",
     "param_set_giveup.yaml",
     "param_set_after_giveup.yaml",
+    "param_set_after_host_giveup.yaml",
     "param_rehandshake.yaml",
     "service_walk.yaml",
     "service_walk_bounded.yaml",
     "service_not_connected.yaml",
     "service_call.yaml",
     "service_after_giveup.yaml",
+    "service_after_host_giveup.yaml",
     "service_request_busy.yaml",
     "service_response_busy.yaml",
     "action_walk.yaml",
     "action_walk_bounded.yaml",
     "action_goal.yaml",
     "action_after_giveup.yaml",
+    "action_after_host_giveup.yaml",
     "action_cancel.yaml",
     "action_second_goal.yaml",
     "action_reset_abort.yaml"};
@@ -3134,11 +3137,12 @@ void send_transcript_set(Fixture & fixture, const std::vector<std::uint8_t> & se
 // before the steps; otherwise it waits for the walk to connect, as a
 // re-handshake does. When chain is set, the first applied STATUS sends the
 // transcript's next SET, the way the parameters layer will. When drive_sets
-// is set, neither fires: each host SET step sends the transcript's next SET
-// instead, so a transcript can pace its own sends past a lost STATUS. When
-// want_statuses is not empty, the applied STATUS events must arrive exactly
-// as listed, so a receiver that drops a frame past a give-up fails the
-// replay even though the ack still goes out.
+// is set, neither fires: each host SET step with a new rel_seq sends the
+// transcript's next SET instead, so a transcript can pace its own sends
+// past a lost STATUS, while retry steps with a repeat rel_seq are the
+// session's own retransmits. When want_statuses is not empty, the applied
+// STATUS events must arrive exactly as listed, so a receiver that drops a
+// frame past a give-up fails the replay even though the ack still goes out.
 void replay_reliable(const std::string & filename, bool upfront, bool chain,
   bool drive_sets = false,
   const std::vector<std::pair<std::uint8_t, std::uint8_t>> & want_statuses = {})
@@ -3208,9 +3212,9 @@ void replay_reliable(const std::string & filename, bool upfront, bool chain,
       fixture.deliver(step.decoded);
     }
     if (drive_sets && step.from_host && step.decoded.size() > 5u &&
-      step.decoded[0] == kParams && step.decoded[2] == kParamSet)
+      step.decoded[0] == kParams && step.decoded[2] == kParamSet && set_next < sets.size() &&
+      step.decoded[3] == sets[set_next][3])
     {
-      ASSERT_LT(set_next, sets.size()) << name << ": the transcript sends more SETs than listed";
       send_transcript_set(fixture, sets[set_next]);
       ++set_next;
     }
@@ -3248,6 +3252,15 @@ TEST(ReliableReplay, ReplaysParamSetGiveup)
 TEST(ReliableReplay, ReplaysParamSetAfterGiveup)
 {
     replay_reliable("param_set_after_giveup.yaml", false, false, true,
+      {{0u, 0u}, {0u, 0u}});
+}
+
+// covers: REL-2, REL-8, PAR-8
+TEST(ReliableReplay, ReplaysParamSetAfterHostGiveup)
+{
+    // The host gives up SET rel 1 after 3 retries; the MCU applies SET
+    // rel 2 past the gap, so both STATUS events arrive.
+    replay_reliable("param_set_after_host_giveup.yaml", false, false, true,
       {{0u, 0u}, {0u, 0u}});
 }
 
@@ -4093,11 +4106,13 @@ TEST(ServiceReplay, ReplaysServiceCall)
 // host REQUEST and RESPONSE goes out through send_service_request and
 // send_service_response when its step arrives, the way the router drives
 // them, and every MCU REQUEST is answered with the transcript's next
-// RESPONSE. Only services and ack traffic is compared: control, time and
-// heartbeat frames depend on pre-history the transcripts do not carry, and
-// other transcripts cover them. The applied-request and applied-response
-// events must arrive exactly as listed, so a receiver that drops a frame
-// past a give-up fails the replay even though the ack still goes out.
+// RESPONSE. A REQUEST step with a new rel_seq drives the send; retry steps
+// with a repeat rel_seq are the session's own retransmits. Only services
+// and ack traffic is compared: control, time and heartbeat frames depend
+// on pre-history the transcripts do not carry, and other transcripts cover
+// them. The applied-request and applied-response events must arrive exactly
+// as listed, so a receiver that drops a frame past a give-up fails the
+// replay even though the ack still goes out.
 void replay_service_resync(const std::string & filename,
   const std::vector<std::pair<std::uint8_t, std::uint8_t>> & want_requests,
   const std::vector<std::tuple<std::uint8_t, std::uint8_t, std::vector<std::uint8_t>>> &
@@ -4151,6 +4166,7 @@ void replay_service_resync(const std::string & filename,
       EXPECT_EQ(unit, steps[expected[next]].decoded) << name << " host step " << expected[next];
       ++next;
     };
+  std::set<std::uint8_t> driven;
   for (std::size_t i = 0; i < steps.size(); ++i) {
     const Step & step = steps[i];
     SCOPED_TRACE(name + " step " + std::to_string(i));
@@ -4159,7 +4175,7 @@ void replay_service_resync(const std::string & filename,
       fixture.deliver(step.decoded);
     } else {
       if (step.decoded.size() > 6u && step.decoded[0] == kHelperServices &&
-        step.decoded[2] == kHelperSvcRequest)
+        step.decoded[2] == kHelperSvcRequest && driven.insert(step.decoded[3]).second)
       {
         EXPECT_TRUE(fixture.session().send_service_request(step.decoded[5], step.decoded[4],
           {step.decoded.begin() + 6, step.decoded.end() - 2}));
@@ -4193,6 +4209,15 @@ TEST(ServiceReplay, ReplaysServiceAfterGiveup)
 {
   replay_service_resync("service_after_giveup.yaml", {{0u, 5u}, {0u, 7u}},
     {{0u, 0u, {0x01u, 0x02u, 'o', 'k'}}});
+}
+
+// covers: SVR-4, SVR-5, SVR-6, REL-2, REL-8
+TEST(ServiceReplay, ReplaysServiceAfterHostGiveup)
+{
+    // The host gives up REQUEST rel 1 after 3 retries; the MCU applies
+    // REQUEST rel 2 past the gap, so both RESPONSE events arrive.
+    replay_service_resync("service_after_host_giveup.yaml", {},
+      {{0u, 0u, {0x01u, 0x02u, 'o', 'k'}}, {2u, 0u, {0x01u, 0x02u, 'o', 'k'}}});
 }
 
 // covers: SVR-4, SVR-5, SVR-6, REL-2, REL-8, REL-9
@@ -4326,17 +4351,21 @@ TEST(ActionReplay, ReplaysActionWalkBounded)
     [](const ActionInfo &) {return kActionStatusOk;});
 }
 
-// Replays one action transcript after the scripted handshake: the
-// transcript's host GOAL and CANCEL go out through send_action_goal and
-// send_action_cancel, the way the router will drive them. Only action and
-// ack traffic is compared: control, time and heartbeat frames depend on
+// Replays one action transcript: the transcript's host GOAL and CANCEL go
+// out through send_action_goal and send_action_cancel, the way the router
+// will drive them. A GOAL or CANCEL step with a new rel_seq drives the
+// send; retry steps with a repeat rel_seq are the session's own
+// retransmits. When handshake_first is set, the scripted handshake runs
+// first and the transcript carries the exchange only. Only action and ack
+// traffic is compared: control, time and heartbeat frames depend on
 // pre-history the transcripts do not carry, and other transcripts cover
 // them. When want_goal_responses is not empty, the applied GOAL_RESP events
 // must arrive exactly as listed, so a receiver that drops a frame past a
 // give-up fails the replay even though the ack still goes out.
 // covers: ACT-2, ACT-3, ACT-8
 void replay_action_exchange(const std::string & file,
-  const std::vector<std::pair<std::uint8_t, std::uint8_t>> & want_goal_responses = {})
+  const std::vector<std::pair<std::uint8_t, std::uint8_t>> & want_goal_responses = {},
+  bool handshake_first = false)
 {
   const std::string path = std::string(R2S_SESSION_VECTOR_DIR) + "/" + file;
   ASSERT_TRUE(std::filesystem::exists(path)) << path << ": the transcript is missing";
@@ -4353,6 +4382,9 @@ void replay_action_exchange(const std::string & file,
     [](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig(), std::move(events),
     [](const ServiceInfo &) {return kServiceStatusOk;},
     [](const ActionInfo &) {return kActionStatusOk;}};
+  if (handshake_first) {
+    handshake_with_actions(fixture);
+  }
 
   std::vector<std::size_t> expected;
   for (std::size_t i = 0; i < steps.size(); ++i) {
@@ -4372,16 +4404,25 @@ void replay_action_exchange(const std::string & file,
       EXPECT_EQ(unit, steps[expected[next]].decoded) << name << " host step " << expected[next];
       ++next;
     };
+  // The rel_seqs the replay has driven, forgotten on every re-handshake the
+  // same way [REL-5] drops the reliable state, so a second epoch drives its
+  // own sends past the gap even when it reuses a rel_seq.
+  std::set<std::uint8_t> driven;
   for (std::size_t i = 0; i < steps.size(); ++i) {
     const Step & step = steps[i];
     SCOPED_TRACE(name + " step " + std::to_string(i));
     fixture.advance_to(step.at_ms);
-    const bool is_goal = step.decoded.size() > 7u && step.decoded[0] == kHelperActions &&
-      step.decoded[2] == kHelperActGoal;
-    const bool is_cancel = step.decoded.size() > 5u && step.decoded[0] == kHelperActions &&
-      step.decoded[2] == kHelperActCancel;
+    const bool is_goal = step.from_host && step.decoded.size() > 7u &&
+      step.decoded[0] == kHelperActions && step.decoded[2] == kHelperActGoal &&
+      driven.insert(step.decoded[3]).second;
+    const bool is_cancel = step.from_host && step.decoded.size() > 5u &&
+      step.decoded[0] == kHelperActions && step.decoded[2] == kHelperActCancel &&
+      driven.insert(step.decoded[3]).second;
     if (!step.from_host) {
       fixture.deliver(step.decoded);
+      if (step.decoded.size() > 2u && step.decoded[0] == kControl && step.decoded[2] == 0x02u) {
+        driven.clear();
+      }
     } else if (is_goal) {
       EXPECT_TRUE(fixture.session().send_action_goal(step.decoded[5], step.decoded[4],
         {step.decoded.begin() + 6, step.decoded.end() - 2}));
@@ -4414,6 +4455,14 @@ TEST(ActionReplay, ReplaysActionGoal)
 TEST(ActionReplay, ReplaysActionAfterGiveup)
 {
   replay_action_exchange("action_after_giveup.yaml", {{0u, 0u}, {1u, 2u}});
+}
+
+// covers: REL-2, REL-8, ACT-3, ACT-4, ACT-8
+TEST(ActionReplay, ReplaysActionAfterHostGiveup)
+{
+    // The host gives up GOAL rel 1 after 3 retries; the MCU applies GOAL
+    // rel 2 past the gap, answering busy while goal 0 runs.
+    replay_action_exchange("action_after_host_giveup.yaml", {{0u, 0u}, {1u, 2u}}, true);
 }
 
 // covers: ACT-5, ACT-8
