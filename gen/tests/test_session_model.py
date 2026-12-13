@@ -340,6 +340,27 @@ def test_not_connected_count_wraps_past_65535():
     pair.check('wrapped count flushes on READY')
 
 
+# covers: SES-2
+def test_spin_tx_budget_holds_backlog_answers():
+    pair = Pair()
+    handshake(pair, token=9)
+    for seq in range(10):
+        data = wire(0, 10 + seq, bytes((model.OP_TOPIC_REQ, 0)))
+        pair.host.queue(data)
+        pair.model.feed(data)
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('two of ten queued answers sent')
+    assert len(pair.last_host_tx) == model.SPIN_MAX_TX
+    for _ in range(4):
+        pair.host.spin_now()
+        pair.model.spin()
+        pair.check('the next answers drain')
+    assert len(pair.host.take_tx()) == 0
+    assert len(pair.model.take_tx()) == 0
+    assert pair.host.snapshot()['tx_seq'] == pair.model.snapshot()['tx_seq']
+
+
 # covers: SES-1
 def test_spin_limit_holds_backlog_frames():
     pair = Pair()

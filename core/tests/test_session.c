@@ -947,6 +947,38 @@ void test_session_a_spin_serves_at_most_eight_frames(void)
   TEST_ASSERT_EQUAL_UINT16((uint16_t)(before + 10u), r2s_framer_counters()->rx_frames);
 }
 
+/* covers: SES-2 */
+void test_session_a_spin_answers_at_most_the_tx_budget(void)
+{
+  static uint8_t queued[WIRE_MAX];
+  const uint8_t topic_req[] = {0x03u, 0x00u};
+  uint16_t total = 0u;
+  uint16_t spins = 0u;
+  uint16_t i;
+
+  configure(one_topic, 1);
+  fake_port_tx_clear();
+  for (i = 0u; i < 100u; i++) {
+    uint16_t wire_len = r2s_test_frame(queued, 0, (uint8_t)i, topic_req, sizeof topic_req);
+
+    fake_port_queue_rx(queued, wire_len);
+  }
+  r2s_spin_some();
+  total = fake_port_tx_frame_count();
+  TEST_ASSERT_LESS_OR_EQUAL_UINT16(R2S_SPIN_MAX_TX, total);
+  /* Later spins drain what the first spin left queued. */
+  while (total < 100u && spins < 100u / R2S_SPIN_MAX_TX + 2u) {
+    uint16_t before = total;
+
+    fake_port_tx_clear();
+    r2s_spin_some();
+    total = (uint16_t)(total + fake_port_tx_frame_count());
+    TEST_ASSERT_LESS_OR_EQUAL_UINT16(R2S_SPIN_MAX_TX, (uint16_t)(total - before));
+    spins++;
+  }
+  TEST_ASSERT_EQUAL_UINT16(100u, total);
+}
+
 /* Without the C++ layer the weak upcalls refuse: the goal is rejected while
  * idle, and the cancel of an accepted goal is rejected while executing. */
 void test_session_actions_without_layer_refuse_goal_and_cancel(void)

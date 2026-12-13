@@ -29,6 +29,18 @@ extern "C" {
 #define R2S_TX_CHUNK 8
 #endif
 
+/// Frames sent per r2s_spin_some() call.
+/**
+ * The solicited answers, the retries, the heartbeat and the error reports of
+ * one spin share this budget, so a host in a retry loop cannot keep a
+ * blocking port writing for the whole receive budget. Frames a spin cannot
+ * send wait for later spins, and the host retry rules already cover the
+ * wait. Two answers fit one spin, so one request that earns a pair, an ack
+ * with its reply, still goes out together.
+ */
+#ifndef R2S_SPIN_MAX_TX
+#define R2S_SPIN_MAX_TX 2u
+#endif
 #if R2S_TX_CHUNK < 1 || R2S_TX_CHUNK > 255
 #error "R2S_TX_CHUNK is a byte count from 1 to 255"
 #endif
