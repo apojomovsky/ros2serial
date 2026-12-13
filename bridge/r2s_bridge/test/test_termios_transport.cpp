@@ -127,6 +127,7 @@ public:
   int set_exclusive_errno = 0;
   int get_attributes_errno = 0;
   int set_attributes_errno = 0;
+  int flush_input_errno = 0;
   bool serial_get_ok = false;
   mutable unsigned int serial_set_flags = 0;
   mutable int serial_set_count = 0;
@@ -192,6 +193,15 @@ public:
       return -1;
     }
     return TermiosSyscalls::set_attributes(fd, action, attributes);
+  }
+
+  int flush_input(int fd) const noexcept override
+  {
+    if (flush_input_errno != 0) {
+      errno = flush_input_errno;
+      return -1;
+    }
+    return TermiosSyscalls::flush_input(fd);
   }
 
   // The request mirrors the POSIX ::ioctl signature, so the fake keeps unsigned long.
@@ -547,6 +557,22 @@ TEST(TermiosTransport, RejectsAnUnconfigurablePort)
     FAIL() << "settings that cannot be applied must be reported";
     } catch (const std::runtime_error & error) {
     EXPECT_NE(std::string(error.what()).find("cannot configure"), std::string::npos);
+    EXPECT_NE(std::string(error.what()).find(options.port), std::string::npos);
+    }
+}
+
+TEST(TermiosTransport, ReportsAPortWhoseInputCannotBeFlushed)
+{
+    Pty pty;
+    FaultySyscalls syscalls;
+    syscalls.flush_input_errno = EIO;
+    TermiosOptions options = OptionsFor(pty);
+
+    try {
+    TermiosTransport transport(options, syscalls);
+    FAIL() << "input that cannot be flushed must be reported";
+    } catch (const std::runtime_error & error) {
+    EXPECT_NE(std::string(error.what()).find("cannot flush"), std::string::npos);
     EXPECT_NE(std::string(error.what()).find(options.port), std::string::npos);
     }
 }

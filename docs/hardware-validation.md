@@ -78,8 +78,11 @@ a USB-Serial/JTAG board re-enumerates after the reset.
 Two things differ on real hardware:
 
 - Opening an Uno's or Mega's port resets the board through DTR, and the
-  bootloader runs for about two seconds. The bridge waits `boot_wait_ms` (2500
-  by default) before it talks, which also covers an ESP32 reset on open.
+  bootloader runs for about two seconds. The bridge stays silent for
+  `boot_wait_ms` (2500 ms by default) after the open, recording HELLOs until
+  the wait expires: input buffered across the reset, such as HELLOs from the
+  previous boot, never starts a walk into the bootloader, which also covers
+  an ESP32 reset on open.
 - The adapters differ. A clone board may carry a CH340, whose port name and
   reset behavior differ from the 16U2 on an official board.
 - Boards with native USB reset differently again. A 32u4 or SAMD board

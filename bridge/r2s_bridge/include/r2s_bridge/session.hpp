@@ -29,7 +29,7 @@ namespace r2s_bridge
 enum class SessionState : std::uint8_t
 {
   kDisconnected,  ///< Opening the port.
-  kBootWait,  ///< Waiting for an unsolicited HELLO after the open.
+  kBootWait,  ///< Recording HELLOs without sending, until the wait expires.
   kHandshaking,  ///< Exchanging handshake frames.
   kConnected,  ///< Routing traffic.
 };
@@ -172,7 +172,7 @@ struct McuCounters
 struct SessionConfig
 {
   int reconnect_period_ms = 1000;  ///< Delay before reopening the port.
-  int boot_wait_ms = 2500;  ///< Wait for an unsolicited HELLO after open.
+  int boot_wait_ms = 2500;  ///< Transmit-silent wait after open; the walk starts at its expiry.
   int heartbeat_period_ms = 500;  ///< Delay between heartbeats.
   int link_timeout_ms = 2000;  ///< Silence that drops a connected link.
   /// Resets per rolling minute before the handshake holds [SES-37].
@@ -621,15 +621,15 @@ public:
    */
   std::int64_t reset_hold_remaining_ms() const;
 
-  /// Whether the boot wait ran out with no HELLO on this open.
+  /// Whether the boot wait ran out with no usable HELLO on this open.
   /**
-   * Set when the boot wait deadline passes ([SES-13], [SES-14]) and
-   * cleared on every open, so it reports whether the completed handshake
-   * started through the wait's expiry. The flag is per open: a later
-   * HELLO on the same open starts a new handshake but keeps the open's
-   * history.
+   * Set when the wait's deadline passes with no recorded HELLO
+   * ([SES-13]), and cleared on every open. A handshake that starts at
+   * the expiry from a recorded HELLO leaves it false. The flag is per
+   * open: a later HELLO on the same open starts a new handshake but
+   * keeps the open's history.
    *
-   * \return True when the boot wait expired on this open.
+   * \return True when the boot wait expired with no HELLO on this open.
    */
   bool boot_wait_expired() const;
 

@@ -519,6 +519,9 @@ struct Session::Impl
     open_failures_seen_.clear();
     clear_queue();
     reset_hold_until_ms_ = 0;
+    // A fresh open has no usable HELLO yet: the previous connection's
+    // announcement must not start this walk at the window's expiry.
+    seen_hello = false;
     state = SessionState::kBootWait;
     boot_wait_deadline_ms = now_ms() + config.boot_wait_ms;
     boot_wait_expired_ = false;
@@ -1147,6 +1150,14 @@ struct Session::Impl
     }
 
     handshake_refused_.clear();
+    if (state == SessionState::kBootWait) {
+      // The boot window is transmit-silent ([SES-13]): the HELLO is
+      // recorded with the newest winning, and the walk starts at the
+      // window's expiry instead of at once.
+      hello = facts;
+      seen_hello = true;
+      return true;
+    }
     const bool same_token = seen_hello && facts.token == hello.token;
     if (state == SessionState::kHandshaking && awaiting_topic && same_token) {
       // The MCU repeats HELLO while it hears nothing; the walk under way
@@ -2467,6 +2478,15 @@ struct Session::Impl
     switch (state) {
       case SessionState::kBootWait:
         if (now >= boot_wait_deadline_ms) {
+          if (seen_hello) {
+            // A HELLO arrived during the wait: the walk starts from the
+            // recorded one, and the wait did not run out ([SES-13]).
+            // The state leaves with the walk: staying in BOOT_WAIT would
+            // restart the walk on every poll and flood TOPIC_REQ.
+            begin_handshake_wait();
+            start_topic_walk();
+            break;
+          }
           // The board is either done booting or not talking at all;
           // ask for its HELLO from now on ([SES-13], [SES-14]).
           begin_handshake_wait();

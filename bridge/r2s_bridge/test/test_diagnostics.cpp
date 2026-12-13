@@ -93,6 +93,16 @@ public:
     clock_.advance(std::chrono::milliseconds(ms));
     router_->poll();
   }
+
+  // Advances past the open's transmit-silent boot window when the link
+  // still waits it out, so a fresh HELLO's walk can start. A reset HELLO
+  // restarts the walk at once and needs no advance.
+  void advance_past_boot_wait()
+  {
+    if (router_->diagnostics().link_state == "boot_wait") {
+      advance(2500u);
+    }
+  }
   // Discovery runs on background threads, so an endpoint created an instant
   // ago may not be matched yet. The wait polls the condition with a
   // deadline and returns as soon as it holds.
@@ -138,6 +148,7 @@ public:
     std::uint8_t features = 0x00u, const std::string & node_name = "node")
   {
     deliver_frame(kHelperControl, 0u, helper_hello(token, 2u, 512u, features, node_name));
+    advance_past_boot_wait();
     router_->poll();
     const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
     deliver_frame(
@@ -273,7 +284,7 @@ TEST_F(DiagnosticsNode, ReportsConnectTimeAndNoExpiryForAnUnsolicitedHello)
     fixture.handshake();
     const Diagnostics diagnostics = fixture.snapshot();
     EXPECT_EQ(diagnostics.link_state, "connected");
-    EXPECT_EQ(diagnostics.connected_at_ns, 100000000LL)
+    EXPECT_EQ(diagnostics.connected_at_ns, 2600000000LL)
         << "the transition time is the manual clock at the handshake's end";
     EXPECT_FALSE(diagnostics.boot_wait_expired)
         << "the HELLO arrived before the boot wait ran out";
@@ -348,7 +359,7 @@ TEST_F(DiagnosticsNode, ReportsANameAnnouncedInBothDirectionsAsAConflict)
 {
     DiagnosticsFixture fixture("clash", RouterParams{});
     fixture.deliver_frame(kHelperControl, 0u, helper_hello(0u, 2u));
-    fixture.poll_once();
+    fixture.advance(2500u);
     const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
     fixture.deliver_frame(
         kHelperControl, 1u,
@@ -607,6 +618,7 @@ TEST_F(DiagnosticsNode, StumbledHandshakeStillConnects)
 {
     DiagnosticsFixture fixture("stumble", RouterParams{});
     fixture.deliver_frame(kHelperControl, 0u, helper_hello(7u, 2u));
+    fixture.advance(2500u);
     EXPECT_EQ(fixture.snapshot().link_state, "handshaking");
     const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
     fixture.deliver_frame(
@@ -638,6 +650,7 @@ TEST_F(DiagnosticsNode, TruncatedHelloKeepsBootWait)
     }
     EXPECT_EQ(fixture.snapshot().session_token, 0u);
     fixture.deliver_frame(kHelperControl, 1u, full);
+    fixture.advance(2500u);
     EXPECT_EQ(fixture.snapshot().link_state, "handshaking") << "the wait survives refusals";
 }
 
@@ -645,6 +658,7 @@ TEST_F(DiagnosticsNode, MalformedTopicsDoNotStallTheWalk)
 {
     DiagnosticsFixture fixture("badtopic", RouterParams{});
     fixture.deliver_frame(kHelperControl, 0u, helper_hello(7u, 2u));
+    fixture.advance(2500u);
     EXPECT_EQ(fixture.snapshot().link_state, "handshaking");
     const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
     const std::vector<std::uint8_t> head{0x04u, 0u, kBattery, 0x00u};
@@ -686,6 +700,7 @@ TEST_F(DiagnosticsNode, RepeatedHelloDuringWalkChangesNothing)
     DiagnosticsFixture fixture("repeat", RouterParams{});
     const std::vector<std::uint8_t> hello = helper_hello(7u, 2u);
     fixture.deliver_frame(kHelperControl, 0u, hello);
+    fixture.advance(2500u);
     EXPECT_EQ(fixture.snapshot().link_state, "handshaking");
     fixture.deliver_frame(kHelperControl, 1u, hello);
     EXPECT_EQ(fixture.snapshot().link_state, "handshaking") << "the repeat answers nothing anew";
@@ -698,6 +713,7 @@ TEST_F(DiagnosticsNode, RefusedTopicCarriesNoTraffic)
 {
     DiagnosticsFixture fixture("nort", RouterParams{});
     fixture.deliver_frame(kHelperControl, 0u, helper_hello(7u, 2u));
+    fixture.advance(2500u);
     const std::array<std::uint8_t, 8> zero_hash{};
     fixture.deliver_frame(kHelperControl, 1u,
                           helper_topic(0u, kBattery, 0x00u, zero_hash.data(), "nope/Missing",
@@ -763,7 +779,7 @@ TEST_F(DiagnosticsNode, SilentWalkRetriesTopicReq)
     DiagnosticsFixture fixture("retry", RouterParams{});
     fixture.deliver_frame(kHelperControl, 0u, helper_hello(7u, 2u));
     for (int i = 0; i < 4; ++i) {
-    fixture.advance(201u);
+    fixture.advance(800u);
     }
     const Diagnostics diagnostics = fixture.snapshot();
     EXPECT_EQ(diagnostics.link_state, "handshaking") << "an unanswered walk starts over";
@@ -827,14 +843,15 @@ TEST_F(DiagnosticsNode, ReportsTimeSyncOncePongsAnswerTheBurst)
     DiagnosticsFixture fixture("sync", RouterParams{});
     fixture.handshake_full(7u, 0x01u, 0x01u);
   // Eight PONGs, 2 ms after each burst PING, the 1 MHz tick stamped at the
-  // arrival, so the round trip is symmetric: PING k leaves at 50 k.
+  // arrival, so the round trip is symmetric: PING k leaves at 2500 + 50 k,
+  // once the handshake ends at the boot wait's expiry.
     for (std::uint8_t k = 0; k < 8; ++k) {
     fixture.advance(k == 0 ? 2u : 48u);
     if (k != 0) {
       fixture.advance(2u);
     }
     std::vector<std::uint8_t> pong{0x02u, k};
-    const std::uint32_t tick = (50u * k + 1u) * 1000u;
+    const std::uint32_t tick = (2501u + 50u * k) * 1000u;
     for (int shift = 0; shift < 32; shift += 8) {
       pong.push_back(static_cast<std::uint8_t>((tick >> shift) & 0xFFu));
     }
