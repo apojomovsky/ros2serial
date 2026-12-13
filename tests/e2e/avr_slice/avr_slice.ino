@@ -15,6 +15,10 @@
     X(Publisher, geometry_msgs::msg::Twist, echo_vel_pub, "echo_vel") \
     X(Publisher, std_msgs::msg::String, log_text_pub, "log_text")
 
+#define R2S_ACTIONS(X) \
+    X(tf2_msgs::action::LookupTransform, spin_srv, node, "spin", on_spin_goal, on_spin_cancel, \
+      on_spin_accepted)
+
 #include <ros2serial.h>
 
 #include <string.h>
@@ -58,12 +62,11 @@ void on_spin_accepted(
     s_last_feedback = r2s_port_tick();
 }
 
-/* A static sketch cannot name the runtime node: the static and runtime
- * node headers refuse to mix, so the server keeps the deprecated
- * spelling without one. */
-r2s::action::Server<tf2_msgs::action::LookupTransform> spin_srv("spin", on_spin_goal,
-                                                                on_spin_cancel,
-                                                                on_spin_accepted);
+/* The static row names the node it announces against, like every runtime
+ * declaration. The sketch drives the static C API, so the node never
+ * spins; it only satisfies the row. */
+r2s::Node node("r2s_slice");
+R2S_ACTIONS(R2S_ACTION_X_SERVER);
 
 /* The baud the sketch serves. The e2e suite overrides it per build to walk
  * the baud matrix; the default stays 115200. */
