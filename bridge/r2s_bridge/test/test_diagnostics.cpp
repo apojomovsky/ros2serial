@@ -643,6 +643,24 @@ TEST_F(DiagnosticsNode, DistinctRefusalsLogOncePerReason)
     EXPECT_TRUE(found) << "the diagnostics carry the latest refusal";
 }
 
+// The short-payload refusal has its own reason key, so repeats of a
+// truncated HELLO stay at debug after the first error.
+TEST_F(DiagnosticsNode, TruncatedHelloLogsOnce)
+{
+    DiagnosticsFixture fixture("shortrefusals", RouterParams{});
+    const std::vector<std::uint8_t> full = helper_hello(7u, 2u);
+    for (int i = 0; i < 5; ++i) {
+    fixture.deliver_frame(kHelperControl, 0u,
+                            std::vector<std::uint8_t>(full.begin(), full.begin() + 3u));
+    }
+    const std::vector<SessionLog> levels = fixture.log_levels_for("HELLO refused");
+    ASSERT_EQ(levels.size(), 5u) << "every refusal still logs, at some level";
+    EXPECT_EQ(std::count(levels.begin(), levels.end(), SessionLog::kError), 1)
+      << "the same reason logs at error only the first time";
+    EXPECT_EQ(fixture.snapshot().handshake_refused,
+      "HELLO refused: the payload is shorter than its fields");
+}
+
 TEST_F(DiagnosticsNode, PortCloseClearsHandshakeRefused)
 {
     DiagnosticsFixture fixture("refusedclose", RouterParams{});
