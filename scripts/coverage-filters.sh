@@ -14,3 +14,8 @@ BRIDGE_FILTER=(
   --exclude '.*/include/r2s_bridge/bridge\.hpp'
   --exclude '.*/CMakeFiles/.*'
 )
+CPP_FILTER=(
+  --filter 'cpp/src/'
+  --filter 'cpp/include/'
+  --exclude '.*/CMakeFiles/.*'
+)

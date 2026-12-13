@@ -158,10 +158,14 @@ void dispatch_subscriber(
   {
     case R2S_OK:
       break;
+      /* GCOVR_EXCL_START: fixed-size messages fail decode only as DECODE;
+       * only a counted overflow is BOUNDS, impossible without a counted
+       * field. The String arm stays tested by the bound-violation test. */
     case R2S_ERR_BOUNDS:
       r2s_error_note(R2S_ERROR_BOUND, topic, field, 1u);
       r2s_framer_count_refused();
       return;
+      /* GCOVR_EXCL_STOP */
     default:
       r2s_framer_count_refused();
       return;

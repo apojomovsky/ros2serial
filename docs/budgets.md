@@ -61,8 +61,8 @@ base in the job summary.
 | arduino_range/esp32/arduino_range.ino.elf | 275688 | 330400 | 75685 | 90700 | n/a | n/a |
 | arduino_range/mega/arduino_range.ino.elf | 8938 | 10400 | 1109 | 1290 | 230 | 264 |
 | arduino_range/uno/arduino_range.ino.elf | 8588 | 9950 | 1109 | 1290 | 221 | 256 |
-| arduino_service/mega/arduino_service.ino.elf | 14358 | 16500 | 1285 | 1500 | 178 | 210 |
-| arduino_service/uno/arduino_service.ino.elf | 14002 | 16000 | 1285 | 1500 | 170 | 200 |
+| arduino_service/mega/arduino_service.ino.elf | 14378 | 16500 | 1285 | 1500 | 178 | 210 |
+| arduino_service/uno/arduino_service.ino.elf | 14022 | 16000 | 1285 | 1500 | 170 | 200 |
 | arduino_servo/esp32/arduino_servo.ino.elf | 286663 | 343300 | 77881 | 93400 | n/a | n/a |
 | arduino_servo/mega/arduino_servo.ino.elf | 9970 | 11400 | 1121 | 1320 | 16 | 32 |
 | arduino_servo/uno/arduino_servo.ino.elf | 9478 | 10900 | 1121 | 1320 | 13 | 32 |
