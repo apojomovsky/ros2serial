@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 // The bridge publishes /diagnostics from its poll timer: a Bridge on a pty
-// reports boot_wait before any HELLO and handshaking after one, with the
-// session values as key/value pairs.
+// reports boot_wait before any HELLO and records one during the wait, with
+// the session values as key/value pairs.
 #include <gtest/gtest.h>
 
 #include <fcntl.h>
@@ -133,7 +133,7 @@ TEST_F(BridgeDiagnostics, PublishesBootWaitThenHandshaking)
     Pty pty;
     rclcpp::NodeOptions options;
     options.parameter_overrides(
-    {rclcpp::Parameter("port", pty.path()), rclcpp::Parameter("boot_wait_ms", 60000)});
+    {rclcpp::Parameter("port", pty.path()), rclcpp::Parameter("boot_wait_ms", 5000)});
     auto bridge = std::make_shared<r2s_bridge::Bridge>(options);
     auto probe = std::make_shared<rclcpp::Node>("diag_probe");
     std::vector<diagnostic_msgs::msg::DiagnosticArray> received;
@@ -175,15 +175,16 @@ TEST_F(BridgeDiagnostics, PublishesBootWaitThenHandshaking)
     EXPECT_EQ(received.back().status[0].hardware_id, pty.path());
 }
 
-// One poll publishes the entry into and the exit from CONNECTED, in
-// addition to the period: a HELLO with no topics connects the link on the
-// next poll, and hanging the port up disconnects it on the one after.
-TEST_F(BridgeDiagnostics, PublishesWithinOnePollOfEnteringAndLeavingConnected)
+// Polls publish the entry into and the exit from CONNECTED, in addition
+// to the period: a HELLO with no topics is recorded during the wait and
+// connects the link at its expiry, and hanging the port up disconnects it
+// on the next poll.
+TEST_F(BridgeDiagnostics, PublishesEnteringAndLeavingConnected)
 {
     Pty pty;
     rclcpp::NodeOptions options;
     options.parameter_overrides(
-    {rclcpp::Parameter("port", pty.path()), rclcpp::Parameter("boot_wait_ms", 60000)});
+    {rclcpp::Parameter("port", pty.path()), rclcpp::Parameter("boot_wait_ms", 5000)});
     auto bridge = std::make_shared<r2s_bridge::Bridge>(options);
     auto probe = std::make_shared<rclcpp::Node>("diag_transition_probe");
     std::vector<diagnostic_msgs::msg::DiagnosticArray> received;
@@ -207,16 +208,26 @@ TEST_F(BridgeDiagnostics, PublishesWithinOnePollOfEnteringAndLeavingConnected)
     const std::vector<std::uint8_t> hello = helper_hello(0u, 0u);
     decoded.insert(decoded.end(), hello.begin(), hello.end());
     pty.write_all(helper_wire_of(helper_with_check(decoded)));
+    // The recorded HELLO starts the walk at the wait's expiry, so polls
+    // across it publish the entry into connected instead of one poll.
+    // The loop polls the bridge itself: parking in the probe's pump
+    // would stall the wait it waits for.
+    const auto entered_by = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     const std::size_t before = received.size();
-    bridge->poll();
-    pump_probe_until(before + 1u);
-    ASSERT_GT(received.size(), before) << "one poll publishes the entry into connected";
+    while ((received.size() == before ||
+      received.back().status[0].message != "connected") &&
+      std::chrono::steady_clock::now() < entered_by) {
+      bridge->poll();
+      rclcpp::spin_some(probe);
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    ASSERT_GT(received.size(), before) << "polls across the wait publish the entry into connected";
     EXPECT_EQ(received.back().status[0].message, "connected");
     const std::map<std::string, std::string> entered = values_of(received.back());
     EXPECT_NE(entered.at("connected at"), "not available");
     EXPECT_GT(std::stoll(entered.at("connected at")), 0);
     EXPECT_EQ(entered.at("boot wait expired"), "false")
-        << "the HELLO arrived during the 60 s boot wait";
+        << "the HELLO arrived during the boot wait";
 
     pty.close_master();
     const std::size_t parted = received.size();
@@ -265,14 +276,16 @@ TEST_F(BridgeDiagnostics, AReadablePortDrivesTheSessionWithNoPoll)
   // proves delivery through the wired node, not waitable-only delivery:
   // the isolation lives in test_link_waitable.cpp, which drives the wait
   // set by hand with no timer.
-    const auto shaking = [&received]() {
-      return !received.empty() && received.back().status[0].message == "handshaking";
+  // The recorded HELLO keeps the published state on boot_wait: its token
+  // reaching the diagnostics proves the byte arrived with no poll.
+    const auto recorded = [&received]() {
+      return !received.empty() && values_of(received.back()).at("session token") == "9";
     };
     const auto moved = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (!shaking() && std::chrono::steady_clock::now() < moved) {
+    while (!recorded() && std::chrono::steady_clock::now() < moved) {
     both();
     }
-    EXPECT_TRUE(shaking()) << "a byte must reach the session through the waitable";
+    EXPECT_TRUE(recorded()) << "a byte must reach the session through the waitable";
 }
 
 // A Bridge whose /diagnostics publish throws on demand, standing in for the
