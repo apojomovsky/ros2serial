@@ -5994,7 +5994,8 @@ TEST_F(RouterNode, IdleWakesMatchTheDueWork)
       ++wakes;
     }
     EXPECT_EQ(wakes, 20);
-    EXPECT_EQ(now, std::chrono::seconds(10) + std::chrono::milliseconds(SessionConfig().boot_wait_ms));
+    EXPECT_EQ(
+      now, std::chrono::seconds(10) + std::chrono::milliseconds(SessionConfig().boot_wait_ms));
 }
 
 // covers: SES-27
