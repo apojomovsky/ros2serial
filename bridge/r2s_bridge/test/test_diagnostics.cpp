@@ -574,6 +574,104 @@ TEST_F(DiagnosticsNode, WrongVersionHelloLogsOnceAndReportsInDiagnostics)
     }
 }
 
+// Refusals dedupe by reason, not by message text: device values ride inside
+// the text, so keying on the text grows without bound. Each loop below sends
+// distinct invalid values for one reason; only the first per reason may log
+// at ERROR while /diagnostics keeps tracking the latest refusal.
+TEST_F(DiagnosticsNode, DistinctRefusalsLogOncePerReason)
+{
+    DiagnosticsFixture fixture("manyrefusals", RouterParams{});
+    std::size_t sent = 0;
+    const auto send = [&](std::vector<std::uint8_t> hello) {
+        fixture.deliver_frame(kHelperControl, 0u, hello);
+        ++sent;
+    };
+    for (int v = 0; v < 256; ++v) {
+      if (v == R2S_PROTOCOL_VERSION) {
+        continue;
+      }
+      std::vector<std::uint8_t> hello = helper_hello(7u, 0u);
+      hello[1] = static_cast<std::uint8_t>(v);
+      send(hello);
+    }
+    for (int m = 1; m < 256; ++m) {
+      std::vector<std::uint8_t> hello = helper_hello(7u, 0u);
+      hello[2] = static_cast<std::uint8_t>(m);
+      send(hello);
+    }
+    for (const std::uint8_t features :
+      {0x40u, 0x41u, 0x42u, 0x44u, 0x50u, 0x60u, 0x70u, 0x80u, 0xC0u, 0xC1u, 0xD4u,
+        0xF7u})
+    {
+      send(helper_hello(7u, 0u, 512u, features));
+    }
+    for (const std::uint8_t count : {1u, 2u, 3u}) {
+      std::vector<std::uint8_t> hello = helper_hello(7u, 0u);
+      hello[17] = count;
+      send(hello);
+    }
+    for (int i = 0; i < 1000; ++i) {
+      const auto max_frame = static_cast<std::uint16_t>(65278 + (i % 258));
+      send(helper_hello(7u, 0u, max_frame));
+    }
+    for (int i = 0; i < 4500; ++i) {
+      std::vector<std::uint8_t> hello =
+        helper_hello(7u, 0u, 512u, 0x00u, "n" + std::to_string(i));
+      hello.push_back(0x00u);
+      send(hello);
+    }
+    constexpr std::uint32_t kTicks = 4000u;
+    for (std::uint32_t i = 0; i < kTicks; ++i) {
+      const std::uint32_t tick_hz = 1001u + i * 1000u;
+      std::vector<std::uint8_t> hello = helper_hello(7u, 0u);
+      hello[11] = static_cast<std::uint8_t>(tick_hz & 0xFFu);
+      hello[12] = static_cast<std::uint8_t>((tick_hz >> 8u) & 0xFFu);
+      hello[13] = static_cast<std::uint8_t>((tick_hz >> 16u) & 0xFFu);
+      hello[14] = static_cast<std::uint8_t>((tick_hz >> 24u) & 0xFFu);
+      send(hello);
+    }
+    ASSERT_GT(sent, 10000u) << "the run holds over 10000 refused HELLOs";
+    const std::vector<SessionLog> levels = fixture.log_levels_for("HELLO refused");
+    ASSERT_EQ(levels.size(), sent) << "every refusal still logs, at some level";
+    EXPECT_EQ(
+      std::count(levels.begin(), levels.end(), SessionLog::kError), 6)
+      << "the same reason logs at error only the first time";
+    EXPECT_EQ(std::count(levels.begin(), levels.end(), SessionLog::kDebug), sent - 6u);
+    const std::uint32_t last_tick = 1001u + (kTicks - 1u) * 1000u;
+    const std::string expected = "HELLO refused: tick_hz " + std::to_string(last_tick) +
+      " is not 1000 times a divisor of 10^6";
+    const Diagnostics diagnostics = fixture.snapshot();
+    EXPECT_EQ(diagnostics.handshake_refused, expected);
+    const diagnostic_msgs::msg::DiagnosticArray message =
+    diagnostics_message(diagnostics, "test_node", "");
+    bool found = false;
+    for (const auto & value : message.status[0].values) {
+    if (value.key == "handshake refused") {
+      found = true;
+      EXPECT_EQ(value.value, expected);
+    }
+    }
+    EXPECT_TRUE(found) << "the diagnostics carry the latest refusal";
+}
+
+// The short-payload refusal has its own reason key, so repeats of a
+// truncated HELLO stay at debug after the first error.
+TEST_F(DiagnosticsNode, TruncatedHelloLogsOnce)
+{
+    DiagnosticsFixture fixture("shortrefusals", RouterParams{});
+    const std::vector<std::uint8_t> full = helper_hello(7u, 2u);
+    for (int i = 0; i < 5; ++i) {
+    fixture.deliver_frame(kHelperControl, 0u,
+                            std::vector<std::uint8_t>(full.begin(), full.begin() + 3u));
+    }
+    const std::vector<SessionLog> levels = fixture.log_levels_for("HELLO refused");
+    ASSERT_EQ(levels.size(), 5u) << "every refusal still logs, at some level";
+    EXPECT_EQ(std::count(levels.begin(), levels.end(), SessionLog::kError), 1)
+      << "the same reason logs at error only the first time";
+    EXPECT_EQ(fixture.snapshot().handshake_refused,
+      "HELLO refused: the payload is shorter than its fields");
+}
+
 TEST_F(DiagnosticsNode, PortCloseClearsHandshakeRefused)
 {
     DiagnosticsFixture fixture("refusedclose", RouterParams{});
