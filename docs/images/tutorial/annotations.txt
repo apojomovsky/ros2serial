@@ -1,11 +1,10 @@
 # Tutorial screenshot annotations: one section per raw capture in
 # docs/images/tutorial/raw/, rendered by scripts/annotate-tutorial-shots.sh
-# into docs/images/tutorial/. Coordinates are stored-capture pixels
-# (1280x860). The raws carry a 20px canvas page offset that some viewers
-# apply; the script strips it with +repage, so read element bounds from
-# stored pixels (convert ... +repage -crop ...) and not from a viewer.
-# Shots 07-08 return with #1002; until then the spec covers
-# only the six landed IDE shots.
+# into docs/images/tutorial/. Coordinates are stored-capture pixels:
+# 1280x860 for the IDE shots, 1114x689 for the terminal shots. The raws
+# carry a 20px canvas page offset that some viewers apply; the script
+# strips it with +repage, so read element bounds from stored pixels
+# (convert ... +repage -crop ...) and not from a viewer.
 
 [01-zip-menu.png]
 rect 340 325 294 30
@@ -32,3 +31,12 @@ callout 1 897 375 Port stays selected
 [06-upload-done.png]
 rect 983 839 257 20
 callout 1 1040 820 Board still selected
+
+[07-topic-list.png]
+rect 0 55 62 15
+rect 0 99 42 15
+callout 1 300 83 The board's /count and /led
+
+[08-host-node-led.png]
+rect 0 183 113 19
+callout 1 330 192 LED state from the host node
