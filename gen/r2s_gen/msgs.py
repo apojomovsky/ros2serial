@@ -537,7 +537,7 @@ def _check_string(base: str, value: str, where: str, string_bound: int | None) -
 
 
 def _matching_quote(text: str, quote: str) -> int:
-    """Return the closing unescaped quote of a string array element, or -1."""
+    """Return one before the closing unescaped quote of an element, or -1."""
     offset = 0
     rest = text
     while rest:
