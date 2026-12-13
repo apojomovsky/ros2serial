@@ -3,11 +3,20 @@
 
 """Message loading: the .msg grammar, the search order and the bundled snapshots."""
 
+import os
 from pathlib import Path
 
 import pytest
+from hypothesis import given
+from hypothesis import seed
+from hypothesis import settings
+from hypothesis import strategies as st
+from hypothesis.database import DirectoryBasedExampleDatabase
 from r2s_gen import msgs
 from support import write_message
+
+PARSE_DB = Path(__file__).resolve().parent / 'parse_db'
+PARSE_SEED = 20261026
 
 DISTROS = ['jazzy', 'lyrical', 'rolling']
 
@@ -282,3 +291,295 @@ def test_an_invalid_field_name_names_the_file_and_line(tmp_path, declaration, na
         f"{path}:1: '{name}' is not a field name; "
         'use lowercase letters, digits and single underscores, starting with a letter'
     )
+
+
+@pytest.mark.parametrize(
+    ('declaration', 'problem', 'fix'),
+    [
+        ('int32 class', "'class' is a reserved word in C or C++", 'rename the field'),
+        ('float64 new', "'new' is a reserved word in C or C++", 'rename the field'),
+        ('uint8 true', "'true' is a reserved word in C or C++", 'rename the field'),
+        ('int32 int', "'int' is a reserved word in C or C++", 'rename the field'),
+        (
+            'bar header',
+            "'bar' is not a message name",
+            'start with an uppercase letter and use letters and digits only',
+        ),
+        (
+            'Foo/Bar value',
+            "'Foo' is not a package name",
+            'use lowercase letters, digits and single underscores, starting with a letter',
+        ),
+        (
+            'a/b/c value',
+            "'a/b/c' is not a type",
+            "write a primitive type, a same-package type, or 'package/Type'",
+        ),
+        (
+            'std_msgs/float32 value',
+            "'float32' is not a message name",
+            'start with an uppercase letter and use letters and digits only',
+        ),
+        (
+            'float64[1_0] values',
+            "'1_0' is not a length",
+            'write a whole number of at least 1',
+        ),
+        (
+            'float64[12 ] values',
+            "'float64[12' is not a type",
+            'write a primitive type or package/Type',
+        ),
+        (
+            'float64[١٢] values',
+            "'١٢' is not a length",
+            'write a whole number of at least 1',
+        ),
+        (
+            'string<=1_0 name',
+            "'1_0' is not a length",
+            'write a whole number of at least 1',
+        ),
+    ],
+)
+def test_a_rejected_spelling_names_the_file_and_line(tmp_path, declaration, problem, fix):
+    root = source_tree(tmp_path)
+    path = write_message(root, 'demo_msgs/msg/Sample', declaration + '\n')
+    repository = msgs.MessageRepository(msg_paths=[root])
+
+    with pytest.raises(msgs.MessageError) as caught:
+        repository.load('demo_msgs/msg/Sample')
+
+    assert str(caught.value) == f'{path}:1: {problem}; {fix}'
+
+
+@pytest.mark.parametrize(
+    ('type_name', 'problem', 'fix'),
+    [
+        (
+            'Foo/msg/Bar',
+            "'Foo' is not a package name",
+            'use lowercase letters, digits and single underscores, starting with a letter',
+        ),
+        (
+            'foo/msg/bar',
+            "'bar' is not a message name",
+            'start with an uppercase letter and use letters and digits only',
+        ),
+        (
+            'foo/msg/Bar_Baz',
+            "'Bar_Baz' is not a message name",
+            'start with an uppercase letter and use letters and digits only',
+        ),
+        (
+            'foo/msg/9Bar',
+            "'9Bar' is not a message name",
+            'start with an uppercase letter and use letters and digits only',
+        ),
+        (
+            'foo__bar/msg/Baz',
+            "'foo__bar' is not a package name",
+            'use lowercase letters, digits and single underscores, starting with a letter',
+        ),
+    ],
+)
+def test_a_rejected_type_name_names_the_type(tmp_path, type_name, problem, fix):
+    root = source_tree(tmp_path)
+    write_message(root, type_name, 'int32 value\n')
+    repository = msgs.MessageRepository(msg_paths=[root])
+
+    with pytest.raises(msgs.MessageError) as caught:
+        repository.load(type_name)
+
+    assert str(caught.value) == f'{type_name}: {problem}; {fix}'
+
+
+@pytest.mark.parametrize(
+    ('declaration', 'problem', 'fix'),
+    [
+        (
+            'int8 count 300',
+            "'300' is not a valid int8 value",
+            'write a whole number from -128 to 127',
+        ),
+        (
+            'uint8 count -1',
+            "'-1' is not a valid uint8 value",
+            'write a whole number from 0 to 255',
+        ),
+        (
+            'bool flag maybe',
+            "'maybe' is not a valid bool value",
+            'write true, false, 1 or 0',
+        ),
+        (
+            'bool flag 2',
+            "'2' is not a valid bool value",
+            'write true, false, 1 or 0',
+        ),
+        (
+            'float64 x oops',
+            "'oops' is not a valid float64 value",
+            'write a decimal number',
+        ),
+        (
+            'uint8 code 1_0',
+            "'1_0' is not a valid uint8 value",
+            'write a whole number from 0 to 255',
+        ),
+        (
+            'string s "a"b',
+            '\'"a"b\' is not a valid string value',
+            'escape the inner quotes',
+        ),
+        (
+            'string<=2 tag abcdef',
+            "'abcdef' is not a valid string value",
+            'shorten it to at most 2 characters',
+        ),
+        (
+            'int32[2] pair [1]',
+            "'[1]' is not a valid int32[2] value",
+            'write exactly 2 elements',
+        ),
+        (
+            'int32[<=1] pair [1, 2]',
+            "'[1, 2]' is not a valid int32[<=1] value",
+            'write at most 1 elements',
+        ),
+        (
+            'int32[2] pair [1, x]',
+            "'x' is not a valid int32 value in element 1",
+            'write a whole number from -2147483648 to 2147483647',
+        ),
+        (
+            'std_msgs/Header header x',
+            "a default for 'std_msgs/msg/Header' is not supported",
+            'write the field without a default',
+        ),
+    ],
+)
+def test_a_rejected_default_names_the_file_and_line(tmp_path, declaration, problem, fix):
+    root = source_tree(tmp_path)
+    path = write_message(root, 'demo_msgs/msg/Sample', declaration + '\n')
+    repository = msgs.MessageRepository(msg_paths=[root])
+
+    with pytest.raises(msgs.MessageError) as caught:
+        repository.load('demo_msgs/msg/Sample')
+
+    assert str(caught.value) == f'{path}:1: {problem}; {fix}'
+
+
+@pytest.mark.parametrize(
+    ('declaration', 'problem', 'fix'),
+    [
+        (
+            'int32 lower=7',
+            "'lower' is not a constant name",
+            'use uppercase letters, digits and single underscores, starting with a letter',
+        ),
+        (
+            'int32 class=7',
+            "'class' is not a constant name",
+            'use uppercase letters, digits and single underscores, starting with a letter',
+        ),
+        (
+            'uint8 BIG=300',
+            "'300' is not a valid uint8 value",
+            'write a whole number from 0 to 255',
+        ),
+        (
+            'bool FLAG=maybe',
+            "'maybe' is not a valid bool value",
+            'write true, false, 1 or 0',
+        ),
+        (
+            'int32[2] PAIR=[1,2]',
+            'a constant cannot be an array or a bounded string',
+            'declare it without a bound',
+        ),
+        (
+            'string<=3 SHORT=toolong',
+            'a constant cannot be an array or a bounded string',
+            'declare it without a bound',
+        ),
+        (
+            'Header HEAD=x',
+            "a constant of type 'demo_msgs/msg/Header' is not supported",
+            'use a number, bool or string',
+        ),
+        (
+            'uint8 COUNT=1_0',
+            "'1_0' is not a valid uint8 value",
+            'write a whole number from 0 to 255',
+        ),
+    ],
+)
+def test_a_rejected_constant_names_the_file_and_line(tmp_path, declaration, problem, fix):
+    root = source_tree(tmp_path)
+    path = write_message(root, 'demo_msgs/msg/Sample', declaration + '\n')
+    repository = msgs.MessageRepository(msg_paths=[root])
+
+    with pytest.raises(msgs.MessageError) as caught:
+        repository.load('demo_msgs/msg/Sample')
+
+    assert str(caught.value) == f'{path}:1: {problem}; {fix}'
+
+
+@pytest.mark.parametrize(
+    'declaration',
+    [
+        'uint8 code 0x10\n',
+        'bool flag True\n',
+        'int32[2] pair [1, 2]\n',
+        'int32[] many [1, 2, 3]\n',
+        'string greeting hi\n',
+        'string quoted "hi there"\n',
+        'uint8 COUNT=0x10\n',
+        'bool FLAG=True\n',
+    ],
+)
+def test_checked_values_still_load(tmp_path, declaration):
+    root = source_tree(tmp_path)
+    write_message(root, 'demo_msgs/msg/Sample', declaration)
+    repository = msgs.MessageRepository(msg_paths=[root])
+
+    assert repository.load('demo_msgs/msg/Sample').type_name == 'demo_msgs/msg/Sample'
+
+
+def _parse_examples() -> int:
+    """Examples to run: R2S_PARSE_EXAMPLES, or the PR default of 100."""
+    raw = os.environ.get('R2S_PARSE_EXAMPLES')
+    if raw is None:
+        return 100
+    if not raw.isdigit() or int(raw) < 1:
+        raise ValueError(f'R2S_PARSE_EXAMPLES must be a positive integer, got {raw!r}')
+    return int(raw)
+
+
+def _parse_seed() -> int:
+    """Seed to run with: R2S_PARSE_SEED, or the fixed gen suite seed."""
+    raw = os.environ.get('R2S_PARSE_SEED')
+    if raw is None:
+        return PARSE_SEED
+    if not raw.isdigit():
+        raise ValueError(f'R2S_PARSE_SEED must be a non-negative integer, got {raw!r}')
+    return int(raw)
+
+
+@seed(_parse_seed())
+@settings(
+    max_examples=_parse_examples(),
+    deadline=None,
+    database=DirectoryBasedExampleDatabase(str(PARSE_DB)),
+    derandomize=False,
+)
+@given(text=st.text(max_size=300), name=st.text(max_size=60))
+def test_parse_message_returns_or_raises_message_error(text, name):
+    print(f'parse fuzz: seed {_parse_seed()}')
+    try:
+        message = msgs.parse_message(text, name, Path('probe.msg'))
+    except msgs.MessageError:
+        pass
+    else:
+        assert isinstance(message, msgs.Message)
