@@ -560,11 +560,52 @@ class TestWriteDrops(unittest.TestCase):
                         wait_for(
                             lambda: (
                                 proxy.counts()['mcu_to_host'].dropped == len(payload)
+                                and 'mcu_to_host' in logged.getvalue()
                                 and str(len(payload)) in logged.getvalue()
                             ),
                             'dropped bytes were never counted and logged',
                         )
+                self.assertIn('mcu_to_host', logged.getvalue())
                 self.assertIn(str(len(payload)), logged.getvalue())
+            finally:
+                os.close(mcu)
+                os.close(host)
+        finally:
+            proxy.stop()
+
+    def test_persistent_write_error_other_direction_is_counted_and_logged(self):
+        proxy = fault_proxy.FaultProxy(seed=77, write_timeout=0.2)
+        proxy.start()
+        try:
+            mcu = open_raw(proxy.mcu_port)
+            host = open_raw(proxy.host_port)
+            try:
+                # Same fault the other way: the host_to_mcu label must name
+                # the direction that actually dropped the bytes.
+                payload = b'hello mcu\x00'
+                slaves = (mcu, host)
+                real_write = os.write
+
+                def failing(fd, data):
+                    if fd not in slaves:
+                        raise OSError('slave gone')
+                    return real_write(fd, data)
+
+                logged = io.StringIO()
+                with mock.patch.object(os, 'write', side_effect=failing):
+                    with redirect_stderr(logged):
+                        os.write(host, payload)
+                        wait_for(
+                            lambda: (
+                                proxy.counts()['host_to_mcu'].dropped == len(payload)
+                                and 'host_to_mcu' in logged.getvalue()
+                                and str(len(payload)) in logged.getvalue()
+                            ),
+                            'dropped bytes were never counted and logged',
+                        )
+                self.assertIn('host_to_mcu', logged.getvalue())
+                self.assertIn(str(len(payload)), logged.getvalue())
+                self.assertEqual(proxy.counts()['mcu_to_host'].dropped, 0)
             finally:
                 os.close(mcu)
                 os.close(host)
