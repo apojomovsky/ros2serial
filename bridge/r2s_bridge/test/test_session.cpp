@@ -158,7 +158,7 @@ std::vector<std::uint8_t> hello_payload(
   std::uint32_t token, std::uint8_t topics, std::uint8_t version = 5u,
   std::uint8_t features = 0u, std::uint32_t tick_hz = 1000000u,
   std::uint8_t param_count = 0xFFu, std::uint8_t service_count = 0xFFu,
-  std::uint8_t action_count = 0xFFu)
+  std::uint8_t action_count = 0xFFu, const std::string & node_name = "node")
 {
   std::vector<std::uint8_t> p{0x02u, version, 0x00u};
   const auto put_le = [&p](std::uint32_t value, int bytes) {
@@ -178,9 +178,8 @@ std::vector<std::uint8_t> hello_payload(
   p.push_back(bounded(param_count, 0x04u, features));
   p.push_back(bounded(service_count, 0x40u, features));
   p.push_back(bounded(action_count, 0x80u, features));
-  const std::string name = "node";
-  p.push_back(static_cast<std::uint8_t>(name.size()));
-  p.insert(p.end(), name.begin(), name.end());
+  p.push_back(static_cast<std::uint8_t>(node_name.size()));
+  p.insert(p.end(), node_name.begin(), node_name.end());
   return p;
 }
 
@@ -1076,6 +1075,103 @@ TEST(SessionHandshake, ReportsWhetherTheNewTableMatchesTheOldOne)
     session.poll();
     ASSERT_EQ(identical.size(), 3u);
     EXPECT_FALSE(identical[2]);
+}
+
+// covers: SES-47
+TEST(SessionHandshake, RefusesAHelloWithAnUnexpectedNodeName)
+{
+    std::vector<SessionLog> levels;
+    std::vector<std::string> texts;
+    SessionEvents events;
+    events.log = [&levels, &texts](SessionLog level, const std::string & text) {
+      levels.push_back(level);
+      texts.push_back(text);
+    };
+    SessionConfig config;
+    config.expected_node_name = "panel";
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config, events};
+    fixture.advance_to(10);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u));
+    EXPECT_EQ(fixture.session().state(), SessionState::kBootWait)
+        << "a mismatched HELLO starts no walk";
+    ASSERT_EQ(levels.size(), 1u);
+    EXPECT_EQ(levels[0], SessionLog::kError);
+    EXPECT_NE(texts[0].find("node"), std::string::npos) << "the error names the announced node";
+    EXPECT_NE(texts[0].find("panel"), std::string::npos) << "the error names the expected node";
+    EXPECT_FALSE(fixture.session().handshake_refused().empty())
+        << "the refusal is reported in /diagnostics";
+    fixture.deliver_frame(
+      kControl, 0u,
+      hello_payload(0x1000u, 0u, 5u, 0u, 1000000u, 0xFFu, 0xFFu, 0xFFu, "panel"));
+    fixture.advance_to(2500);
+    EXPECT_EQ(fixture.session().state(), SessionState::kConnected)
+        << "the expected node still handshakes";
+    EXPECT_TRUE(fixture.session().handshake_refused().empty())
+        << "an accepted HELLO clears the refusal";
+}
+
+// covers: SES-47
+TEST(SessionHandshake, AnEmptyExpectedNodeNameAllowsAnyNode)
+{
+    SessionConfig config;
+    config.expected_node_name = "";
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.advance_to(10);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 0u));
+    fixture.advance_to(2500);
+    EXPECT_EQ(fixture.session().state(), SessionState::kConnected)
+        << "empty means any node may handshake";
+}
+
+// covers: SES-48
+TEST(SessionHandshake, AChangedNodeNameBreaksTheIdenticalTable)
+{
+    std::vector<bool> identical;
+    SessionEvents events;
+    events.handshake_completed = [&identical](bool same) {identical.push_back(same);};
+    ManualClock clock;
+    FakeTransport transport;
+    std::uint32_t now = 0;
+    Session session(
+    SessionConfig{}, clock, clock,
+    [&transport]() {return std::unique_ptr<Transport>(new Link(transport));},
+    [](const TopicInfo &) {return std::uint8_t{0};}, events);
+
+    const auto advance = [&clock, &session, &now](std::uint32_t ms) {
+      while (now < ms) {
+        clock.advance(kTick);
+        ++now;
+        session.poll();
+      }
+    };
+    const auto shake = [&transport, &session, &advance](const std::vector<std::uint8_t> & hello,
+                         const std::vector<std::uint8_t> & topic) {
+      std::vector<std::uint8_t> hello_frame{kControl, 0u};
+      hello_frame.insert(hello_frame.end(), hello.begin(), hello.end());
+      transport.script_read(wire_of(with_check(hello_frame)));
+      session.poll();
+      // A HELLO during the transmit-silent boot wait is only recorded; the
+      // walk starts at its expiry, so the answer waits for it ([SES-13]).
+      if (session.state() == SessionState::kBootWait) {
+        advance(2500);
+      }
+      std::vector<std::uint8_t> frame{kControl, 0u};
+      frame.insert(frame.end(), topic.begin(), topic.end());
+      transport.script_read(wire_of(with_check(frame)));
+      session.poll();
+    };
+    advance(10);
+    const std::vector<std::uint8_t> first = topic_payload(0u, 0x10u, "battery");
+    shake(hello_payload(0x1000u, 1u), first);
+    ASSERT_EQ(identical.size(), 1u);
+    EXPECT_FALSE(identical[0]) << "there was no previous table to match";
+    shake(hello_payload(0x1000u, 1u), first);
+    ASSERT_EQ(identical.size(), 2u);
+    EXPECT_TRUE(identical[1]) << "the same node keeps an identical table";
+    shake(
+      hello_payload(0x1000u, 1u, 5u, 0u, 1000000u, 0xFFu, 0xFFu, 0xFFu, "other"), first);
+    ASSERT_EQ(identical.size(), 3u);
+    EXPECT_FALSE(identical[2]) << "a changed node name is never identical";
 }
 
 TEST(SessionConnected, SendsAHeartbeatEvery500ms)

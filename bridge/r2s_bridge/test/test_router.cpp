@@ -301,10 +301,11 @@ public:
   std::vector<std::vector<std::uint8_t>> handshake_with_params(
     std::uint32_t token = 7u, bool full = true,
     bool led_i64 = false,
-    bool long_label = false, bool narrow = false)
+    bool long_label = false, bool narrow = false,
+    const std::string & node_name = "node")
   {
     deliver_frame(kHelperControl, 0u,
-      helper_hello(token, 2u, max_frame_, narrow ? 0x14u : 0x04u));
+      helper_hello(token, 2u, max_frame_, narrow ? 0x14u : 0x04u, node_name));
     advance_past_boot_wait();
     expect_topic_req(0u);
     const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
@@ -2361,6 +2362,73 @@ TEST_F(RouterNode, RehandshakeRepushesTheCurrentValues)
     }
     }
     EXPECT_TRUE(repushed) << "the current value goes out again after the re-handshake";
+}
+
+// covers: SES-47
+TEST_F(RouterNode, RefusesAHelloWithAnUnexpectedNodeName)
+{
+    SessionConfig config;
+    config.expected_node_name = "panel";
+    RouterFixture fixture("badname", remapped(), RouterParams{}, 512u, true, config);
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(7u, 2u));
+    EXPECT_EQ(fixture.router().publisher_count(), 0u) << "a mismatched HELLO starts no walk";
+    EXPECT_EQ(fixture.router().subscription_count(), 0u);
+    EXPECT_TRUE(logged_has(fixture.logged(), "panel")) << "the error names the expected node";
+    EXPECT_FALSE(fixture.router().diagnostics().handshake_refused.empty())
+        << "the refusal is reported in /diagnostics";
+}
+
+// covers: SES-48
+TEST_F(RouterNode, NodeNameChangeRebuildsEndpointsAndPushesNoParams)
+{
+    RouterFixture fixture("nodename", remapped(), RouterParams{});
+    fixture.handshake_with_params();
+    const auto set_result = fixture.node()->set_parameters({rclcpp::Parameter("led", false)});
+    ASSERT_EQ(set_result.size(), 1u);
+    ASSERT_TRUE(set_result[0].successful) << set_result[0].reason;
+    fixture.drain();
+    ASSERT_TRUE(fixture.node()->has_parameter("led"));
+    EXPECT_EQ(fixture.node()->get_parameter("led").as_bool(), false);
+    const std::size_t creations_before = fixture.router().diagnostics().endpoint_creations;
+  // One name goes missing before the swap, so the reset meets a tracked
+  // name the node no longer declares.
+    fixture.node()->undeclare_parameter("rate");
+  // The MCU is swapped for another board with the same table: the bridge
+  // treats it as new instead of reusing the old board's endpoints and
+  // pushing its live values into the replacement.
+    const std::vector<std::vector<std::uint8_t>> writes =
+      fixture.handshake_with_params(8u, true, false, false, false, "other");
+    EXPECT_GT(fixture.router().diagnostics().endpoint_creations, creations_before)
+        << "the changed node rebuilds every endpoint";
+    ASSERT_TRUE(fixture.node()->has_parameter("led"));
+    EXPECT_EQ(fixture.node()->get_parameter("led").as_bool(), true)
+        << "the new device starts from its own defaults";
+    EXPECT_TRUE(fixture.node()->has_parameter("rate"))
+        << "the name missing before the swap is declared again";
+    bool pushed = false;
+    for (const auto & unit : writes) {
+    const std::vector<std::uint8_t> decoded = fixture.checked_decode(unit);
+    if (decoded.size() >= 6u && decoded[0] == kParamsTopic && decoded[2] == 0x03u) {
+      pushed = true;
+    }
+    }
+    EXPECT_FALSE(pushed) << "no previous parameter value goes out to the new device";
+    EXPECT_EQ(fixture.router().diagnostics().mcu_params_lifetime, 5u)
+        << "the swapped table re-declares without new lifetime slots";
+  // Swapping back keeps the accounting flat too, and still pushes nothing.
+    const std::size_t creations_before_back = fixture.router().diagnostics().endpoint_creations;
+    const std::vector<std::vector<std::uint8_t>> back =
+      fixture.handshake_with_params(9u, true, false, false, false, "node");
+    EXPECT_GT(fixture.router().diagnostics().endpoint_creations, creations_before_back)
+        << "the changed-back node rebuilds every endpoint again";
+    EXPECT_EQ(fixture.node()->get_parameter("led").as_bool(), true);
+    EXPECT_EQ(fixture.router().diagnostics().mcu_params_lifetime, 5u)
+        << "swapping back still consumes no lifetime slot";
+    for (const auto & unit : back) {
+    const std::vector<std::uint8_t> decoded = fixture.checked_decode(unit);
+    EXPECT_FALSE(decoded.size() >= 6u && decoded[0] == kParamsTopic && decoded[2] == 0x03u)
+        << "no previous parameter value goes out to the changed-back device";
+    }
 }
 
 TEST_F(RouterNode, RejectsNonsenseParams)
