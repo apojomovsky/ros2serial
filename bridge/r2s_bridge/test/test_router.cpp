@@ -1694,6 +1694,74 @@ TEST_F(RouterNode, InvalidServiceNameIsRefused)
     EXPECT_TRUE(logged_has(fixture.logged(), "invalid")) << "the refusal names the reason";
 }
 
+// covers: SVR-7, SES-49
+TEST_F(RouterNode, NulServiceTypeIsRefused)
+{
+    RouterFixture fixture("nulsrvtype", remapped(), RouterParams{});
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0x4Cu));
+    fixture.advance_past_boot_wait();
+    fixture.deliver_frame(kHelperControl, 1u,
+      helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
+        "std_msgs/msg/Float32", "battery"));
+    fixture.deliver_frame(kParamsTopic, 0u, std::vector<std::uint8_t>{0x04u, 0x00u, 0x00u, 0x01u});
+    const std::array<std::uint8_t, 8> hash = installed_service_hash("std_srvs/srv/Trigger");
+    std::string type = "std_srvs/srv/Trigger";
+    type[10] = '\0';
+    fixture.deliver_frame(kServicesTopic, 0u,
+      helper_service_declare(0u, 0x00u, hash.data(), type, "reset"));
+    fixture.deliver_frame(kServicesTopic, 1u,
+      std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x01u, 0x01u});
+    bool refused = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
+        decoded[2] == kHelperSvcStatus && decoded[4] == 0x00u && decoded[5] == 0x03u)
+      {
+        refused = true;
+      }
+    }
+    EXPECT_TRUE(refused) << "a service type with NUL gets SVC_STATUS 3";
+    EXPECT_TRUE(logged_has(fixture.logged(), "NUL")) << "the refusal names the reason";
+}
+
+// covers: SVR-7, SES-51
+TEST_F(RouterNode, ServiceClientServerSameNameConflicts)
+{
+    RouterFixture fixture("svcdup", remapped(), RouterParams{});
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0x4Cu));
+    fixture.advance_past_boot_wait();
+    fixture.deliver_frame(kHelperControl, 1u,
+      helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
+        "std_msgs/msg/Float32", "battery"));
+    fixture.deliver_frame(kParamsTopic, 0u, std::vector<std::uint8_t>{0x04u, 0x00u, 0x00u, 0x01u});
+    const std::array<std::uint8_t, 8> hash = installed_service_hash("std_srvs/srv/Trigger");
+    fixture.deliver_frame(kServicesTopic, 0u,
+      helper_service_declare(0u, 0x00u, hash.data(), "std_srvs/srv/Trigger", "dup"));
+    fixture.deliver_frame(kServicesTopic, 1u,
+      helper_service_declare(1u, 0x01u, hash.data(), "std_srvs/srv/Trigger", "dup"));
+    fixture.deliver_frame(kServicesTopic, 2u,
+      std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x02u, 0x01u});
+    bool kept = false;
+    bool conflict = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
+        decoded[2] == kHelperSvcStatus)
+      {
+        if (decoded[4] == 0x00u && decoded[5] == 0x00u) {
+          kept = true;
+        }
+        if (decoded[4] == 0x01u && decoded[5] == 0x03u) {
+          conflict = true;
+        }
+      }
+    }
+    EXPECT_TRUE(kept) << "the first direction still gets SVC_STATUS 0";
+    EXPECT_TRUE(conflict) << "the same service name in the other direction gets SVC_STATUS 3";
+    EXPECT_TRUE(logged_has(fixture.logged(), "announced twice"))
+      << "the second refusal names the conflict";
+}
+
 // covers: ACT-7, SES-40
 TEST_F(RouterNode, AbsoluteActionNameIsRefused)
 {
@@ -1861,6 +1929,39 @@ TEST_F(RouterNode, InvalidActionNameIsRefused)
     }
     EXPECT_TRUE(refused) << "an invalid action name gets ACT_STATUS 3";
     EXPECT_TRUE(logged_has(fixture.logged(), "invalid")) << "the refusal names the reason";
+}
+
+// covers: ACT-7, SES-49
+TEST_F(RouterNode, NulActionTypeIsRefused)
+{
+    RouterFixture fixture("nulacttype", remapped(), RouterParams{});
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0xCCu));
+    fixture.advance_past_boot_wait();
+    fixture.deliver_frame(kHelperControl, 1u,
+      helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
+        "std_msgs/msg/Float32", "battery"));
+    fixture.deliver_frame(kParamsTopic, 0u, std::vector<std::uint8_t>{0x04u, 0x00u, 0x00u, 0x01u});
+    fixture.deliver_frame(kServicesTopic, 0u,
+      std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x00u, 0x01u});
+    const std::array<std::uint8_t, 8> hash =
+      installed_action_hash("tf2_msgs/action/LookupTransform");
+    std::string type = "tf2_msgs/action/LookupTransform";
+    type[8] = '\0';
+    fixture.deliver_frame(kHelperActions, 0u,
+      helper_action_declare(0u, hash.data(), type, "spin"));
+    fixture.deliver_frame(kHelperActions, 1u,
+      std::vector<std::uint8_t>{kHelperActStatus, 0x00u, 0x01u, 0x01u});
+    bool refused = false;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 6u && decoded[0] == kHelperActions &&
+        decoded[2] == kHelperActStatus && decoded[4] == 0x00u && decoded[5] == 0x03u)
+      {
+        refused = true;
+      }
+    }
+    EXPECT_TRUE(refused) << "an action type with NUL gets ACT_STATUS 3";
+    EXPECT_TRUE(logged_has(fixture.logged(), "NUL")) << "the refusal names the reason";
 }
 
 TEST_F(RouterNode, BadBoolLoggedWithFieldPath)
