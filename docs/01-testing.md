@@ -320,7 +320,7 @@ Coverage is a floor that catches untested code; mutation score is the measure of
 
 ### Coverage badges
 
-The README carries one badge per measured package: core, bridge and gen. Each badge shows the line coverage under the exclusion rules above, drawn from the coverage gate's own reports after a green coverage job on master, never typed by hand. The branch figures ride along in the machine-readable file the badges render from, and a figure older than thirty days carries its measurement date in the badge text. Coverage says what ran; mutation testing runs on top of it, and the nightly scores live on the [robustness page](robustness.md).
+The README carries one badge per measured package: core, bridge, gen and cpp. Each badge shows the line coverage under the exclusion rules above, drawn from the coverage gate's own reports after a green coverage job on master, never typed by hand. The branch figures ride along in the machine-readable file the badges render from, and a figure older than thirty days carries its measurement date in the badge text. Coverage says what ran; mutation testing runs on top of it, and the nightly scores live on the [robustness page](robustness.md).
 
 ## 7. When tests run
 
