@@ -319,6 +319,116 @@ void test_reliable_pair_goes_out_in_one_spin(void)
   assert_tx(1, 3, 0, status, sizeof status);
 }
 
+/* covers: REL-1, REL-8, REL-4, REL-2 */
+void test_reliable_status_waits_for_the_next_spin_past_the_budget(void)
+{
+  const uint8_t topic_req[] = {0x03u, 0x00u};
+  /* SET rel 0, index 0, false. */
+  const uint8_t set[] = {0x03u, 0x00u, 0x00u, 0x00u};
+  const uint8_t ack[] = {0x03u, 0x00u};
+  /* STATUS rel 0, index 0, applied. */
+  const uint8_t status[] = {0x04u, 0x00u, 0x00u, 0x00u};
+  uint16_t wire_len;
+
+  configure();
+  connect();
+  fake_port_tx_clear();
+  /* One spin answers the TOPIC_REQ and acks the SET; the STATUS waits. */
+  wire_len = r2s_test_frame(wire, 0, 0, topic_req, sizeof topic_req);
+  fake_port_queue_rx(wire, wire_len);
+  wire_len = r2s_test_frame(wire, 3, 0, set, sizeof set);
+  fake_port_queue_rx(wire, wire_len);
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(1, 6, 0, ack, sizeof ack);
+  /* The retry timer resends the STATUS on the next spin. */
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(2, 3, 0, status, sizeof status);
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_params_get(0)->value.b);
+}
+
+/* covers: REL-2 */
+void test_reliable_retry_waits_for_the_next_spin_past_the_budget(void)
+{
+  const uint8_t topic_req[] = {0x03u, 0x00u};
+  /* SET rel 0, index 0, false. */
+  const uint8_t set[] = {0x03u, 0x00u, 0x00u, 0x00u};
+  const uint8_t ack[] = {0x03u, 0x00u};
+  /* STATUS rel 0, index 0, applied. */
+  const uint8_t status[] = {0x04u, 0x00u, 0x00u, 0x00u};
+  /* Two answered TOPIC_REQs, then the heartbeat of the 500 ms timer. */
+  const uint8_t heartbeat[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
+  uint16_t wire_len;
+  uint16_t i;
+
+  configure();
+  connect();
+  fake_port_tx_clear();
+  feed_host(3, 0, set, sizeof set);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 6, 0, ack, sizeof ack);
+  assert_tx(1, 3, 0, status, sizeof status);
+  /* The retry and the heartbeat come due together past two answers. */
+  fake_port_advance(500);
+  fake_port_tx_clear();
+  for (i = 0u; i < 2u; i++) {
+    wire_len = r2s_test_frame(wire, 0, (uint8_t)i, topic_req, sizeof topic_req);
+    fake_port_queue_rx(wire, wire_len);
+  }
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  /* The retry spends no retry on the refused attempt, so it goes out next,
+   * ahead of the delayed heartbeat. */
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(2, 3, 1, status, sizeof status);
+  assert_tx(3, 4, 0, heartbeat, sizeof heartbeat);
+}
+
+/* covers: REL-9, REL-2, ERR-3 */
+void test_reliable_busy_note_waits_for_the_next_spin_past_the_budget(void)
+{
+  const uint8_t topic_req[] = {0x03u, 0x00u};
+  /* SET rel, index 0, alternating false and true so each one applies. */
+  const uint8_t set0[] = {0x03u, 0x00u, 0x00u, 0x00u};
+  const uint8_t set1[] = {0x03u, 0x01u, 0x00u, 0x01u};
+  const uint8_t set2[] = {0x03u, 0x02u, 0x00u, 0x00u};
+  const uint8_t ack2[] = {0x03u, 0x02u};
+  /* code 6, the parameter channel, one occurrence, index 0. */
+  const uint8_t busy[] = {0x06u, 0x03u, 0x01u, 0x00u, 0x00u};
+  /* STATUS rel 0, index 0, applied: the first SET, still unacked. */
+  const uint8_t status[] = {0x04u, 0x00u, 0x00u, 0x00u};
+  uint16_t wire_len;
+
+  configure();
+  connect();
+  fake_port_tx_clear();
+  /* The first SET goes out; the second waits behind it. */
+  feed_host(3, 0, set0, sizeof set0);
+  feed_host(3, 1, set1, sizeof set1);
+  /* The busy window expires while the third SET overwrites the pending
+   * verdict with the budget spent, so its busy note waits for the next
+   * spin instead of vanishing. */
+  fake_port_tx_clear();
+  fake_port_advance(1001);
+  wire_len = r2s_test_frame(wire, 0, 0, topic_req, sizeof topic_req);
+  fake_port_queue_rx(wire, wire_len);
+  wire_len = r2s_test_frame(wire, 3, 2, set2, sizeof set2);
+  fake_port_queue_rx(wire, wire_len);
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(1, 6, 2, ack2, sizeof ack2);
+  /* The next spin sends the waiting busy note, then the still
+   * outstanding STATUS retry. */
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(2, 5, 0, busy, sizeof busy);
+  assert_tx(3, 3, 1, status, sizeof status);
+  /* Every SET applied in turn: the verdicts queue, never the values. */
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_params_get(0)->value.b);
+}
+
 /* covers: REL-8 */
 void test_reliable_duplicate_set_is_acked_not_applied(void)
 {

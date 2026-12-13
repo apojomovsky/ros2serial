@@ -979,6 +979,68 @@ void test_session_a_spin_answers_at_most_the_tx_budget(void)
   TEST_ASSERT_EQUAL_UINT16(100u, total);
 }
 
+/* covers: SES-9 */
+void test_session_heartbeat_waits_for_the_next_spin_past_the_budget(void)
+{
+  const uint8_t hello_req[] = {0x01u, 0x01u};
+  const uint8_t topic_req[] = {0x03u, 0x00u};
+  const uint8_t topic_status[] = {0x05u, 0x10u, 0x00u};
+  const uint8_t ready[] = {0x06u, 0x01u, 0x00u, 0x00u, 0x00u};
+  const uint8_t heartbeat[] = {0x06u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
+  static uint8_t queued[WIRE_MAX];
+  uint16_t i;
+
+  configure(one_topic, 1);
+  feed_host(0, 0, hello_req, sizeof hello_req);
+  feed_host(0, 1, topic_req, sizeof topic_req);
+  feed_host(0, 2, topic_status, sizeof topic_status);
+  feed_host(0, 3, ready, sizeof ready);
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_connected());
+  /* The heartbeat comes due together with two answers. */
+  fake_port_advance(500);
+  fake_port_tx_clear();
+  for (i = 0u; i < 2u; i++) {
+    uint16_t wire_len = r2s_test_frame(queued, 0, (uint8_t)(4u + i), topic_req,
+      sizeof topic_req);
+
+    fake_port_queue_rx(queued, wire_len);
+  }
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  /* The beat keeps its stamp and goes out on the next spin. */
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(2, 4, 0, heartbeat, sizeof heartbeat);
+}
+
+/* covers: ERR-2, ERR-6 */
+void test_session_busy_error_report_waits_for_the_next_spin_past_the_budget(void)
+{
+  const uint8_t status_unknown[] = {0x05u, 0x12u, 0x00u};
+  /* code 2, the unknown 0x12 id, one occurrence, no field. */
+  const uint8_t report[] = {0x02u, 0x12u, 0x01u, 0x00u, 0xFFu};
+  static uint8_t queued[WIRE_MAX];
+  uint16_t wire_len;
+  uint16_t i;
+
+  configure(one_topic, 1);
+  fake_port_tx_clear();
+  for (i = 0u; i < 3u; i++) {
+    wire_len = r2s_test_frame(queued, 0, (uint8_t)i, status_unknown, sizeof status_unknown);
+    fake_port_queue_rx(queued, wire_len);
+  }
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 5, 0, report, sizeof report);
+  assert_tx(1, 5, 1, report, sizeof report);
+  /* The third refusal stays queued while its report waits. */
+  TEST_ASSERT_EQUAL_UINT16(2, r2s_framer_counters()->dropped_frames);
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  TEST_ASSERT_EQUAL_UINT16(3, r2s_framer_counters()->dropped_frames);
+  assert_tx(2, 5, 2, report, sizeof report);
+}
+
 /* Without the C++ layer the weak upcalls refuse: the goal is rejected while
  * idle, and the cancel of an accepted goal is rejected while executing. */
 void test_session_actions_without_layer_refuse_goal_and_cancel(void)
