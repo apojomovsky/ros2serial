@@ -375,6 +375,9 @@ so unit and integration tests cover them and no vector does.
 - [SES-44] [host] The host never collects more than its `max_params` parameters, `max_services` services and `max_actions` actions in one handshake. Each cap is at least 1 and at most 255. When a walk would collect past its cap, the host abandons the walk and returns to HANDSHAKING without sending READY.
 - [SES-45] [host] The host bounds every handshake by a total deadline of 10000 ms from the HELLO that started it. When the deadline passes before READY, the host abandons the walk and returns to HANDSHAKING without sending READY.
 - [SES-46] [host] The host throttles repeated per-frame drop warnings in the router and the session to one per 5 s per warning stream, re-emitting with the suppressed count. Every drop counter still increments per drop.
+- [SES-47] [host] The host refuses an announced name or type that holds a NUL byte, for every endpoint kind and direction, with the kind's name-conflict STATUS verdict and an error log. A NUL truncates the MCU's own string ([ENC-14]), so the announcement can never name what the MCU means.
+- [SES-48] [host] The host validates every announced name with the ROS name validator before any endpoint exists, for every endpoint kind and direction. An invalid name such as `a//b` is refused with the kind's name-conflict STATUS verdict and an error log. Validation runs on the expanded name, after the node's remappings, so a `~` name stays allowed and a remapped name is judged by the name it claims.
+- [SES-49] [host] The host detects name conflicts on the resolved, remapped ROS name rather than on the raw announced string. Two announcements that resolve to one ROS name are a name conflict, in one direction or in both: the host answers the second announcement of a type it resolves with the kind's name-conflict STATUS verdict and an error log, even when the announced spellings differ.
 
 ## 9. Codec descriptors (local)
 
