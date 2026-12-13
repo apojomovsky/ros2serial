@@ -106,9 +106,7 @@ def test_a_slow_step_times_out_with_a_readable_message(tmp_path):
     (wt / 'a.txt').write_text('a\n')
     git(wt, 'add', '-A')
     git(wt, 'commit', '-q', '-m', 'feat(core): a')
-    out = pre_push(
-        wt, push_line(wt), R2S_PRE_PUSH_SUITE='sleep 10', R2S_PRE_PUSH_TIMEOUT='1'
-    )
+    out = pre_push(wt, push_line(wt), R2S_PRE_PUSH_SUITE='sleep 10', R2S_PRE_PUSH_TIMEOUT='1')
     assert out.returncode == 1, out.stdout + out.stderr
     assert 'timed out' in (out.stdout + out.stderr)
     assert 'R2S_PRE_PUSH_TIMEOUT' in (out.stdout + out.stderr)
