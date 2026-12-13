@@ -253,10 +253,14 @@ class McuSession:
         """Queue one frame, unless the spin already spent its transmit budget."""
         if self._in_spin and self.spin_tx >= SPIN_MAX_TX:
             return False
+        self._sent(topic_id, seq, payload)
+        return True
+
+    def _sent(self, topic_id: int, seq: int, payload: bytes) -> None:
+        """Queue one frame the loop and timer guards already hold budget for."""
         self.tx.append(encode_frame(topic_id, seq, payload))
         if self._in_spin:
             self.spin_tx += 1
-        return True
 
     def spin(self) -> None:
         """Up to SPIN_MAX_FRAMES delivered frames and SPIN_MAX_TX sent, then timers."""
@@ -575,8 +579,8 @@ class McuSession:
             + name
             + self._default_bytes(param)
         )
-        if self._emit(PARAM_CHANNEL, self.param_seq, payload):
-            self.param_seq = (self.param_seq + 1) & MASK_8
+        self._sent(PARAM_CHANNEL, self.param_seq, payload)
+        self.param_seq = (self.param_seq + 1) & MASK_8
 
     def _send_plain_status(self, index: int, status: int) -> None:
         """
@@ -586,14 +590,12 @@ class McuSession:
         frame, rel_seq 0.
         """
         payload = bytes((OP_PARAM_STATUS, 0, index, status))
-        if self._emit(PARAM_CHANNEL, self.param_seq, payload):
-            self.param_seq = (self.param_seq + 1) & MASK_8
+        self._sent(PARAM_CHANNEL, self.param_seq, payload)
+        self.param_seq = (self.param_seq + 1) & MASK_8
 
     def _send_ack(self, channel: int, rel: int) -> None:
         """One ack for the reliable frame received (REL-1, REL-8)."""
-        if not self._emit(ACK_CHANNEL, self.ack_seq, bytes((channel, rel))):
-            self._note_error(ERR_TX_BUSY, channel, 0xFF, 1)
-            return
+        self._sent(ACK_CHANNEL, self.ack_seq, bytes((channel, rel)))
         self.ack_seq = (self.ack_seq + 1) & MASK_8
 
     def _queue_status(self, index: int, status: int) -> None:
@@ -739,9 +741,7 @@ class McuSession:
         self._note_connected()
 
     def _answer_with_hello(self) -> None:
-        if (self.tick - self.last_nack) & MASK_32 >= HELLO_NACK_MS and (
-            not self._in_spin or self.spin_tx < SPIN_MAX_TX
-        ):
+        if (self.tick - self.last_nack) & MASK_32 >= HELLO_NACK_MS:
             self.last_nack = self.tick
             self._send_hello()
 
@@ -760,8 +760,8 @@ class McuSession:
             + varint_mod.encode(len(name))
             + name
         )
-        if self._emit(0, self.ctrl_seq, payload):
-            self.ctrl_seq = (self.ctrl_seq + 1) & MASK_8
+        self._sent(0, self.ctrl_seq, payload)
+        self.ctrl_seq = (self.ctrl_seq + 1) & MASK_8
 
     def _send_topic(self, index: int) -> None:
         topic = self.topics[index]
@@ -775,8 +775,8 @@ class McuSession:
             + varint_mod.encode(len(topic_name))
             + topic_name
         )
-        if self._emit(0, self.ctrl_seq, payload):
-            self.ctrl_seq = (self.ctrl_seq + 1) & MASK_8
+        self._sent(0, self.ctrl_seq, payload)
+        self.ctrl_seq = (self.ctrl_seq + 1) & MASK_8
 
     def _send_heartbeat(self) -> None:
         payload = (
@@ -785,8 +785,8 @@ class McuSession:
             + (self.counters['rx_overflows'] & MASK_16).to_bytes(2, 'little')
             + (self.counters['dropped'] & MASK_16).to_bytes(2, 'little')
         )
-        if self._emit(4, self.hb_seq, payload):
-            self.hb_seq = (self.hb_seq + 1) & MASK_8
+        self._sent(4, self.hb_seq, payload)
+        self.hb_seq = (self.hb_seq + 1) & MASK_8
 
     def _retransmit_status(self) -> None:
         """
@@ -814,11 +814,7 @@ class McuSession:
         if self.state == CONNECTED and (self.tick - self.last_host) & MASK_32 >= LINK_TIMEOUT_MS:
             self._enter_announcing()
         if self.state == ANNOUNCING:
-            if (
-                not self.heard
-                and (self.tick - self.last_hello) & MASK_32 >= HELLO_REPEAT_MS
-                and (not self._in_spin or self.spin_tx < SPIN_MAX_TX)
-            ):
+            if not self.heard and (self.tick - self.last_hello) & MASK_32 >= HELLO_REPEAT_MS:
                 self.last_hello = self.tick
                 self._send_hello()
         else:

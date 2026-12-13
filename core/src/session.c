@@ -1036,13 +1036,11 @@ static void on_time(uint32_t delimiter_tick, const uint8_t *payload, uint16_t le
 
 /* Answers a non-handshake host frame with HELLO, at most once per 100 ms
  * (SES-3). Solicited answers do not go through here and are never limited.
- * The stamp moves only when the budget holds the reply, so a spent budget
- * delays the answer instead of losing it. */
+ * The receive loop stops polling once the budget is spent, so an answer
+ * here always finds budget left. */
 static void answer_with_hello(uint32_t now)
 {
-  if ((uint32_t)(now - session.last_nack_tick) >= ms_to_ticks(HELLO_NACK_MS) &&
-    r2s_tx_spin_used() < R2S_SPIN_MAX_TX)
-  {
+  if ((uint32_t)(now - session.last_nack_tick) >= ms_to_ticks(HELLO_NACK_MS)) {
     session.last_nack_tick = now;
     send_hello();
   }
@@ -1293,12 +1291,13 @@ void r2s_spin_some(void)
     r2s_actions_poll(now);
   }
 #endif
-  /* The stamps move only when the budget holds the frame, so a spent
-   * budget delays the periodic frame instead of losing it. */
+  /* The heartbeat stamp moves only when the budget holds the frame, so a
+   * spent budget delays the beat instead of losing it. A flooding host
+   * always sets heard first, so the announce repeat below never meets a
+   * spent budget: the loop already stopped polling by then. */
   if (session.state == ANNOUNCING) {
     if (session.heard == 0u &&
-      (uint32_t)(now - session.last_hello_tick) >= ms_to_ticks(HELLO_REPEAT_MS) &&
-      r2s_tx_spin_used() < R2S_SPIN_MAX_TX)
+      (uint32_t)(now - session.last_hello_tick) >= ms_to_ticks(HELLO_REPEAT_MS))
     {
       session.last_hello_tick = now;
       send_hello();
