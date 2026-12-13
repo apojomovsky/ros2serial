@@ -532,13 +532,13 @@ public:
    * \param[in] accepted_cb the callback receiving the running goal.
    * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
    */
-  __attribute__((deprecated("pass the node first: Server(node, name, ...)")))
   Server(
     static_name action_name,
     GoalResponse (*goal_cb)(const typename T::Goal & msg),
     CancelResponse (*cancel_cb)(const typename T::Goal & msg),
     void (*accepted_cb)(ServerGoalHandle<T> & handle),
     void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr)
+  __attribute__((deprecated("pass the node first: Server(node, name, ...)")))
   : m_index(0xFFu), m_goal_cb(goal_cb), m_cancel_cb(cancel_cb), m_accepted_cb(accepted_cb),
     m_lost_cb(lost_cb)
   {
