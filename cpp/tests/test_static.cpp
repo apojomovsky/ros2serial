@@ -275,7 +275,7 @@ void test_static_dispatch_on_an_unknown_topic_is_refused(void)
   TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
 }
 
-/* covers: DIS-1 */
+/* covers: SYS-5 */
 void test_static_dispatch_on_a_publish_only_topic_is_refused(void)
 {
   std_msgs::msg::Float32 battery = {1.5f};
@@ -304,7 +304,6 @@ void test_static_dispatch_on_a_publish_only_topic_is_refused(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
-/* covers: DIS-2 */
 void test_static_dispatch_runs_inside_the_core_dispatch(void)
 {
   const geometry_msgs::msg::Twist sent = {{1.5, -2.0, 0.5}, {1.0, -0.0, 3.0}};
@@ -389,7 +388,7 @@ void test_static_spin_from_a_callback_dispatches_the_frame_once(void)
   TEST_ASSERT_EQUAL_MEMORY(&sent, &s_got_twist, sizeof sent);
 }
 
-/* covers: PUB-1 */
+/* covers: SES-4, ERR-1, ERR-2, ERR-3, ERR-6 */
 void test_static_c_publish_before_the_handshake_reports_not_connected_once(void)
 {
   std_msgs::msg::Float32 battery = {1.5f};
@@ -403,7 +402,7 @@ void test_static_c_publish_before_the_handshake_reports_not_connected_once(void)
   assert_tx(0, 5u, 0u, report, sizeof report);
 }
 
-/* covers: PUB-1 */
+/* covers: FRM-4, FRM-5 */
 void test_static_c_publish_sends_the_frame_with_the_topic_sequence(void)
 {
   std_msgs::msg::Float32 battery = {1.5f};
@@ -428,7 +427,6 @@ void test_static_c_publish_sends_the_frame_with_the_topic_sequence(void)
   assert_tx(1, 16u, 1u, payload, len);
 }
 
-/* covers: PUB-2 */
 void test_static_c_publish_on_a_rejected_topic_fails_and_sends_nothing(void)
 {
   const uint8_t status_rejected[] = {0x05u, 16u, 0x02u};
@@ -442,7 +440,7 @@ void test_static_c_publish_on_a_rejected_topic_fails_and_sends_nothing(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
-/* covers: PUB-2 */
+/* covers: ERR-2 */
 void test_static_c_publish_without_space_in_the_port_sends_nothing(void)
 {
   std_msgs::msg::Float32 battery = {1.5f};
@@ -456,7 +454,7 @@ void test_static_c_publish_without_space_in_the_port_sends_nothing(void)
   fake_port_set_tx_free(0xFFFFu);
 }
 
-/* covers: DIS-1 */
+/* covers: SYS-5 */
 void test_static_dispatch_for_a_publisher_topic_is_refused_silently(void)
 {
   std_msgs::msg::Float32 battery = {1.5f};
@@ -485,7 +483,7 @@ void test_static_dispatch_for_a_publisher_topic_is_refused_silently(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
-/* covers: DIS-1 */
+/* covers: SYS-5 */
 void test_static_dispatch_for_a_rejected_topic_is_refused_silently(void)
 {
   const uint8_t status_rejected[] = {0x05u, 17u, 0x02u};

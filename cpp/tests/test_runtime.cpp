@@ -486,7 +486,7 @@ void test_runtime_second_shorter_string_reads_clean(void)
   TEST_ASSERT_EQUAL_UINT8(0u, (uint8_t)s_got_string.data[8]);
 }
 
-/* covers: DIS-3 */
+/* covers: ENC-18, DSC-36 */
 void test_runtime_dispatch_refuses_a_string_with_trailing_bytes(void)
 {
   r2s::Node node("base_controller");
@@ -777,7 +777,7 @@ void test_runtime_destroyed_publisher_after_spin_sets_the_error(void)
   TEST_ASSERT_TRUE(node.registration_error());
 }
 
-/* covers: DIS-3 */
+/* covers: ENC-18, DSC-36 */
 void test_runtime_dispatch_refuses_a_frame_with_trailing_bytes(void)
 {
   r2s::Node node("base_controller");
@@ -801,7 +801,6 @@ void test_runtime_dispatch_refuses_a_frame_with_trailing_bytes(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
-/* covers: REL-7, TOP-6 */
 void test_runtime_publish_on_a_refused_topic_is_rejected(void)
 {
   r2s::Node node("base_controller");
@@ -818,7 +817,6 @@ void test_runtime_publish_on_a_refused_topic_is_rejected(void)
   TEST_ASSERT_TRUE(node.registration_error());
 }
 
-/* covers: DIS-2 */
 void test_runtime_destroyed_refused_subscriptions_leave_no_error(void)
 {
   r2s::Node node("base_controller");
@@ -834,7 +832,6 @@ void test_runtime_destroyed_refused_subscriptions_leave_no_error(void)
   TEST_ASSERT_EQUAL_UINT8(0, r2s_topic_count());
 }
 
-/* covers: TOP-3 */
 void test_runtime_full_topic_table_refuses_one_more(void)
 {
   r2s::Node node("base_controller");
@@ -867,7 +864,6 @@ void test_runtime_full_topic_table_refuses_one_more(void)
   TEST_ASSERT_EQUAL_UINT8(R2S_TOPIC_MAX_COUNT, r2s_topic_count());
 }
 
-/* covers: TOP-4 */
 void test_runtime_register_with_a_null_name_is_refused(void)
 {
   r2s::Node node("base_controller");
@@ -893,7 +889,6 @@ void test_runtime_register_with_a_null_name_is_refused(void)
   TEST_ASSERT_EQUAL_UINT8(0, r2s_topic_count());
 }
 
-/* covers: TOP-4 */
 void test_runtime_unregister_unknown_id_is_ignored(void)
 {
   /* No registration holds 0xFF, so both calls return with nothing to
@@ -904,7 +899,6 @@ void test_runtime_unregister_unknown_id_is_ignored(void)
   TEST_ASSERT_EQUAL_UINT8(0, r2s_topic_count());
 }
 
-/* covers: TOP-6, PUB-2 */
 void test_runtime_refused_string_publisher_publishes_and_dies_silently(void)
 {
   r2s::Node node("base_controller");
@@ -925,7 +919,6 @@ void test_runtime_refused_string_publisher_publishes_and_dies_silently(void)
   TEST_ASSERT_EQUAL_UINT8(0, r2s_topic_count());
 }
 
-/* covers: TOP-6 */
 void test_runtime_register_subscription_after_the_first_spin_is_refused(void)
 {
   r2s::Node node("base_controller");
@@ -938,7 +931,7 @@ void test_runtime_register_subscription_after_the_first_spin_is_refused(void)
   TEST_ASSERT_TRUE(node.registration_error());
 }
 
-/* covers: DIS-2 */
+/* covers: ENC-18, DSC-36 */
 void test_runtime_early_subscription_receives_and_refuses_trailing(void)
 {
   r2s::Node node("base_controller");
@@ -964,7 +957,6 @@ void test_runtime_early_subscription_receives_and_refuses_trailing(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
-/* covers: PUB-2 */
 void test_runtime_publish_with_an_unknown_topic_is_rejected(void)
 {
   Float32 battery = {1.5f};
@@ -973,7 +965,7 @@ void test_runtime_publish_with_an_unknown_topic_is_rejected(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
-/* covers: PUB-2 */
+/* covers: DSC-35 */
 void test_runtime_publish_of_an_overlong_string_is_refused(void)
 {
   r2s::Node node("base_controller");
@@ -1057,7 +1049,7 @@ void test_runtime_oversize_node_name_refuses_the_bind(void)
   }
 }
 
-/* covers: DIS-1 */
+/* covers: SYS-5 */
 void test_runtime_frame_for_a_publisher_topic_is_refused_silently(void)
 {
   r2s::Node node("base_controller");
@@ -1084,7 +1076,7 @@ void test_runtime_frame_for_a_publisher_topic_is_refused_silently(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
-/* covers: PUB-2, DIS-2 */
+/* covers: SYS-5 */
 void test_runtime_publish_and_frame_on_a_host_refused_topic_are_refused(void)
 {
   r2s::Node node("base_controller");
@@ -1119,7 +1111,7 @@ void test_runtime_publish_and_frame_on_a_host_refused_topic_are_refused(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
-/* covers: DIS-1 */
+/* covers: SYS-5 */
 void test_runtime_frame_for_a_rejected_topic_is_refused_silently(void)
 {
   r2s::Node node("base_controller");

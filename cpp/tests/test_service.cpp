@@ -1429,7 +1429,7 @@ void test_service_refused_float_leaves_no_registration(void)
   TEST_ASSERT_EQUAL_UINT8(0, r2s_topic_count());
 }
 
-/* covers: DIS-2 */
+/* covers: ENC-18, DSC-36 */
 void test_service_float_subscription_refuses_trailing_bytes(void)
 {
   r2s::Node node("svc");

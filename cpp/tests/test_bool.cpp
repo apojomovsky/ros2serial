@@ -66,7 +66,6 @@ static void handshake(uint8_t count)
   feed_host(0u, seq++, ready, sizeof ready);
 }
 
-/* covers: DIS-1, DIS-2 */
 void test_bool_subscription_receives_its_frame(void)
 {
   r2s::Node node("base_controller");
@@ -84,7 +83,7 @@ void test_bool_subscription_receives_its_frame(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
-/* covers: DIS-3 */
+/* covers: ENC-18, DSC-36 */
 void test_bool_dispatch_refuses_a_frame_with_trailing_bytes(void)
 {
   r2s::Node node("base_controller");
@@ -104,7 +103,6 @@ void test_bool_dispatch_refuses_a_frame_with_trailing_bytes(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
-/* covers: REL-7, TOP-6 */
 void test_bool_publish_on_a_refused_topic_is_rejected(void)
 {
   r2s::Node node("base_controller");
@@ -121,7 +119,6 @@ void test_bool_publish_on_a_refused_topic_is_rejected(void)
   TEST_ASSERT_TRUE(r2s::detail::registration_error());
 }
 
-/* covers: DIS-2 */
 void test_bool_destroyed_refused_subscription_leaves_no_error(void)
 {
   r2s::Node node("base_controller");
