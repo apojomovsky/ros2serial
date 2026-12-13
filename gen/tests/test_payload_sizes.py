@@ -289,8 +289,21 @@ def _check_graph(case: Path, lines: list[str], values: dict, service: bool) -> N
         call = wire.SVC_CALL_FIXED + max(
             wire.payload_size(resolved, root, wide, {}) for root in roots for wide in (False, True)
         )
+        announce = (
+            wire.SVC_DECLARE_FIXED
+            + wire.string_wire_size(SERVICE)
+            + wire.string_wire_size('s')
+            + wire.FRAME_OVERHEAD
+        )
     else:
         need = wire.frame_need('n', [(ROOT, 't', False)], [], [], resolved)
+        announce = (
+            wire.TOPIC_FIXED
+            + wire.string_wire_size(ROOT)
+            + wire.string_wire_size('t')
+            + wire.FRAME_OVERHEAD
+        )
+    assert need <= wire.FRAME_LIMIT
     for narrow in (False, True):
         for type_name, entry in fills:
             payload = messages.encode(repository, type_name, entry, narrow=narrow)
@@ -311,6 +324,7 @@ def _check_graph(case: Path, lines: list[str], values: dict, service: bool) -> N
             assert need >= call + wire.FRAME_OVERHEAD
     hello = wire.HELLO_FIXED + wire.string_wire_size('n') + wire.FRAME_OVERHEAD
     assert need >= hello
+    assert need >= announce
 
 
 # covers: ENC-1, ENC-2, ENC-3, ENC-4, ENC-5, ENC-7, ENC-8, ENC-9, ENC-11, ENC-13
