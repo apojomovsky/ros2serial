@@ -113,9 +113,9 @@ Under *Tools > Port* the same port stays checked beside the board's name.
 
 Press Upload. The output panel ends with `Done uploading.`
 
-![IDE after upload with the Mega 2560 still selected](images/tutorial/06-upload-done.png)
+![IDE with the Mega 2560 still selected](images/tutorial/06-upload-done.png)
 
-*Upload done: the Mega 2560 stays selected.*
+*The Mega 2560 stays selected in the status bar.*
 
 ## 4. Build the bridge workspace
 
