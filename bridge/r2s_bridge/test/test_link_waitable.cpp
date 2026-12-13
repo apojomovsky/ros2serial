@@ -31,6 +31,7 @@
 #include "r2s_bridge/session.hpp"
 #include "r2s_bridge/termios_transport.hpp"
 #include "manual_clock.hpp"
+#include "slot_guard.hpp"
 
 namespace r2s_bridge
 {
@@ -109,6 +110,10 @@ protected:
   {
     rclcpp::shutdown();
   }
+
+  // The table is process-global: the guard fails the test that leaks a
+  // slot instead of a later one.
+  SlotLeakGuard leak_guard_;
 };
 
 // One bounded wait on a wait set holding the waitable's guard condition. The

@@ -31,6 +31,7 @@
 #include "manual_clock.hpp"
 #include "r2s_bridge/session.hpp"
 #include "r2s_bridge/type_support.hpp"
+#include "slot_guard.hpp"
 
 extern "C" {
 #include "r2s/r2s_crc.h"
@@ -392,6 +393,8 @@ public:
   }
 
 private:
+  // First, so it is destroyed last: the session below holds the only slot.
+  SlotLeakGuard leak_guard_;
   ManualClock clock_;
   ManualClock ros_clock_;
   FakeTransport transport_;
@@ -2463,6 +2466,8 @@ public:
 
 private:
   static constexpr std::uint8_t kLogTopic = 2u;
+  // First, so it is destroyed last: the session below holds the only slot.
+  SlotLeakGuard leak_guard_;
   ManualClock clock_;
   FakeTransport transport_;
   std::unique_ptr<Session> session_;
@@ -2639,6 +2644,8 @@ public:
 
 private:
   static constexpr std::uint8_t kErrorTopic = 5u;
+  // First, so it is destroyed last: the session below holds the only slot.
+  SlotLeakGuard leak_guard_;
   ManualClock clock_;
   FakeTransport transport_;
   std::unique_ptr<Session> session_;

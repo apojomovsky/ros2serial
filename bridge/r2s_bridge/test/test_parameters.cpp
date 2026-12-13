@@ -9,6 +9,7 @@
 
 #include <rclcpp/rclcpp.hpp>
 
+#include "slot_guard.hpp"
 #include "r2s_bridge/bridge.hpp"
 
 class BridgeParameters : public ::testing::Test
@@ -22,6 +23,10 @@ protected:
   {
     rclcpp::shutdown();
   }
+
+  // The table is process-global: the guard fails the test that leaks a
+  // slot instead of a later one.
+  r2s_bridge::test::SlotLeakGuard leak_guard_;
 };
 
 TEST_F(BridgeParameters, DeclaresEverySpecifiedParameterWithItsDefault)
