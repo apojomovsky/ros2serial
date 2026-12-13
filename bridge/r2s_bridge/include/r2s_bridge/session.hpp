@@ -189,6 +189,12 @@ struct SessionConfig
   int max_params = 255;
   int max_services = 255;
   int max_actions = 255;
+  /// The MCU node name this bridge serves; empty allows any.
+  /**
+   * When set, a HELLO carrying another node name is refused with an
+   * error and reported in /diagnostics ([SES-47]).
+   */
+  std::string expected_node_name;
   /// Time sync (spec/protocol.md, section 8.3).
   /**
    * PINGs after READY and the estimator behind the CORRECTIONs. A period

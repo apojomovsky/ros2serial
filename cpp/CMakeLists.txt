@@ -54,6 +54,12 @@ if(R2S_SANITIZE)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
+option(R2S_COVERAGE "Build with line and branch coverage instrumentation" OFF)
+if(R2S_COVERAGE)
+  add_compile_options(--coverage -O0)
+  add_link_options(--coverage)
+endif()
+
 # The core, the runtime layer and the fake port. The handwritten dispatch of
 # the core's tests stays out: the runtime brings its own, and two of them
 # would collide.
@@ -121,6 +127,7 @@ function(r2s_cpp_unit_test source)
 endfunction()
 
 r2s_cpp_unit_test(tests/test_runtime.cpp r2s_runtime)
+r2s_cpp_unit_test(tests/test_bool.cpp r2s_runtime r2s_bundled)
 r2s_cpp_unit_test(tests/test_time.cpp r2s_runtime)
 r2s_cpp_unit_test(tests/test_action.cpp r2s_runtime)
 r2s_cpp_unit_test(tests/test_service.cpp r2s_runtime r2s_bundled)
@@ -149,6 +156,13 @@ execute_process(
 string(REPLACE "\n" ";" R2S_STATIC_LINK_TESTS "${R2S_STATIC_LINK_TESTS}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_static_link.cpp")
 foreach(opt O0 Og)
+  # The coverage build instruments every object it compiles, and gcovr keeps
+  # a separate record per optimization graph: the -Og copy of the runtime
+  # sources would report its own untaken arcs beside the measured ones. The
+  # probe still builds and runs in every other configuration.
+  if(R2S_COVERAGE AND opt STREQUAL "Og")
+    continue()
+  endif()
   set(link_target test_static_link_${opt})
   set(link_runner "${CMAKE_CURRENT_BINARY_DIR}/${link_target}_runner.cpp")
   add_custom_command(
@@ -161,6 +175,41 @@ foreach(opt O0 Og)
   target_include_directories(${link_target} PRIVATE include)
   target_link_libraries(${link_target} PRIVATE r2s_cpp_test_support r2s_bundled)
   foreach(fn ${R2S_STATIC_LINK_TESTS})
+    add_test(NAME ${link_target}.${fn} COMMAND ${link_target} ${fn})
+  endforeach()
+endforeach()
+
+# The init-order probe: the node and the publisher live in separate
+# translation units, linked once in each order. Registration reaches only
+# the zero-initialized registry, so either order announces the publisher;
+# the shared hooks stay out, since their registry reset would erase what
+# the static constructors registered.
+execute_process(
+  COMMAND "${Python3_EXECUTABLE}" "${R2S_RUNNER_TOOL}" names "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_init_order.cpp"
+  OUTPUT_VARIABLE R2S_INIT_ORDER_TESTS OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+string(REPLACE "\n" ";" R2S_INIT_ORDER_TESTS "${R2S_INIT_ORDER_TESTS}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_init_order.cpp")
+foreach(order node_first pub_first)
+  set(link_target test_init_order_${order})
+  set(link_runner "${CMAKE_CURRENT_BINARY_DIR}/${link_target}_runner.cpp")
+  add_custom_command(
+    OUTPUT "${link_runner}"
+    COMMAND Python3::Interpreter "${R2S_RUNNER_TOOL}" tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_init_order.cpp" "${link_runner}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_init_order.cpp" "${R2S_RUNNER_TOOL}"
+    VERBATIM)
+  if(order STREQUAL "node_first")
+    set(order_sources tests/init_order_node.cpp tests/init_order_pub.cpp)
+  else()
+    set(order_sources tests/init_order_pub.cpp tests/init_order_node.cpp)
+  endif()
+  add_executable(${link_target} tests/test_init_order.cpp ${order_sources} "${link_runner}"
+    "${R2S_REPO_ROOT}/core/tests/support/fake_port.c"
+    "${R2S_REPO_ROOT}/core/tests/support/fake_port_unity.c"
+    "${R2S_REPO_ROOT}/core/tests/support/bytes.c")
+  target_compile_options(${link_target} PRIVATE ${R2S_WARNINGS})
+  target_include_directories(${link_target} PRIVATE "${R2S_REPO_ROOT}/core/tests/support")
+  target_link_libraries(${link_target} PRIVATE unity r2s_core r2s_runtime r2s_bundled)
+  foreach(fn ${R2S_INIT_ORDER_TESTS})
     add_test(NAME ${link_target}.${fn} COMMAND ${link_target} ${fn})
   endforeach()
 endforeach()

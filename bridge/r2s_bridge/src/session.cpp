@@ -1035,11 +1035,15 @@ struct Session::Impl
   {
     awaiting_topic = false;
     // The first handshake has no previous table, so nothing can match it.
-    const bool identical = had_handshake && collected == topics;
+    // A changed node name is never identical: the device behind the port
+    // is a new one ([SES-48]).
+    const bool identical = had_handshake && hello.node_name == completed_node_name_ &&
+      collected == topics;
     topics = collected;
     params = collected_params;
     services_ = collected_services;
     actions_ = collected_actions;
+    completed_node_name_ = hello.node_name;
     had_handshake = true;
     state = SessionState::kConnected;
     hello.token = assign_token();
@@ -1151,6 +1155,12 @@ struct Session::Impl
     }
     if (!reader.string(facts.node_name) || !reader.at_end()) {
       refuse_hello("name", "HELLO refused: the node name does not match the payload");
+      return false;
+    }
+    if (!config.expected_node_name.empty() && facts.node_name != config.expected_node_name) {
+      refuse_hello("name",
+        "HELLO refused: unexpected node name '" + facts.node_name + "', expected '" +
+        config.expected_node_name + "'");
       return false;
     }
 
@@ -2810,6 +2820,9 @@ struct Session::Impl
   std::vector<ActionInfo> actions_;
   Converter converter_;
   bool had_handshake = false;
+    // The node name of the last completed handshake: a changed name is a
+    // new device, never an identical table ([SES-48]).
+  std::string completed_node_name_;
   std::uint32_t next_token = 0u;
   McuCounters mcu;
   std::uint32_t resets = 0;

@@ -27,7 +27,10 @@ namespace detail
  */
 inline uint8_t & dispatch_depth(void)
 {
+  /* GCOVR_EXCL_START: function-local statics zero-initialize before main,
+   * so no runtime code runs here. The dispatch tests prove the counter. */
   static uint8_t depth = 0u;
+  /* GCOVR_EXCL_STOP */
 
   return depth;
 }

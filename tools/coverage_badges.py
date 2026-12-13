@@ -3,8 +3,9 @@
 
 """Render coverage badges from the gate's own figures.
 
-Reads the gate's head reports (the gcovr summaries for the core and the
-bridge, the coverage.py JSON report for the generator), writes one
+Reads the gate's head reports (the gcovr summaries for the core, the
+bridge and the C++ layer, the coverage.py JSON report for the generator),
+writes one
 machine-readable JSON file with the line and branch figure of each
 package, and renders one SVG badge per package from it. The standard
 library only: the badges are plain SVG text, so no renderer enters
@@ -24,13 +25,14 @@ from xml.sax.saxutils import escape
 
 import coverage_gate
 
-COMPONENTS = ('core', 'bridge', 'gen')
+COMPONENTS = ('core', 'bridge', 'gen', 'cpp')
 FORMAT_VERSION = 1
 JSON_NAME = 'coverage.json'
 SVG_NAMES = {
     'core': 'coverage-core.svg',
     'bridge': 'coverage-bridge.svg',
     'gen': 'coverage-gen.svg',
+    'cpp': 'coverage-cpp.svg',
 }
 DEFAULT_MAX_AGE_DAYS = 30
 
@@ -49,7 +51,9 @@ def _parse_moment(text: str) -> datetime:
     return moment
 
 
-def collect(core_path: str, bridge_path: str, gen_path: str, measured_at: str) -> dict:
+def collect(
+    core_path: str, bridge_path: str, gen_path: str, cpp_path: str, measured_at: str
+) -> dict:
     """Read the gate's head reports; the figures dict, stamped."""
     _parse_moment(measured_at)
     try:
@@ -57,6 +61,7 @@ def collect(core_path: str, bridge_path: str, gen_path: str, measured_at: str) -
             'core': coverage_gate.read_totals('core', core_path),
             'bridge': coverage_gate.read_totals('bridge', bridge_path),
             'gen': coverage_gate.read_totals('gen', gen_path),
+            'cpp': coverage_gate.read_totals('cpp', cpp_path),
         }
     except (OSError, ValueError, KeyError) as exc:
         raise BadgeError(f'coverage badges: cannot read a gate report: {exc}') from exc
@@ -79,7 +84,7 @@ def check_figures(figures: dict) -> tuple:
     if figures.get('version') != FORMAT_VERSION:
         raise BadgeError('coverage badges: unknown figures version')
     if set(figures.get('packages', {})) != set(COMPONENTS):
-        raise BadgeError('coverage badges: figures must hold core, bridge and gen')
+        raise BadgeError('coverage badges: figures must hold core, bridge, gen and cpp')
     for component in COMPONENTS:
         entry = figures['packages'][component]
         for key in ('line', 'branch'):
@@ -156,13 +161,14 @@ def publish(
     core_path: str,
     bridge_path: str,
     gen_path: str,
+    cpp_path: str,
     out_dir: str,
     measured_at: str,
     now: str | None = None,
     max_age_days: int = DEFAULT_MAX_AGE_DAYS,
 ) -> dict:
     """Collect the gate's figures, then write the JSON file beside the badges."""
-    figures = collect(core_path, bridge_path, gen_path, measured_at)
+    figures = collect(core_path, bridge_path, gen_path, cpp_path, measured_at)
     check_figures(figures)
     target = Path(out_dir)
     target.mkdir(parents=True, exist_ok=True)
@@ -177,6 +183,7 @@ def main(argv: list | None = None) -> int:
     parser.add_argument('--core', required=True, help='gcovr summary JSON for the core')
     parser.add_argument('--bridge', required=True, help='gcovr summary JSON for the bridge')
     parser.add_argument('--gen', required=True, help='coverage.py JSON report for the generator')
+    parser.add_argument('--cpp', required=True, help='gcovr summary JSON for the C++ layer')
     parser.add_argument(
         '--out-dir', required=True, help='directory for coverage.json and the SVGs'
     )
@@ -194,6 +201,7 @@ def main(argv: list | None = None) -> int:
             args.core,
             args.bridge,
             args.gen,
+            args.cpp,
             args.out_dir,
             measured_at,
             max_age_days=args.max_age_days,

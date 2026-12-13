@@ -15,6 +15,7 @@
 [![core line coverage](https://apojomovsky.github.io/ros2serial/coverage/coverage-core.svg)](https://apojomovsky.github.io/ros2serial/coverage/coverage.json)
 [![bridge line coverage](https://apojomovsky.github.io/ros2serial/coverage/coverage-bridge.svg)](https://apojomovsky.github.io/ros2serial/coverage/coverage.json)
 [![gen line coverage](https://apojomovsky.github.io/ros2serial/coverage/coverage-gen.svg)](https://apojomovsky.github.io/ros2serial/coverage/coverage.json)
+[![cpp line coverage](https://apojomovsky.github.io/ros2serial/coverage/coverage-cpp.svg)](https://apojomovsky.github.io/ros2serial/coverage/coverage.json)
 
 </div>
 
