@@ -35,6 +35,8 @@
 #else
 #include <rcl/error_handling.h>
 #include <rcl/service.h>
+#include <rcl/validate_topic_name.h>
+#include <rmw/validate_full_topic_name.h>
 #endif
 
 #include <rcl_action/action_server.h>
@@ -422,7 +424,7 @@ struct Router::Impl
       [this](const TopicInfo & info) {
         if (const auto verdict =
           check_name("topic", info.device_to_host() ? "pub" : "sub", info.topic_name,
-            info.type_name, kTopicStatusNameConflict))
+            info.type_name, kTopicStatusNameConflict, false))
         {
           return *verdict;
         }
@@ -435,7 +437,7 @@ struct Router::Impl
       [this](const ServiceInfo & info) {
         if (const auto verdict =
           check_name("service", info.role == kServiceRoleServer ? "srv" : "cli",
-            info.service_name, info.type_name, kServiceStatusNameConflict))
+            info.service_name, info.type_name, kServiceStatusNameConflict, true))
         {
           return *verdict;
         }
@@ -444,11 +446,14 @@ struct Router::Impl
       [this](const ActionInfo & info) {
         if (const auto verdict =
           check_name("action", "act", info.action_name, info.type_name,
-            kActionStatusNameConflict))
+            kActionStatusNameConflict, false))
         {
           return *verdict;
         }
         return verdict_cache_.resolve_action(info, resolve_action_type);
+      },
+      [this](const std::string & name, bool is_service) {
+        return expand_name(name, is_service);
       })
   {
     if (!sink) {
@@ -828,14 +833,56 @@ struct Router::Impl
     emit(level, line);
   }
 
-  // One announced name against the policy ([SES-40], [SES-41], [SES-42]).
-  // Empty for an allowed name; the refusal verdict otherwise, after
-  // logging the reason. The verdict reuses the kind's name-conflict code,
-  // the only non-type refusal the MCU accepts, so the wire stays
-  // unchanged while the log names the real reason.
+  // One announced name as the ROS graph sees it: expanded against the
+  // node's namespace with its remappings ([SES-49]). Without node
+  // interfaces there is nothing to expand against, so the raw name stands
+  // in. Never throws: an unexpandable name maps to itself, so the raw
+  // comparison still decides.
+  std::string expand_name(const std::string & name, bool is_service) const
+  {
+    if (node_services_.base == nullptr) {
+      return name;
+    }
+    try {
+      return node_services_.base->resolve_topic_or_service_name(name, is_service);
+    } catch (const std::exception &) {
+      return name;
+    }
+  }
+
+  // Whether the announced name is a valid ROS name ([SES-48]): the rcl
+  // pre-expansion check first, then the full check on the expanded name,
+  // which catches what the pre-check documents it cannot, like the empty
+  // segment in "a//b". Runs before any endpoint exists, so an invalid
+  // name never reaches the middleware.
+  bool valid_endpoint_name(const std::string & name, bool is_service) const
+  {
+    int result = 0;
+    std::size_t at = 0;
+    if (rcl_validate_topic_name(name.c_str(), &result, &at) != RCL_RET_OK ||
+      result != RCL_TOPIC_NAME_VALID)
+    {
+      return false;
+    }
+    if (node_services_.base == nullptr) {
+      return true;
+    }
+    const std::string expanded = expand_name(name, is_service);
+    int full = 0;
+    std::size_t full_at = 0;
+    return rmw_validate_full_topic_name(expanded.c_str(), &full, &full_at) == RMW_RET_OK &&
+      full == RMW_TOPIC_VALID;
+  }
+
+  // One announced name against the policy ([SES-40], [SES-41], [SES-42])
+  // and the ROS validator ([SES-48]). Empty for an allowed name; the
+  // refusal verdict otherwise, after logging the reason. The verdict
+  // reuses the kind's name-conflict code, the only non-type refusal the
+  // MCU accepts, so the wire stays unchanged while the log names the
+  // real reason.
   std::optional<std::uint8_t> check_name(
     const std::string & kind, const std::string & direction, const std::string & name,
-    const std::string & type, std::uint8_t refusal)
+    const std::string & type, std::uint8_t refusal, bool is_service)
   {
     if (name.empty() || name[0] == '/') {
       emit(SessionLog::kError,
@@ -862,6 +909,11 @@ struct Router::Impl
           kind + " '" + name + "': name refused: '" + name + "' is not in names.allow");
         return refusal;
       }
+    }
+    if (!valid_endpoint_name(name, is_service)) {
+      emit(SessionLog::kError,
+        kind + " '" + name + "': invalid name refused: announce a valid relative name");
+      return refusal;
     }
     return std::nullopt;
   }

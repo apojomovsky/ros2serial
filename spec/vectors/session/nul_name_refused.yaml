@@ -22,7 +22,7 @@ steps:
     frame: "00 02 03 01 78 8d"
     at_ms: 350
   - from: mcu
-    frame: "00 02 04 01 11 01 00 01 02 03 04 05 06 07 14 73 74 64 5f 6d 73 67 73 2f 6d 73 67 2f 46 6c 6f 61 74 33 00 32 02 6f 6b 75 76"
+    frame: "00 02 04 01 11 01 00 01 02 03 04 05 06 07 14 73 74 64 5f 6d 73 67 73 2f 6d 73 67 2f 46 6c 6f 61 74 33 00 02 6f 6b e9 cf"
     at_ms: 350
     note: "Float32 subscriber on topic 17 announcing a type with NUL"
   - from: host

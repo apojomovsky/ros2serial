@@ -239,16 +239,25 @@ public:
     return decoded;
   }
 
-  void expect_topic_req(std::uint8_t index)
+  // The drained units, so the caller can read the STATUS the answered
+  // TOPIC leaves next to the following REQ. Existing callers ignore it.
+  std::vector<std::vector<std::uint8_t>> expect_topic_req(std::uint8_t index)
   {
     // An answered TOPIC leaves its STATUS next to the following REQ.
     const std::vector<std::vector<std::uint8_t>> units = drain();
-    ASSERT_FALSE(units.empty());
+    EXPECT_FALSE(units.empty());
+    if (units.empty()) {
+      return units;
+    }
     const std::vector<std::uint8_t> decoded = checked_decode(units.back());
-    ASSERT_GE(decoded.size(), 4u);
+    EXPECT_GE(decoded.size(), 4u);
+    if (decoded.size() < 4u) {
+      return units;
+    }
     EXPECT_EQ(decoded[0], kHelperControl);
     EXPECT_EQ(decoded[2], 0x03u) << "a TOPIC_REQ";
     EXPECT_EQ(decoded[3], index);
+    return units;
   }
 
   void expect_param_req(std::uint8_t index)
@@ -445,26 +454,21 @@ protected:
   }
 };
 
-// A three-topic walk whose echo_vel the middleware refuses: the type
-// resolves, so the verdict is ok, but no route serves it.
-void handshake_with_uncreatable_echo(RouterFixture & fixture)
+// One handshake the creation budget cannot serve at once ([SES-39]): the
+// table holds count fresh topics, all with valid names and types, so past
+// the sixty the first handshake leaves unspent, the last ones wait without
+// a route until the budget refills. Back-to-back with the previous
+// handshake, so no refill runs between the two.
+void handshake_with_budget_overflow(RouterFixture & fixture, int count)
 {
   const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
-  const std::array<std::uint8_t, 8> twist_hash = installed_hash("geometry_msgs/msg/Twist");
-  fixture.deliver_frame(kHelperControl, 0u, helper_hello(7u, 3u));
-  fixture.expect_topic_req(0u);
-  fixture.deliver_frame(
-        kHelperControl, 1u,
-        helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", "battery"));
-  fixture.expect_topic_req(1u);
-  fixture.deliver_frame(
-        kHelperControl, 2u,
-        helper_topic(1u, kCmdVel, 0x01u, twist_hash.data(), "geometry_msgs/msg/Twist", "cmd_vel"));
-  fixture.expect_topic_req(2u);
-  fixture.deliver_frame(
-        kHelperControl, 3u,
-        helper_topic(2u, kEchoVel, 0x00u, twist_hash.data(), "geometry_msgs/msg/Twist",
-          "not a topic name"));
+  fixture.deliver_frame(kHelperControl, 0u,
+    helper_hello(8u, static_cast<std::uint8_t>(count)));
+  for (int i = 0; i < count; ++i) {
+    fixture.deliver_frame(kHelperControl, static_cast<std::uint8_t>(1u + i),
+      helper_topic(static_cast<std::uint8_t>(i), static_cast<std::uint8_t>(16u + i), 0x00u,
+        float_hash.data(), "std_msgs/msg/Float32", "fill" + std::to_string(i)));
+  }
   fixture.drain();
 }
 
@@ -1280,20 +1284,26 @@ TEST_F(RouterNode, RepeatedSlashTopicNameIsRefused)
     fixture.deliver_frame(
         kHelperControl, 1u,
         helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", "battery"));
-    fixture.expect_topic_req(1u);
+    // The answered TOPIC leaves its STATUS next to the following REQ, so the
+    // valid name's ok verdict is read here, not in the final drain.
+    bool kept = false;
+    for (const auto & unit : fixture.expect_topic_req(1u)) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 5u && decoded[0] == kHelperControl && decoded[2] == 0x05u &&
+        decoded[3] == kBattery && decoded[4] == 0x00u)
+      {
+        kept = true;
+      }
+    }
     fixture.deliver_frame(
         kHelperControl, 2u,
         helper_topic(1u, kCmdVel, 0x01u, float_hash.data(), "std_msgs/msg/Float32", "a//b"));
     bool refused = false;
-    bool kept = false;
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 5u && decoded[0] == kHelperControl && decoded[2] == 0x05u) {
         if (decoded[3] == kCmdVel && decoded[4] == 0x03u) {
           refused = true;
-        }
-        if (decoded[3] == kBattery && decoded[4] == 0x00u) {
-          kept = true;
         }
       }
     }
@@ -1338,20 +1348,26 @@ TEST_F(RouterNode, RelativeAndAbsoluteSpellingsConflict)
     fixture.deliver_frame(
         kHelperControl, 1u,
         helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", "/robot1/x"));
-    fixture.expect_topic_req(1u);
+    // The answered TOPIC leaves its STATUS next to the following REQ, so the
+    // absolute name's refusal is read here, not in the final drain.
+    bool absolute_refused = false;
+    for (const auto & unit : fixture.expect_topic_req(1u)) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 5u && decoded[0] == kHelperControl && decoded[2] == 0x05u &&
+        decoded[3] == kBattery && decoded[4] == 0x03u)
+      {
+        absolute_refused = true;
+      }
+    }
     fixture.deliver_frame(
         kHelperControl, 2u,
         helper_topic(1u, kCmdVel, 0x01u, float_hash.data(), "std_msgs/msg/Float32", "x"));
-    bool absolute_refused = false;
     bool conflict = false;
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 5u && decoded[0] == kHelperControl && decoded[2] == 0x05u &&
         decoded[4] == 0x03u)
       {
-        if (decoded[3] == kBattery) {
-          absolute_refused = true;
-        }
         if (decoded[3] == kCmdVel) {
           conflict = true;
         }
@@ -1375,19 +1391,25 @@ TEST_F(RouterNode, RemapFoldConflicts)
     fixture.deliver_frame(
         kHelperControl, 1u,
         helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", "battery"));
-    fixture.expect_topic_req(1u);
+    // The answered TOPIC leaves its STATUS next to the following REQ, so the
+    // remapped name's ok verdict is read here, not in the final drain.
+    bool kept = false;
+    for (const auto & unit : fixture.expect_topic_req(1u)) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 5u && decoded[0] == kHelperControl && decoded[2] == 0x05u &&
+        decoded[3] == kBattery && decoded[4] == 0x00u)
+      {
+        kept = true;
+      }
+    }
     fixture.deliver_frame(
         kHelperControl, 2u,
         helper_topic(1u, kCmdVel, 0x01u, float_hash.data(), "std_msgs/msg/Float32",
           "power/battery"));
-    bool kept = false;
     bool conflict = false;
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 5u && decoded[0] == kHelperControl && decoded[2] == 0x05u) {
-        if (decoded[3] == kBattery && decoded[4] == 0x00u) {
-          kept = true;
-        }
         if (decoded[3] == kCmdVel && decoded[4] == 0x03u) {
           conflict = true;
         }
@@ -2082,33 +2104,31 @@ TEST_F(RouterNode, RehandshakeRefreshesTheBurst)
 TEST_F(RouterNode, MissingRouteIsRetriedOnLaterPolls)
 {
     RouterFixture fixture("repair", remapped(), RouterParams{});
-  // The verdict checks the type, never the name, so an uncreatable name
-  // still resolves: the handshake reports it ok while no route serves it.
-    handshake_with_uncreatable_echo(fixture);
-    EXPECT_EQ(fixture.router().publisher_count(), 1u);
-    EXPECT_EQ(fixture.router().subscription_count(), 1u);
-  // Later polls retry the missing route instead of losing it silently: a
-  // poll inside the spacing skips, and attempts stop after the episode's
-  // cap until the next handshake renews them.
-    fixture.advance(150u);
-    fixture.advance(50u);
-    fixture.advance(150u);
-    fixture.advance(150u);
-    for (int i = 0; i < 8; ++i) {
-    fixture.advance(150u);
-    }
-    const std::size_t echo_lines =
-    std::count_if(fixture.logged().begin(), fixture.logged().end(), [](const std::string & line) {
-        return line.find("not a topic name") != std::string::npos;
-        });
-    EXPECT_GE(echo_lines, 2u) << "the missing route is retried on later polls";
-    EXPECT_EQ(fixture.router().publisher_count(),
-          1u) << "an uncreatable name still serves no route";
+  // The first handshake is exempt from the creation budget, so the
+  // back-to-back second table leaves its last topic without a route.
+    fixture.handshake();
+    handshake_with_budget_overflow(fixture, 61);
+    EXPECT_EQ(fixture.router().publisher_count(), 60u);
+    EXPECT_EQ(fixture.router().subscription_count(), 0u);
+  // Later polls retry the missing route instead of losing it silently: it
+  // waits while the budget is spent, then the refilled budget serves it.
+    const auto count_named = [&fixture]() {
+      return std::count_if(fixture.logged().begin(), fixture.logged().end(),
+      [](const std::string & line) {
+            return line.find("'fill60'") != std::string::npos;
+          });
+    };
+    EXPECT_EQ(count_named(), 0u) << "the missing route has no endpoint yet";
+    fixture.advance(999u);
+    EXPECT_EQ(fixture.router().publisher_count(), 60u) << "the spent budget waits";
+    fixture.advance(1000u);
+    EXPECT_EQ(fixture.router().publisher_count(), 61u) << "the refilled budget heals the route";
+    EXPECT_GE(count_named(), 1u) << "the repair serves the missing route";
     std::vector<float> received;
     auto sub = fixture.node()->create_subscription<std_msgs::msg::Float32>(
-        "power/battery", rclcpp::QoS(10).best_effort(),
+        "fill0", rclcpp::QoS(10).best_effort(),
     [&received](const std_msgs::msg::Float32 & msg) {received.push_back(msg.data);});
-    fixture.deliver_frame(kBattery, 0u, {0x00, 0x00, 0xC0, 0x3F});
+    fixture.deliver_frame(16u, 0u, {0x00, 0x00, 0xC0, 0x3F});
     rclcpp::spin_some(fixture.node());
     ASSERT_EQ(received.size(), 1u) << "the healthy route keeps flowing";
 }
@@ -2116,29 +2136,11 @@ TEST_F(RouterNode, MissingRouteIsRetriedOnLaterPolls)
 TEST_F(RouterNode, TwoMissingRoutesAreRetried)
 {
     RouterFixture fixture("repairtwo", remapped(), RouterParams{});
-    const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
-    const std::array<std::uint8_t, 8> twist_hash = installed_hash("geometry_msgs/msg/Twist");
-    fixture.deliver_frame(kHelperControl, 0u, helper_hello(7u, 3u));
-    fixture.expect_topic_req(0u);
-    fixture.deliver_frame(
-        kHelperControl, 1u,
-        helper_topic(0u, kBattery, 0x00u, float_hash.data(), "std_msgs/msg/Float32", "battery"));
-    fixture.expect_topic_req(1u);
-    fixture.deliver_frame(
-        kHelperControl, 2u,
-        helper_topic(1u, kCmdVel, 0x01u, twist_hash.data(), "geometry_msgs/msg/Twist",
-          "not a topic name"));
-    fixture.expect_topic_req(2u);
-    fixture.deliver_frame(
-        kHelperControl, 3u,
-        helper_topic(2u, kEchoVel, 0x00u, twist_hash.data(), "geometry_msgs/msg/Twist",
-          "bad topic name!"));
-    fixture.drain();
-    EXPECT_EQ(fixture.router().publisher_count(), 1u);
-    EXPECT_EQ(fixture.router().subscription_count(), 0u);
-    fixture.advance(150u);
-    fixture.advance(150u);
-    fixture.advance(150u);
+  // The back-to-back second table holds two topics past the budget, so
+  // both wait without a route and both heal as the budget refills.
+    fixture.handshake();
+    handshake_with_budget_overflow(fixture, 62);
+    EXPECT_EQ(fixture.router().publisher_count(), 60u);
     const auto count_named = [&fixture](const std::string & name) {
       return std::count_if(
             fixture.logged().begin(), fixture.logged().end(),
@@ -2146,20 +2148,34 @@ TEST_F(RouterNode, TwoMissingRoutesAreRetried)
           return line.find("'" + name + "'") != std::string::npos;
             });
     };
-    EXPECT_GE(count_named("not a topic name"), 2u) << "the missing subscription is retried";
-    EXPECT_GE(count_named("bad topic name!"), 2u) << "the missing publisher is retried";
+    EXPECT_EQ(count_named("fill60"), 0u) << "the first missing route has no endpoint yet";
+    EXPECT_EQ(count_named("fill61"), 0u) << "the second missing route has no endpoint yet";
+    fixture.advance(1500u);
+    EXPECT_GE(count_named("fill60"), 1u) << "the first missing route is retried";
+    EXPECT_EQ(count_named("fill61"), 0u) << "one refill serves one route";
+    // The refill spans the link timeout, so a user frame keeps the session
+    // connected while the second refill accrues.
+    fixture.deliver_frame(16u, 0u, {0x00, 0x00, 0xC0, 0x3F});
+    fixture.advance(1000u);
+    EXPECT_GE(count_named("fill61"), 1u) << "the next refill serves the second route";
+    EXPECT_EQ(fixture.router().publisher_count(), 62u) << "both missing routes heal";
 }
 
 TEST_F(RouterNode, MissingRouteSurfacesInDiagnostics)
 {
     RouterFixture fixture("diagmissing", remapped(), RouterParams{});
-    handshake_with_uncreatable_echo(fixture);
+    fixture.handshake();
+    handshake_with_budget_overflow(fixture, 61);
     const Router::Diagnostics diagnostics = fixture.router().diagnostics();
-    ASSERT_EQ(diagnostics.topics.size(), 3u);
-    EXPECT_FALSE(diagnostics.topics[0].route_missing) << "battery keeps its route";
-    EXPECT_FALSE(diagnostics.topics[1].route_missing) << "cmd_vel keeps its route";
-    EXPECT_TRUE(diagnostics.topics[2].route_missing) << "the uncreatable route reports missing";
-    EXPECT_FALSE(diagnostics.topics[2].route_error.empty()) << "the missing route names its reason";
+    ASSERT_EQ(diagnostics.topics.size(), 61u);
+    std::size_t missing = 0u;
+    for (const auto & topic : diagnostics.topics) {
+      if (topic.route_missing) {
+        ++missing;
+        EXPECT_FALSE(topic.route_error.empty()) << "the missing route names its reason";
+      }
+    }
+    EXPECT_EQ(missing, 1u) << "the budgeted route reports missing";
 }
 
 // covers: PAR-9
@@ -3249,7 +3265,7 @@ TEST_F(RouterNode, RefusesServicesWithoutNodeInterfaces)
   EXPECT_TRUE(logged_has(fixture.logged(), "no endpoint"));
 }
 
-// covers: SES-34, SVR-7
+// covers: SES-34, SVR-7, SES-48
 TEST_F(RouterNode, RefusesServicesWithUnusableNames)
 {
   RouterFixture fixture("svc_badname", remapped(), RouterParams{});
@@ -3263,10 +3279,21 @@ TEST_F(RouterNode, RefusesServicesWithUnusableNames)
     helper_service_declare(0u, 0x00u, hash.data(), "std_srvs/srv/Trigger", "9bad"));
   fixture.deliver_frame(kServicesTopic, 1u,
     std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x01u, 0x01u});
-  // The rcl service name is unusable, so no endpoint is created.
+  // The rcl service name is unusable, so the verdict refuses it before
+  // any endpoint exists.
+  bool refused = false;
+  for (const auto & unit : fixture.drain()) {
+    const auto decoded = fixture.checked_decode(unit);
+    if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
+      decoded[2] == kHelperSvcStatus && decoded[4] == 0x00u && decoded[5] == 0x03u)
+    {
+      refused = true;
+    }
+  }
+  EXPECT_TRUE(refused) << "an invalid service name gets SVC_STATUS 3";
   const auto services = fixture.node()->get_service_names_and_types();
   EXPECT_TRUE(services.find("9bad") == services.end());
-  EXPECT_TRUE(logged_has(fixture.logged(), "no endpoint"));
+  EXPECT_TRUE(logged_has(fixture.logged(), "invalid"));
 }
 
 // covers: SVR-4, SVR-5
@@ -4776,7 +4803,7 @@ TEST_F(RouterNode, RefusesAnActionWithAMismatchedHash)
   EXPECT_FALSE(client->wait_for_action_server(std::chrono::milliseconds(200)));
 }
 
-// covers: SES-35, ACT-7
+// covers: SES-35, SES-48, ACT-7
 TEST_F(RouterNode, RefusesAnActionWithAnUnusableName)
 {
   RouterFixture fixture("act_badname", remapped(), RouterParams{},
@@ -4788,15 +4815,25 @@ TEST_F(RouterNode, RefusesAnActionWithAnUnusableName)
   fixture.deliver_frame(kParamsTopic, 0u, std::vector<std::uint8_t>{0x04u, 0x00u, 0x00u, 0x01u});
   fixture.deliver_frame(kServicesTopic, 0u,
     std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x00u, 0x01u});
-  // The type loads, so the walk accepts the DECLARE; the name cannot name
-  // a ROS action, so no endpoint is created for it.
+  // The rcl action name is unusable, so the verdict refuses it before any
+  // endpoint exists.
   const std::array<std::uint8_t, 8> hash =
     installed_action_hash("tf2_msgs/action/LookupTransform");
   fixture.deliver_frame(kHelperActions, 0u,
     helper_action_declare(0u, hash.data(), "tf2_msgs/action/LookupTransform", "9bad!"));
   fixture.deliver_frame(kHelperActions, 1u,
     std::vector<std::uint8_t>{kHelperActStatus, 0x00u, 0x01u, 0x01u});
-  EXPECT_TRUE(logged_has(fixture.logged(), "no endpoint"));
+  bool refused = false;
+  for (const auto & unit : fixture.drain()) {
+    const auto decoded = fixture.checked_decode(unit);
+    if (decoded.size() >= 6u && decoded[0] == kHelperActions &&
+      decoded[2] == kHelperActStatus && decoded[4] == 0x00u && decoded[5] == 0x03u)
+    {
+      refused = true;
+    }
+  }
+  EXPECT_TRUE(refused) << "an invalid action name gets ACT_STATUS 3";
+  EXPECT_TRUE(logged_has(fixture.logged(), "invalid"));
 }
 
 // covers: SES-35
@@ -6322,38 +6359,19 @@ TEST_F(RouterNode, RefusedTopicSetsNoRepair)
 TEST_F(RouterNode, MissingRouteRepairIsServedOnItsDeadline)
 {
     RouterFixture fixture("dl_repair", remapped(), RouterParams{});
-    handshake_with_uncreatable_echo(fixture);
-    const auto count_named = [&fixture]() {
-      return std::count_if(
-            fixture.logged().begin(), fixture.logged().end(),
-        [](const std::string & line) {
-              return line.find("not a topic name") != std::string::npos;
-            });
-    };
-    const auto missed_before = count_named();
+    fixture.handshake();
+    handshake_with_budget_overflow(fixture, 61);
     const auto deadline = fixture.router().next_deadline();
     ASSERT_TRUE(deadline.has_value());
     EXPECT_EQ(*deadline, std::chrono::milliseconds(100));
-    fixture.advance(99);
-    EXPECT_EQ(count_named(), missed_before) << "no repair before the spacing";
-    fixture.advance(1);
-    EXPECT_GT(count_named(), missed_before) << "the repair runs on its deadline";
-    const auto rearmed = fixture.router().next_deadline();
-    ASSERT_TRUE(rearmed.has_value());
-    EXPECT_EQ(*rearmed, std::chrono::milliseconds(200));
-    // Spending the episode retires the repair: eleven more polls take the
-    // attempts past the cap, and the heartbeat stands alone again.
-    for (int i = 0; i < 11; ++i) {
-      fixture.advance(100);
-    }
-    const auto spent = fixture.router().next_deadline();
-    ASSERT_TRUE(spent.has_value());
-    EXPECT_EQ(*spent, std::chrono::milliseconds(1500));
+    fixture.advance(999);
+    EXPECT_EQ(fixture.router().publisher_count(), 60u) << "no repair before the refill";
+    fixture.advance(1000);
+    EXPECT_EQ(fixture.router().publisher_count(), 61u) << "the repair runs on the refill";
 }
 
-// The verdict checks the type, never the name, so an action with an
-// uncreatable name still resolves: the handshake reports it ok while no
-// route serves it, and the repair retries it on its spacing.
+// An action walk with a valid, an invalid and a hash-mismatched name:
+// the verdicts are ok, conflict and mismatch in order.
 void handshake_with_uncreatable_action(RouterFixture & fixture)
 {
     const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
@@ -6387,7 +6405,10 @@ void handshake_with_uncreatable_action(RouterFixture & fixture)
 // repair has no record yet.
 TEST_F(RouterNode, ReceivePathReportsRepairBeforeFirstPoll)
 {
-    RouterFixture fixture("dl_recv", remapped(), RouterParams{});
+  // Without node interfaces no service endpoint can be created, so the
+  // handshake reports the service ok while no route serves it.
+    RouterFixture fixture("dl_recv", remapped(), RouterParams{}, 512u, true, SessionConfig(),
+      true, false);
     const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
     const std::array<std::uint8_t, 8> hash = installed_service_hash("std_srvs/srv/Trigger");
     fixture.script_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0x4Cu));
@@ -6404,7 +6425,7 @@ TEST_F(RouterNode, ReceivePathReportsRepairBeforeFirstPoll)
     EXPECT_TRUE(fixture.router().receive());
     fixture.script_frame(
         kServicesTopic, 1u,
-        helper_service_declare(1u, 0x00u, hash.data(), "std_srvs/srv/Trigger", "not a service"));
+        helper_service_declare(1u, 0x00u, hash.data(), "std_srvs/srv/Trigger", "spare"));
     EXPECT_TRUE(fixture.router().receive());
     fixture.script_frame(
         kServicesTopic, 2u, std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x02u, 0x01u});
@@ -6419,15 +6440,18 @@ TEST_F(RouterNode, ReceivePathReportsRepairBeforeFirstPoll)
 
 TEST_F(RouterNode, MissingServiceRepairIsServedOnItsDeadline)
 {
-    RouterFixture fixture("dl_svcrepair", remapped(), RouterParams{});
+  // Without node interfaces no service endpoint can be created, so the
+  // handshake reports the service ok while no route serves it.
+    RouterFixture fixture("dl_svcrepair", remapped(), RouterParams{}, 512u, true, SessionConfig(),
+      true, false);
     handshake_with_uncreatable_service(fixture);
     ASSERT_EQ(fixture.router().diagnostics().link_state, "connected")
-        << "the walk terminates around the uncreatable service";
+        << "the walk terminates around the missing service";
     const auto count_named = [&fixture]() {
       return std::count_if(
             fixture.logged().begin(), fixture.logged().end(),
         [](const std::string & line) {
-              return line.find("not a service") != std::string::npos;
+              return line.find("trigger") != std::string::npos;
             });
     };
     const auto missed_before = count_named();
@@ -6446,7 +6470,10 @@ TEST_F(RouterNode, MissingServiceRepairIsServedOnItsDeadline)
 // repair has no record yet.
 TEST_F(RouterNode, ReceivePathReportsActionRepairBeforeFirstPoll)
 {
-    RouterFixture fixture("dl_recvact", remapped(), RouterParams{});
+  // Without node interfaces no action endpoint can be created, so the
+  // handshake reports the action ok while no route serves it.
+    RouterFixture fixture("dl_recvact", remapped(), RouterParams{}, 512u, true, SessionConfig(),
+      true, false);
     const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
     const std::array<std::uint8_t, 8> hash =
       installed_action_hash("tf2_msgs/action/LookupTransform");
@@ -6481,16 +6508,18 @@ TEST_F(RouterNode, ReceivePathReportsActionRepairBeforeFirstPoll)
 
 TEST_F(RouterNode, MissingActionRepairIsServedOnItsDeadline)
 {
-    RouterFixture fixture("dl_actrepair", remapped(), RouterParams{},
-      512u, true, action_session_config());
+  // Without node interfaces no action endpoint can be created, so the
+  // handshake reports the action ok while no route serves it.
+    RouterFixture fixture("dl_actrepair", remapped(), RouterParams{}, 512u, true,
+      action_session_config(), true, false);
     handshake_with_uncreatable_action(fixture);
     ASSERT_EQ(fixture.router().diagnostics().link_state, "connected")
-        << "the walk terminates around the uncreatable action";
+        << "the walk terminates around the missing action";
     const auto count_named = [&fixture]() {
       return std::count_if(
             fixture.logged().begin(), fixture.logged().end(),
         [](const std::string & line) {
-              return line.find("not an action") != std::string::npos;
+              return line.find("spin") != std::string::npos;
             });
     };
     const auto missed_before = count_named();

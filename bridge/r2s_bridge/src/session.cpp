@@ -367,11 +367,11 @@ struct Session::Impl
     SessionConfig in_config, const Clock & in_clock, const Clock & in_ros_clock,
     TransportFactory in_open,
     TopicResolver in_resolve, SessionEvents in_events, ServiceResolver in_resolve_service,
-    ActionResolver in_resolve_action)
+    ActionResolver in_resolve_action, NameExpander in_expand = NameExpander())
   : config(in_config), clock(in_clock), ros_clock(in_ros_clock), open(std::move(in_open)),
     resolve(std::move(in_resolve)), events(std::move(in_events)),
     resolve_service(std::move(in_resolve_service)),
-    resolve_action(std::move(in_resolve_action))
+    resolve_action(std::move(in_resolve_action)), expand(std::move(in_expand))
   {
     if (config.reconnect_period_ms <= 0 || config.boot_wait_ms <= 0 ||
       config.heartbeat_period_ms <= 0 ||
@@ -1229,7 +1229,18 @@ struct Session::Impl
       log(SessionLog::kError, "TOPIC refused: the names do not match the payload");
       return;
     }
-    std::uint8_t verdict = resolve ? resolve(info) : kTopicStatusOk;
+    std::uint8_t verdict = kTopicStatusOk;
+    // A NUL byte never belongs in a string ([ENC-14], [SES-47]); the MCU
+    // holds strings NUL-terminated, so a name or type carrying one can
+    // never name what the MCU means.
+    if (info.type_name.find('\0') != std::string::npos ||
+      info.topic_name.find('\0') != std::string::npos)
+    {
+      verdict = kTopicStatusNameConflict;
+      log(SessionLog::kError, "TOPIC refused: the name or type holds a NUL byte");
+    } else {
+      verdict = resolve ? resolve(info) : kTopicStatusOk;
+    }
     // The MCU stores the verdict per topic ([SES-2]); the host logs the
     // refusals, since the wire carries only the code.
     if (verdict == kTopicStatusUnknownType) {
@@ -1240,11 +1251,14 @@ struct Session::Impl
       log(SessionLog::kError, "TOPIC refused: the hash of '" + info.type_name +
                                         "' is not the installed one, for topic '" +
           info.topic_name + "'");
-    } else {
+    } else if (verdict == kTopicStatusOk) {
       // A name or an id announced twice is one conflict, whatever the
       // directions ([CTL-13]): with one type the MCU would get its
       // own publications back through the bridge, and with one id the
-      // router keys two types to the same route.
+      // router keys two types to the same route. Names compare on the
+      // resolved ROS name ([SES-49]), so two spellings of one remapped
+      // name conflict the same way.
+      const std::string claimed = claimed_name(info.topic_name, false);
       for (const TopicInfo & seen : collected) {
         if (seen.topic_id == info.topic_id) {
           verdict = kTopicStatusNameConflict;
@@ -1253,7 +1267,7 @@ struct Session::Impl
               "' is announced twice");
           break;
         }
-        if (seen.topic_name == info.topic_name) {
+        if (claimed_name(seen.topic_name, false) == claimed) {
           verdict = kTopicStatusNameConflict;
           log(SessionLog::kError,
                         "TOPIC refused: the name '" + info.topic_name + "' is announced twice");
@@ -1474,17 +1488,18 @@ struct Session::Impl
     std::uint8_t verdict = kServiceStatusUnknownType;
     if (collected_services.size() > kept) {
       ServiceInfo & info = collected_services.back();
-      verdict = resolve_service ? resolve_service(info) : kServiceStatusUnknownType;
-      if (verdict == kServiceStatusOk) {
-        for (const ServiceInfo & seen : collected_services) {
-          if (seen.index != info.index && seen.service_name == info.service_name) {
-            verdict = kServiceStatusNameConflict;
-            log(SessionLog::kError,
-              "SVC refused: the name '" + info.service_name + "' is announced twice");
-            break;
-          }
-        }
-      } else if (verdict == kServiceStatusUnknownType) {
+      // A NUL byte never belongs in a string ([ENC-14], [SES-47]); the
+      // MCU holds strings NUL-terminated, so a name or type carrying one
+      // can never name what the MCU means.
+      if (info.type_name.find('\0') != std::string::npos ||
+        info.service_name.find('\0') != std::string::npos)
+      {
+        verdict = kServiceStatusNameConflict;
+        log(SessionLog::kError, "SVC refused: the name or type holds a NUL byte");
+      } else {
+        verdict = resolve_service ? resolve_service(info) : kServiceStatusUnknownType;
+      }
+      if (verdict == kServiceStatusUnknownType) {
         log(SessionLog::kError,
           "SVC refused: unknown type '" + info.type_name + "' for service '" +
           info.service_name + "'");
@@ -1493,6 +1508,18 @@ struct Session::Impl
           "SVC refused: the hash of '" + info.type_name +
           "' is not the installed one, for service '" +
           info.service_name + "'");
+      } else if (verdict == kServiceStatusOk) {
+        // Names compare on the resolved ROS name ([SES-49]), so two
+        // spellings of one remapped service conflict the same way.
+        const std::string claimed = claimed_name(info.service_name, true);
+        for (const ServiceInfo & seen : collected_services) {
+          if (seen.index != info.index && claimed_name(seen.service_name, true) == claimed) {
+            verdict = kServiceStatusNameConflict;
+            log(SessionLog::kError,
+              "SVC refused: the name '" + info.service_name + "' is announced twice");
+            break;
+          }
+        }
       }
       info.status = verdict;
     }
@@ -1577,17 +1604,18 @@ struct Session::Impl
     std::uint8_t verdict = kActionStatusUnknownType;
     if (collected_actions.size() > kept) {
       ActionInfo & info = collected_actions.back();
-      verdict = resolve_action ? resolve_action(info) : kActionStatusUnknownType;
-      if (verdict == kActionStatusOk) {
-        for (const ActionInfo & seen : collected_actions) {
-          if (seen.index != info.index && seen.action_name == info.action_name) {
-            verdict = kActionStatusNameConflict;
-            log(SessionLog::kError,
-              "ACT refused: the name '" + info.action_name + "' is announced twice");
-            break;
-          }
-        }
-      } else if (verdict == kActionStatusUnknownType) {
+      // A NUL byte never belongs in a string ([ENC-14], [SES-47]); the
+      // MCU holds strings NUL-terminated, so a name or type carrying one
+      // can never name what the MCU means.
+      if (info.type_name.find('\0') != std::string::npos ||
+        info.action_name.find('\0') != std::string::npos)
+      {
+        verdict = kActionStatusNameConflict;
+        log(SessionLog::kError, "ACT refused: the name or type holds a NUL byte");
+      } else {
+        verdict = resolve_action ? resolve_action(info) : kActionStatusUnknownType;
+      }
+      if (verdict == kActionStatusUnknownType) {
         log(SessionLog::kError,
           "ACT refused: unknown type '" + info.type_name + "' for action '" +
           info.action_name + "'");
@@ -1596,6 +1624,18 @@ struct Session::Impl
           "ACT refused: the hash of '" + info.type_name +
           "' is not the installed one, for action '" +
           info.action_name + "'");
+      } else if (verdict == kActionStatusOk) {
+        // Names compare on the resolved ROS name ([SES-49]), so two
+        // spellings of one remapped action conflict the same way.
+        const std::string claimed = claimed_name(info.action_name, false);
+        for (const ActionInfo & seen : collected_actions) {
+          if (seen.index != info.index && claimed_name(seen.action_name, false) == claimed) {
+            verdict = kActionStatusNameConflict;
+            log(SessionLog::kError,
+              "ACT refused: the name '" + info.action_name + "' is announced twice");
+            break;
+          }
+        }
       }
       info.status = verdict;
     }
@@ -2633,6 +2673,17 @@ struct Session::Impl
   SessionEvents events;
   ServiceResolver resolve_service;
   ActionResolver resolve_action;
+  NameExpander expand;
+
+  // One announced name as the ROS graph sees it: expanded and remapped
+  // when the bridge installed an expander, the raw string otherwise.
+  std::string claimed_name(const std::string & name, bool is_service) const
+  {
+    if (!expand) {
+      return name;
+    }
+    return expand(name, is_service);
+  }
 
   std::unique_ptr<Transport> transport;
   std::unique_ptr<FrameReader> reader;
@@ -2844,10 +2895,10 @@ struct Session::Impl
 Session::Session(
   SessionConfig config, const Clock & clock, const Clock & ros_clock, TransportFactory open,
   TopicResolver resolve, SessionEvents events, ServiceResolver resolve_service,
-  ActionResolver resolve_action)
+  ActionResolver resolve_action, NameExpander expand)
 : impl_(std::make_unique<Impl>(
     config, clock, ros_clock, std::move(open), std::move(resolve), std::move(events),
-    std::move(resolve_service), std::move(resolve_action)))
+    std::move(resolve_service), std::move(resolve_action), std::move(expand)))
 {
 }
 
