@@ -8,9 +8,9 @@
 #ifndef SUPPORT__SLOT_GUARD_HPP_
 #define SUPPORT__SLOT_GUARD_HPP_
 
-#include <cstddef>
-
 #include <gtest/gtest.h>
+
+#include <cstddef>
 
 namespace r2s_bridge
 {
