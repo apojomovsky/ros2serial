@@ -28,6 +28,7 @@ def tree(tmp_path: Path) -> Path:
     (root / 'gen' / 'r2s_gen').mkdir(parents=True)
     (root / 'bridge' / 'r2s_bridge').mkdir(parents=True)
     (root / 'bridge' / 'r2s_bridge_tests').mkdir(parents=True)
+    (root / 'ros2serial').mkdir(parents=True)
     (root / 'VERSION').write_text('0.1.0\n')
     (root / 'gen' / 'r2s_gen' / 'version.py').write_text(
         "__version__ = '0.1.0'\nPROTOCOL_VERSION = 1\n"
@@ -57,7 +58,32 @@ def tree(tmp_path: Path) -> Path:
         '<package format="3">\n  <name>r2s_bridge_tests</name>\n  '
         '<version>0.1.0</version>\n</package>\n'
     )
+    (root / 'ros2serial' / 'package.xml').write_text(
+        '<package format="3">\n  <name>ros2serial</name>\n  <version>0.1.0</version>\n</package>\n'
+    )
     return root
+
+
+# Packages the release never ships keep their own version, so the cut must
+# name each one instead of bumping it.
+NEVER_SHIPPED = {
+    Path('benchmark') / 'bridge' / 'bench_pkg' / 'package.xml',
+}
+
+
+def bumped_manifests() -> set[Path]:
+    """Every manifest scripts/set_version.py writes, relative to the tree."""
+    return {
+        value
+        for name, value in vars(set_version_module).items()
+        if name.endswith('_MANIFEST') and isinstance(value, Path)
+    }
+
+
+def test_every_tree_package_is_bumped_or_declared_never_shipped():
+    manifests = {path.relative_to(ROOT) for path in ROOT.rglob('package.xml') if path.is_file()}
+    assert manifests, 'the tree holds no package.xml at all'
+    assert sorted(manifests - bumped_manifests() - NEVER_SHIPPED) == []
 
 
 def set_version(root: Path, *args: str) -> subprocess.CompletedProcess:
@@ -87,6 +113,7 @@ def test_every_carrier_gets_the_version(tmp_path):
         '<version>0.2.0</version>'
         in (root / 'bridge' / 'r2s_bridge_tests' / 'package.xml').read_text()
     )
+    assert '<version>0.2.0</version>' in (root / 'ros2serial' / 'package.xml').read_text()
 
 
 def test_the_protocol_version_is_left_alone(tmp_path):
