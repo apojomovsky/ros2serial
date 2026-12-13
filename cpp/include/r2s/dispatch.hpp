@@ -15,6 +15,30 @@
 
 namespace r2s
 {
+/// A name the caller keeps alive past the declaration.
+/**
+ * Every declaration keeps its names by reference and re-reads them at
+ * every announce, so the bytes must outlive the declaring object. A
+ * literal or a static array binds directly; wrap any other pointer with
+ * this type to assert that static lifetime at the call site. The static
+ * header twins this definition token for token, so the spelling
+ * matches in both APIs.
+ */
+struct static_name
+{
+  /// Remembers a name with static storage.
+  /**
+   * \param[in] name the name to announce, kept by reference.
+   */
+  explicit constexpr static_name(const char * name)
+  : value(name)
+  {
+  }
+
+  /// The announced name, kept by reference.
+  const char * value;
+};
+
 namespace detail
 {
 /// The depth of user callbacks running on this link.

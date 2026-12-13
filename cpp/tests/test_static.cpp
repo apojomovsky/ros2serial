@@ -127,8 +127,10 @@ public:
 };
 
 /* Boots a node the way a sketch does: begin the port, then run the first
- * spin, which binds the static topic table. */
-static void begin(const char *name)
+ * spin, which binds the static topic table. The name binds by reference,
+ * like every declaration name, so a sketch passes its own literal. */
+template<size_t N>
+static void begin(const char (& name)[N])
 {
   static StubPort port;
 

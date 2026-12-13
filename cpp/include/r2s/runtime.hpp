@@ -14,6 +14,7 @@
   "include either r2s/runtime.hpp (runtime registration) or ros2serial.hpp (static list), never both"
 #endif
 #include <float.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* The staged library's channel choice comes first, so the time helpers
@@ -179,9 +180,10 @@ void dispatch_subscriber(
  * The registry's seam. The registry itself lives in runtime.cpp, so the
  * core stays free of C++ and of the callbacks this layer stores. The
  * default serves the topic best effort, as an unqualified r2s.yaml
- * entry does.
+ * entry does. The name is kept by reference and re-read at every
+ * announce; the Publisher constructors enforce the lifetime.
  *
- * \param[in] topic what to announce.
+ * \param[in] topic what to announce, kept by reference.
  * \param[in] table the codec table of the message type.
  * \param[in] type_index the type index inside table.
  * \param[in] type_name the announced type name.
@@ -200,9 +202,10 @@ r2s_status_t register_publisher(
  * A subscriber's table and type index live in its own typed record, so
  * the registry needs only the record and the dispatch that reaches it.
  * The default serves the topic best effort, as an unqualified r2s.yaml
- * entry does.
+ * entry does. The name is kept by reference and re-read at every
+ * announce; the Subscription constructors enforce the lifetime.
  *
- * \param[in] topic what to listen on.
+ * \param[in] topic what to listen on, kept by reference.
  * \param[in] type_name the announced type name.
  * \param[in] type_hash the first eight bytes of the type hash.
  * \param[in,out] record the typed subscriber record to keep.
@@ -274,12 +277,46 @@ class Node
 public:
   /// Names the node the session announces.
   /**
-   * A second node sets the registration error, because the core has one
-   * session to announce.
+   * A literal or a static array binds directly; any other pointer needs
+   * an r2s::static_name, so a name built in a shorter-lived buffer is
+   * refused instead of dangling across reconnects. A second node sets
+   * the registration error, because the core has one session to
+   * announce.
+   *
+   * \tparam N the size of the name array, including its terminator.
+   * \param[in] name the announced node name, kept by reference.
+   */
+  template<size_t N>
+  explicit Node(const char (& name)[N])
+  : m_name(name), m_owned(false)
+  {
+    claim();
+  }
+  /// Names the node the session announces from a static pointer.
+  /**
+   * The escape hatch for a name the caller keeps alive another way,
+   * such as a static pointer: the wrapper records that promise at the
+   * call site. A second node sets the registration error, because the
+   * core has one session to announce.
    *
    * \param[in] name the announced node name, kept by reference.
    */
-  explicit Node(const char *name);
+  explicit Node(static_name name)
+  : m_name(name.value), m_owned(false)
+  {
+    claim();
+  }
+  /// Any other name form names nothing: wrap it before announcing.
+  /**
+   * This overload refuses the call, so only a literal, a static array
+   * or an r2s::static_name reaches the constructors above. It is a
+   * template because a plain pointer overload would also catch literals.
+   *
+   * \tparam T the rejected node name type.
+   * \param[in] name the rejected node name.
+   */
+  template<typename T>
+  Node(T name) = delete;
 
   /// Runs the session.
   /**
@@ -391,9 +428,10 @@ public:
    * They are public because the templates reach them, and a topic they
    * refuse leaves the node with its registration error set. The default
    * serves the topic best effort, so existing sketches keep announcing
-   * what they always announced.
+   * what they always announced. The name is kept by reference and
+   * re-read at every announce.
    *
-   * \param[in] topic what to announce.
+   * \param[in] topic what to announce, kept by reference.
    * \param[in] table the codec table of the message type.
    * \param[in] type_index the type index inside table.
    * \param[in] type_name the announced type name.
@@ -412,9 +450,10 @@ public:
    * Public because the template reaches it, and a topic it refuses
    * leaves the node with its registration error set. The default serves
    * the topic best effort, so existing sketches keep announcing what
-   * they always announced.
+   * they always announced. The name is kept by reference and re-read
+   * at every announce.
    *
-   * \param[in] topic what to listen on.
+   * \param[in] topic what to listen on, kept by reference.
    * \param[in] type_name the announced type name.
    * \param[in] type_hash the first eight bytes of the type hash.
    * \param[in,out] record the typed subscriber record to keep.
@@ -434,6 +473,13 @@ private:
   Node(const Node &);
   Node & operator=(const Node &);
 
+  /// Claims the core's one session for the name the constructor stored.
+  /**
+   * A second node sets the registration error instead of taking the
+   * session away.
+   */
+  void claim(void);
+
   const char *m_name;
   bool m_owned;
 };
@@ -452,17 +498,37 @@ class Publisher
 public:
   /// Announces the topic against the node.
   /**
-   * A node whose table already closed refuses it, and the node keeps
-   * its registration error. The parameter is not named node, since a
-   * sketch names its own node that way and the warning would fire on
-   * every such sketch. The default announces best effort, so a sketch
-   * without the argument keeps its old announce.
+   * A literal or a static array binds directly; any other pointer needs
+   * an r2s::static_name, so a topic built in a shorter-lived buffer is
+   * refused instead of dangling across reconnects. A node whose table
+   * already closed refuses it, and the node keeps its registration
+   * error. The parameter is not named node, since a sketch names its
+   * own node that way and the warning would fire on every such sketch.
+   * The default announces best effort, so a sketch without the argument
+   * keeps its old announce.
    *
+   * \tparam N the size of the topic array, including its terminator.
    * \param[in,out] owner the node to announce against.
-   * \param[in] topic what to announce.
+   * \param[in] topic what to announce, kept by reference.
    * \param[in] qos how the bridge serves the topic.
    */
-  Publisher(Node & owner, const char *topic, QoS qos = QoS::BestEffort)
+  template<size_t N>
+  Publisher(Node & owner, const char (& topic)[N], QoS qos = QoS::BestEffort)
+  : Publisher(owner, static_name(topic), qos)
+  {
+  }
+  /// Announces the topic against the node from a static pointer.
+  /**
+   * The escape hatch for a topic the caller keeps alive another way,
+   * such as a static pointer: the wrapper records that promise at the
+   * call site. A node whose table already closed refuses it, and the
+   * node keeps its registration error.
+   *
+   * \param[in,out] owner the node to announce against.
+   * \param[in] topic what to announce, kept by reference.
+   * \param[in] qos how the bridge serves the topic.
+   */
+  Publisher(Node & owner, static_name topic, QoS qos = QoS::BestEffort)
   {
     /* A declaration the frame cannot hold fails here instead of failing
      * every publish at run time. The topic frame is the payload with its
@@ -472,11 +538,24 @@ public:
     uint8_t id = 0xFFu;
 
     m_topic_id = 0xFFu;
-    (void)owner.register_publisher(topic, msg_traits<T>::table(), msg_traits<T>::type_index(),
+    (void)owner.register_publisher(topic.value, msg_traits<T>::table(), msg_traits<T>::type_index(),
                                        msg_traits<T>::type_name(), msg_traits<T>::type_hash(), &id,
         qos);
     m_topic_id = id;
   }
+  /// Any other name form announces nothing: wrap it before announcing.
+  /**
+   * This overload refuses the call, so only a literal, a static array
+   * or an r2s::static_name reaches the constructors above. It is a
+   * template because a plain pointer overload would also catch literals.
+   *
+   * \tparam U the rejected topic type.
+   * \param[in,out] owner the node to announce against.
+   * \param[in] topic the rejected topic.
+   * \param[in] qos how the bridge serves the topic.
+   */
+  template<typename U>
+  Publisher(Node & owner, U topic, QoS qos = QoS::BestEffort) = delete;
 
   /// No copies: one publisher announces one topic.
   Publisher(const Publisher &) = delete;
@@ -546,19 +625,42 @@ class Subscription
 public:
   /// Announces the topic against the node and stores the handler.
   /**
-   * A capture-less lambda converts to the function pointer the handler
-   * takes. The parameter is not named node, since a sketch names its
-   * own node that way and the warning would fire on every such sketch.
-   * The default announces best effort, so a sketch without the argument
-   * keeps its old announce.
+   * A literal or a static array binds directly; any other pointer needs
+   * an r2s::static_name, so a topic built in a shorter-lived buffer is
+   * refused instead of dangling across reconnects. A capture-less
+   * lambda converts to the function pointer the handler takes. The
+   * parameter is not named node, since a sketch names its own node that
+   * way and the warning would fire on every such sketch. The default
+   * announces best effort, so a sketch without the argument keeps its
+   * old announce.
+   *
+   * \tparam N the size of the topic array, including its terminator.
+   * \param[in,out] owner the node to announce against.
+   * \param[in] topic what to listen on, kept by reference.
+   * \param[in] callback the handler to call with each message.
+   * \param[in] qos how the bridge serves the topic.
+   */
+  template<size_t N>
+  Subscription(
+    Node & owner, const char (& topic)[N], void (*callback)(const T & msg),
+    QoS qos = QoS::BestEffort)
+  : Subscription(owner, static_name(topic), callback, qos)
+  {
+  }
+  /// Announces the topic against the node and stores the handler.
+  /**
+   * The escape hatch for a topic the caller keeps alive another way,
+   * such as a static pointer: the wrapper records that promise at the
+   * call site. A capture-less lambda converts to the function pointer
+   * the handler takes.
    *
    * \param[in,out] owner the node to announce against.
-   * \param[in] topic what to listen on.
+   * \param[in] topic what to listen on, kept by reference.
    * \param[in] callback the handler to call with each message.
    * \param[in] qos how the bridge serves the topic.
    */
   Subscription(
-    Node & owner, const char *topic, void (*callback)(const T & msg),
+    Node & owner, static_name topic, void (*callback)(const T & msg),
     QoS qos = QoS::BestEffort)
   {
     /* A declaration the frame cannot hold fails here instead of dropping
@@ -573,10 +675,27 @@ public:
     m_subscriber.type_index = msg_traits<T>::type_index();
     m_subscriber.storage = &m_storage;
     m_subscriber.callback = callback;
-    (void)owner.register_subscriber(topic, msg_traits<T>::type_name(), msg_traits<T>::type_hash(),
-                                        &m_subscriber, &detail::dispatch_subscriber<T>, &id, qos);
+    (void)owner.register_subscriber(topic.value, msg_traits<T>::type_name(),
+                                        msg_traits<T>::type_hash(), &m_subscriber,
+                                        &detail::dispatch_subscriber<T>, &id, qos);
     m_topic_id = id;
   }
+  /// Any other name form listens on nothing: wrap it before announcing.
+  /**
+   * This overload refuses the call, so only a literal, a static array
+   * or an r2s::static_name reaches the constructors above. It is a
+   * template because a plain pointer overload would also catch literals.
+   *
+   * \tparam U the rejected topic type.
+   * \param[in,out] owner the node to announce against.
+   * \param[in] topic the rejected topic.
+   * \param[in] callback the handler to call with each message.
+   * \param[in] qos how the bridge serves the topic.
+   */
+  template<typename U>
+  Subscription(
+    Node & owner, U topic, void (*callback)(const T & msg),
+    QoS qos = QoS::BestEffort) = delete;
 
   /// No copies: one subscription owns one dispatch slot.
   Subscription(const Subscription &) = delete;
