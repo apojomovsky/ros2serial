@@ -261,6 +261,24 @@ void test_action_registration_binds_the_table_and_walks(void)
   assert_tx(0, 8, 0, declare, sizeof declare);
 }
 
+/* covers: ACT-1, ACT-7 */
+void test_action_static_array_and_name_registers(void)
+{
+  static const char node_name[] = "base_controller";
+  static const char server_name[] = "spin";
+  r2s::Node node(node_name);
+  r2s::action::Server<Spin> fib(server_name, on_goal, on_cancel, on_accepted);
+  r2s_action_t entry;
+
+  reset_calls();
+  TEST_ASSERT_FALSE(r2s::action::registration_error());
+  TEST_ASSERT_FALSE(node.registration_error());
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_actions_count());
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_actions_copy(0, &entry));
+  TEST_ASSERT_EQUAL_STRING("spin", entry.action_name);
+  TEST_ASSERT_EQUAL_UINT8(0, fib.index());
+}
+
 /* covers: ACT-3, ACT-8 */
 void test_action_goal_accepted_runs_the_callbacks(void)
 {
@@ -1569,7 +1587,10 @@ void test_action_full_table_refuses_one_more(void)
 /* covers: ACT-2 */
 void test_action_register_with_a_null_name_is_refused(void)
 {
-  r2s::action::Server<Spin> nameless(NULL, on_goal, on_cancel, on_accepted);
+  /* The escape hatch carries the null past the deleted plain-pointer
+   * overload, so the refusal still happens at run time. */
+  r2s::action::Server<Spin> nameless(
+    r2s::static_name(NULL), on_goal, on_cancel, on_accepted);
 
   reset_calls();
   TEST_ASSERT_EQUAL_UINT8(0xFFu, nameless.index());

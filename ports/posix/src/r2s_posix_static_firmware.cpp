@@ -356,8 +356,10 @@ int main(int argc, char **argv)
   }
   /* The node names the session at runtime; the topics stay the compiled
    * rows. The option probe above refused an overlong name, so the first
-   * spin binds the static topic table instead of meeting it unconnected. */
-  static r2s::Node node(opts.node);
+   * spin binds the static topic table instead of meeting it unconnected.
+   * The name is a literal or an argv entry, so it outlives the firmware;
+   * the wrapper records that promise at the call site. */
+  static r2s::Node node(r2s::static_name(opts.node));
   node.spin_some();
   fprintf(stderr, "r2s_posix: ready node=%s rate=%u\n", opts.node, opts.rate);
   interval = (uint32_t)(1000u / opts.rate);
