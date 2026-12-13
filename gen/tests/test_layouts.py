@@ -8,7 +8,8 @@ Covers the G10 output contract: cmake writes the generated pair plus a
 CMakeLists static library, arduino writes library.properties plus the pair
 under src/, platformio writes library.json plus the pair under src/, every
 file names the generator version and the config hash, and unsupported
-layouts, C++ output and compact handshakes fail precisely.
+layouts and compact handshakes fail precisely. The help text is pinned, with
+no C++ flag.
 """
 
 import argparse
@@ -305,16 +306,6 @@ def test_the_config_hash_moves_with_every_field(mutate):
     base = _hash_base()
 
     assert topics.config_hash(mutate(base)) != topics.config_hash(base)
-
-
-def test_cpp_output_is_rejected_precisely(tmp_path):
-    loaded = load(POSIX_TEXT, tmp_path)
-    repository, resolved = resolve_for(loaded)
-
-    with pytest.raises(MessageError) as caught:
-        layouts.generate(loaded, resolved, repository, 'cmake', cpp=True)
-
-    assert str(caught.value) == '--cpp: C++ output is not emitted yet; drop --cpp'
 
 
 def _generate_help(monkeypatch) -> str:
