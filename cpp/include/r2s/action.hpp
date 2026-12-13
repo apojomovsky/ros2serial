@@ -124,7 +124,10 @@ namespace detail
  * past the first spin, a full table, or a name, type or hash the
  * DECLARE frame cannot carry.
  *
- * \param[in] action_name what to announce.
+ * The name is kept by reference and re-read at every announce; the
+ * Server constructors enforce the lifetime.
+ *
+ * \param[in] action_name what to announce, kept by reference.
  * \param[in] type_name the announced type name.
  * \param[in] type_hash the first eight bytes of the type hash.
  * \param[in] record the typed server record the dispatches receive.
@@ -402,17 +405,44 @@ public:
    * a topic: the index reads 0xFF then. The node is the sketch's own:
    * the static node in a static sketch, the runtime node elsewhere.
    * The parameter is not named node, since a sketch names its own node
-   * that way and the warning would fire on every such sketch.
+   * that way and the warning would fire on every such sketch. A literal
+   * or a static array binds directly; any other pointer needs an
+   * r2s::static_name, so a name built in a shorter-lived buffer is
+   * refused instead of dangling across reconnects.
    *
    * \param[in,out] owner the node to announce against.
-   * \param[in] action_name what to announce.
+   * \param[in] N the size of the name array, including its terminator.
+   * \param[in] action_name what to announce, kept by reference.
+   * \param[in] goal_cb the callback answering each new goal.
+   * \param[in] cancel_cb the callback answering each cancel.
+   * \param[in] accepted_cb the callback receiving the running goal.
+   * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
+   */
+  template<size_t N>
+  Server(
+    Node & owner, const char (& action_name)[N],
+    GoalResponse (*goal_cb)(const typename T::Goal & msg),
+    CancelResponse (*cancel_cb)(const typename T::Goal & msg),
+    void (*accepted_cb)(ServerGoalHandle<T> & handle),
+    void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr)
+  : Server(owner, static_name(action_name), goal_cb, cancel_cb, accepted_cb, lost_cb)
+  {
+  }
+  /// Registers the action against the node from a static pointer.
+  /**
+   * The escape hatch for a name the caller keeps alive another way,
+   * such as a static pointer: the wrapper records that promise at the
+   * call site.
+   *
+   * \param[in,out] owner the node to announce against.
+   * \param[in] action_name what to announce, kept by reference.
    * \param[in] goal_cb the callback answering each new goal.
    * \param[in] cancel_cb the callback answering each cancel.
    * \param[in] accepted_cb the callback receiving the running goal.
    * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
    */
   Server(
-    Node & owner, const char *action_name,
+    Node & owner, static_name action_name,
     GoalResponse (*goal_cb)(const typename T::Goal & msg),
     CancelResponse (*cancel_cb)(const typename T::Goal & msg),
     void (*accepted_cb)(ServerGoalHandle<T> & handle),
@@ -421,16 +451,82 @@ public:
     m_lost_cb(lost_cb)
   {
     (void)owner;
-    init(action_name);
+    init(action_name.value);
   }
+  /// Any other name form serves no goal with a node: wrap it before announcing.
+  /**
+   * This overload refuses the call, so only a literal, a static array
+   * or an r2s::static_name reaches the constructors above. It is a
+   * template because a plain pointer overload would also catch literals.
+   *
+   * \tparam U the rejected name type.
+   * \param[in,out] owner the node to announce against.
+   * \param[in] action_name the rejected name.
+   * \param[in] goal_cb the callback answering each new goal.
+   * \param[in] cancel_cb the callback answering each cancel.
+   * \param[in] accepted_cb the callback receiving the running goal.
+   * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
+   */
+  template<typename U>
+  Server(
+    Node & owner, U action_name,
+    GoalResponse (*goal_cb)(const typename T::Goal & msg),
+    CancelResponse (*cancel_cb)(const typename T::Goal & msg),
+    void (*accepted_cb)(ServerGoalHandle<T> & handle),
+    void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr) = delete;
+  /// Any other name form serves no goal: wrap it before announcing.
+  /**
+   * This overload refuses the call, so only a literal, a static array
+   * or an r2s::static_name reaches the constructors above. It is a
+   * template because a plain pointer overload would also catch literals.
+   *
+   * \tparam U the rejected name type.
+   * \param[in] action_name the rejected name.
+   * \param[in] goal_cb the callback answering each new goal.
+   * \param[in] cancel_cb the callback answering each cancel.
+   * \param[in] accepted_cb the callback receiving the running goal.
+   * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
+   */
+  template<typename U>
+  Server(
+    U action_name, GoalResponse (*goal_cb)(const typename T::Goal & msg),
+    CancelResponse (*cancel_cb)(const typename T::Goal & msg),
+    void (*accepted_cb)(ServerGoalHandle<T> & handle),
+    void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr) = delete;
 
   /// Registers the action without a node.
   /**
    * Deprecated: pass the node first instead, like every other
    * declaration. This spelling stays for one release, then it is
-   * removed.
+   * removed. A literal or a static array binds directly; any other
+   * pointer needs an r2s::static_name.
    *
-   * \param[in] action_name what to announce.
+   * \param[in] N the size of the name array, including its terminator.
+   * \param[in] action_name what to announce, kept by reference.
+   * \param[in] goal_cb the callback answering each new goal.
+   * \param[in] cancel_cb the callback answering each cancel.
+   * \param[in] accepted_cb the callback receiving the running goal.
+   * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
+   */
+  template<size_t N>
+  Server(
+    const char (& action_name)[N],
+    GoalResponse (*goal_cb)(const typename T::Goal & msg),
+    CancelResponse (*cancel_cb)(const typename T::Goal & msg),
+    void (*accepted_cb)(ServerGoalHandle<T> & handle),
+    void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr)
+  : Server(static_name(action_name), goal_cb, cancel_cb, accepted_cb, lost_cb)
+  {
+  }
+  /// Registers the action without a node from a static pointer.
+  /**
+   * Deprecated: pass the node first instead, like every other
+   * declaration. This spelling stays for one release, then it is
+   * removed. The escape hatch for a name the caller keeps alive
+   * another way, such as a static pointer: the wrapper records that
+   * promise at the call site.
+   *
+   * \param[in] action_name what to announce, kept by reference.
    * \param[in] goal_cb the callback answering each new goal.
    * \param[in] cancel_cb the callback answering each cancel.
    * \param[in] accepted_cb the callback receiving the running goal.
@@ -438,14 +534,15 @@ public:
    */
   __attribute__((deprecated("pass the node first: Server(node, name, ...)")))
   Server(
-    const char *action_name, GoalResponse (*goal_cb)(const typename T::Goal & msg),
+    static_name action_name,
+    GoalResponse (*goal_cb)(const typename T::Goal & msg),
     CancelResponse (*cancel_cb)(const typename T::Goal & msg),
     void (*accepted_cb)(ServerGoalHandle<T> & handle),
     void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr)
   : m_index(0xFFu), m_goal_cb(goal_cb), m_cancel_cb(cancel_cb), m_accepted_cb(accepted_cb),
     m_lost_cb(lost_cb)
   {
-    init(action_name);
+    init(action_name.value);
   }
 
   /// No copies: one server answers one action.
@@ -505,8 +602,8 @@ private:
      * exchange with one byte of margin on feedback (FRM-2). */
     static_assert(traits<T>::max_payload() + 8u <= R2S_MAX_FRAME,
       "r2s::action::Server payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
-    m_index = detail::register_server(action_name, traits<T>::type_name(), traits<T>::type_hash(),
-          this,
+    m_index = detail::register_server(action_name, traits<T>::type_name(),
+          traits<T>::type_hash(), this,
                                           &dispatch_goal, &dispatch_cancel);
     m_handle.m_goal = &m_goal;
     m_handle.m_index = m_index;

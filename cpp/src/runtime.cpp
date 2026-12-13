@@ -277,8 +277,7 @@ bool registration_error(void)
 
 inline namespace runtime_api
 {
-Node::Node(const char *name)
-: m_name(name), m_owned(false)
+void Node::claim(void)
 {
   /* The core has one session, so one node announces it. A second node
    * sets the error flag instead of taking the session away. */
@@ -287,7 +286,7 @@ Node::Node(const char *name)
     return;
   }
   reg.node_claimed = 1u;
-  reg.node_name = name;
+  reg.node_name = m_name;
   m_owned = true;
 }
 
