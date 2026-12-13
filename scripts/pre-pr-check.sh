@@ -161,6 +161,13 @@ if [ "${TEST:-}" = 1 ]; then
   # to date, as each task's checksum shows.
   # The output is kept, so a failure can be shown without running the suite
   # again: a second run would be refused by the lock the first one holds.
+  # What runs here and what stays in CI: the ritual runs the stale fast
+  # gates locally (lint, commits, core, gen, cpp, docs) and leaves scripts,
+  # bridge, ament_lint, coverage, examples, budgets, readme, fuzz, the
+  # end-to-end legs, the port builds, nightly and soak to CI, where
+  # parallel jobs keep them fast.
+  echo "takeoff: TEST=1 runs the stale fast gates locally (lint, commits, core, gen, cpp, docs)"
+  echo "takeoff: CI owns the rest (scripts, bridge, ament_lint, coverage, examples, budgets, readme, fuzz, e2e legs, port builds, nightly, soak)"
   suite_log=$(mktemp "${TMPDIR:-/tmp}/r2s-suite.XXXXXX")
   # R2S_LOCAL=1 leaves everything but the fast gates to CI, as the
   # pre-push hook does; a scope named on the command line (E2E=posix)
