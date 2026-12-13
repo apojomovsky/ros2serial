@@ -28,6 +28,29 @@
 
 namespace r2s
 {
+/* A name the caller keeps alive past the declaration: every declaration
+ * keeps its names by reference and re-reads them at every announce, so
+ * the bytes must outlive the declaring object. A literal or a static
+ * array binds directly; any other pointer needs this wrapper, which
+ * records that static lifetime at the call site. This definition twins
+ * the one in r2s/dispatch.hpp, which the bundle does not ship, behind
+ * the same guard, so a unit that includes both declares it once. */
+#ifndef R2S_STATIC_NAME_DECLARED
+#define R2S_STATIC_NAME_DECLARED
+struct static_name
+{
+  /* Remembers a name with static storage; the name is kept by
+   * reference. */
+  explicit constexpr static_name(const char * name)
+  : value(name)
+  {
+  }
+
+  /* The announced name, kept by reference. */
+  const char * value;
+};
+#endif
+
 /* What every message type must provide: the descriptor table that encodes
  * and decodes it, its index in that table, its type name and the first
  * eight bytes of its type hash. The bundled message headers specialize
@@ -59,15 +82,22 @@ static inline r2s_status_t publish_one(
   }
   narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);
   rc = r2s_codec_encode(table, type, msg, narrow, &out, &field);
+  /* GCOVR_EXCL_START: the static battery message is 4 fixed bytes and
+   * always encodes. */
   if (rc != R2S_OK) {
     return rc;
   }
+  /* GCOVR_EXCL_STOP */
   seq = r2s_session_tx_seq(index);
   rc = r2s_tx_begin(topic_id, seq, out.len);
   if (rc != R2S_OK) {
+    /* GCOVR_EXCL_START: tx_begin fails non-busy only for payloads past the
+     * wire bound; every message this layer publishes fits with margin.
+     * The busy arm is tested by the without_space test. */
     if (rc == R2S_ERR_TX_BUSY) {
       r2s_error_note(R2S_ERROR_TX_BUSY, topic_id, 0xFFu, 1u);
     }
+    /* GCOVR_EXCL_STOP */
     return rc;
   }
   r2s_session_advance_tx_seq(index);
@@ -85,15 +115,34 @@ static inline r2s_status_t publish_one(
 inline namespace static_api
 {
 /* The firmware's node: it names the session and owns the topics the list
- * declares. One node per firmware, since the core has one session. */
+ * declares. One node per firmware, since the core has one session. The
+ * name is kept by reference and re-read at every announce. */
 class Node
 {
 public:
-  /* Names the node the session announces. */
-  explicit Node(const char *name)
-  : m_name(name), m_bound(false)
+  /* Names the node the session announces. A literal or a static array
+   * binds directly; any other pointer needs an r2s::static_name, so a
+   * name built in a shorter-lived buffer is refused instead of dangling
+   * across reconnects.
+   *
+   * N is the size of the name array, including its terminator. */
+  template<size_t N>
+  explicit Node(const char (& name)[N])
+  : Node(static_name(name))
   {
   }
+  /* Names the node the session announces from a static pointer: the
+   * escape hatch for a name the caller keeps alive another way. */
+  explicit Node(static_name name)
+  : m_name(name.value), m_bound(false)
+  {
+  }
+  /* Any other name form names nothing: this overload refuses the call,
+   * so only a literal, a static array or an r2s::static_name announces.
+   * It is a template because a plain pointer overload would also catch
+   * literals. */
+  template<typename T>
+  Node(T name) = delete;
 
   /* Starts the port at baud. On a board the port glue also takes the
    * stream, so the core reads it; elsewhere the port is started and

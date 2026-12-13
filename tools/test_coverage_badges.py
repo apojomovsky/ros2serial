@@ -52,12 +52,13 @@ def make_reports(root):
     core = write_gcovr_summary(root / 'core.json', 9625, 10000, 901, 1000)
     bridge = write_gcovr_summary(root / 'bridge.json', 2710, 3000, 640, 800)
     gen = write_coveragepy(root / 'gen.json', 1920, 2000, 450, 500)
-    return core, bridge, gen
+    cpp = write_gcovr_summary(root / 'cpp.json', 920, 1000, 680, 800)
+    return core, bridge, gen, cpp
 
 
 def test_collect_reads_each_package_from_the_gate_reports(tmp_path):
-    core, bridge, gen = make_reports(tmp_path)
-    figures = coverage_badges.collect(core, bridge, gen, '2026-12-01T00:00:00+00:00')
+    core, bridge, gen, cpp = make_reports(tmp_path)
+    figures = coverage_badges.collect(core, bridge, gen, cpp, '2026-12-01T00:00:00+00:00')
     assert figures == {
         'version': 1,
         'measured_at': '2026-12-01T00:00:00+00:00',
@@ -65,6 +66,7 @@ def test_collect_reads_each_package_from_the_gate_reports(tmp_path):
             'core': {'line': 96.25, 'branch': 90.1},
             'bridge': {'line': 90.33, 'branch': 80.0},
             'gen': {'line': 96.0, 'branch': 90.0},
+            'cpp': {'line': 92.0, 'branch': 85.0},
         },
     }
 
@@ -77,6 +79,7 @@ def test_render_writes_the_pinned_svg(tmp_path):
             'core': {'line': 96.25, 'branch': 90.1},
             'bridge': {'line': 90.33, 'branch': 80.0},
             'gen': {'line': 96.0, 'branch': 90.0},
+            'cpp': {'line': 92.0, 'branch': 85.0},
         },
     }
     coverage_badges.render(figures, tmp_path, '2026-12-02T00:00:00+00:00')
@@ -104,10 +107,11 @@ def test_render_names_what_each_badge_measures(tmp_path):
             'core': {'line': 96.25, 'branch': 90.1},
             'bridge': {'line': 90.33, 'branch': 80.0},
             'gen': {'line': 96.0, 'branch': 90.0},
+            'cpp': {'line': 92.0, 'branch': 85.0},
         },
     }
     coverage_badges.render(figures, tmp_path, '2026-12-02T00:00:00+00:00')
-    names = {'core', 'bridge', 'gen'}
+    names = {'core', 'bridge', 'gen', 'cpp'}
     assert names == {
         path.name.removeprefix('coverage-').removesuffix('.svg')
         for path in tmp_path.glob('coverage-*.svg')
@@ -120,17 +124,19 @@ def test_render_names_what_each_badge_measures(tmp_path):
 def test_missing_report_publishes_nothing(tmp_path):
     out = tmp_path / 'site'
     with pytest.raises(coverage_badges.BadgeError):
-        coverage_badges.collect(str(tmp_path / 'gone.json'), 'b', 'c', '2026-12-01T00:00:00+00:00')
+        coverage_badges.collect(
+            str(tmp_path / 'gone.json'), 'b', 'c', 'd', '2026-12-01T00:00:00+00:00'
+        )
     assert not out.exists()
     assert list(tmp_path.glob('coverage*')) == []
 
 
 def test_malformed_report_publishes_nothing(tmp_path):
-    core, bridge, gen = make_reports(tmp_path)
+    core, bridge, gen, cpp = make_reports(tmp_path)
     Path(core).write_text('{"line_covered": 3}')
     out = tmp_path / 'site'
     with pytest.raises(coverage_badges.BadgeError):
-        coverage_badges.publish(core, bridge, gen, str(out), '2026-12-01T00:00:00+00:00')
+        coverage_badges.publish(core, bridge, gen, cpp, str(out), '2026-12-01T00:00:00+00:00')
     assert list(out.glob('*')) == [] if out.exists() else True
     assert (tmp_path / 'coverage.json').exists() is False
 
@@ -143,6 +149,7 @@ def test_render_refuses_a_figure_outside_zero_to_one_hundred(tmp_path):
             'core': {'line': 101.0, 'branch': 90.0},
             'bridge': {'line': 90.0, 'branch': 80.0},
             'gen': {'line': 96.0, 'branch': 90.0},
+            'cpp': {'line': 92.0, 'branch': 85.0},
         },
     }
     with pytest.raises(coverage_badges.BadgeError):
@@ -158,6 +165,7 @@ def test_old_figure_carries_its_measurement_date(tmp_path):
             'core': {'line': 96.25, 'branch': 90.1},
             'bridge': {'line': 90.33, 'branch': 80.0},
             'gen': {'line': 96.0, 'branch': 90.0},
+            'cpp': {'line': 92.0, 'branch': 85.0},
         },
     }
     coverage_badges.render(figures, tmp_path, '2026-11-15T00:00:00+00:00', max_age_days=30)
@@ -173,6 +181,7 @@ def test_fresh_figure_carries_no_date(tmp_path):
             'core': {'line': 96.25, 'branch': 90.1},
             'bridge': {'line': 90.33, 'branch': 80.0},
             'gen': {'line': 96.0, 'branch': 90.0},
+            'cpp': {'line': 92.0, 'branch': 85.0},
         },
     }
     coverage_badges.render(figures, tmp_path, '2026-12-02T00:00:00+00:00', max_age_days=30)
@@ -180,10 +189,12 @@ def test_fresh_figure_carries_no_date(tmp_path):
 
 
 def test_publish_writes_the_json_beside_the_badges(tmp_path):
-    core, bridge, gen = make_reports(tmp_path)
+    core, bridge, gen, cpp = make_reports(tmp_path)
     out = tmp_path / 'site' / 'coverage'
-    coverage_badges.publish(core, bridge, gen, str(out), '2026-12-01T00:00:00+00:00')
+    coverage_badges.publish(core, bridge, gen, cpp, str(out), '2026-12-01T00:00:00+00:00')
     payload = json.loads((out / 'coverage.json').read_text())
     assert payload['packages']['gen'] == {'line': 96.0, 'branch': 90.0}
+    assert payload['packages']['cpp'] == {'line': 92.0, 'branch': 85.0}
     assert (out / 'coverage-bridge.svg').is_file()
     assert (out / 'coverage-gen.svg').is_file()
+    assert (out / 'coverage-cpp.svg').is_file()

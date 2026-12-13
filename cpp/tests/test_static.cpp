@@ -15,6 +15,7 @@ extern "C" {
 #include "fake_port.h"
 }
 #include "frames.h"
+#include "r2s/dispatch.hpp"
 #include "r2s/r2s.h"
 #include "r2s/r2s_codec.h"
 #include "r2s/r2s_framer.h"
@@ -31,6 +32,7 @@ static const uint8_t s_float32_hash[8] = {0x71u, 0x70u, 0xd3u, 0xd8u, 0xf8u, 0x4
 
 static geometry_msgs::msg::Twist s_got_twist;
 static uint8_t s_got_calls;
+static bool s_in_dispatch;
 static uint8_t s_spin_calls;
 static bool s_nested_spin;
 static r2s::Node *s_spin_node;
@@ -39,6 +41,7 @@ void on_twist(const geometry_msgs::msg::Twist & msg)
 {
   s_got_twist = msg;
   s_got_calls++;
+  s_in_dispatch = r2s::detail::in_dispatch() != 0u;
   if (s_nested_spin) {
     s_spin_calls++;
     s_spin_node->spin_some();
@@ -127,8 +130,10 @@ public:
 };
 
 /* Boots a node the way a sketch does: begin the port, then run the first
- * spin, which binds the static topic table. */
-static void begin(const char *name)
+ * spin, which binds the static topic table. The name binds by reference,
+ * like every declaration name, so a sketch passes its own literal. */
+template<size_t N>
+static void begin(const char (& name)[N])
 {
   static StubPort port;
 
@@ -272,6 +277,51 @@ void test_static_dispatch_on_an_unknown_topic_is_refused(void)
   TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
 }
 
+/* covers: SYS-5 */
+void test_static_dispatch_on_a_publish_only_topic_is_refused(void)
+{
+  std_msgs::msg::Float32 battery = {1.5f};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+  const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
+
+  s_got_calls = 0u;
+  begin("base_controller");
+  handshake(2u);
+  fake_port_tx_clear();
+  {
+    r2s_codec_out_t sink = {payload, (uint16_t)sizeof payload, 0u, 0u};
+    uint8_t field = 0xFFu;
+
+    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&r2s_bundled_table_std_msgs_Float32,
+      (uint16_t)R2S_BUNDLED_INDEX_std_msgs_Float32,
+                                                        &battery, 0u, &sink, &field));
+    len = sink.len;
+  }
+  /* Battery publishes and never subscribes, so the switch has no case
+   * for it, but the session knows it: refused, without an error report. */
+  feed_host(16u, 0u, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(0, s_got_calls);
+  TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+void test_static_dispatch_runs_inside_the_core_dispatch(void)
+{
+  const geometry_msgs::msg::Twist sent = {{1.5, -2.0, 0.5}, {1.0, -0.0, 3.0}};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+
+  s_got_calls = 0u;
+  s_in_dispatch = false;
+  begin("base_controller");
+  handshake(2u);
+  len = twist_payload(payload, sent, 0u);
+  feed_host(17u, 0u, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(1, s_got_calls);
+  TEST_ASSERT_TRUE(s_in_dispatch);
+}
+
 void test_static_begin_starts_the_port_at_the_given_baud(void)
 {
   r2s::Node node("base_controller");
@@ -291,6 +341,19 @@ void test_static_connected_tracks_the_handshake(void)
   TEST_ASSERT_FALSE(node.connected());
   handshake(2u);
   TEST_ASSERT_TRUE(node.connected());
+}
+
+/* covers: SES-1 */
+void test_static_null_name_refuses_the_bind(void)
+{
+  /* The escape hatch carries the null past the deleted plain-pointer
+   * overload, so the refusal still happens at run time. */
+  r2s::Node node(r2s::static_name(NULL));
+  StubPort port;
+
+  node.begin(port, 115200UL);
+  node.spin_some();
+  TEST_ASSERT_FALSE(node.connected());
 }
 
 void test_static_now_follows_the_port_tick(void)
@@ -327,4 +390,120 @@ void test_static_spin_from_a_callback_dispatches_the_frame_once(void)
   TEST_ASSERT_EQUAL_UINT8(1, s_got_calls);
   TEST_ASSERT_EQUAL_UINT8(1, s_spin_calls);
   TEST_ASSERT_EQUAL_MEMORY(&sent, &s_got_twist, sizeof sent);
+}
+
+/* covers: SES-4, ERR-1, ERR-2, ERR-3, ERR-6 */
+void test_static_c_publish_before_the_handshake_reports_not_connected_once(void)
+{
+  std_msgs::msg::Float32 battery = {1.5f};
+  /* code 5, battery, one occurrence, no field. */
+  const uint8_t report[] = {0x05u, 16u, 0x01u, 0x00u, 0xFFu};
+
+  begin("base_controller");
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, r2s_publish_battery_pub(&battery));
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_tx(0, 5u, 0u, report, sizeof report);
+}
+
+/* covers: FRM-4, FRM-5 */
+void test_static_c_publish_sends_the_frame_with_the_topic_sequence(void)
+{
+  std_msgs::msg::Float32 battery = {1.5f};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+
+  begin("base_controller");
+  handshake(2u);
+  fake_port_tx_clear();
+  {
+    r2s_codec_out_t sink = {payload, (uint16_t)sizeof payload, 0u, 0u};
+    uint8_t field = 0xFFu;
+
+    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&r2s_bundled_table_std_msgs_Float32,
+      (uint16_t)R2S_BUNDLED_INDEX_std_msgs_Float32,
+                                                        &battery, 0u, &sink, &field));
+    len = sink.len;
+  }
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_publish_battery_pub(&battery));
+  assert_tx(0, 16u, 0u, payload, len);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_publish_battery_pub(&battery));
+  assert_tx(1, 16u, 1u, payload, len);
+}
+
+void test_static_c_publish_on_a_rejected_topic_fails_and_sends_nothing(void)
+{
+  const uint8_t status_rejected[] = {0x05u, 16u, 0x02u};
+  std_msgs::msg::Float32 battery = {1.5f};
+
+  begin("base_controller");
+  handshake(2u);
+  feed_host(0u, 9u, status_rejected, sizeof status_rejected);
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_TOPIC_REJECTED, r2s_publish_battery_pub(&battery));
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+/* covers: ERR-2 */
+void test_static_c_publish_without_space_in_the_port_sends_nothing(void)
+{
+  std_msgs::msg::Float32 battery = {1.5f};
+
+  begin("base_controller");
+  handshake(2u);
+  fake_port_tx_clear();
+  fake_port_set_tx_free(2u);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_TX_BUSY, r2s_publish_battery_pub(&battery));
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+  fake_port_set_tx_free(0xFFFFu);
+}
+
+/* covers: SYS-5 */
+void test_static_dispatch_for_a_publisher_topic_is_refused_silently(void)
+{
+  std_msgs::msg::Float32 battery = {1.5f};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+  const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
+
+  s_got_calls = 0u;
+  begin("base_controller");
+  handshake(2u);
+  {
+    r2s_codec_out_t sink = {payload, (uint16_t)sizeof payload, 0u, 0u};
+    uint8_t field = 0xFFu;
+
+    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&r2s_bundled_table_std_msgs_Float32,
+      (uint16_t)R2S_BUNDLED_INDEX_std_msgs_Float32,
+                                                        &battery, 0u, &sink, &field));
+    len = sink.len;
+  }
+  fake_port_tx_clear();
+  /* The battery topic publishes but never subscribes in this sketch, so a
+   * frame for it is refused with no unknown-topic report. */
+  feed_host(16u, 0u, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(0, s_got_calls);
+  TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+/* covers: SYS-5 */
+void test_static_dispatch_for_a_rejected_topic_is_refused_silently(void)
+{
+  const uint8_t status_rejected[] = {0x05u, 17u, 0x02u};
+  const geometry_msgs::msg::Twist sent = {{1.5, -2.0, 0.5}, {1.0, -0.0, 3.0}};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+  const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
+
+  s_got_calls = 0u;
+  begin("base_controller");
+  handshake(2u);
+  feed_host(0u, 9u, status_rejected, sizeof status_rejected);
+  len = twist_payload(payload, sent, 0u);
+  fake_port_tx_clear();
+  feed_host(17u, 0u, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(0, s_got_calls);
+  TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
