@@ -395,7 +395,7 @@ public:
    * an r2s::static_name, so a name built in a shorter-lived buffer is
    * refused instead of dangling across reconnects.
    *
-   * \tparam N the size of the name array, including its terminator.
+   * \param[in] N the size of the name array, including its terminator.
    * \param[in] action_name what to announce, kept by reference.
    * \param[in] goal_cb the callback answering each new goal.
    * \param[in] cancel_cb the callback answering each cancel.

@@ -287,7 +287,7 @@ public:
    * the registration error, because the core has one session to
    * announce.
    *
-   * \tparam N the size of the name array, including its terminator.
+   * \param[in] N the size of the name array, including its terminator.
    * \param[in] name the announced node name, kept by reference.
    */
   template<size_t N>
@@ -515,7 +515,7 @@ public:
    * such sketch. The default announces best effort, so a sketch without
    * the argument keeps its old announce.
    *
-   * \tparam N the size of the topic array, including its terminator.
+   * \param[in] N the size of the topic array, including its terminator.
    * \param[in,out] owner the node to announce against.
    * \param[in] topic what to announce, kept by reference.
    * \param[in] qos how the bridge serves the topic.
@@ -645,7 +645,7 @@ public:
    * such sketch. The default announces best effort, so a sketch without
    * the argument keeps its old announce.
    *
-   * \tparam N the size of the topic array, including its terminator.
+   * \param[in] N the size of the topic array, including its terminator.
    * \param[in,out] owner the node to announce against.
    * \param[in] topic what to listen on, kept by reference.
    * \param[in] callback the handler to call with each message.

@@ -205,7 +205,7 @@ public:
    * refused instead of dangling across reconnects. A registration past
    * the first spin is refused, like a topic: the index reads 0xFF then.
    *
-   * \tparam N the size of the name array, including its terminator.
+   * \param[in] N the size of the name array, including its terminator.
    * \param[in] owner the node whose session the declaration belongs to.
    * \param[in] name what to serve, kept by reference.
    * \param[in] cb the callback answering each request.
@@ -430,7 +430,7 @@ public:
    * refused instead of dangling across reconnects. A registration past
    * the first spin is refused, like a topic: the index reads 0xFF then.
    *
-   * \tparam N the size of the name array, including its terminator.
+   * \param[in] N the size of the name array, including its terminator.
    * \param[in,out] owner the node to spin while the call waits.
    * \param[in] name what to call, kept by reference.
    */

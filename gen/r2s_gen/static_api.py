@@ -139,7 +139,9 @@ public:
   /* Names the node the session announces. A literal or a static array
    * binds directly; any other pointer needs an r2s::static_name, so a
    * name built in a shorter-lived buffer is refused instead of dangling
-   * across reconnects. */
+   * across reconnects.
+   *
+   * N is the size of the name array, including its terminator. */
   template<size_t N>
   explicit Node(const char (& name)[N])
   : Node(static_name(name))
