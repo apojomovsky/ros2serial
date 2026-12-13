@@ -54,6 +54,15 @@ if [ -n "$base" ] && git show "$base:scripts/coverage-filters.sh" >"$work/filter
 else
   cp "$root/scripts/coverage-filters.sh" "$work/filters.sh" || exit 1
 fi
+# A base whose ruler has no CPP_FILTER predates the C++ wiring: its tree
+# has neither the filter set nor the coverage config, so the component is
+# new. Only the head is measured, with the head ruler, and judged by the
+# floors alone, the way a missing base judges everything by the floors.
+cpp_new=0
+if [ -n "$base" ] \
+  && ! bash -c 'source "$1" && declare -p CPP_FILTER >/dev/null 2>&1' _ "$work/filters.sh"; then
+  cpp_new=1
+fi
 
 measure_core() {
   local tree=$1 build=$2 out=$3 detail=$4 filters=$5
@@ -201,8 +210,13 @@ measure_bridge "$root" "$work/head/bridge" "$work/bridge-head.json" "$work/bridg
 echo "== coverage: gen on HEAD"
 measure_gen "$root" "$work/head" "$work/gen-head.json" || exit 1
 echo "== coverage: cpp on HEAD"
-measure_cpp "$root" "$work/head" "$work/cpp-head.json" "$work/cpp-head-detail.json" \
-  "$work/filters.sh" || exit 1
+if [ "$cpp_new" -eq 1 ]; then
+  measure_cpp "$root" "$work/head" "$work/cpp-head.json" "$work/cpp-head-detail.json" \
+    "$root/scripts/coverage-filters.sh" || exit 1
+else
+  measure_cpp "$root" "$work/head" "$work/cpp-head.json" "$work/cpp-head-detail.json" \
+    "$work/filters.sh" || exit 1
+fi
 if [ -n "$base" ]; then
   echo "== coverage: core on $base"
   measure_core "$work/base" "$work/base-build" "$work/core-base.json" "$work/core-base-detail.json" \
@@ -212,9 +226,11 @@ if [ -n "$base" ]; then
     "$work/bridge-base-detail.json" "$work/filters.sh" || exit 1
   echo "== coverage: gen on $base"
   measure_gen "$work/base" "$work/base-build" "$work/gen-base.json" || exit 1
-  echo "== coverage: cpp on $base"
-  measure_cpp "$work/base" "$work/base-build" "$work/cpp-base.json" "$work/cpp-base-detail.json" \
-    "$work/filters.sh" || exit 1
+  if [ "$cpp_new" -eq 0 ]; then
+    echo "== coverage: cpp on $base"
+    measure_cpp "$work/base" "$work/base-build" "$work/cpp-base.json" "$work/cpp-base-detail.json" \
+      "$work/filters.sh" || exit 1
+  fi
   echo "== coverage: changed lines since $base"
   patch_diff "$base" core/src/ "$work/patch-core.diff" "$work/patch-core.names" || exit 1
   patch_diff "$base" bridge/r2s_bridge/src "$work/bridge-src.diff" "$work/bridge-src.names" || exit 1
@@ -241,8 +257,15 @@ if [ -n "$base" ]; then
     "$work/bridge-head-detail.json" "$work/patch-bridge.diff" "$work/patch-bridge.names" || failed=1
   gate_component gen "$work/gen-head.json" "$work/gen-base.json" \
     "$work/gen-head.json" "$work/patch-gen.diff" "$work/patch-gen.names" || failed=1
-  gate_component cpp "$work/cpp-head.json" "$work/cpp-base.json" \
-    "$work/cpp-head-detail.json" "$work/patch-cpp.diff" "$work/patch-cpp.names" || failed=1
+  if [ "$cpp_new" -eq 1 ]; then
+    # A new component has no base figure: the floors alone judge it. The
+    # subshell clears the base for this call only, so the other components
+    # keep their patch verdicts.
+    ( base=; gate_component cpp "$work/cpp-head.json" ) || failed=1
+  else
+    gate_component cpp "$work/cpp-head.json" "$work/cpp-base.json" \
+      "$work/cpp-head-detail.json" "$work/patch-cpp.diff" "$work/patch-cpp.names" || failed=1
+  fi
 else
   gate_component core "$work/core-head.json" "$work/core-base.json" || failed=1
   gate_component bridge "$work/bridge-head.json" "$work/bridge-base.json" || failed=1
