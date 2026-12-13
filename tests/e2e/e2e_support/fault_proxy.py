@@ -24,6 +24,7 @@ import os
 import pty
 import random
 import select
+import sys
 import threading
 import time
 
@@ -76,7 +77,7 @@ def _check_rate(name, value):
 class FaultProxy:
     """Two pty slaves tied master to master, faulting both ways."""
 
-    def __init__(self, seed=0):
+    def __init__(self, seed=0, write_timeout=1.0):
         self._mcu_master, mcu_slave = pty.openpty()
         self._host_master, host_slave = pty.openpty()
         self.mcu_port = os.ttyname(mcu_slave)
@@ -88,6 +89,9 @@ class FaultProxy:
         # would turn that blocking read into a wait for data that never comes.
         os.set_blocking(self._mcu_master, False)
         os.set_blocking(self._host_master, False)
+        # A write that keeps failing stalls the thread's other direction,
+        # so the retry stays bounded and the rest counts as dropped.
+        self._write_timeout = write_timeout
         self._lock = threading.Lock()
         self._drop_rate = 0.0
         self._dup_rate = 0.0
@@ -207,16 +211,12 @@ class FaultProxy:
                     counts.user_frames_touched += 1
             for byte, duplicated in full:
                 out.append(byte)
-                counts.bytes_out += 1
                 if duplicated:
                     out.append(byte)
-                    counts.bytes_out += 1
                     counts.duplicated += 1
         out.append(0x00)
-        counts.bytes_out += 1
         if delim_dup:
             out.append(0x00)
-            counts.bytes_out += 1
             counts.duplicated += 1
 
     def _fault_byte(self, state, byte, out):
@@ -243,7 +243,17 @@ class FaultProxy:
         else:
             state.pending.append([byte, duplicated])
 
-    def _forward(self, source, target, state):
+    def _drop(self, state, direction, view, error):
+        # The deadline passed with bytes still unsent: count the rest as
+        # dropped and log the direction with the byte count.
+        with self._lock:
+            state.counts.dropped += len(view)
+        print(
+            f'r2s-e2e: fault proxy dropped {len(view)} bytes {direction}: {error}',
+            file=sys.stderr,
+        )
+
+    def _forward(self, source, target, state, direction):
         # A master reads EIO until its slave is open and after it closes, and
         # the non-blocking read raises when select raced reality, so a failure
         # here only skips one turn: both processes open their slaves just
@@ -260,12 +270,26 @@ class FaultProxy:
             for byte in chunk:
                 self._fault_byte(state, byte, out)
         view = memoryview(bytes(out))
+        deadline = time.monotonic() + self._write_timeout
         while view:
             try:
                 written = os.write(target, view)
-            except OSError:
+            except OSError as error:
+                if time.monotonic() >= deadline:
+                    self._drop(state, direction, view, error)
+                    return
                 time.sleep(0.005)
-                return
+                continue
+            if written == 0:
+                # A zero return wrote nothing, so it retries like a
+                # transient error instead of spinning past the deadline.
+                if time.monotonic() >= deadline:
+                    self._drop(state, direction, view, 'write timed out')
+                    return
+                time.sleep(0.005)
+                continue
+            with self._lock:
+                state.counts.bytes_out += written
             view = view[written:]
 
     def _run(self):
@@ -273,13 +297,30 @@ class FaultProxy:
             readable, _, _ = select.select([self._mcu_master, self._host_master], [], [], 0.05)
             for source in readable:
                 if source == self._mcu_master:
-                    self._forward(source, self._host_master, self._mcu_to_host)
+                    self._forward(source, self._host_master, self._mcu_to_host, 'mcu_to_host')
                 else:
-                    self._forward(source, self._mcu_master, self._host_to_mcu)
+                    self._forward(source, self._mcu_master, self._host_to_mcu, 'host_to_mcu')
 
     def stop(self):
-        """Join the thread and close both masters."""
+        """Join the thread, report the counters and close both masters.
+
+        Raises RuntimeError and closes nothing when the thread did not exit,
+        so a live thread never loses its descriptors to number reuse.
+        """
         self._stop.set()
         self._thread.join(timeout=5.0)
+        if self._thread.is_alive():
+            raise RuntimeError('fault proxy thread did not exit')
+        counts = self.counts()
+        print(
+            'r2s-e2e: fault proxy counters'
+            f' mcu_to_host in={counts["mcu_to_host"].bytes_in}'
+            f' out={counts["mcu_to_host"].bytes_out}'
+            f' dropped={counts["mcu_to_host"].dropped}'
+            f' host_to_mcu in={counts["host_to_mcu"].bytes_in}'
+            f' out={counts["host_to_mcu"].bytes_out}'
+            f' dropped={counts["host_to_mcu"].dropped}',
+            file=sys.stderr,
+        )
         os.close(self._mcu_master)
         os.close(self._host_master)
