@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from r2s_gen import bundle
 from r2s_gen import cli
-from r2s_gen import types
+from r2s_gen import typelib
 from r2s_gen.version import __version__
 from support import require_checkout
 from support import require_core_tree
@@ -67,12 +67,12 @@ CXX_FLAGS = (
 )
 
 SERVICE_AND_ACTION = (
-    types.Entry('r2s_examples/msg/SensorReading'),
-    types.Entry(
+    typelib.Entry('r2s_examples/msg/SensorReading'),
+    typelib.Entry(
         'r2s_examples/srv/Calibrate',
         {'r2s_examples/srv/Calibrate_Response.note': 16},
     ),
-    types.Entry('r2s_examples/action/Run', {'r2s_examples/action/Run_Result.note': 16}),
+    typelib.Entry('r2s_examples/action/Run', {'r2s_examples/action/Run_Result.note': 16}),
 )
 
 
@@ -88,7 +88,7 @@ def note_package(tmp_path):
 def plan(entries, msg_paths=None, source='the command line', distro='jazzy', flagged=None):
     if msg_paths is None:
         msg_paths = (examples(),)
-    return types.plan(
+    return typelib.plan(
         list(entries),
         distro=distro,
         msg_paths=[str(path) for path in msg_paths],
@@ -190,7 +190,7 @@ def staged(tmp_path, files):
 
 
 def test_the_types_file_set_is_pinned():
-    files = types.emit(plan(SERVICE_AND_ACTION), 'arduino')
+    files = typelib.emit(plan(SERVICE_AND_ACTION), 'arduino')
 
     assert sorted(files) == sorted(
         (
@@ -211,7 +211,7 @@ def test_the_types_file_set_is_pinned():
 
 def test_the_banner_names_the_type_list_and_its_digest():
     library = plan(SERVICE_AND_ACTION)
-    files = types.emit(library, 'arduino')
+    files = typelib.emit(library, 'arduino')
 
     for name, text in files.items():
         assert library.digest in text, name
@@ -224,11 +224,11 @@ def test_the_banner_names_the_type_list_and_its_digest():
 
 
 def test_two_type_lists_never_share_a_library_name():
-    first = plan((types.Entry('r2s_examples/msg/SensorReading'),))
+    first = plan((typelib.Entry('r2s_examples/msg/SensorReading'),))
     second = plan(
         (
-            types.Entry('r2s_examples/msg/SensorReading'),
-            types.Entry(
+            typelib.Entry('r2s_examples/msg/SensorReading'),
+            typelib.Entry(
                 'r2s_examples/action/Run',
                 {'r2s_examples/action/Run_Result.note': 16},
             ),
@@ -333,18 +333,18 @@ def test_the_written_config_re_reads_to_the_same_resolved_storage(tmp_path):
         == 0
     )
 
-    written_once = plan(types.read_list(config), source=str(config))
+    written_once = plan(typelib.read_list(config), source=str(config))
     from_command = plan(
         (
-            types.Entry('r2s_examples/msg/SensorReading'),
-            types.Entry('r2s_examples/srv/Calibrate', {'Response.note': 24}),
-            types.Entry('r2s_examples/action/Run', {'Result.note': 24}),
+            typelib.Entry('r2s_examples/msg/SensorReading'),
+            typelib.Entry('r2s_examples/srv/Calibrate', {'Response.note': 24}),
+            typelib.Entry('r2s_examples/action/Run', {'Result.note': 24}),
         )
     )
 
     assert written_once.resolved == from_command.resolved
     assert written_once.bounds == from_command.bounds
-    assert types.emit(written_once, 'arduino') == written(out)
+    assert typelib.emit(written_once, 'arduino') == written(out)
     text = config.read_text(encoding='utf-8')
     assert 'r2s_examples/action/Run' in text
     assert 'r2s_examples/srv/Calibrate' in text
@@ -354,7 +354,7 @@ def test_the_written_config_re_reads_to_the_same_resolved_storage(tmp_path):
 def test_a_row_that_does_not_fit_fails_the_build_naming_its_object(tmp_path):
     library = staged(
         tmp_path,
-        types.emit(plan((types.Entry('r2s_examples/msg/SensorReading'),)), 'arduino'),
+        typelib.emit(plan((typelib.Entry('r2s_examples/msg/SensorReading'),)), 'arduino'),
     )
     sketch = tmp_path / 'row.c'
     sketch.write_text(
@@ -376,7 +376,7 @@ def test_a_row_that_does_not_fit_fails_the_build_naming_its_object(tmp_path):
 def test_a_cxx_row_that_does_not_fit_fails_the_build_naming_its_object(tmp_path):
     library = staged(
         tmp_path,
-        types.emit(plan((types.Entry('r2s_examples/msg/SensorReading'),)), 'arduino'),
+        typelib.emit(plan((typelib.Entry('r2s_examples/msg/SensorReading'),)), 'arduino'),
     )
     sketch = tmp_path / 'row.cpp'
     sketch.write_text(
@@ -399,7 +399,7 @@ def test_a_custom_row_compiles_for_the_uno_and_the_mega(tmp_path):
     """The ticket's acceptance: a row naming a custom type builds on both boards."""
     library = staged(
         tmp_path,
-        types.emit(plan((types.Entry('r2s_examples/msg/SensorReading'),)), 'arduino'),
+        typelib.emit(plan((typelib.Entry('r2s_examples/msg/SensorReading'),)), 'arduino'),
     )
     sketch = tmp_path / 'row.cpp'
     sketch.write_text(
@@ -422,7 +422,7 @@ def test_a_custom_row_compiles_for_the_uno_and_the_mega(tmp_path):
 def test_the_sketch_header_includes_every_header_the_type_library_ships():
     """A service's own header ships too, so a sketch reaches the runtime entity by this header."""
     library = plan(SERVICE_AND_ACTION)
-    header = types.emit(library, 'arduino')['src/ros2serial.h']
+    header = typelib.emit(library, 'arduino')['src/ros2serial.h']
     start = header.index('#ifdef __cplusplus\n')
     block = header[start : header.index('#endif\n', start)]
 
@@ -434,10 +434,10 @@ def test_the_runtime_service_entity_comes_from_the_sketch_header(tmp_path):
     """A service's own header carries the srv struct, so the sketch header must include it."""
     library = staged(
         tmp_path,
-        types.emit(
+        typelib.emit(
             plan(
                 (
-                    types.Entry(
+                    typelib.Entry(
                         'r2s_examples/srv/Calibrate',
                         {'r2s_examples/srv/Calibrate_Response.note': 16},
                     ),
@@ -470,7 +470,7 @@ def test_the_row_check_counts_the_payload_and_the_announce_exactly(tmp_path):
     write_message(root, 'demo_msgs/msg/Big', 'uint8[30] cells\n')
     library = staged(
         tmp_path,
-        types.emit(plan((types.Entry('demo_msgs/msg/Big'),), msg_paths=(root,)), 'arduino'),
+        typelib.emit(plan((typelib.Entry('demo_msgs/msg/Big'),), msg_paths=(root,)), 'arduino'),
     )
     sketch = tmp_path / 'row.c'
     name = 'demo_msgs/msg/Big'
@@ -517,11 +517,11 @@ def test_an_action_and_its_bare_parts_never_share_a_library_name():
     action = plan(SERVICE_AND_ACTION)
     parts = plan(
         (
-            types.Entry('r2s_examples/msg/SensorReading'),
-            types.Entry('r2s_examples/srv/Calibrate', {'Response.note': 16}),
-            types.Entry('r2s_examples/action/Run_Goal'),
-            types.Entry('r2s_examples/action/Run_Result', {'note': 16}),
-            types.Entry('r2s_examples/action/Run_Feedback'),
+            typelib.Entry('r2s_examples/msg/SensorReading'),
+            typelib.Entry('r2s_examples/srv/Calibrate', {'Response.note': 16}),
+            typelib.Entry('r2s_examples/action/Run_Goal'),
+            typelib.Entry('r2s_examples/action/Run_Result', {'note': 16}),
+            typelib.Entry('r2s_examples/action/Run_Feedback'),
         )
     )
 
@@ -643,7 +643,7 @@ def test_an_empty_list_and_an_unknown_distro_are_refused(tmp_path, capsys):
 def test_the_runtime_route_fails_the_build_naming_the_type(tmp_path):
     library = staged(
         tmp_path,
-        types.emit(plan((types.Entry('r2s_examples/msg/SensorReading'),)), 'arduino'),
+        typelib.emit(plan((typelib.Entry('r2s_examples/msg/SensorReading'),)), 'arduino'),
     )
     sketch = tmp_path / 'runtime.cpp'
     sketch.write_text('#include <ros2serial.h>\n', encoding='utf-8')
@@ -664,9 +664,9 @@ def test_the_runtime_check_measures_the_longest_name_not_the_largest_payload(tmp
     write_message(root, long_name, 'uint8 one\n')
     library = staged(
         tmp_path,
-        types.emit(
+        typelib.emit(
             plan(
-                (types.Entry('demo_msgs/msg/Big'), types.Entry(long_name)),
+                (typelib.Entry('demo_msgs/msg/Big'), typelib.Entry(long_name)),
                 msg_paths=(root,),
             ),
             'arduino',
@@ -694,9 +694,9 @@ def test_a_large_service_call_fits_its_frame(tmp_path):
     write_service(root, 'demo_srvs/srv/Big', 'string text\n---\nint32 code\n')
     library = staged(
         tmp_path,
-        types.emit(
+        typelib.emit(
             plan(
-                (types.Entry('demo_srvs/srv/Big', {'demo_srvs/srv/Big_Request.text': 200}),),
+                (typelib.Entry('demo_srvs/srv/Big', {'demo_srvs/srv/Big_Request.text': 200}),),
                 msg_paths=(root,),
             ),
             'arduino',
@@ -921,8 +921,8 @@ def test_the_written_config_pins_the_distro_it_resolved(tmp_path, monkeypatch):
 
     text = config.read_text(encoding='utf-8')
     assert 'distro: rolling' in text
-    reread = plan(types.read_list(config), source=str(config), distro='rolling')
-    assert types.emit(reread, 'arduino') == written(out)
+    reread = plan(typelib.read_list(config), source=str(config), distro='rolling')
+    assert typelib.emit(reread, 'arduino') == written(out)
 
 
 @pytest.mark.parametrize(
@@ -944,8 +944,8 @@ def test_a_bad_type_list_is_refused_with_its_key(tmp_path, text, expected):
     listing = tmp_path / 'r2s-types.yaml'
     listing.write_text(text, encoding='utf-8')
 
-    with pytest.raises(types.MessageError) as caught:
-        types.read_list(listing)
+    with pytest.raises(typelib.MessageError) as caught:
+        typelib.read_list(listing)
 
     assert expected in str(caught.value)
 
@@ -953,8 +953,8 @@ def test_a_bad_type_list_is_refused_with_its_key(tmp_path, text, expected):
 def test_an_unreadable_type_list_names_the_path(tmp_path):
     missing = tmp_path / 'nope.yaml'
 
-    with pytest.raises(types.MessageError) as caught:
-        types.read_list(missing)
+    with pytest.raises(typelib.MessageError) as caught:
+        typelib.read_list(missing)
 
     assert str(missing) in str(caught.value)
 
@@ -969,14 +969,14 @@ def test_an_unreadable_type_list_names_the_path(tmp_path):
     ],
 )
 def test_a_bad_bound_flag_is_refused(flag, expected):
-    with pytest.raises(types.MessageError) as caught:
-        types.parse_bound(flag)
+    with pytest.raises(typelib.MessageError) as caught:
+        typelib.parse_bound(flag)
 
     assert expected in str(caught.value)
 
 
 def test_a_pair_bound_flag_reads_its_count_and_string():
-    assert types.parse_bound('demo_msgs/msg/Note.names=[4, 16]') == (
+    assert typelib.parse_bound('demo_msgs/msg/Note.names=[4, 16]') == (
         'demo_msgs/msg/Note.names',
         [4, 16],
     )
@@ -986,8 +986,8 @@ def test_a_part_key_that_names_no_part_is_refused(tmp_path):
     root = tmp_path / 'messages'
     write_service(root, 'demo_srvs/srv/Spin', 'int32 order\n---\nint32 done\n')
 
-    with pytest.raises(types.MessageError) as caught:
-        plan((types.Entry('demo_srvs/srv/Spin', {'missing.field': 4}),), msg_paths=(root,))
+    with pytest.raises(typelib.MessageError) as caught:
+        plan((typelib.Entry('demo_srvs/srv/Spin', {'missing.field': 4}),), msg_paths=(root,))
 
     assert 'names no part' in str(caught.value)
     assert 'request, response' in str(caught.value)
@@ -997,8 +997,8 @@ def test_a_part_key_that_two_parts_share_is_refused(tmp_path):
     root = tmp_path / 'messages'
     write_service(root, 'demo_srvs/srv/Spin', 'int32 value\n---\nint32 value\n')
 
-    with pytest.raises(types.MessageError) as caught:
-        plan((types.Entry('demo_srvs/srv/Spin', {'value': 4}),), msg_paths=(root,))
+    with pytest.raises(typelib.MessageError) as caught:
+        plan((typelib.Entry('demo_srvs/srv/Spin', {'value': 4}),), msg_paths=(root,))
 
     assert 'is in more than one part' in str(caught.value)
 
@@ -1008,11 +1008,11 @@ def test_the_flag_only_and_the_file_only_distro_rules(tmp_path, monkeypatch):
     listing = tmp_path / 'r2s-types.yaml'
     listing.write_text('types: []\ndistro: lyrical\n', encoding='utf-8')
 
-    assert types._distro('rolling', None) == 'rolling'
-    assert types._distro(None, str(listing)) == 'lyrical'
-    assert types._distro(None, None) == 'jazzy'
+    assert typelib._distro('rolling', None) == 'rolling'
+    assert typelib._distro(None, str(listing)) == 'lyrical'
+    assert typelib._distro(None, None) == 'jazzy'
     monkeypatch.setenv('ROS_DISTRO', 'rolling')
-    assert types._distro(None, None) == 'rolling'
+    assert typelib._distro(None, None) == 'rolling'
 
 
 def test_a_platformio_library_writes_its_flags_from_the_header(tmp_path):
@@ -1092,7 +1092,7 @@ def test_a_list_bound_on_an_unbounded_string_sequence_bounds_both(tmp_path):
     root = tmp_path / 'messages'
     write_message(root, 'demo_msgs/msg/Names', 'string[] names\n')
 
-    library = plan((types.Entry('demo_msgs/msg/Names', {'names': [4, 16]}),), msg_paths=(root,))
+    library = plan((typelib.Entry('demo_msgs/msg/Names', {'names': [4, 16]}),), msg_paths=(root,))
 
     names = library.resolved['demo_msgs/msg/Names'].field('names')
     assert names.array_bound == 4
@@ -1103,8 +1103,8 @@ def test_a_list_bound_contradicting_the_sequence_names_the_msg(tmp_path):
     root = tmp_path / 'messages'
     write_message(root, 'demo_msgs/msg/Names', 'string[<=2] names\n')
 
-    with pytest.raises(types.MessageError) as caught:
-        plan((types.Entry('demo_msgs/msg/Names', {'names': [4, 16]}),), msg_paths=(root,))
+    with pytest.raises(typelib.MessageError) as caught:
+        plan((typelib.Entry('demo_msgs/msg/Names', {'names': [4, 16]}),), msg_paths=(root,))
 
     assert 'the sequence length is already bounded in' in str(caught.value)
     assert 'Names.msg' in str(caught.value)
@@ -1114,8 +1114,8 @@ def test_a_bound_on_a_bare_string_names_the_msg(tmp_path):
     root = tmp_path / 'messages'
     write_message(root, 'demo_msgs/msg/Text', 'string<=8 text\n')
 
-    with pytest.raises(types.MessageError) as caught:
-        plan((types.Entry('demo_msgs/msg/Text', {'text': 8}),), msg_paths=(root,))
+    with pytest.raises(typelib.MessageError) as caught:
+        plan((typelib.Entry('demo_msgs/msg/Text', {'text': 8}),), msg_paths=(root,))
 
     assert 'the field is already bounded in' in str(caught.value)
     assert 'Text.msg' in str(caught.value)
@@ -1128,7 +1128,7 @@ def test_a_nested_type_is_read_once_for_its_fields(tmp_path):
     write_message(root, 'demo_msgs/msg/Outer', 'Inner first\ndemo_msgs/msg/Inner second\n')
 
     library = plan(
-        (types.Entry('demo_msgs/msg/Outer', {'demo_msgs/msg/Inner.text': 8}),),
+        (typelib.Entry('demo_msgs/msg/Outer', {'demo_msgs/msg/Inner.text': 8}),),
         msg_paths=(root,),
     )
 
@@ -1167,8 +1167,8 @@ def test_a_type_list_that_is_not_utf8_is_refused(tmp_path):
     listing = tmp_path / 'r2s-types.yaml'
     listing.write_bytes(b'types:\n  - \xff\xfe\n')
 
-    with pytest.raises(types.MessageError) as caught:
-        types.read_list(listing)
+    with pytest.raises(typelib.MessageError) as caught:
+        typelib.read_list(listing)
 
     assert 'save the file as UTF-8' in str(caught.value)
 
@@ -1201,8 +1201,8 @@ def test_a_list_bound_that_leaves_a_bounded_string_alone_is_refused(tmp_path):
     root = tmp_path / 'messages'
     write_message(root, 'demo_msgs/msg/Names', 'string<=8[] names\n')
 
-    with pytest.raises(types.MessageError) as caught:
-        plan((types.Entry('demo_msgs/msg/Names', {'names': [2, 16]}),), msg_paths=(root,))
+    with pytest.raises(typelib.MessageError) as caught:
+        plan((typelib.Entry('demo_msgs/msg/Names', {'names': [2, 16]}),), msg_paths=(root,))
 
     assert 'the field is already bounded in' in str(caught.value)
 
@@ -1219,8 +1219,8 @@ def test_a_missing_pyyaml_is_reported_as_a_message(monkeypatch):
 
     monkeypatch.setattr(builtins, '__import__', refuse)
 
-    with pytest.raises(types.MessageError) as caught:
-        types._parse('r2s-types.yaml', 'types: []')
+    with pytest.raises(typelib.MessageError) as caught:
+        typelib._parse('r2s-types.yaml', 'types: []')
 
     assert 'pip install pyyaml' in str(caught.value)
 
@@ -1230,7 +1230,7 @@ def test_a_config_that_cannot_be_written_names_the_path(tmp_path):
     blocked.write_text('x', encoding='utf-8')
 
     with pytest.raises(OSError) as caught:
-        types.write_config(blocked / 'r2s-types.yaml', plan(SERVICE_AND_ACTION))
+        typelib.write_config(blocked / 'r2s-types.yaml', plan(SERVICE_AND_ACTION))
 
     assert 'cannot write' in str(caught.value)
 
@@ -1261,7 +1261,7 @@ def test_the_written_config_puts_a_message_bound_beside_its_type(tmp_path):
     text = config.read_text(encoding='utf-8')
     assert '  - type: demo_msgs/msg/Note\n    bounds:\n      text: 24\n' in text
     assert 'bounds:\n  demo_msgs' not in text
-    assert plan(types.read_list(config), msg_paths=(root,)).bounds == {
+    assert plan(typelib.read_list(config), msg_paths=(root,)).bounds == {
         'demo_msgs/msg/Note.text': 24
     }
 
@@ -1270,11 +1270,11 @@ def test_a_message_named_like_a_service_part_is_a_message(tmp_path):
     """A `_Request`-named message has no service header, so the library ships only its own."""
     root = tmp_path / 'messages'
     write_message(root, 'demo_msgs/msg/Setting_Request', 'uint8 value\n')
-    library = plan((types.Entry('demo_msgs/msg/Setting_Request'),), msg_paths=(root,))
+    library = plan((typelib.Entry('demo_msgs/msg/Setting_Request'),), msg_paths=(root,))
 
     assert library.services == ()
-    files = types.emit(library, 'arduino')
-    assert sorted(files) == sorted(types.files_for(library, 'arduino'))
+    files = typelib.emit(library, 'arduino')
+    assert sorted(files) == sorted(typelib.files_for(library, 'arduino'))
     assert 'src/demo_msgs/msg/setting_request.hpp' in files
 
 
@@ -1336,7 +1336,7 @@ def test_the_types_command_writes_the_library(tmp_path, capsys):
 
     files = written(out)
     assert sorted(files) == sorted(
-        types.files_for(plan(SERVICE_AND_ACTION, source=str(listing)), 'arduino')
+        typelib.files_for(plan(SERVICE_AND_ACTION, source=str(listing)), 'arduino')
     )
     assert 'src/ros2serial.h' in capsys.readouterr().out
 
@@ -1383,7 +1383,7 @@ def test_the_types_command_is_deterministic(tmp_path):
 
 @pytest.mark.parametrize('kind', ['arduino', 'platformio', 'cmake'])
 def test_each_layout_writes_its_wrapper(kind, tmp_path):
-    files = types.files_for(plan(SERVICE_AND_ACTION), kind)
+    files = typelib.files_for(plan(SERVICE_AND_ACTION), kind)
 
     assert files[0] in ('library.properties', 'library.json', 'CMakeLists.txt')
 
@@ -1392,10 +1392,10 @@ def test_the_runtime_action_entity_comes_from_the_type_library(tmp_path):
     """A custom action served by r2s::action::Server needs no hand-written traits."""
     library = staged(
         tmp_path,
-        types.emit(
+        typelib.emit(
             plan(
                 (
-                    types.Entry(
+                    typelib.Entry(
                         'r2s_examples/action/Run',
                         {'r2s_examples/action/Run_Result.note': 16},
                     ),
