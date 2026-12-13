@@ -121,12 +121,14 @@ while read -r name dir; do
     --build-base "$stage/build" \
     --install-base "$prefix" \
     --event-handlers console_direct+ || exit 1
+  # Plain colcon test picks the runner from the package metadata, the way the
+  # farm and the release run it: setup.py names pytest, so no flag may force
+  # the runner here, or a repeat of #1003 would pass this check and fail there.
   colcon --log-base "$stage/log" test \
     --base-paths "$stage/src" \
     --build-base "$stage/build" \
     --install-base "$prefix" \
     --event-handlers console_direct+ \
-    --python-testing pytest \
     --return-code-on-test-failure || exit 1
   colcon test-result --test-result-base "$stage/build" --all --verbose || exit 1
   assert_no_checkout_references "$name" "$dir" "$stage"
