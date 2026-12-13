@@ -265,34 +265,30 @@ void encode_param_value(
 }  // namespace
 
 std::map<std::string, double> parse_rate_overrides(
-  const std::vector<std::string> & entries,
-  const LogSink & sink)
+  const std::vector<std::string> & entries)
 {
   std::map<std::string, double> rates;
   for (const std::string & entry : entries) {
+    const std::string why_prefix = "rate_limit.overrides: invalid entry '" + entry + "': ";
     const std::string::size_type at = entry.find('=');
-    std::string why;
-    double hz = 0.0;
     if (at == std::string::npos || at == 0u || at + 1u >= entry.size()) {
-      why = "want <topic>=<hz>";
-    } else {
-      try {
-        std::size_t used = 0;
-        hz = std::stod(entry.substr(at + 1u), &used);
-        if (used != entry.size() - at - 1u || !std::isfinite(hz) || hz < 0.0) {
-          why = "the rate is not a non-negative number";
-        }
-      } catch (const std::exception &) {
-        why = "the rate is not a non-negative number";
-      }
+      throw std::invalid_argument(why_prefix + "want <topic>=<hz>");
     }
-    if (!why.empty()) {
-      if (sink) {
-        sink(SessionLog::kError, "rate_limit.overrides: ignoring '" + entry + "': " + why);
-      }
-      continue;
+    double hz = 0.0;
+    bool ok = false;
+    try {
+      std::size_t used = 0;
+      hz = std::stod(entry.substr(at + 1u), &used);
+      ok = used == entry.size() - at - 1u && std::isfinite(hz) && hz >= 0.0;
+    } catch (const std::exception &) {
+      ok = false;
     }
-    rates[entry.substr(0u, at)] = hz;
+    if (!ok) {
+      throw std::invalid_argument(why_prefix + "the rate is not a non-negative number");
+    }
+    if (!rates.emplace(entry.substr(0u, at), hz).second) {
+      throw std::invalid_argument(why_prefix + "duplicate topic");
+    }
   }
   return rates;
 }
@@ -1255,6 +1251,7 @@ struct Router::Impl
     } else {
       sync_routes();
     }
+    warn_unused_overrides();
     if (node_changed) {
       // A new device behind the port: the tracking moves aside here, and
       // the next push undeclares every name past the map lock, so the new
@@ -1298,6 +1295,30 @@ struct Router::Impl
         continue;
       }
       ensure_route(info, SessionLog::kError);
+    }
+  }
+
+  // Overrides naming no announced topic warn once per handshake: a
+  // misspelled topic would otherwise pace nothing and match nothing.
+  void warn_unused_overrides()
+  {
+    std::set<std::string> announced;
+    for (const TopicInfo & info : session_.topics()) {
+      announced.insert(info.topic_name);
+    }
+    for (const auto & [name, hz] : params.rate_limits) {
+      (void)hz;
+      if (announced.count(name) == 0u) {
+        emit(SessionLog::kWarning,
+          "rate_limit.overrides: '" + name + "' names no announced topic");
+      }
+    }
+    for (const auto & [name, override] : params.qos_overrides) {
+      (void)override;
+      if (announced.count(name) == 0u) {
+        emit(SessionLog::kWarning,
+          "qos.overrides: '" + name + "' names no announced topic");
+      }
     }
   }
 

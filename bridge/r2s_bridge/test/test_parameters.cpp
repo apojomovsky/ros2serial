@@ -149,9 +149,13 @@ TEST_F(BridgeParameters, MalformedRateOverrideThrowsAtConstructionNamingTheEntry
 
 TEST_F(BridgeParameters, NonsenseMaxMcuParamsThrowsAtConstruction)
 {
+    // The declared range rejects the override at declaration, naming the
+    // parameter, before the bridge reads it.
     rclcpp::NodeOptions options;
     options.append_parameter_override("max_mcu_params", 0);
-    EXPECT_THROW(std::make_shared<r2s_bridge::Bridge>(options), std::invalid_argument);
+    EXPECT_THROW(
+      std::make_shared<r2s_bridge::Bridge>(options),
+      rclcpp::exceptions::InvalidParameterValueException);
 }
 
 // covers: SES-42
