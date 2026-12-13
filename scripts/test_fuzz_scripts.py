@@ -224,6 +224,60 @@ def test_the_smoke_job_sets_an_artifacts_dir_and_uploads_crashers_on_failure():
     )
 
 
+def test_the_session_target_runs_with_its_dictionary(tmp_path):
+    """The session target fuzzes framed records, so libFuzzer gets the
+    session dictionary: the flag reaches the target as -dict."""
+    env = stub_env(tmp_path, {'clang': FAKE_CLANG})
+    env.update(
+        {
+            'TARGET': 'session',
+            'R2S_FUZZ_SECONDS': '1',
+            'R2S_FUZZ_SEED': '1234',
+        }
+    )
+    result = run_script('fuzz.sh', env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    argv = (tmp_path / 'argv.log').read_text(encoding='utf-8')
+    assert '-dict=' in argv and 'fuzz_session.dict' in argv, argv
+
+
+def test_the_framer_target_runs_with_its_dictionary(tmp_path):
+    """The framer target gets its own dictionary beside the session one."""
+    env = stub_env(tmp_path, {'clang': FAKE_CLANG})
+    env.update(
+        {
+            'TARGET': 'framer',
+            'R2S_FUZZ_SECONDS': '1',
+            'R2S_FUZZ_SEED': '1234',
+        }
+    )
+    result = run_script('fuzz.sh', env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    argv = (tmp_path / 'argv.log').read_text(encoding='utf-8')
+    assert '-dict=' in argv and 'fuzz_framer.dict' in argv, argv
+
+
+def test_a_cached_corpus_merges_before_fuzzing(tmp_path):
+    """A per-target cache persists the nightly corpus: the run folds the
+    cached inputs back in with -merge=1 before it starts mutating."""
+    cache = tmp_path / 'cache' / 'framer'
+    cache.mkdir(parents=True)
+    (cache / 'nightly-abc').write_bytes(b'\x01\x02\x03')
+    env = stub_env(tmp_path, {'clang': FAKE_CLANG})
+    env.update(
+        {
+            'TARGET': 'framer',
+            'R2S_FUZZ_SECONDS': '1',
+            'R2S_FUZZ_SEED': '1234',
+            'R2S_FUZZ_CORPUS_CACHE': str(tmp_path / 'cache'),
+        }
+    )
+    result = run_script('fuzz.sh', env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    argv = (tmp_path / 'argv.log').read_text(encoding='utf-8')
+    assert '-merge=1' in argv, argv
+
+
 def test_the_nightly_keeps_crashers_as_a_separate_artifact():
     """The long run uploads crashers apart from the new inputs, so a
     crasher is one download instead of a hunt through new coverage."""
@@ -239,3 +293,32 @@ def test_the_nightly_keeps_crashers_as_a_separate_artifact():
     ]
     assert any('crash' in name for name in names), names
     assert any('coverage' in name for name in names), names
+
+
+def test_the_nightly_persists_its_corpus_through_a_per_target_cache():
+    """The long run starts from more than the committed seeds: it restores
+    a per-target corpus cache and hands it to the fuzz script, so each
+    night keeps what the last one discovered."""
+    import yaml
+
+    doc = yaml.safe_load(
+        (ROOT / '.github' / 'workflows' / 'nightly-jobs.yml').read_text(encoding='utf-8')
+    )
+    steps = doc['jobs']['fuzz-long']['steps']
+    caches = [
+        step
+        for step in steps
+        if 'actions/cache' in str(step.get('uses', ''))
+        and 'corpus' in str((step.get('with', {}) or {}).get('path', ''))
+    ]
+    assert caches, 'no corpus cache step on the long fuzzing job'
+    fuzz_runs = [
+        step
+        for step in steps
+        if 'make test FUZZ=1' in str(step.get('run', ''))
+        and 'R2S_FUZZ_SECONDS' in str((step.get('env', {}) or {}))
+    ]
+    assert fuzz_runs, 'no long fuzzing run on the fuzz-long job'
+    assert any('R2S_FUZZ_CORPUS_CACHE' in (step.get('env', {}) or {}) for step in fuzz_runs), (
+        'the long run throws its discoveries away every night'
+    )
