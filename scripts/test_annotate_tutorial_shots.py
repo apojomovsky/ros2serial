@@ -21,8 +21,8 @@ SCRIPT = ROOT / 'scripts' / 'annotate-tutorial-shots.sh'
 SPEC = ROOT / 'docs' / 'images' / 'tutorial' / 'annotations.txt'
 SECTION = re.compile(r'^\[(.+\.png)\]$')
 
-# Shots 07-08 return with #1002, which tracks the bridge capture on real
-# hardware; until then the spec, the raws, and the page cover 01-06.
+# All eight shots landed from real captures; the spec, the raws, and the
+# page cover every one.
 SHOTS = (
     '01-zip-menu.png',
     '02-library-listed.png',
@@ -30,6 +30,8 @@ SHOTS = (
     '04-board-menu.png',
     '05-port-menu.png',
     '06-upload-done.png',
+    '07-topic-list.png',
+    '08-host-node-led.png',
 )
 
 needs_convert = pytest.mark.skipif(
@@ -152,8 +154,9 @@ def test_a_crop_outside_the_raw_stops_the_render(tmp_path):
 # image without covering a rectangle or another plate.
 STYLE_NAMES = ('FONT', 'TEXT_SIZE', 'NUM_SIZE', 'DISC_R', 'PLATE_GAP', 'PAD_X', 'PAD_Y')
 
-# Element bounds read from the raw captures (stored pixels, 1280x860) with
-# PIL: (x, y, w, h) per rectangle, in spec order per shot.
+# Element bounds read from the raw captures (stored pixels, 1280x860 for
+# the IDE shots and 1114x689 for the terminal shots) with PIL: (x, y, w,
+# h) per rectangle, in spec order per shot.
 EXPECTED_RECTS = {
     '01-zip-menu.png': [(340, 325, 294, 30)],
     '02-library-listed.png': [(340, 410, 305, 24), (65, 673, 149, 23)],
@@ -161,6 +164,8 @@ EXPECTED_RECTS = {
     '04-board-menu.png': [(121, 30, 237, 37)],
     '05-port-menu.png': [(475, 363, 400, 24)],
     '06-upload-done.png': [(983, 839, 257, 20)],
+    '07-topic-list.png': [(0, 55, 62, 15), (0, 99, 42, 15)],
+    '08-host-node-led.png': [(0, 183, 113, 19)],
 }
 
 RECT_TOLERANCE_PX = 8

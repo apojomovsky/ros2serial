@@ -279,8 +279,8 @@ def test_pre_push_refuses_a_force_push_unless_approved(tmp_path):
     )
 
 
-def test_pre_push_runs_the_suite_on_every_push(tmp_path):
-    """The hook never skips: the checksums make a fresh tree a fast no-op."""
+def test_pre_push_runs_its_override_on_every_push(tmp_path):
+    """The override still runs on every push: debugging never skips."""
     _, wt = fixture(tmp_path)
     commit(wt, {'a.txt': 'a\n'}, 'feat(core): a')
     head = git(wt, 'rev-parse', 'HEAD').stdout.strip()
@@ -897,8 +897,8 @@ def test_a_branch_behind_with_conflict_merges_first(tmp_path):
     assert 'merge origin/master' in out, out
 
 
-def test_takeoff_and_push_both_run_the_suite(tmp_path):
-    """The hook never skips: the checksums make a fresh tree a fast no-op."""
+def test_takeoff_runs_the_suite_and_push_runs_its_override(tmp_path):
+    """The takeoff runs the suite and the hook runs its override."""
     main, wt = fixture(tmp_path)
     commit(wt, {'a.txt': 'a\n'}, 'feat(core): a')
     git(main, 'config', 'core.hooksPath', '.githooks')
@@ -918,8 +918,8 @@ def test_takeoff_and_push_both_run_the_suite(tmp_path):
     assert suite_log.read_text().split() == ['ran', 'ran']
 
 
-def test_full_env_runs_the_suite_unscoped(tmp_path):
-    """R2S_FULL=1 forces the full suite: the hook passes no scope at all."""
+def test_full_env_adds_no_scopes_to_the_override(tmp_path):
+    """The hook adds no scopes of its own, even under R2S_FULL=1."""
     _, wt = fixture(tmp_path)
     commit(wt, {'a.txt': 'a\n'}, 'feat(core): a')
     head = git(wt, 'rev-parse', 'HEAD').stdout.strip()
@@ -938,8 +938,8 @@ def test_full_env_runs_the_suite_unscoped(tmp_path):
     assert added == set(), f'the hook scoped a full run: {sorted(added)}'
 
 
-def test_pre_push_runs_the_suite_unscoped_for_task_selection(tmp_path):
-    """The hook adds no scopes of its own: the checksums decide what runs."""
+def test_pre_push_adds_no_scopes_to_the_override(tmp_path):
+    """The hook adds no scopes of its own: the override runs as given."""
     _, wt = fixture(tmp_path)
     commit(wt, {'Makefile': '# machinery\n'}, 'chore: touch the gate')
     head = git(wt, 'rev-parse', 'HEAD').stdout.strip()
@@ -948,11 +948,11 @@ def test_pre_push_runs_the_suite_unscoped_for_task_selection(tmp_path):
     suite = f'env > {seen}'
     result = pre_push(wt, line, R2S_PRE_PUSH_SUITE=suite)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert seen.exists(), 'the hook never ran the suite'
+    assert seen.exists(), 'the hook never ran the override'
 
 
 def test_pre_push_passes_caller_scopes_through(tmp_path):
-    """A scope in the hook's environment reaches the suite untouched."""
+    """A scope in the hook's environment reaches the override untouched."""
     _, wt = fixture(tmp_path)
     commit(wt, {'Makefile': '# machinery\n'}, 'chore: touch the gate')
     head = git(wt, 'rev-parse', 'HEAD').stdout.strip()
@@ -965,8 +965,8 @@ def test_pre_push_passes_caller_scopes_through(tmp_path):
     assert 'CORE=1' in text
 
 
-def test_pre_push_runs_the_same_suite_in_ci(tmp_path, monkeypatch):
-    """There is no CI/local split anymore: the hook always runs the suite."""
+def test_pre_push_runs_its_override_in_ci(tmp_path, monkeypatch):
+    """The hook runs its override even where CI would run the suite."""
     monkeypatch.setenv('GITHUB_ACTIONS', 'true')
     _, wt = fixture(tmp_path)
     commit(wt, {'Makefile': '# machinery\n'}, 'chore: touch the gate')
@@ -976,7 +976,7 @@ def test_pre_push_runs_the_same_suite_in_ci(tmp_path, monkeypatch):
     suite = f'env > {seen}'
     result = pre_push(wt, line, R2S_PRE_PUSH_SUITE=suite)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert seen.exists(), 'the hook never ran the suite'
+    assert seen.exists(), 'the hook never ran the override'
 
 
 def strip_ambient_scopes(monkeypatch):
@@ -984,7 +984,7 @@ def strip_ambient_scopes(monkeypatch):
 
     R2S_FULL goes too: CI sets it on manual runs, where it would force
     the tasks these tests expect to see selected by name. So does R2S_LOCAL,
-    which the pre-push hook sets around the suite these tests run in.
+    which the takeoff sets around the suite these tests run in.
     """
     monkeypatch.delenv('R2S_FULL', raising=False)
     monkeypatch.delenv('R2S_LOCAL', raising=False)
@@ -1167,4 +1167,4 @@ def test_a_dirty_push_reruns_the_suite(tmp_path):
     head = git(wt, 'rev-parse', 'HEAD').stdout.strip()
     line = f'refs/heads/feat/1-thing {head} refs/heads/feat/1-thing {"0" * 40}\n'
     assert pre_push(wt, line, R2S_PRE_PUSH_SUITE=f'bash {recorder}').returncode == 0
-    assert suite_log.read_text().split() == ['ran', 'ran'], 'a dirty push skipped the suite'
+    assert suite_log.read_text().split() == ['ran', 'ran'], 'a dirty push skipped its checks'
