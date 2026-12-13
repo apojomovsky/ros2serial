@@ -91,6 +91,15 @@ constexpr BaudCode kBaudCodes[] = {
   {4000000, B4000000},
 };
 
+std::vector<int> supported_rates()
+{
+  std::vector<int> out;
+  for (const BaudCode & entry : kBaudCodes) {
+    out.push_back(entry.rate);
+  }
+  return out;
+}  // GCOVR_EXCL_LINE: the empty epilogue carries no counter though every call returns here
+
 speed_t speed_for(int baud, const std::string & port)
 {
   for (const BaudCode & entry : kBaudCodes) {
@@ -146,6 +155,11 @@ const TermiosSyscalls & real_syscalls()
 }
 
 }  // namespace
+
+std::vector<int> supported_bauds()
+{
+  return supported_rates();
+}
 
 TermiosTransport::TermiosTransport(const TermiosOptions & options)
 : TermiosTransport(options, real_syscalls())

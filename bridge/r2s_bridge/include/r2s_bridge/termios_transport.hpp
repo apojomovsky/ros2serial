@@ -13,11 +13,22 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "r2s_bridge/transport.hpp"
 
 namespace r2s_bridge
 {
+
+/// Every baud the transport can open, ascending.
+ /**
+  * Only rates with a termios constant are accepted; the bridge checks its
+  * baud against this list at construction, so an unsupported rate fails
+  * before the port ever opens.
+  *
+  * \return The supported rates, ascending.
+  */
+std::vector<int> supported_bauds();
 
 /// The options opening the port reads.
 /**
