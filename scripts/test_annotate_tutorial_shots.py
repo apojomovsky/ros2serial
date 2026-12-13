@@ -144,6 +144,170 @@ def test_a_crop_outside_the_raw_stops_the_render(tmp_path):
     assert 'crop' in result.stderr
 
 
+# Callout layout geometry: the redrawn style draws each callout as a filled
+# disc holding a white number plus a white-on-dark plate carrying the label.
+# These checks pin the geometry the render must keep: every rectangle matches
+# the element bounds read from the raw captures, and every plate computed
+# from the spec with the script's own font metrics stays inside its raw
+# image without covering a rectangle or another plate.
+STYLE_NAMES = ('FONT', 'TEXT_SIZE', 'NUM_SIZE', 'DISC_R', 'PLATE_GAP', 'PAD_X', 'PAD_Y')
+
+# Element bounds read from the raw captures (stored pixels, 1280x860) with
+# PIL: (x, y, w, h) per rectangle, in spec order per shot.
+EXPECTED_RECTS = {
+    '01-zip-menu.png': [(340, 317, 294, 51)],
+    '02-library-listed.png': [(340, 406, 305, 43), (65, 674, 148, 18)],
+    '03-sketch-open.png': [(44, 64, 94, 38)],
+    '04-board-menu.png': [(121, 30, 237, 37)],
+    '05-port-menu.png': [(475, 359, 400, 31)],
+    '06-upload-done.png': [(1008, 839, 254, 20)],
+}
+
+RECT_TOLERANCE_PX = 8
+
+
+def read_style():
+    """Read the render constants the script draws with."""
+    found = {}
+    for line in SCRIPT.read_text(encoding='utf-8').splitlines():
+        for name in STYLE_NAMES:
+            if line.startswith(name + '='):
+                found[name] = line.split('=', 1)[1].strip().strip('"')
+    missing = [name for name in STYLE_NAMES if name not in found]
+    assert not missing, f'{SCRIPT} must define {missing}'
+    return found
+
+
+def parse_spec():
+    """Parse the annotations spec into rects, arrows and callouts per shot."""
+    shots = {}
+    shot = None
+    for line in SPEC.read_text(encoding='utf-8').splitlines():
+        if not line.strip() or line.startswith('#'):
+            continue
+        if line.startswith('['):
+            shot = line.strip()[1:-1]
+            shots[shot] = {'rects': [], 'arrows': [], 'callouts': []}
+        elif line.startswith('rect '):
+            _, x, y, w, h = line.split()
+            shots[shot]['rects'].append((int(x), int(y), int(w), int(h)))
+        elif line.startswith('arrow '):
+            _, x1, y1, x2, y2 = line.split()
+            shots[shot]['arrows'].append((int(x1), int(y1), int(x2), int(y2)))
+        elif line.startswith('callout '):
+            _, num, x, y, *words = line.split()
+            shots[shot]['callouts'].append((int(num), int(x), int(y), ' '.join(words)))
+    return shots
+
+
+def label_size(text, style):
+    """Measure one label with the script's font and size."""
+    result = subprocess.run(
+        [
+            'convert',
+            '-font',
+            style['FONT'],
+            '-pointsize',
+            style['TEXT_SIZE'],
+            f'label:{text}',
+            '-format',
+            '%w %h',
+            'info:',
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    width, height = result.stdout.strip().split()
+    return int(width), int(height)
+
+
+def plate_box(disc_x, disc_y, text, style):
+    """Compute the plate box the script draws for one callout label."""
+    text_w, text_h = label_size(text, style)
+    pad_x = int(style['PAD_X'])
+    pad_y = int(style['PAD_Y'])
+    width = text_w + 2 * pad_x
+    height = text_h + 2 * pad_y
+    x0 = disc_x + int(style['DISC_R']) + int(style['PLATE_GAP'])
+    y0 = disc_y - height // 2
+    return (x0, y0, x0 + width, y0 + height)
+
+
+def boxes_overlap(first, second):
+    """Report whether two (x0, y0, x1, y1) boxes share any pixel."""
+    return (
+        first[0] < second[2]
+        and second[0] < first[2]
+        and first[1] < second[3]
+        and second[1] < first[3]
+    )
+
+
+@needs_convert
+def test_callout_layout_matches_the_measured_geometry():
+    style = read_style()
+    disc_r = int(style['DISC_R'])
+    shots = parse_spec()
+    for name in SHOTS:
+        raw = ROOT / 'docs' / 'images' / 'tutorial' / 'raw' / name
+        probed = subprocess.run(
+            ['identify', '-format', '%w %h', str(raw)],
+            capture_output=True,
+            text=True,
+        )
+        width, height = (int(part) for part in probed.stdout.strip().split())
+        ops = shots[name]
+        expected = EXPECTED_RECTS[name]
+        assert len(ops['rects']) == len(expected), f'{name} names {ops["rects"]}'
+        for got, want in zip(ops['rects'], expected, strict=True):
+            for got_edge, want_edge in zip(got, want, strict=True):
+                assert abs(got_edge - want_edge) <= RECT_TOLERANCE_PX, (
+                    f'{name} rect {got} drifts from measured {want}'
+                )
+        for x, y, w, h in ops['rects']:
+            assert 0 <= x and 0 <= y and x + w <= width and y + h <= height, (
+                f'{name} rect {(x, y, w, h)} leaves the raw capture'
+            )
+        for x1, y1, x2, y2 in ops['arrows']:
+            assert 0 <= x1 < width and 0 <= y1 < height, (
+                f'{name} arrow starts outside the raw capture'
+            )
+            assert 0 <= x2 < width and 0 <= y2 < height, (
+                f'{name} arrow ends outside the raw capture'
+            )
+        plates = []
+        for _, disc_x, disc_y, text in ops['callouts']:
+            assert disc_r <= disc_x < width - disc_r, (
+                f'{name} disc {disc_x} leaves the raw capture'
+            )
+            assert disc_r <= disc_y < height - disc_r, (
+                f'{name} disc {disc_y} leaves the raw capture'
+            )
+            plate = plate_box(disc_x, disc_y, text, style)
+            assert 0 <= plate[0] and 0 <= plate[1], f'{name} plate {plate} leaves the raw capture'
+            assert plate[2] <= width and plate[3] <= height, (
+                f'{name} plate {plate} leaves the raw capture'
+            )
+            plates.append(plate)
+        for first, second in zip(plates, plates[1:], strict=False):
+            assert not boxes_overlap(first, second), f'{name} plates {first} and {second} overlap'
+        for plate in plates:
+            for x, y, w, h in ops['rects']:
+                assert not boxes_overlap(plate, (x, y, x + w, y + h)), (
+                    f'{name} plate {plate} covers rect {(x, y, w, h)}'
+                )
+
+
+def test_06_caption_claims_only_the_visible_state():
+    # The raw 06 capture shows no output panel, so its callout must not
+    # claim an upload finished; the board selection is what the shot shows.
+    shots = parse_spec()
+    for _, _, _, text in shots['06-upload-done.png']['callouts']:
+        assert 'done' not in text.lower(), f'06 claims {text}'
+        assert 'upload' not in text.lower(), f'06 claims {text}'
+
+
 def test_the_spec_covers_every_shot_and_the_page_references_each_image():
     assert SPEC.is_file(), f'{SPEC} is missing'
     sections = [
