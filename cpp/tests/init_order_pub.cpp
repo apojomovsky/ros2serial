@@ -10,3 +10,10 @@
 extern r2s::Node g_init_order_node;
 
 r2s::Publisher<std_msgs::msg::Bool> g_init_order_pub(g_init_order_node, "toggle");
+
+static void on_echo(const std_msgs::msg::Bool & msg)
+{
+  (void)msg;
+}
+
+r2s::Subscription<std_msgs::msg::Bool> g_init_order_sub(g_init_order_node, "echo", on_echo);
