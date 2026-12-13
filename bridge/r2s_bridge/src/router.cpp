@@ -2776,11 +2776,13 @@ struct Router::Impl
       if (params_reset_pending_) {
         // A new device behind the port: every tracked name goes, so the
         // announcement below declares from its own defaults with no
-        // previous value pushed ([SES-48]). The middleware calls run past
-        // the map lock, the way the prune below does.
+        // previous value pushed ([SES-48]). The names keep their lifetime
+        // slots, so a swapped table re-declares free. The middleware calls
+        // run past the map lock, the way the prune below does.
         params_reset_pending_ = false;
         for (const auto & entry : mcu_params_) {
           reset_names.push_back(entry.first);
+          mcu_params_lifetime_names_.insert(entry.first);
         }
         mcu_params_.clear();
       }
@@ -2837,18 +2839,24 @@ struct Router::Impl
         }
       }
       // An untracked name consumes one lifetime slot, even a pruned name
-      // that returns: the prune erased its tracking. Past the cap the name
-      // is refused, once loudly and silently after, so the node never grows
-      // without bound across handshakes.
+      // that returns: the prune erased its tracking. A name that already
+      // holds a slot re-declares free: a swapped device pays nothing for
+      // the table it announces again. Past the cap the name is refused,
+      // once loudly and silently after, so the node never grows without
+      // bound across handshakes.
+      bool paid = false;
       if (!exists && !tracked) {
         bool capped = false;
         bool log_cap = false;
         {
           std::lock_guard<std::mutex> guard(params_mutex_);
-          capped = mcu_params_lifetime_ >= params.max_mcu_params;
-          if (capped && !mcu_params_capped_) {
-            mcu_params_capped_ = true;
-            log_cap = true;
+          paid = mcu_params_lifetime_names_.count(info.name) != 0u;
+          if (!paid) {
+            capped = mcu_params_lifetime_ >= params.max_mcu_params;
+            if (capped && !mcu_params_capped_) {
+              mcu_params_capped_ = true;
+              log_cap = true;
+            }
           }
         }
         // The emit runs past the map lock: the on-set hook reads the map
@@ -2878,10 +2886,13 @@ struct Router::Impl
                          "parameter '" + info.name + "': not declared (" + error.what() + ")");
           continue;
         }
-        // The declare landed, so the name holds its lifetime slot.
-        if (!tracked) {
+        // The declare landed, so the name holds its lifetime slot,
+        // unless it already held one from an earlier table.
+        if (!tracked && !paid) {
           std::lock_guard<std::mutex> guard(params_mutex_);
-          ++mcu_params_lifetime_;
+          if (mcu_params_lifetime_names_.insert(info.name).second) {
+            ++mcu_params_lifetime_;
+          }
         }
       }
       const rclcpp::Parameter current = node_params_->get_parameter(info.name);
@@ -2932,6 +2943,7 @@ struct Router::Impl
       }
       std::lock_guard<std::mutex> guard(params_mutex_);
       mcu_params_.erase(name);
+      mcu_params_lifetime_names_.erase(name);
     }
   }
 
@@ -3119,6 +3131,10 @@ struct Router::Impl
   // whether the cap has refused a name yet. Guarded by the map's lock.
   std::size_t mcu_params_lifetime_ = 0;
   bool mcu_params_capped_ = false;
+  // Names that already hold a lifetime slot: a new device re-declares
+  // them free instead of paying again ([SES-48]), while a pruned name
+  // leaves the set and pays a fresh slot on return.
+  std::set<std::string> mcu_params_lifetime_names_;
   // The walk the last handshake collected, pushed to the middleware after
   // the poll returns: the declare and push take the node's lock and must
   // not run under the session lock. Guarded by the map's lock, like the

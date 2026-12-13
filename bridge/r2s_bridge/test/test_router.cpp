@@ -2372,6 +2372,22 @@ TEST_F(RouterNode, NodeNameChangeRebuildsEndpointsAndPushesNoParams)
     }
     }
     EXPECT_FALSE(pushed) << "no previous parameter value goes out to the new device";
+    EXPECT_EQ(fixture.router().diagnostics().mcu_params_lifetime, 5u)
+        << "the swapped table re-declares without new lifetime slots";
+  // Swapping back keeps the accounting flat too, and still pushes nothing.
+    const std::size_t creations_before_back = fixture.router().diagnostics().endpoint_creations;
+    const std::vector<std::vector<std::uint8_t>> back =
+      fixture.handshake_with_params(9u, true, false, false, false, "node");
+    EXPECT_GT(fixture.router().diagnostics().endpoint_creations, creations_before_back)
+        << "the changed-back node rebuilds every endpoint again";
+    EXPECT_EQ(fixture.node()->get_parameter("led").as_bool(), true);
+    EXPECT_EQ(fixture.router().diagnostics().mcu_params_lifetime, 5u)
+        << "swapping back still consumes no lifetime slot";
+    for (const auto & unit : back) {
+    const std::vector<std::uint8_t> decoded = fixture.checked_decode(unit);
+    EXPECT_FALSE(decoded.size() >= 6u && decoded[0] == kParamsTopic && decoded[2] == 0x03u)
+        << "no previous parameter value goes out to the changed-back device";
+    }
 }
 
 TEST_F(RouterNode, RejectsNonsenseParams)

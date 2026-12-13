@@ -376,7 +376,7 @@ so unit and integration tests cover them and no vector does.
 - [SES-45] [host] The host bounds every handshake by a total deadline of 10000 ms from the HELLO that started it. When the deadline passes before READY, the host abandons the walk and returns to HANDSHAKING without sending READY.
 - [SES-46] [host] The host throttles repeated per-frame drop warnings in the router and the session to one per 5 s per warning stream, re-emitting with the suppressed count. Every drop counter still increments per drop.
 - [SES-47] [host] When `expected_node_name` is set, the host refuses a HELLO whose node name differs, logs an error naming both names, and reports the refusal in /diagnostics. An empty value allows any node.
-- [SES-48] [host] When the node name changes between handshakes, the host treats the device as new even when the topic table is identical: it destroys and recreates every endpoint, and its parameters start from the new announcement's defaults with no previous value pushed.
+- [SES-48] [host] When the node name changes between handshakes, the host treats the device as new even when the topic table is identical: it destroys and recreates every endpoint, and its parameters start from the new announcement's defaults with no previous value pushed. The recreation spends the [SES-39] budget, so a swap past the budget leaves routes missing until it refills.
 
 ## 9. Codec descriptors (local)
 
