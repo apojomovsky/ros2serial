@@ -155,12 +155,12 @@ STYLE_NAMES = ('FONT', 'TEXT_SIZE', 'NUM_SIZE', 'DISC_R', 'PLATE_GAP', 'PAD_X', 
 # Element bounds read from the raw captures (stored pixels, 1280x860) with
 # PIL: (x, y, w, h) per rectangle, in spec order per shot.
 EXPECTED_RECTS = {
-    '01-zip-menu.png': [(340, 317, 294, 51)],
-    '02-library-listed.png': [(340, 406, 305, 43), (65, 674, 148, 18)],
+    '01-zip-menu.png': [(340, 325, 294, 30)],
+    '02-library-listed.png': [(340, 410, 305, 24), (65, 673, 149, 23)],
     '03-sketch-open.png': [(44, 64, 94, 38)],
     '04-board-menu.png': [(121, 30, 237, 37)],
-    '05-port-menu.png': [(475, 359, 400, 31)],
-    '06-upload-done.png': [(1008, 839, 254, 20)],
+    '05-port-menu.png': [(475, 363, 400, 24)],
+    '06-upload-done.png': [(983, 839, 257, 20)],
 }
 
 RECT_TOLERANCE_PX = 8
