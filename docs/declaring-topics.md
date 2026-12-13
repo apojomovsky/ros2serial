@@ -116,6 +116,18 @@ The header expands the rows into the topic table, one typed publish function
 per publisher, and the dispatch that calls each subscription callback. The
 library's own sources never see the list.
 
+## Names outlive their declarations
+
+Every name a declaration takes, the node name and each topic, service and
+action name, is kept by reference and re-read at every announce, so the
+bytes must outlive the declaring object. Pass a literal or a static array
+and the declaration binds directly. A helper that builds a name in a stack
+buffer and passes the pointer is refused at compile time. When the name
+lives in static storage under another spelling, such as a static pointer,
+wrap it as `r2s::static_name(name)` to record that promise at the call
+site. The same rule covers the static `Node`, whose rows already live in
+flash.
+
 ## What each one costs and gives up
 
 | | Runtime objects | X-macro list |

@@ -7,9 +7,8 @@ images beside them from `docs/images/tutorial/annotations.txt` with
 `scripts/annotate-tutorial-shots.sh`. Keep the IDE at its default light
 theme, English locale, and a 1280-pixel-wide window; the annotations name
 the panel each shot points at. The page references the annotated copies
-of 01-06 already, so re-capturing one of those lights it up with no page
-edit. Shots 01-06 landed; 07-08 wait for #1002, which tracks the bridge
-capture on real hardware.
+already, so re-capturing one of those lights it up with no page edit.
+All eight shots landed.
 
 | File | State to capture |
 | --- | --- |
@@ -19,12 +18,12 @@ capture on real hardware.
 | `04-board-menu.png` | The *Select Board* box with the Mega 2560 entry chosen. |
 | `05-port-menu.png` | *Tools > Port* open with the Mega 2560 port checked. |
 | `06-upload-done.png` | The IDE with the Mega 2560 still selected, the board and port named in the status bar. |
-| `07-topic-list.png` | A terminal showing `ros2 topic list` with `/count` and `/led` among the topics. Waits for #1002. |
-| `08-host-node-led.png` | A terminal showing `ros2 topic echo /led` printing a reading, with the host node running. Waits for #1002. |
+| `07-topic-list.png` | A terminal showing `ros2 topic list` with `/count` and `/led` among the topics. |
+| `08-host-node-led.png` | A terminal showing `ros2 topic echo /led` printing a reading, with the host node running. |
 
-The six landed annotated images live in `docs/images/tutorial/` next to
+The eight landed annotated images live in `docs/images/tutorial/` next to
 `annotations.txt`; the raw captures stay under `raw/` as the
-re-render source. Shots 07-08 join them when #1002 lands.
+re-render source.
 
 ## Annotation style
 

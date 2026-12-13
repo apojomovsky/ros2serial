@@ -116,7 +116,10 @@ namespace detail
  * past the first spin, a full table, or a name, type or hash the
  * DECLARE frame cannot carry.
  *
- * \param[in] action_name what to announce.
+ * The name is kept by reference and re-read at every announce; the
+ * Server constructors enforce the lifetime.
+ *
+ * \param[in] action_name what to announce, kept by reference.
  * \param[in] type_name the announced type name.
  * \param[in] type_hash the first eight bytes of the type hash.
  * \param[in] record the typed server record the dispatches receive.
@@ -238,6 +241,9 @@ public:
     r2s_codec_out_t out = {scratch, R2S_MAX_FRAME, 0u, 0u};
     uint8_t field = 0xFFu;
 
+    /* GCOVR_EXCL_START: fixed-size feedback always encodes; only a counted
+     * overflow is BOUNDS, impossible without a counted field. A future
+     * variable-size feedback must cover this arm. */
     if (r2s_codec_encode(msg_traits<typename T::Feedback>::table(),
                              msg_traits<typename T::Feedback>::type_index(), &msg,
           R2S_ACTION_NARROW, &out,
@@ -245,6 +251,7 @@ public:
     {
       return R2S_ERR_BOUNDS;
     }
+    /* GCOVR_EXCL_STOP */
     return r2s_actions_feedback(m_index, m_seq, scratch, out.len);
   }
 
@@ -269,9 +276,13 @@ public:
    */
   bool is_active() const
   {
+    /* GCOVR_EXCL_START: handles reach user code only through the accepted
+     * callback, which implies a live registration. The check stays so a
+     * detached handle reads quiet. */
     if (m_index == 0xFFu) {
       return false;
     }
+    /* GCOVR_EXCL_STOP */
     if (r2s_actions_state(m_index) == R2S_ACT_IDLE) {
       return false;
     }
@@ -330,6 +341,8 @@ private:
     uint8_t field = 0xFFu;
     r2s_status_t rc;
 
+    /* GCOVR_EXCL_START: fixed-size results always encode, as above. A future
+     * variable-size result must cover this arm. */
     if (r2s_codec_encode(msg_traits<typename T::Result>::table(),
                              msg_traits<typename T::Result>::type_index(), &msg, R2S_ACTION_NARROW,
           &out,
@@ -337,6 +350,7 @@ private:
     {
       return R2S_ERR_BOUNDS;
     }
+    /* GCOVR_EXCL_STOP */
     rc = r2s_actions_result(m_index, m_seq, outcome, scratch, out.len);
     if (rc == R2S_OK) {
       detail::note_terminal(m_index, m_seq);
@@ -377,14 +391,40 @@ class Server
 public:
   /// Registers the action against the core table.
   /**
-   * \param[in] action_name what to announce.
+   * A literal or a static array binds directly; any other pointer needs
+   * an r2s::static_name, so a name built in a shorter-lived buffer is
+   * refused instead of dangling across reconnects.
+   *
+   * \param[in] N the size of the name array, including its terminator.
+   * \param[in] action_name what to announce, kept by reference.
+   * \param[in] goal_cb the callback answering each new goal.
+   * \param[in] cancel_cb the callback answering each cancel.
+   * \param[in] accepted_cb the callback receiving the running goal.
+   * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
+   */
+  template<size_t N>
+  Server(
+    const char (& action_name)[N], GoalResponse (*goal_cb)(const typename T::Goal & msg),
+    CancelResponse (*cancel_cb)(const typename T::Goal & msg),
+    void (*accepted_cb)(ServerGoalHandle<T> & handle),
+    void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr)
+  : Server(static_name(action_name), goal_cb, cancel_cb, accepted_cb, lost_cb)
+  {
+  }
+  /// Registers the action against the core table from a static pointer.
+  /**
+   * The escape hatch for a name the caller keeps alive another way,
+   * such as a static pointer: the wrapper records that promise at the
+   * call site.
+   *
+   * \param[in] action_name what to announce, kept by reference.
    * \param[in] goal_cb the callback answering each new goal.
    * \param[in] cancel_cb the callback answering each cancel.
    * \param[in] accepted_cb the callback receiving the running goal.
    * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
    */
   Server(
-    const char *action_name, GoalResponse (*goal_cb)(const typename T::Goal & msg),
+    static_name action_name, GoalResponse (*goal_cb)(const typename T::Goal & msg),
     CancelResponse (*cancel_cb)(const typename T::Goal & msg),
     void (*accepted_cb)(ServerGoalHandle<T> & handle),
     void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr)
@@ -398,13 +438,32 @@ public:
      * exchange with one byte of margin on feedback (FRM-2). */
     static_assert(traits<T>::max_payload() + 8u <= R2S_MAX_FRAME,
       "r2s::action::Server payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
-    m_index = detail::register_server(action_name, traits<T>::type_name(), traits<T>::type_hash(),
-          this,
+    m_index = detail::register_server(action_name.value, traits<T>::type_name(),
+          traits<T>::type_hash(), this,
                                           &dispatch_goal, &dispatch_cancel);
     m_handle.m_goal = &m_goal;
     m_handle.m_index = m_index;
     detail::set_lost_callback(m_index, this, &dispatch_lost);
   }
+  /// Any other name form serves no goal: wrap it before announcing.
+  /**
+   * This overload refuses the call, so only a literal, a static array
+   * or an r2s::static_name reaches the constructors above. It is a
+   * template because a plain pointer overload would also catch literals.
+   *
+   * \tparam U the rejected name type.
+   * \param[in] action_name the rejected name.
+   * \param[in] goal_cb the callback answering each new goal.
+   * \param[in] cancel_cb the callback answering each cancel.
+   * \param[in] accepted_cb the callback receiving the running goal.
+   * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
+   */
+  template<typename U>
+  Server(
+    U action_name, GoalResponse (*goal_cb)(const typename T::Goal & msg),
+    CancelResponse (*cancel_cb)(const typename T::Goal & msg),
+    void (*accepted_cb)(ServerGoalHandle<T> & handle),
+    void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr) = delete;
 
   /// No copies: one server answers one action.
   Server(const Server &) = delete;
@@ -472,11 +531,15 @@ private:
     {
       case R2S_OK:
         break;
+        /* GCOVR_EXCL_START: fixed-size goals fail decode only as DECODE; only
+         * a counted overflow is BOUNDS, impossible without a counted field.
+         * A future variable-size goal must cover this arm. */
       case R2S_ERR_BOUNDS:
         r2s_error_note(R2S_ERROR_BOUND, 8u, index, 1u);
         r2s_framer_count_refused();
         (void)r2s_actions_answer_goal(index, goal_seq, R2S_ACT_REJECTED);
         return;
+        /* GCOVR_EXCL_STOP */
       default:
         r2s_framer_count_refused();
         (void)r2s_actions_answer_goal(index, goal_seq, R2S_ACT_REJECTED);
@@ -494,9 +557,13 @@ private:
     }
     uint8_t wire = (decision ==
       GoalResponse::ACCEPT_AND_EXECUTE) ? R2S_ACT_ACCEPTED : R2S_ACT_REJECTED;
+    /* GCOVR_EXCL_START: the core refuses frames while both response slots
+     * are full before the layer runs, and dispatch is synchronous, so the
+     * slot cannot fill between that check and this answer. */
     if (r2s_actions_answer_goal(index, goal_seq, wire) != R2S_OK) {
       return;
     }
+    /* GCOVR_EXCL_STOP */
     if (decision == GoalResponse::ACCEPT_AND_EXECUTE) {
       self->m_handle.m_seq = goal_seq;
       self->m_handle.m_canceling = false;
@@ -520,9 +587,11 @@ private:
     uint8_t wire =
       (decision == CancelResponse::ACCEPT) ? R2S_ACT_CANCEL_ACCEPTED : R2S_ACT_CANCEL_REJECTED;
 
+    /* GCOVR_EXCL_START: same pre-check as the goal answer above. */
     if (r2s_actions_answer_cancel(index, goal_seq, wire) != R2S_OK) {
       return;
     }
+    /* GCOVR_EXCL_STOP */
     if (decision == CancelResponse::ACCEPT) {
       self->m_handle.m_canceling = true;
     }

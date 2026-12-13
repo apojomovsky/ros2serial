@@ -51,6 +51,11 @@ int TermiosSyscalls::set_attributes(int fd, int action, const termios *attribute
   return ::tcsetattr(fd, action, attributes);
 }
 
+int TermiosSyscalls::flush_input(int fd) const noexcept
+{
+  return ::tcflush(fd, TCIFLUSH);
+}
+
 ssize_t TermiosSyscalls::read_bytes(int fd, void *buffer, std::size_t capacity) const noexcept
 {
   return ::read(fd, buffer, capacity);
@@ -85,6 +90,15 @@ constexpr BaudCode kBaudCodes[] = {
   {3500000, B3500000},
   {4000000, B4000000},
 };
+
+std::vector<int> supported_rates()
+{
+  std::vector<int> out;
+  for (const BaudCode & entry : kBaudCodes) {
+    out.push_back(entry.rate);
+  }
+  return out;
+}  // GCOVR_EXCL_LINE: the empty epilogue carries no counter though every call returns here
 
 speed_t speed_for(int baud, const std::string & port)
 {
@@ -141,6 +155,11 @@ const TermiosSyscalls & real_syscalls()
 }
 
 }  // namespace
+
+std::vector<int> supported_bauds()
+{
+  return supported_rates();
+}
 
 TermiosTransport::TermiosTransport(const TermiosOptions & options)
 : TermiosTransport(options, real_syscalls())
@@ -216,6 +235,15 @@ TermiosTransport::TermiosTransport(const TermiosOptions & options, const Termios
     release_port();
     errno = error;
     throw_system_error("cannot configure", options.port);
+  }
+
+  // Bytes already queued predate the boot the open triggered, so they go
+  // before the session reads anything.
+  if (syscalls_.flush_input(fd_) != 0) {
+    const int error = errno;
+    release_port();
+    errno = error;
+    throw_system_error("cannot flush", options.port);
   }
 
   if (options.low_latency) {

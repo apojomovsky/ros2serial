@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -91,10 +92,19 @@ public:
     router_->poll();
   }
 
+  void advance(std::uint32_t ms)
+  {
+    clock_.advance(std::chrono::milliseconds(ms));
+    router_->poll();
+  }
+
   // Answers what the session asks until CONNECTED: two Float32 publishers.
   void handshake()
   {
     deliver_frame(kHelperControl, 0u, helper_hello(7u, 2u));
+    // The open's boot window is transmit-silent: the walk starts at its
+    // expiry, so the first REQ follows an advance past it.
+    advance(2500u);
     expect_topic_req(0u);
     const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
     deliver_frame(

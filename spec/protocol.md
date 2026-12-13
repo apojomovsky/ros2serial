@@ -326,13 +326,13 @@ BOOT --init, send HELLO--> ANNOUNCING --READY--> CONNECTED
 ### 8.2 The host session
 
 ```
-DISCONNECTED --port open--> BOOT_WAIT --HELLO or boot_wait_ms--> HANDSHAKING --all topics resolved, READY sent--> CONNECTED
+DISCONNECTED --port open--> BOOT_WAIT --boot_wait_ms--> HANDSHAKING --all topics resolved, READY sent--> CONNECTED
 ^                                                                ^                                                |
 +-- port error                                                   +--- link timeout or reset detected              +
 ```
 
 - [SES-12] In DISCONNECTED the host tries to open the port every 1000 ms.
-- [SES-13] After it opens the port, the host waits up to 2500 ms for an unsolicited HELLO before it sends anything, so that a board reset by DTR is not talking to its bootloader.
+- [SES-13] After it opens the port, the host stays transmit-silent for 2500 ms: a HELLO that arrives during the wait is recorded with the newest winning and nothing is sent, and at the wait's expiry the walk starts from the recorded HELLO, or with HELLO_REQ when none was seen, so that a board reset by DTR is not talking to its bootloader.
 - [SES-14] In HANDSHAKING the host sends HELLO_REQ every 500 ms until a HELLO arrives.
 - [SES-15] The host refuses a HELLO whose protocol version it does not support, and logs an error naming both versions.
 - [SES-16] For each topic index, the host sends TOPIC_REQ with a 200 ms timeout and at most 3 retries, resolves the type support, checks the hash, sends TOPIC_STATUS, and creates or reuses the publisher or subscription. When the retries are spent without a TOPIC, it abandons the walk and returns to HANDSHAKING.
@@ -375,6 +375,8 @@ so unit and integration tests cover them and no vector does.
 - [SES-44] [host] The host never collects more than its `max_params` parameters, `max_services` services and `max_actions` actions in one handshake. Each cap is at least 1 and at most 255. When a walk would collect past its cap, the host abandons the walk and returns to HANDSHAKING without sending READY.
 - [SES-45] [host] The host bounds every handshake by a total deadline of 10000 ms from the HELLO that started it. When the deadline passes before READY, the host abandons the walk and returns to HANDSHAKING without sending READY.
 - [SES-46] [host] The host throttles repeated per-frame drop warnings in the router and the session to one per 5 s per warning stream, re-emitting with the suppressed count. Every drop counter still increments per drop.
+- [SES-47] [host] When `expected_node_name` is set, the host refuses a HELLO whose node name differs, logs an error naming both names, and reports the refusal in /diagnostics. An empty value allows any node.
+- [SES-48] [host] When the node name changes between handshakes, the host treats the device as new even when the topic table is identical: it destroys and recreates every endpoint, and its parameters start from the new announcement's defaults with no previous value pushed. The recreation spends the [SES-39] budget, so a swap past the budget leaves routes missing until it refills.
 
 ## 9. Codec descriptors (local)
 
