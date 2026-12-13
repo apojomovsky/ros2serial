@@ -84,11 +84,16 @@ def test_the_farm_script_runs_no_docker_or_network_fetch():
         assert banned not in text, f'farm build must not run `{banned.strip()}`'
 
 
-def test_colcon_tests_the_generator_with_pytest():
-    text = (ROOT / 'scripts' / 'farm-test.sh').read_text(encoding='utf-8')
-    assert '--python-testing pytest' in text, (
-        'colcon must run pytest explicitly: newer setuptools ignore setup.py '
-        'tests_require, so the unittest fallback finds no tests and fails'
+def test_plain_colcon_test_selects_pytest_for_the_generator():
+    script = (ROOT / 'scripts' / 'farm-test.sh').read_text(encoding='utf-8')
+    assert '--python-testing' not in script, (
+        'farm-test.sh must run the same plain colcon test as the farm: '
+        'forcing a runner would mask a repeat of #1003'
+    )
+    setup = (ROOT / 'gen' / 'setup.py').read_text(encoding='utf-8')
+    assert 'extras_require' in setup and "'pytest'" in setup, (
+        'gen/setup.py must name pytest in a test extra, or plain colcon '
+        'test falls back to unittest and collects no tests (#1003)'
     )
 
 

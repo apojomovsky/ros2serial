@@ -98,6 +98,10 @@ def test_each_build_runs_the_package_tests():
     text = script_text()
     assert 'colcon' in text and ' build' in text, 'the script builds each staged package'
     assert 'colcon' in text and ' test' in text, 'the script runs each package tests'
+    assert '--python-testing' not in text, (
+        'the script runs the same plain colcon test as the farm and the '
+        'release: forcing a runner would mask a repeat of #1003'
+    )
     assert 'test-result' in text, 'the script reports the test results'
     assert 'spec/vectors' in text, (
         'the script says vector conformance stays a checkout-CI job: the staged '

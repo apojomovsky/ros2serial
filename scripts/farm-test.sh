@@ -63,14 +63,14 @@ set +u
 source "$workspace/install/setup.bash"
 set -u
 status=0
-# The pytest step runs only when asked: newer setuptools ignore setup.py
-# tests_require, so the default unittest fallback finds no tests and fails.
+# Plain colcon test picks the runner from the package metadata, exactly as
+# the farm runs it: setup.py names pytest, so no flag may force the runner
+# here, or a repeat of #1003 would pass this script and fail on the farm.
 colcon --log-base "$workspace/log" test \
   --base-paths core cpp ports/arduino gen rosidl bridge \
   --build-base "$workspace/build" \
   --install-base "$workspace/install" \
   --event-handlers console_direct+ \
-  --python-testing pytest \
   --return-code-on-test-failure || status=1
 colcon --log-base "$workspace/log" test-result --test-result-base "$workspace/build" --all --verbose || status=1
 [ "$status" -eq 0 ] || exit "$status"
