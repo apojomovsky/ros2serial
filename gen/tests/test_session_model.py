@@ -8,8 +8,11 @@ Each rule feeds one event to the C core and to the Python model and compares
 every observable after it. The event set covers the implemented session: the
 handshake, heartbeats, user traffic, corrupted input, the timers, publish
 calls, the error reports they can trigger, the parameter walk answers and
-the reliable SET and ack exchange with its retransmit timers. Time and log
-traffic stays out: P1 and P2 specify that behavior when they land.
+the reliable SET and ack exchange with its retransmit timers, the services
+REQUEST and RESPONSE paths, the actions GOAL and CANCEL paths with their
+retry timer, and the time PING and CORRECTION frames. Log traffic stays out:
+it carries no session state. The firmware announces no service and no action,
+so every REQUEST refuses and every GOAL answers unknown.
 """
 
 import os
@@ -77,9 +80,12 @@ class SessionMachine(RuleBasedStateMachine):
     def __init__(self) -> None:
         super().__init__()
         self.pair = Pair()
-        self.host_seq = {0: 0, 3: 0, 4: 0, 6: 0, 17: 0}
+        self.host_seq = {0: 0, 1: 0, 3: 0, 4: 0, 6: 0, 7: 0, 8: 0, 17: 0}
         self.set_rel = 0
         self.status_rel = 0
+        self.svc_rel = 0
+        self.act_rel = 0
+        self.act_sent: list[int] = []
         self.led = 1
         self.name_value = b'hi'
         self.last_set: bytes | None = None
@@ -87,9 +93,12 @@ class SessionMachine(RuleBasedStateMachine):
     @initialize(tick=START_TICKS)
     def boot(self, tick: int) -> None:
         self.pair.reset(tick)
-        self.host_seq = {0: 0, 3: 0, 4: 0, 6: 0, 17: 0}
+        self.host_seq = {0: 0, 1: 0, 3: 0, 4: 0, 6: 0, 7: 0, 8: 0, 17: 0}
         self.set_rel = 0
         self.status_rel = 0
+        self.svc_rel = 0
+        self.act_rel = 0
+        self.act_sent = []
         self.led = 1
         self.name_value = b'hi'
         self.last_set = None
@@ -186,6 +195,111 @@ class SessionMachine(RuleBasedStateMachine):
             return
         self.pair.feed_frame(6, self._seq(6), bytes((3, (self.status_rel - 1) & 0xFF)))
 
+    @rule(index=st.sampled_from([0, 1]))
+    def svc_query(self, index: int) -> None:
+        self.pair.feed_frame(7, self._seq(7), bytes((model.OP_SVC_QUERY, index)))
+
+    @rule(index=st.sampled_from([0, 1]), status=st.sampled_from([0, 1, 2, 3, 4]))
+    def svc_status(self, index: int, status: int) -> None:
+        self.pair.feed_frame(7, self._seq(7), bytes((model.OP_SVC_STATUS, 0, index, status)))
+
+    @rule(
+        req_id=st.sampled_from([0, 1, 7]),
+        index=st.sampled_from([0, 1]),
+        body=st.sampled_from([b'', b'\x00']),
+    )
+    def svc_request(self, req_id: int, index: int, body: bytes) -> None:
+        self.pair.feed_frame(
+            7,
+            self._seq(7),
+            bytes((model.OP_SVC_REQUEST, self._next_svc_rel(), req_id, index)) + body,
+        )
+
+    @rule(
+        req_id=st.sampled_from([0, 1, 7]),
+        status=st.sampled_from([0, 0, 1, 2, 3, 4]),
+        body=st.sampled_from([b'', b'\x00']),
+    )
+    def svc_response(self, req_id: int, status: int, body: bytes) -> None:
+        self.pair.feed_frame(
+            7,
+            self._seq(7),
+            bytes((model.OP_SVC_RESPONSE, self._next_svc_rel(), req_id, status)) + body,
+        )
+
+    @rule(index=st.sampled_from([0, 1]))
+    def act_query(self, index: int) -> None:
+        self.pair.feed_frame(8, self._seq(8), bytes((model.OP_ACT_QUERY, index)))
+
+    @rule(index=st.sampled_from([0, 1]), status=st.sampled_from([0, 1, 2, 3, 4]))
+    def act_status(self, index: int, status: int) -> None:
+        self.pair.feed_frame(8, self._seq(8), bytes((model.OP_ACT_STATUS, 0, index, status)))
+
+    @rule(
+        goal_seq=st.sampled_from([0, 1, 2]),
+        index=st.sampled_from([0, 1]),
+        body=st.sampled_from([b'', b'\x05\x00\x00\x00']),
+    )
+    def act_goal(self, goal_seq: int, index: int, body: bytes) -> None:
+        rel = self._next_act_rel()
+        self.act_sent.append(rel)
+        self.pair.feed_frame(
+            8, self._seq(8), bytes((model.OP_ACT_GOAL, rel, goal_seq, index)) + body
+        )
+
+    @rule(goal_seq=st.sampled_from([0, 1, 2]))
+    def act_cancel(self, goal_seq: int) -> None:
+        rel = self._next_act_rel()
+        self.act_sent.append(rel)
+        self.pair.feed_frame(8, self._seq(8), bytes((model.OP_ACT_CANCEL, rel, goal_seq)))
+
+    @rule()
+    def act_ack_last(self) -> None:
+        """Ack the newest GOAL or CANCEL, freeing the response both sides queued."""
+        if not self.act_sent:
+            return
+        self.pair.feed_frame(6, self._seq(6), bytes((model.ACT_CHANNEL, self.act_sent[-1])))
+
+    @rule(rel=st.sampled_from([0, 1, 0xFF]))
+    def act_ack_any(self, rel: int) -> None:
+        self.pair.feed_frame(6, self._seq(6), bytes((model.ACT_CHANNEL, rel)))
+
+    @rule(ping_id=st.sampled_from([0, 1, 0xFF]))
+    def ping(self, ping_id: int) -> None:
+        self.pair.feed_frame(1, self._seq(1), bytes((model.OP_PING, ping_id)))
+
+    @rule(kind=st.sampled_from(['valid', 'short', 'bad_drift', 'bad_nsec', 'bad_op']))
+    def correction(self, kind: str) -> None:
+        if kind == 'valid':
+            payload = (
+                bytes((model.OP_CORRECTION,))
+                + (1000).to_bytes(4, 'little')
+                + (1700000000).to_bytes(4, 'little', signed=True)
+                + (123456789).to_bytes(4, 'little')
+                + (10).to_bytes(2, 'little', signed=True)
+            )
+        elif kind == 'short':
+            payload = bytes((model.OP_CORRECTION, 1, 2, 3))
+        elif kind == 'bad_drift':
+            payload = (
+                bytes((model.OP_CORRECTION,))
+                + (1000).to_bytes(4, 'little')
+                + (1700000000).to_bytes(4, 'little', signed=True)
+                + (123456789).to_bytes(4, 'little')
+                + (20001).to_bytes(2, 'little', signed=True)
+            )
+        elif kind == 'bad_nsec':
+            payload = (
+                bytes((model.OP_CORRECTION,))
+                + (1000).to_bytes(4, 'little')
+                + (1700000000).to_bytes(4, 'little', signed=True)
+                + (1000000000).to_bytes(4, 'little')
+                + (10).to_bytes(2, 'little', signed=True)
+            )
+        else:
+            payload = bytes((0x09, 1, 2, 3))
+        self.pair.feed_frame(1, self._seq(1), payload)
+
     @rule()
     def corrupt_crc(self) -> None:
         frame = bytearray(wire(4, self._seq(4), b''))
@@ -220,9 +334,12 @@ class SessionMachine(RuleBasedStateMachine):
     @rule(tick=START_TICKS)
     def reboot(self, tick: int) -> None:
         self.pair.reset(tick)
-        self.host_seq = {0: 0, 3: 0, 4: 0, 6: 0, 17: 0}
+        self.host_seq = {0: 0, 1: 0, 3: 0, 4: 0, 6: 0, 7: 0, 8: 0, 17: 0}
         self.set_rel = 0
         self.status_rel = 0
+        self.svc_rel = 0
+        self.act_rel = 0
+        self.act_sent = []
         self.led = 1
         self.name_value = b'hi'
         self.last_set = None
@@ -238,11 +355,24 @@ class SessionMachine(RuleBasedStateMachine):
         self.host_seq[topic] = (seq + 1) & 0xFF
         return seq
 
+    def _next_svc_rel(self) -> int:
+        rel = self.svc_rel
+        self.svc_rel = (rel + 1) & 0xFF
+        return rel
+
+    def _next_act_rel(self) -> int:
+        rel = self.act_rel
+        self.act_rel = (rel + 1) & 0xFF
+        return rel
+
 
 # covers: SES-1, SES-2, SES-3, SES-4, SES-5, SES-6, SES-7, SES-8, SES-9, SES-10, SES-11
 # covers: FRM-6, FRM-8, FRM-12, FRM-14, FRM-15
 # covers: SYS-5, HB-2, HB-4, HB-5, HB-6, HB-7
 # covers: REL-1, REL-2, REL-4, REL-5, REL-8, PAR-1, PAR-2, PAR-3, PAR-5, PAR-6, PAR-8
+# covers: SVR-1, SVR-4, SVR-5, SVR-6, SVR-7, SVR-9
+# covers: ACT-1, ACT-3, ACT-4, ACT-5, ACT-7, ACT-8
+# covers: TIM-1, TIM-2, TIM-5, TIM-10, TIM-11
 def test_session_matches_model():
     examples = _model_examples()
     seed_value = _model_seed()
