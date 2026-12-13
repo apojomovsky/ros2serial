@@ -45,12 +45,12 @@ typedef struct
 /* Host frames the MCU never receives: the harness advances the clock through
  * their times but never feeds them. */
 static const r2s_replay_loss_t replay_dropped[] = {
-  {"topic_retry", 100u, 0u, 0x03u, "SES-16"}, {"link_timeout", 1320u, 4u, 0x00u, "SES-8"},
-  {"link_timeout", 1820u, 4u, 0x00u, "SES-8"}, {"link_timeout", 2320u, 4u, 0x00u, "SES-8"},
-  {"link_timeout", 2820u, 4u, 0x00u, "SES-8"}, {"reset_same_token", 1320u, 4u, 0x00u, "SES-8"},
-  {"reset_same_token", 1820u, 4u, 0x00u, "SES-8"}, {"reset_zero_token", 320u, 0u, 0x06u, "SES-6"},
-  {"reset_zero_token", 820u, 4u, 0x00u, "SES-8"}, {"reset_zero_token", 1320u, 4u, 0x00u, "SES-8"},
-  {"reset_zero_token", 1820u, 4u, 0x00u, "SES-8"},
+  {"topic_retry", 2500u, 0u, 0x03u, "SES-16"}, {"link_timeout", 3720u, 4u, 0x00u, "SES-8"},
+  {"link_timeout", 4220u, 4u, 0x00u, "SES-8"}, {"link_timeout", 4720u, 4u, 0x00u, "SES-8"},
+  {"link_timeout", 5220u, 4u, 0x00u, "SES-8"}, {"reset_same_token", 3720u, 4u, 0x00u, "SES-8"},
+  {"reset_same_token", 4220u, 4u, 0x00u, "SES-8"}, {"reset_zero_token", 2720u, 0u, 0x06u, "SES-6"},
+  {"reset_zero_token", 3220u, 4u, 0x00u, "SES-8"}, {"reset_zero_token", 3720u, 4u, 0x00u, "SES-8"},
+  {"reset_zero_token", 4220u, 4u, 0x00u, "SES-8"},
 };
 
 /* A link the harness expires early: the transcript compresses the silence, so
@@ -62,12 +62,12 @@ typedef struct
 } r2s_replay_event_t;
 
 static const r2s_replay_event_t replay_expire[] = {
-  {"link_timeout", 1000u},
-  {"reset_same_token", 1000u},
+  {"link_timeout", 3400u},
+  {"reset_same_token", 3400u},
 };
 
 static const r2s_replay_event_t replay_reboot[] = {
-  {"reset_zero_token", 2000u},
+  {"reset_zero_token", 4400u},
 };
 
 /* One reenactment of each kind per transcript: a second row for the same name
@@ -280,7 +280,7 @@ static void configure_from_transcript(const r2s_vec_session_t *v)
     return;
   }
   if (strcmp(v->name, "reset_zero_token") == 0) {
-    configure_range(v, 0u, reboot_step(v, 2000u));
+    configure_range(v, 0u, reboot_step(v, 4400u));
     return;
   }
   configure_range(v, 0u, v->nsteps);
