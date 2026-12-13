@@ -1303,6 +1303,7 @@ TEST_F(RouterNode, RepeatedSlashTopicNameIsRefused)
 {
     RouterFixture fixture("slashname", remapped(), RouterParams{});
     fixture.deliver_frame(kHelperControl, 0u, fixture.hello_two());
+    fixture.advance_past_boot_wait();
     fixture.expect_topic_req(0u);
     const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
     fixture.deliver_frame(
@@ -1343,6 +1344,7 @@ TEST_F(RouterNode, SubstitutionTopicNameIsRefused)
 {
     RouterFixture fixture("substname", remapped(), RouterParams{});
     fixture.deliver_frame(kHelperControl, 0u, helper_hello(7u, 1u, 512u));
+    fixture.advance_past_boot_wait();
     fixture.expect_topic_req(0u);
     const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
     fixture.deliver_frame(
@@ -1367,6 +1369,7 @@ TEST_F(RouterNode, RelativeAndAbsoluteSpellingsConflict)
 {
     RouterFixture fixture("absrel", remapped(), RouterParams{});
     fixture.deliver_frame(kHelperControl, 0u, fixture.hello_two());
+    fixture.advance_past_boot_wait();
     fixture.expect_topic_req(0u);
     const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
     fixture.deliver_frame(
@@ -1410,6 +1413,7 @@ TEST_F(RouterNode, RemapFoldConflicts)
 {
     RouterFixture fixture("remapfold", remapped(), RouterParams{});
     fixture.deliver_frame(kHelperControl, 0u, fixture.hello_two());
+    fixture.advance_past_boot_wait();
     fixture.expect_topic_req(0u);
     const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
     fixture.deliver_frame(
@@ -1633,6 +1637,7 @@ TEST_F(RouterNode, NulServiceNameIsRefused)
 {
     RouterFixture fixture("nulsvc", remapped(), RouterParams{});
     fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0x4Cu));
+    fixture.advance_past_boot_wait();
     fixture.deliver_frame(kHelperControl, 1u,
       helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
         "std_msgs/msg/Float32", "battery"));
@@ -1664,6 +1669,7 @@ TEST_F(RouterNode, InvalidServiceNameIsRefused)
 {
     RouterFixture fixture("badsvc", remapped(), RouterParams{});
     fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0x4Cu));
+    fixture.advance_past_boot_wait();
     fixture.deliver_frame(kHelperControl, 1u,
       helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
         "std_msgs/msg/Float32", "battery"));
@@ -1798,6 +1804,7 @@ TEST_F(RouterNode, NulActionNameIsRefused)
 {
     RouterFixture fixture("nulact", remapped(), RouterParams{});
     fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0xCCu));
+    fixture.advance_past_boot_wait();
     fixture.deliver_frame(kHelperControl, 1u,
       helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
         "std_msgs/msg/Float32", "battery"));
@@ -1830,6 +1837,7 @@ TEST_F(RouterNode, InvalidActionNameIsRefused)
 {
     RouterFixture fixture("badact", remapped(), RouterParams{});
     fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0xCCu));
+    fixture.advance_past_boot_wait();
     fixture.deliver_frame(kHelperControl, 1u,
       helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
         "std_msgs/msg/Float32", "battery"));
