@@ -585,7 +585,8 @@ def test_the_takeoff_runs_the_local_task_and_the_hook_runs_no_lane():
     task, narrowed to the fast gates by R2S_LOCAL.
     """
     hook = (ROOT / '.githooks' / 'pre-push').read_text()
-    for lane in ('R2S_LOCAL', 'run-tasks', 'ci-test.sh', 'image test'):
+    lanes = ('R2S_LOCAL', 'run-tasks', 'ci-test.sh', 'image test', 'pytest', 'docker ')
+    for lane in lanes:
         assert lane not in hook, f'the hook invokes a heavy check: {lane!r}'
     takeoff = (ROOT / 'scripts' / 'pre-pr-check.sh').read_text()
     assert 'R2S_LOCAL=1 bash "$root/scripts/run-tasks.sh"' in takeoff

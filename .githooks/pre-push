@@ -3,8 +3,8 @@
 # the pushed commit messages. The image build, the suite lanes, the
 # end-to-end legs, coverage and budgets run in CI on every pull request
 # and in the takeoff ritual, never here: this hook makes no container
-# call and settles in seconds. A green push means the fast gates passed,
-# never that the PR is green.
+# call and stays inside a five-minute budget. A green push means the
+# fast gates passed, never that the PR is green.
 # A force push is any push whose remote ref is not an ancestor of what is
 # pushed: it drops commits other agents may have pulled, so it needs the
 # maintainer's go-ahead and R2S_FORCE_PUSH_APPROVED=1.
@@ -23,26 +23,37 @@ while read -r local_ref local_oid remote_ref remote_oid; do
   fi
 done <<<"$input"
 
-# One hard timeout per gated step: a hung gate fails the push instead of
-# holding a worker for an hour. Three steps at 90 seconds each settle
-# every push inside five minutes. R2S_PRE_PUSH_TIMEOUT overrides the
-# per-step seconds; it is for debugging only.
+# One hard timeout per gated step inside an overall push budget: a hung
+# gate fails the push instead of holding a worker for an hour. Each step
+# gets 90 seconds (R2S_PRE_PUSH_TIMEOUT overrides the per-step seconds
+# for debugging only), and the steps share a five-minute budget, so every
+# push settles inside five minutes no matter how many refs it updates.
 step_timeout=${R2S_PRE_PUSH_TIMEOUT:-90}
+push_budget=290
 run_step() {
   name=$1
   shift
+  remaining=$((push_budget - SECONDS))
+  if [ "$remaining" -le 0 ]; then
+    echo "pre-push: '$name' skipped: the push used its five-minute budget (see R2S_PRE_PUSH_TIMEOUT)"
+    return 1
+  fi
+  limit=$step_timeout
+  [ "$remaining" -lt "$limit" ] && limit=$remaining
   if command -v timeout >/dev/null 2>&1; then
-    out=$(timeout "$step_timeout" "$@" 2>&1)
+    out=$(timeout "$limit" "$@" 2>&1)
     rc=$?
   else
+    echo "pre-push: warning: timeout(1) is not installed, running '$name' without a timeout" >&2
     out=$("$@" 2>&1)
     rc=$?
   fi
   [ -n "$out" ] && printf '%s\n' "$out"
   if [ "$rc" -eq 124 ]; then
-    echo "pre-push: '$name' timed out after ${step_timeout}s (R2S_PRE_PUSH_TIMEOUT=${step_timeout}): failing instead of hanging the push"
+    echo "pre-push: '$name' timed out after ${limit}s (R2S_PRE_PUSH_TIMEOUT=${step_timeout}): failing instead of hanging the push"
     return 1
   fi
+  [ "$rc" -ne 0 ] && echo "pre-push: '$name' failed"
   return "$rc"
 }
 

@@ -28,6 +28,15 @@ FORBIDDEN = (
     'image test',
     'make ',
     'docker ',
+    'pytest',
+    'ctest',
+    'colcon',
+    'task ',
+    'simavr',
+    'qemu',
+    'arduino',
+    'platformio',
+    'flock',
 )
 
 
@@ -110,6 +119,7 @@ def test_a_slow_step_times_out_with_a_readable_message(tmp_path):
     assert out.returncode == 1, out.stdout + out.stderr
     assert 'timed out' in (out.stdout + out.stderr)
     assert 'R2S_PRE_PUSH_TIMEOUT' in (out.stdout + out.stderr)
+    assert 'push checks (R2S_PRE_PUSH_SUITE)' in (out.stdout + out.stderr)
 
 
 def test_a_bad_pushed_commit_message_fails_the_push(tmp_path):
@@ -121,3 +131,5 @@ def test_a_bad_pushed_commit_message_fails_the_push(tmp_path):
     git(wt, 'commit', '-q', '-m', 'wip stuff')
     out = pre_push(wt, push_line(wt), R2S_PRE_PUSH_TIMEOUT='60')
     assert out.returncode == 1, out.stdout + out.stderr
+    assert 'commit check' in (out.stdout + out.stderr)
+    assert 'subject must be' in (out.stdout + out.stderr)

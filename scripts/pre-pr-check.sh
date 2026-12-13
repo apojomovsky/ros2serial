@@ -169,9 +169,9 @@ if [ "${TEST:-}" = 1 ]; then
   echo "takeoff: TEST=1 runs the stale fast gates locally (lint, commits, core, gen, cpp, docs)"
   echo "takeoff: CI owns the rest (scripts, bridge, ament_lint, coverage, examples, budgets, readme, fuzz, e2e legs, port builds, nightly, soak)"
   suite_log=$(mktemp "${TMPDIR:-/tmp}/r2s-suite.XXXXXX")
-  # R2S_LOCAL=1 leaves everything but the fast gates to CI, as the
-  # pre-push hook does; a scope named on the command line (E2E=posix)
-  # still runs.
+  # R2S_LOCAL=1 leaves everything but the fast gates to CI (the hook
+  # runs a smaller host-only subset and never the suite); a scope named
+  # on the command line (E2E=posix) still runs.
   if ! env -u TEST -u BASE -u PR_BODY -u PR_TITLE R2S_LOCAL=1 bash "$root/scripts/run-tasks.sh" >"$suite_log" 2>&1; then
     # The failed sections are the point, so they are shown. The suite names
     # them on its last line; a section that is not named falls back to the
