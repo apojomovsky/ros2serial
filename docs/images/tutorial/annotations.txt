@@ -1,7 +1,7 @@
 # Tutorial screenshot annotations: one section per raw capture in
 # docs/images/tutorial/raw/, rendered by scripts/annotate-tutorial-shots.sh
 # into docs/images/tutorial/. Coordinates are stored-capture pixels
-# (1280x860). The raws carry a 20px caNv page offset that some viewers
+# (1280x860). The raws carry a 20px canvas page offset that some viewers
 # apply; the script strips it with +repage, so read element bounds from
 # stored pixels (convert ... +repage -crop ...) and not from a viewer.
 # Shots 07-08 return with #1002; until then the spec covers

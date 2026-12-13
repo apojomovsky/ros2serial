@@ -37,7 +37,9 @@ DejaVu Sans Bold, which the CI image ships, so plates measure the same
 wherever the script runs.
 
 To add a callout, append a `rect` line with the element box read from
-the raw capture and a `callout` line with the disc position and the label,
-then run `scripts/annotate-tutorial-shots.sh` and view the output. Keep
+the raw capture in stored pixels (run convert with `+repage` first, since
+some raws carry a 20px page offset that plain crops shift by) and a
+`callout` line with the disc position and the label, then run
+`scripts/annotate-tutorial-shots.sh` and view the output. Keep
 every rectangle and plate inside the raw image, plates clear of rectangles,
 and captions limited to what the shot shows.
