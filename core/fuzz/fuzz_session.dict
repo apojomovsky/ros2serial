@@ -1,0 +1,22 @@
+# Session dictionary: the tokens the MCU session meets on the wire, so
+# libFuzzer inserts handshake words instead of rediscovering them byte by
+# byte.
+# Opcodes live on the control channel (spec/protocol.md, section 7.1) and
+# the names match the tables core/fuzz/fuzz_session.c announces.
+"\x00"
+"\x01"
+"\x03"
+"\x05"
+"\x06"
+"node"
+"led"
+"reset"
+"trigger"
+"spin"
+"battery"
+"cmd_vel"
+"std_msgs/msg/Float32"
+"geometry_msgs/msg/Twist"
+"std_srvs/srv/Trigger"
+"test_msgs/action/Fibonacci"
+"\x04\x02\xd8\x97\x03\x00"
