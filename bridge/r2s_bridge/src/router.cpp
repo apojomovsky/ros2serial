@@ -3087,7 +3087,10 @@ struct Router::Impl
       std::lock_guard<std::recursive_mutex> guard(mutex);
       limit = session_.mcu_max_frame();
     }
-    if (packed.size() + 4u > limit) {
+    // No HELLO yet (a fresh boot wait): the MCU's limits are unknown, so
+    // the size check waits for the walk. The transmit drops and counts the
+    // frame while the session is down ([SES-36]).
+    if (limit != 0u && packed.size() + 4u > limit) {
       emit_drop("toobig:" + route.info.topic_name, SessionLog::kWarning,
         "topic '" + route.info.topic_name + "': ROS message packs to " +
         std::to_string(packed.size() + 4u) + " bytes, past the MCU max_frame " +
