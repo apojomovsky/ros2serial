@@ -96,16 +96,13 @@ struct RouterParams
 
 /// Parses "<topic>=<hz>" entries.
 /**
- * A malformed entry is reported through the sink and skipped, and a
- * negative rate is malformed too.
- *
  * \param[in] entries the "<topic>=<hz>" lines to parse.
- * \param[in] sink where to report malformed entries.
  * \return The parsed per-topic rates.
+ * \throws std::invalid_argument naming a malformed entry, a duplicate
+ * topic or a negative rate.
  */
 std::map<std::string, double> parse_rate_overrides(
-  const std::vector<std::string> & entries,
-  const LogSink & sink);
+  const std::vector<std::string> & entries);
 
 /// Parses "<topic>=reliable|best_effort[,transient_local]" entries ([SES-31]).
 /**
