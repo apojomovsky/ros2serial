@@ -33,4 +33,16 @@ void on_cmd_vel(const geometry_msgs::msg::Twist &msg) { set_motors(msg.linear.x,
 std_msgs::msg::Float32 battery;
 
 void setup() { node.begin(Serial, 115200); }
-void loop()  { battery.data = read_battery(); battery_pub.publish(battery); node.spin_some(); }
+void loop()
+{
+    // A refused registration never bound the table, so there is nothing to spin.
+    if (node.registration_error()) {
+        return;
+    }
+    battery.data = read_battery();
+    // A fresh reading supersedes the last every loop, so a dropped frame
+    // needs no retry: the next loop publishes again.
+    r2s_status_t pub_rc = battery_pub.publish(battery);
+    (void)pub_rc;
+    node.spin_some();
+}

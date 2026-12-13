@@ -83,7 +83,8 @@ void on_cmd_vel(const geometry_msgs::msg::Twist & msg)
   /* Best effort echo for scenario 3: five messages on an idle link never
    * fill the port, so the return carries no signal the test would use. */
   if (s_echo != NULL) {
-    (void)s_echo->publish(msg);
+    r2s_status_t echo_rc = s_echo->publish(msg);
+    (void)echo_rc;
   }
 }
 

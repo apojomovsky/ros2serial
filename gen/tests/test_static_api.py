@@ -121,7 +121,8 @@ void setup()
 void loop()
 {
     battery.data = read_battery();
-    (void)battery_pub.publish(battery);
+    r2s_status_t pub_rc = battery_pub.publish(battery);
+    (void)pub_rc;
     print_tx("publish");
     node.spin_some();
 }

@@ -192,8 +192,8 @@ void dispatch_subscriber(
  * \param[in] type_hash the first eight bytes of the type hash.
  * \param[out] topic_id where the announced id lands.
  * \param[in] qos how the bridge serves the topic.
- * \return R2S_OK with the id stored, R2S_ERR_BOUNDS when the table is
- * closed or full, or a name is null.
+ * \return R2S_OK with the id stored, R2S_ERR_NOT_REGISTERED when the
+ * table is closed or full, or a name is null.
  */
 r2s_status_t register_publisher(
   const char *topic, const r2s_codec_table_t *table, uint16_t type_index,
@@ -213,8 +213,8 @@ r2s_status_t register_publisher(
  * \param[in] dispatch how to reach the record.
  * \param[out] topic_id where the announced id lands.
  * \param[in] qos how the bridge serves the topic.
- * \return R2S_OK with the id stored, R2S_ERR_BOUNDS when the table is
- * closed or full, or a name is null.
+ * \return R2S_OK with the id stored, R2S_ERR_NOT_REGISTERED when the
+ * table is closed or full, or a name is null.
  */
 r2s_status_t register_subscriber(
   const char *topic, const char *type_name, const uint8_t *type_hash,
@@ -225,9 +225,10 @@ r2s_status_t register_subscriber(
 /**
  * \param[in] topic_id the announced id to send on.
  * \param[in] msg the message bytes to encode.
- * \return R2S_OK when the frame left, R2S_ERR_TOPIC_REJECTED for an
- * unknown or refused topic, R2S_ERR_NOT_CONNECTED while the session
- * announces, R2S_ERR_TX_BUSY with no free frame, or the encode error.
+ * \return R2S_OK when the frame left, R2S_ERR_NOT_REGISTERED for an
+ * unknown id, R2S_ERR_TOPIC_REJECTED when the host refused the topic,
+ * R2S_ERR_NOT_CONNECTED while the session announces, R2S_ERR_TX_BUSY
+ * with no free frame, or the encode error.
  */
 r2s_status_t publish(uint8_t topic_id, const void *msg);
 /// Clears one publisher record.
@@ -363,8 +364,10 @@ public:
 
   /// True when the firmware asked for something the runtime refused.
   /**
-   * A second node, a topic declared after the table closed, or a table
-   * the session would not bind.
+   * A second node, a topic, service or action declared after the table
+   * closed, or a table the session would not bind. The one flag covers
+   * every channel: a service or action refusal sets it the same way a
+   * topic refusal does.
    *
    * \return Whether a registration failed.
    */
@@ -404,8 +407,8 @@ public:
    * \param[in] type_hash the first eight bytes of the type hash.
    * \param[out] topic_id where the announced id lands.
    * \param[in] qos how the bridge serves the topic.
-   * \return R2S_OK with the id stored, R2S_ERR_BOUNDS when the table is
-   * closed or full, or a name is null.
+   * \return R2S_OK with the id stored, R2S_ERR_NOT_REGISTERED when the
+   * table is closed or full, or a name is null.
    */
   r2s_status_t register_publisher(
     const char *topic, const r2s_codec_table_t *table, uint16_t type_index,
@@ -426,8 +429,8 @@ public:
    * \param[in] dispatch how to reach the record.
    * \param[out] topic_id where the announced id lands.
    * \param[in] qos how the bridge serves the topic.
-   * \return R2S_OK with the id stored, R2S_ERR_BOUNDS when the table is
-   * closed or full, or a name is null.
+   * \return R2S_OK with the id stored, R2S_ERR_NOT_REGISTERED when the
+   * table is closed or full, or a name is null.
    */
   r2s_status_t register_subscriber(
     const char *topic, const char *type_name, const uint8_t *type_hash,
@@ -510,7 +513,8 @@ public:
   /// Sends the message on the wire.
   /**
    * Fails with the not-connected error while the session announces,
-   * with the rejected error when the host did not accept the topic,
+   * with the not-registered error when the sketch never registered the
+   * topic, with the rejected error when the host did not accept it,
    * and with the bounds error when the message does not fit; each
    * failure sends nothing.
    *
@@ -518,10 +522,10 @@ public:
    * \return R2S_OK when the frame left, or the refusal that sent
    * nothing.
    */
-  r2s_status_t publish(const T & msg)
+  R2S_NODISCARD r2s_status_t publish(const T & msg)
   {
     if (m_topic_id == 0xFFu) {
-      return R2S_ERR_TOPIC_REJECTED;
+      return R2S_ERR_NOT_REGISTERED;
     }
     return detail::publish(m_topic_id, &msg);
   }

@@ -19,14 +19,20 @@ static unsigned long s_last;
 void setup() { node.begin(Serial, 115200); }
 void loop()
 {
+    // A refused registration never bound the table, so there is nothing to spin.
+    if (node.registration_error()) {
+        return;
+    }
     // Twice a second is plenty for a greeting; a publish every loop
     // would flood the link and hit TX_BUSY instead.
     if (millis() - s_last >= 500u) {
         std_msgs::msg::String msg = std_msgs::msg::String::zeroed();
 
         s_last = millis();
-        snprintf(msg.data, sizeof(msg.data), "hello %lu", s_count++);
-        chatter_pub.publish(msg);
+        snprintf(msg.data, sizeof(msg.data), "hello %lu", s_count);
+        if (chatter_pub.publish(msg) == R2S_OK) {
+            s_count++;
+        }
     }
     node.spin_some();
 }

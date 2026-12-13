@@ -78,7 +78,8 @@ void on_cmd_vel(const geometry_msgs::msg::Twist & msg)
   fprintf(stderr, "r2s_posix: cmd_vel n=%lu\n", (unsigned long)s_cmd_vel_count);
   /* Best effort echo for scenario 3: five messages on an idle link never
    * fill the port, so the return carries no signal the test would use. */
-  (void)echo_vel_pub.publish(msg);
+  r2s_status_t echo_rc = echo_vel_pub.publish(msg);
+  (void)echo_rc;
 }
 
 static uint32_t s_joints_count;

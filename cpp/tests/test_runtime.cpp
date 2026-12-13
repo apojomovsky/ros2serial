@@ -1059,7 +1059,7 @@ void test_runtime_frame_for_a_publisher_topic_is_refused_silently(void)
   uint16_t len;
   const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
 
-  (void)battery_pub.publish(battery);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, battery_pub.publish(battery));
   node.spin_some();
   handshake(1u);
   {

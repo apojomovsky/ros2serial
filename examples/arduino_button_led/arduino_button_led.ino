@@ -49,6 +49,10 @@ void setup()
 
 void loop()
 {
+    // A refused registration never bound the table, so there is nothing to spin.
+    if (node.registration_error()) {
+        return;
+    }
     node.spin_some();
     const unsigned long now = millis();
     const uint8_t reading = (uint8_t)digitalRead(BUTTON_PIN);

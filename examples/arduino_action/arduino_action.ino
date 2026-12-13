@@ -66,6 +66,10 @@ static tf2_msgs::action::LookupTransform::Result s_result;
 void setup() { node.begin(Serial, 115200); }
 void loop()
 {
+    // A refused registration never bound the table, so there is nothing to spin.
+    if (node.registration_error()) {
+        return;
+    }
     node.spin_some();
     if (s_goal == nullptr || !s_goal->is_active()) {
         /* A dropped goal reads inactive past the link loss, so the
@@ -77,12 +81,14 @@ void loop()
         /* The wire form is the whole message, so every field starts known:
          * an unset stamp would ride the frame as stack bytes. */
         memset(&s_result, 0, sizeof s_result);
-        (void)s_goal->canceled(s_result);
+        r2s_status_t cancel_rc = s_goal->canceled(s_result);
+        (void)cancel_rc;
         s_goal = nullptr;
         return;
     }
     memset(&s_feedback, 0, sizeof s_feedback);
-    (void)s_goal->publish_feedback(s_feedback);
+    r2s_status_t fb_rc = s_goal->publish_feedback(s_feedback);
+    (void)fb_rc;
     s_feedbacks++;
     if (s_feedbacks < 3u) {
         return;
@@ -94,6 +100,7 @@ void loop()
     s_result.transform.transform.translation.y = 2.0;
     s_result.transform.transform.translation.z = 3.0;
     s_result.transform.transform.rotation.w = 1.0;
-    (void)s_goal->succeed(s_result);
+    r2s_status_t res_rc = s_goal->succeed(s_result);
+    (void)res_rc;
     s_goal = nullptr;
 }

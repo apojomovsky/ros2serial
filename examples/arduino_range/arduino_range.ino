@@ -32,6 +32,13 @@ void loop()
     msg.max_range = 4.0f;
     msg.range = read_sonar();
     msg.variance = 0.0f;
-    range_pub.publish(msg);
+    // A refused registration never bound the table, so there is nothing to spin.
+    if (node.registration_error()) {
+        return;
+    }
+    // A fresh reading supersedes the last every loop, so a dropped frame
+    // needs no retry: the next loop publishes again.
+    r2s_status_t pub_rc = range_pub.publish(msg);
+    (void)pub_rc;
     node.spin_some();
 }

@@ -87,7 +87,8 @@ void on_cmd_vel(const geometry_msgs::msg::Twist & msg)
   fprintf(stderr, "r2s_posix: cmd_vel n=%lu\n", (unsigned long)s_cmd_vel_count);
   /* Best effort echo, as in the runtime firmware. */
   if (s_echo != NULL) {
-    (void)s_echo->publish(msg);
+    r2s_status_t echo_rc = s_echo->publish(msg);
+    (void)echo_rc;
   }
 }
 
@@ -428,7 +429,8 @@ int main(int argc, char **argv)
         }
         count.data = static_cast<uint16_t>(sent & 0xFFFFu);
         if (counter_pub != NULL) {
-          (void)counter_pub->publish(count);
+          r2s_status_t counter_rc = counter_pub->publish(count);
+          (void)counter_rc;
         }
         sent++;
         last_pub += interval;

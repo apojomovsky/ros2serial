@@ -54,7 +54,10 @@ static inline r2s_status_t publish_one(
     r2s_error_note(R2S_ERROR_NOT_CONNECTED, topic_id, 0xFFu, 1u);
     return R2S_ERR_NOT_CONNECTED;
   }
-  if (index == 0xFFu || r2s_session_topic_status(index) != 0u) {
+  if (index == 0xFFu) {
+    return R2S_ERR_NOT_REGISTERED;
+  }
+  if (r2s_session_topic_status(index) != 0u) {
     return R2S_ERR_TOPIC_REJECTED;
   }
   narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);
@@ -98,7 +101,7 @@ class Node
 public:
   /* Names the node the session announces. */
   explicit Node(const char *name)
-  : m_name(name), m_bound(false)
+  : m_name(name), m_bound(false), m_error(false)
   {
   }
 
@@ -117,13 +120,14 @@ public:
   }
 
   /* Binds the static topic table on the first call, then serves the link
-   * and dispatches user frames. A configure failure leaves the node
-   * unconnected, which connected() reports. */
+   * and dispatches user frames. A configure failure sets the registration
+   * error and leaves the node unconnected, which connected() reports. */
   void spin_some()
   {
     if (!m_bound) {
       m_bound = true;
       if (r2s_session_configure(m_name, r2s_topics, R2S_TOPIC_COUNT) != R2S_OK) {
+        m_error = true;
         return;
       }
       r2s_init();
@@ -135,6 +139,13 @@ public:
   bool connected() const
   {
     return r2s_connected() != 0u;
+  }
+
+  /* True when the session bind refused the static table: a null or an
+   * oversize node name, or a table the core rejects. */
+  bool registration_error() const
+  {
+    return m_error;
   }
 
   /* Milliseconds since boot, taken from the port tick. */
@@ -155,6 +166,7 @@ private:
 
   const char *m_name;
   bool m_bound;
+  bool m_error;
 };
 
 /* Publishes messages of one type on one topic. The row expands to the
@@ -182,10 +194,11 @@ public:
   Publisher & operator=(Publisher &&) = delete;
 
   /* Sends the message on the wire. Fails with the not-connected error
-   * while the session announces, with the rejected error when the host
-   * did not accept the topic, and with the bounds error when the
+   * while the session announces, with the not-registered error when the
+   * bind never registered the topic, with the rejected error when the
+   * host did not accept it, and with the bounds error when the
    * message does not fit; each failure sends nothing. */
-  r2s_status_t publish(const T & msg)
+  R2S_NODISCARD r2s_status_t publish(const T & msg)
   {
     return detail::publish_one(m_topic_id, &msg, msg_traits<T>::table(),
         msg_traits<T>::type_index());
