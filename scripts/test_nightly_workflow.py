@@ -491,6 +491,9 @@ def test_the_nightly_reporter_names_each_failed_job_and_quotes_its_failure_lines
     assert '--log-failed' in script
     assert 'e2e-failure' in script
     assert 'Nightly' in script and 'failed' in script
+    assert 'Nightly $name failed' in script
+    assert '.title == $title' in script
+    assert 'Failure lines:' in script
     assert 'needs-triage' in script
     assert 'gh issue comment' in script
     assert 'gh issue create' in script
