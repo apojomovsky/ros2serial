@@ -238,6 +238,9 @@ public:
     r2s_codec_out_t out = {scratch, R2S_MAX_FRAME, 0u, 0u};
     uint8_t field = 0xFFu;
 
+    /* GCOVR_EXCL_START: fixed-size feedback always encodes; only a counted
+     * overflow is BOUNDS, impossible without a counted field. A future
+     * variable-size feedback must cover this arm. */
     if (r2s_codec_encode(msg_traits<typename T::Feedback>::table(),
                              msg_traits<typename T::Feedback>::type_index(), &msg,
           R2S_ACTION_NARROW, &out,
@@ -245,6 +248,7 @@ public:
     {
       return R2S_ERR_BOUNDS;
     }
+    /* GCOVR_EXCL_STOP */
     return r2s_actions_feedback(m_index, m_seq, scratch, out.len);
   }
 
@@ -269,9 +273,13 @@ public:
    */
   bool is_active() const
   {
+    /* GCOVR_EXCL_START: handles reach user code only through the accepted
+     * callback, which implies a live registration. The check stays so a
+     * detached handle reads quiet. */
     if (m_index == 0xFFu) {
       return false;
     }
+    /* GCOVR_EXCL_STOP */
     if (r2s_actions_state(m_index) == R2S_ACT_IDLE) {
       return false;
     }
@@ -330,6 +338,8 @@ private:
     uint8_t field = 0xFFu;
     r2s_status_t rc;
 
+    /* GCOVR_EXCL_START: fixed-size results always encode, as above. A future
+     * variable-size result must cover this arm. */
     if (r2s_codec_encode(msg_traits<typename T::Result>::table(),
                              msg_traits<typename T::Result>::type_index(), &msg, R2S_ACTION_NARROW,
           &out,
@@ -337,6 +347,7 @@ private:
     {
       return R2S_ERR_BOUNDS;
     }
+    /* GCOVR_EXCL_STOP */
     rc = r2s_actions_result(m_index, m_seq, outcome, scratch, out.len);
     if (rc == R2S_OK) {
       detail::note_terminal(m_index, m_seq);
@@ -472,11 +483,15 @@ private:
     {
       case R2S_OK:
         break;
+        /* GCOVR_EXCL_START: fixed-size goals fail decode only as DECODE; only
+         * a counted overflow is BOUNDS, impossible without a counted field.
+         * A future variable-size goal must cover this arm. */
       case R2S_ERR_BOUNDS:
         r2s_error_note(R2S_ERROR_BOUND, 8u, index, 1u);
         r2s_framer_count_refused();
         (void)r2s_actions_answer_goal(index, goal_seq, R2S_ACT_REJECTED);
         return;
+        /* GCOVR_EXCL_STOP */
       default:
         r2s_framer_count_refused();
         (void)r2s_actions_answer_goal(index, goal_seq, R2S_ACT_REJECTED);
@@ -494,9 +509,13 @@ private:
     }
     uint8_t wire = (decision ==
       GoalResponse::ACCEPT_AND_EXECUTE) ? R2S_ACT_ACCEPTED : R2S_ACT_REJECTED;
+    /* GCOVR_EXCL_START: the core refuses frames while both response slots
+     * are full before the layer runs, and dispatch is synchronous, so the
+     * slot cannot fill between that check and this answer. */
     if (r2s_actions_answer_goal(index, goal_seq, wire) != R2S_OK) {
       return;
     }
+    /* GCOVR_EXCL_STOP */
     if (decision == GoalResponse::ACCEPT_AND_EXECUTE) {
       self->m_handle.m_seq = goal_seq;
       self->m_handle.m_canceling = false;
@@ -520,9 +539,11 @@ private:
     uint8_t wire =
       (decision == CancelResponse::ACCEPT) ? R2S_ACT_CANCEL_ACCEPTED : R2S_ACT_CANCEL_REJECTED;
 
+    /* GCOVR_EXCL_START: same pre-check as the goal answer above. */
     if (r2s_actions_answer_cancel(index, goal_seq, wire) != R2S_OK) {
       return;
     }
+    /* GCOVR_EXCL_STOP */
     if (decision == CancelResponse::ACCEPT) {
       self->m_handle.m_canceling = true;
     }

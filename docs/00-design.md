@@ -1204,12 +1204,13 @@ The generator computes the REP-2011 RIHS01 hash for each type in `gen/r2s_gen/ty
 
 | Parameter | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `port` | string | `/dev/ttyACM0` | Serial device |
+| `port` | string | `/dev/ttyACM0` | Serial device; prefer a stable `/dev/serial/by-id/...` path, since a bare number can be reused after a USB renumbering and USB serial numbers can be spoofed |
 | `baud` | int | 115200 | Baud rate |
 | `low_latency` | bool | true | Request low-latency mode on the port when supported |
 | `hupcl` | bool | true | Keep the default DTR behavior (resets a Uno on open); false avoids the reset where the adapter allows it |
 | `boot_wait_ms` | int | 2500 | How long to wait for an unsolicited HELLO after opening the port |
 | `node_map` | string | empty | Declared for compact mode, unread until the loader lands |
+| `expected_node_name` | string | empty | The MCU node name this bridge serves; a HELLO with another name is refused with an error and reported in /diagnostics, while an empty value allows any ([SES-47]). A changed name between handshakes rebuilds every endpoint from the new announcement's defaults ([SES-48]). USB serial numbers can be spoofed, so this checks the announced name and is not authentication |
 | `reconnect_period_ms` | int | 1000 | |
 | `heartbeat_period_ms` | int | 500 | |
 | `link_timeout_ms` | int | 2000 | |
