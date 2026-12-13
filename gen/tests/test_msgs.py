@@ -326,6 +326,11 @@ def test_an_invalid_field_name_names_the_file_and_line(tmp_path, declaration, na
             'write a whole number of at least 1',
         ),
         (
+            'float64] values',
+            "'float64]' is not a type",
+            'write a primitive type or package/Type',
+        ),
+        (
             'float64[12 ] values',
             "'float64[12' is not a type",
             'write a primitive type or package/Type',
@@ -423,6 +428,26 @@ def test_a_rejected_type_name_names_the_type(tmp_path, type_name, problem, fix):
             'write a decimal number',
         ),
         (
+            'float64 x 1_0',
+            "'1_0' is not a valid float64 value",
+            'write a decimal number',
+        ),
+        (
+            'int8 huge ' + '9' * 5000,
+            "'" + '9' * 5000 + "' is not a valid int8 value",
+            'write a whole number from -128 to 127',
+        ),
+        (
+            'uint8 code 0' + '7' * 5000,
+            "'0" + '7' * 5000 + "' is not a valid uint8 value",
+            'write a whole number from 0 to 255',
+        ),
+        (
+            'string s "a"b"',
+            '\'"a"b"\' is not a valid string value',
+            'escape the inner quotes',
+        ),
+        (
             'uint8 code 1_0',
             "'1_0' is not a valid uint8 value",
             'write a whole number from 0 to 255',
@@ -451,6 +476,41 @@ def test_a_rejected_type_name_names_the_type(tmp_path, type_name, problem, fix):
             'int32[2] pair [1, x]',
             "'x' is not a valid int32 value in element 1",
             'write a whole number from -2147483648 to 2147483647',
+        ),
+        (
+            'int32[2] pair 1, 2',
+            "'1, 2' is not a valid int32[2] value",
+            'write the elements in [a, b] form',
+        ),
+        (
+            'string[2] tags ["a", "b", "c"]',
+            '\'["a", "b", "c"]\' is not a valid string[2] value',
+            'write exactly 2 elements',
+        ),
+        (
+            'string[<=1] tags ["a", "b"]',
+            '\'["a", "b"]\' is not a valid string[<=1] value',
+            'write at most 1 elements',
+        ),
+        (
+            'string[2] tags ["a]',
+            "'[\"a]' is not a valid string[2] value",
+            'write the elements in [a, b] form',
+        ),
+        (
+            'string[2] tags ["a",]',
+            '\'["a",]\' is not a valid string[2] value',
+            'write exactly 2 elements',
+        ),
+        (
+            'string[2] tags [,]',
+            "'[,]' is not a valid string[2] value",
+            'write the elements in [a, b] form',
+        ),
+        (
+            'string[1] tags ["a\\"]',
+            '\'["a\\"]\' is not a valid string[1] value',
+            'write the elements in [a, b] form',
         ),
         (
             'std_msgs/Header header x',
@@ -537,6 +597,9 @@ def test_a_rejected_constant_names_the_file_and_line(tmp_path, declaration, prob
         'string quoted "hi there"\n',
         'uint8 COUNT=0x10\n',
         'bool FLAG=True\n',
+        'string[2] tags ["a", "b"]\n',
+        'string[<=2] tags [a, b]\n',
+        'string[2] tags ["a", "b" ]\n',
     ],
 )
 def test_checked_values_still_load(tmp_path, declaration):
@@ -545,6 +608,32 @@ def test_checked_values_still_load(tmp_path, declaration):
     repository = msgs.MessageRepository(msg_paths=[root])
 
     assert repository.load('demo_msgs/msg/Sample').type_name == 'demo_msgs/msg/Sample'
+
+
+def test_a_sample_prefixed_name_loads(tmp_path):
+    root = source_tree(tmp_path)
+    write_message(root, 'demo_msgs/msg/Sample_Foo', 'int32 value\n')
+    repository = msgs.MessageRepository(msg_paths=[root])
+
+    assert repository.load('demo_msgs/msg/Sample_Foo').type_name == 'demo_msgs/msg/Sample_Foo'
+
+
+@pytest.mark.parametrize(
+    ('body', 'problem'),
+    [
+        ('int32 a\nint32 a\n', "'a' is declared twice"),
+        ('int32 A=1\nint32 A=2\n', "'A' is declared twice"),
+    ],
+)
+def test_a_duplicate_name_names_the_file_and_line(tmp_path, body, problem):
+    root = source_tree(tmp_path)
+    path = write_message(root, 'demo_msgs/msg/Sample', body)
+    repository = msgs.MessageRepository(msg_paths=[root])
+
+    with pytest.raises(msgs.MessageError) as caught:
+        repository.load('demo_msgs/msg/Sample')
+
+    assert str(caught.value) == f'{path}:2: {problem}; rename one of them'
 
 
 def _parse_examples() -> int:
