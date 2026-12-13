@@ -4,8 +4,8 @@
 """Plain colcon test selects pytest for r2s_gen, the way the farm runs it.
 
 The farm runs `colcon test` with no `--python-testing` flag, so colcon picks
-its runner from the package metadata: pytest only when setup.py declares a
-pytest test dependency, else `python -m unittest`, which collects zero of the
+its runner from the package metadata: pytest only when setup.py names pytest
+in a test extra, else `python -m unittest`, which collects zero of the
 generator's pytest-style tests and fails the package with exit code 5
 (#1003). This replays that farm-like selection in a throwaway workspace with
 collection only, so it stays fast while the farm job runs the full suite.

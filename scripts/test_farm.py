@@ -91,9 +91,9 @@ def test_plain_colcon_test_selects_pytest_for_the_generator():
         'forcing a runner would mask a repeat of #1003'
     )
     setup = (ROOT / 'gen' / 'setup.py').read_text(encoding='utf-8')
-    assert 'tests_require' in setup and 'pytest' in setup, (
-        'gen/setup.py must name pytest as a test dependency, or plain '
-        'colcon test falls back to unittest and collects no tests (#1003)'
+    assert 'extras_require' in setup and "'pytest'" in setup, (
+        'gen/setup.py must name pytest in a test extra, or plain colcon '
+        'test falls back to unittest and collects no tests (#1003)'
     )
 
 
