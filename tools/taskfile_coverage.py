@@ -49,7 +49,7 @@ UNLISTED = {
     # it directly, and the nightly follow-up wires it into a job.
     'docker/esp32-qemu': 'spike image, built by scripts/esp32-qemu-check.sh',
     'mull.yml': 'nightly-only Mull config, read by run-mutation.sh',
-    'mutation': 'nightly-only triage inputs and bridge harness, read by run-mutation.sh',
+    'mutation': 'nightly-only triage inputs and harnesses, read by run-mutation.sh',
 }
 
 # Tasks the plan loop never checks, each with the reason it stays out.

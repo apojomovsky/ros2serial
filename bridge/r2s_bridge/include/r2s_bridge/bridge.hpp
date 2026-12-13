@@ -18,10 +18,11 @@
 
 #include <diagnostic_msgs/msg/diagnostic_array.hpp>
 
+#include "r2s_bridge/clock.hpp"
 #include "r2s_bridge/link_waitable.hpp"
 #include "r2s_bridge/ros_clock.hpp"
 #include "r2s_bridge/router.hpp"
-#include "r2s_bridge/steady_clock.hpp"
+#include "r2s_bridge/session.hpp"
 
 namespace r2s_bridge
 {
@@ -45,6 +46,9 @@ public:
   static constexpr std::chrono::seconds kTimerCeiling{1};
   /// Starts the node and declares its parameters.
   /**
+   * Opens the serial port named by the parameters and reads the steady
+   * clock, the same defaults the protected constructor takes.
+   *
    * \param[in] options the node options.
    */
   explicit Bridge(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
@@ -92,6 +96,19 @@ public:
     std::chrono::nanoseconds now, std::chrono::nanoseconds deadline);
 
 protected:
+  /// Starts the node over a scripted link and a test clock.
+  /**
+   * Tests drive the node without a serial port or wall-clock time: an
+   * empty factory opens the serial port named by the parameters instead,
+   * and the clock must outlive the node, since the router reads it.
+   *
+   * \param[in] options the node options.
+   * \param[in] open the port factory, or empty for the serial port.
+   * \param[in] clock the steady clock for pacing and timers.
+   */
+  Bridge(
+    const rclcpp::NodeOptions & options, TransportFactory open, const Clock & clock);
+
   /// Publishes one /diagnostics message.
   /**
    * Virtual so tests inject a failure.
@@ -120,7 +137,7 @@ private:
   /// Runs the transmit half when ROS-side work arrives.
   void on_ros_work();
 
-  SteadyClock clock_;
+  const Clock & clock_;
   RosClock ros_clock_;
   // Before the router, so the router's destructor joins the action waker
   // before this guard condition can be destroyed from under it.
