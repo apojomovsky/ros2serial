@@ -2,6 +2,8 @@
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 import json
+import re
+from pathlib import Path
 
 import coverage_gate
 
@@ -87,6 +89,14 @@ def test_cpp_below_the_floor_fails(tmp_path):
 def test_cpp_below_the_branch_floor_fails(tmp_path):
     head = write_summary(tmp_path / 'head.json', 90, 100, 84, 100)
     assert any('floor' in p for p in errors('cpp', head))
+
+
+def test_the_shell_runner_and_the_gate_agree_on_the_cpp_floors():
+    root = Path(__file__).resolve().parent.parent
+    shell = (root / 'scripts' / 'cpp-test.sh').read_text()
+    line = re.search(r'^LINE_FLOOR=(\d+)$', shell, re.MULTILINE).group(1)
+    branch = re.search(r'^BRANCH_FLOOR=(\d+)$', shell, re.MULTILINE).group(1)
+    assert coverage_gate.FLOORS['cpp'] == (float(line), float(branch))
 
 
 def test_an_empty_measurement_is_a_problem(tmp_path):

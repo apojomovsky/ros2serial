@@ -448,7 +448,7 @@ def test_the_gate_judges_a_component_missing_from_the_base_by_the_floors(tmp_pat
     full = filters.read_text()
     kept = []
     skipping = False
-    for line in filters.read_text().splitlines(keepends=True):
+    for line in full.splitlines(keepends=True):
         if line.startswith('CPP_FILTER=('):
             skipping = True
             continue
