@@ -50,8 +50,8 @@ setup(
     # Plain `colcon test` runs pytest only for a package naming pytest as a
     # test dependency; without it colcon falls back to unittest, which
     # collects none of the pytest-style tests and fails the package (#1003).
-    # A test extra declares that dependency on every setuptools the farm
-    # ships, unlike the deprecated setup.py-test spellings.
+    # A test extra declares that dependency where colcon's runner selection
+    # reads it, unlike the deprecated tests_require spelling.
     extras_require={'test': ['pytest']},
     packages=packages,
     package_dir=package_dir,

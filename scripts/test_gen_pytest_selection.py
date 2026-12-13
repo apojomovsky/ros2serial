@@ -77,6 +77,10 @@ def collected(output):
 def test_plain_colcon_test_collects_gen_tests_through_pytest(tmp_path):
     built = workspace('build', tmp_path)
     assert built.returncode == 0, built.stdout + built.stderr
+    assert 'did not match' not in built.stdout + built.stderr, (
+        'gen/setup.py must name only licence files that exist beside it, or '
+        'setuptools warns that the pattern matched nothing (#1003)'
+    )
     tested = workspace(
         'test',
         tmp_path,
