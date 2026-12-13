@@ -109,6 +109,8 @@ tasks:
       - examples/cmake_minimal/r2s.yaml
       - ports/posix/src/**
       - ports/posix/r2s.yaml
+      # The version tests bump the metapackage manifest with the release.
+      - ros2serial/**
     cmds:
       - SCRIPTS=1 bash scripts/ci-test.sh
 
