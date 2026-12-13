@@ -2354,6 +2354,9 @@ TEST_F(RouterNode, NodeNameChangeRebuildsEndpointsAndPushesNoParams)
     ASSERT_TRUE(fixture.node()->has_parameter("led"));
     EXPECT_EQ(fixture.node()->get_parameter("led").as_bool(), false);
     const std::size_t creations_before = fixture.router().diagnostics().endpoint_creations;
+  // One name goes missing before the swap, so the reset meets a tracked
+  // name the node no longer declares.
+    fixture.node()->undeclare_parameter("rate");
   // The MCU is swapped for another board with the same table: the bridge
   // treats it as new instead of reusing the old board's endpoints and
   // pushing its live values into the replacement.
@@ -2364,6 +2367,8 @@ TEST_F(RouterNode, NodeNameChangeRebuildsEndpointsAndPushesNoParams)
     ASSERT_TRUE(fixture.node()->has_parameter("led"));
     EXPECT_EQ(fixture.node()->get_parameter("led").as_bool(), true)
         << "the new device starts from its own defaults";
+    EXPECT_TRUE(fixture.node()->has_parameter("rate"))
+        << "the name missing before the swap is declared again";
     bool pushed = false;
     for (const auto & unit : writes) {
     const std::vector<std::uint8_t> decoded = fixture.checked_decode(unit);

@@ -1245,7 +1245,9 @@ struct Router::Impl
     const std::string node_name = session_.node_name();
     const bool node_changed = ever_handshook_ && node_name != last_mcu_node_name_;
     last_mcu_node_name_ = node_name;
-    if (identical && !node_changed && !routes.empty()) {
+    // A changed name already reads as not identical: the session folds it
+    // into the verdict, so this only arms the parameter reset below.
+    if (identical && !routes.empty()) {
       // The endpoints stay, but the MCU's new limits may exceed the old
       // bucket: refresh the burst without touching the queues.
       scheduler_.set_max_burst(
@@ -1254,8 +1256,15 @@ struct Router::Impl
       sync_routes();
     }
     if (node_changed) {
+      // A new device behind the port: the tracking moves aside here, and
+      // the next push undeclares every name past the map lock, so the new
+      // announcement declares from its own defaults ([SES-48]).
       std::lock_guard<std::mutex> params_guard(params_mutex_);
-      params_reset_pending_ = true;
+      for (const auto & entry : mcu_params_) {
+        params_reset_names_.push_back(entry.first);
+        mcu_params_lifetime_names_.insert(entry.first);
+      }
+      mcu_params_.clear();
     }
     // Every handshake re-syncs the parameters: a reboot resets the MCU
     // to its defaults, so the current values go out again ([PAR-9]). The
@@ -2773,25 +2782,12 @@ struct Router::Impl
     std::vector<ParamInfo> announced;
     {
       std::lock_guard<std::mutex> guard(params_mutex_);
-      if (params_reset_pending_) {
-        // A new device behind the port: every tracked name goes, so the
-        // announcement below declares from its own defaults with no
-        // previous value pushed ([SES-48]). The names keep their lifetime
-        // slots, so a swapped table re-declares free. The middleware calls
-        // run past the map lock, the way the prune below does.
-        params_reset_pending_ = false;
-        for (const auto & entry : mcu_params_) {
-          reset_names.push_back(entry.first);
-          mcu_params_lifetime_names_.insert(entry.first);
-        }
-        mcu_params_.clear();
-      }
-      if (param_sync_pending_) {
-        param_sync_pending_ = false;
-        announced = std::move(pending_params_);
-      } else if (reset_names.empty()) {
+      if (!param_sync_pending_) {
         return;
       }
+      param_sync_pending_ = false;
+      announced = std::move(pending_params_);
+      reset_names = std::move(params_reset_names_);
     }
     for (const std::string & name : reset_names) {
       if (node_params_->has_parameter(name)) {
@@ -2886,13 +2882,14 @@ struct Router::Impl
                          "parameter '" + info.name + "': not declared (" + error.what() + ")");
           continue;
         }
-        // The declare landed, so the name holds its lifetime slot,
-        // unless it already held one from an earlier table.
+        // The declare landed, so the name takes its lifetime slot, unless
+        // it already held one: the paid check and this insert both run
+        // under the router lock, so no other writer slips the name into
+        // the set between them.
         if (!tracked && !paid) {
           std::lock_guard<std::mutex> guard(params_mutex_);
-          if (mcu_params_lifetime_names_.insert(info.name).second) {
-            ++mcu_params_lifetime_;
-          }
+          mcu_params_lifetime_names_.insert(info.name);
+          ++mcu_params_lifetime_;
         }
       }
       const rclcpp::Parameter current = node_params_->get_parameter(info.name);
@@ -3141,10 +3138,10 @@ struct Router::Impl
   // map itself.
   std::vector<ParamInfo> pending_params_;
   bool param_sync_pending_ = false;
-  // A new device behind the port: the next push undeclares every tracked
-  // name first, so the new announcement declares from its own defaults
-  // with no previous value pushed ([SES-48]). Guarded by the map's lock.
-  bool params_reset_pending_ = false;
+  // Names a new device retired: the next push undeclares each past the map
+  // lock, so the new announcement declares from its own defaults with no
+  // previous value pushed ([SES-48]). Guarded by the map's lock.
+  std::vector<std::string> params_reset_names_;
   // The node name of the last completed handshake, to tell a new device
   // from a reboot. Guarded by the router lock, read at handshake time.
   std::string last_mcu_node_name_;
