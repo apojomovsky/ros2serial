@@ -604,6 +604,36 @@ def test_the_mutation_run_measures_the_bridge_and_scores_it():
     assert '--bridge' in runner
 
 
+def test_the_mutation_run_measures_the_cpp_and_scores_it():
+    runner = (ROOT / 'scripts' / 'run-mutation.sh').read_text(encoding='utf-8')
+    assert 'mutation/cpp' in runner
+    assert '--cpp' in runner
+
+
+WIDENED_MUTATORS = [
+    'cxx_and_to_or',
+    'cxx_or_to_and',
+    'cxx_xor_to_or',
+    'cxx_bitwise_not_to_noop',
+    'cxx_lshift_to_rshift',
+    'cxx_rshift_to_lshift',
+    'cxx_remove_negation',
+    'cxx_minus_to_noop',
+]
+
+
+def test_the_mull_configs_name_the_widened_operators():
+    for config in ('mull.yml', 'mutation/bridge/mull.yml', 'mutation/cpp/mull.yml'):
+        text = (ROOT / config).read_text(encoding='utf-8')
+        for mutator in WIDENED_MUTATORS:
+            assert mutator in text, f'{config} names no {mutator}'
+
+
+def test_the_bridge_harness_mutates_the_session():
+    harness = (ROOT / 'mutation' / 'bridge' / 'CMakeLists.txt').read_text(encoding='utf-8')
+    assert 'src/session.cpp' in harness
+
+
 def test_the_mutation_reporter_tolerates_surviving_mutants():
     """The reporter must not fail on survivors: gating belongs to the triage
     script's --gate, and a reporter that errors on any survivor would fail
