@@ -61,8 +61,9 @@ def test_collect_reads_each_package_from_the_gate_reports(tmp_path):
     core, bridge, gen, cpp = make_reports(tmp_path)
     figures = coverage_badges.collect(core, bridge, gen, cpp, '2026-12-01T00:00:00+00:00')
     assert figures == {
-        'version': 1,
+        'version': 2,
         'measured_at': '2026-12-01T00:00:00+00:00',
+        'total': 94,
         'packages': {
             'core': {'line': 96.25, 'branch': 90.1},
             'bridge': {'line': 90.33, 'branch': 80.0},
@@ -74,7 +75,8 @@ def test_collect_reads_each_package_from_the_gate_reports(tmp_path):
 
 def test_render_writes_the_pinned_svg(tmp_path):
     figures = {
-        'version': 1,
+        'version': 2,
+        'total': 94,
         'measured_at': '2026-12-01T00:00:00+00:00',
         'packages': {
             'core': {'line': 96.25, 'branch': 90.1},
@@ -84,6 +86,8 @@ def test_render_writes_the_pinned_svg(tmp_path):
         },
     }
     coverage_badges.render(figures, tmp_path, '2026-12-02T00:00:00+00:00')
+    assert (tmp_path / 'coverage.svg').is_file()
+    assert (tmp_path / 'coverage.html').is_file()
     assert (tmp_path / 'coverage-core.svg').read_text() == (
         '<svg xmlns="http://www.w3.org/2000/svg" width="164" height="20"'
         ' role="img" aria-label="core line coverage: 96.25%">\n'
@@ -102,7 +106,8 @@ def test_render_writes_the_pinned_svg(tmp_path):
 
 def test_render_names_what_each_badge_measures(tmp_path):
     figures = {
-        'version': 1,
+        'version': 2,
+        'total': 94,
         'measured_at': '2026-12-01T00:00:00+00:00',
         'packages': {
             'core': {'line': 96.25, 'branch': 90.1},
@@ -144,8 +149,9 @@ def test_malformed_report_publishes_nothing(tmp_path):
 
 def test_render_refuses_a_figure_outside_zero_to_one_hundred(tmp_path):
     figures = {
-        'version': 1,
+        'version': 2,
         'measured_at': '2026-12-01T00:00:00+00:00',
+        'total': 94,
         'packages': {
             'core': {'line': 101.0, 'branch': 90.0},
             'bridge': {'line': 90.0, 'branch': 80.0},
@@ -160,8 +166,9 @@ def test_render_refuses_a_figure_outside_zero_to_one_hundred(tmp_path):
 
 def test_old_figure_carries_its_measurement_date(tmp_path):
     figures = {
-        'version': 1,
+        'version': 2,
         'measured_at': '2026-10-01T00:00:00+00:00',
+        'total': 94,
         'packages': {
             'core': {'line': 96.25, 'branch': 90.1},
             'bridge': {'line': 90.33, 'branch': 80.0},
@@ -176,7 +183,8 @@ def test_old_figure_carries_its_measurement_date(tmp_path):
 
 def test_fresh_figure_carries_no_date(tmp_path):
     figures = {
-        'version': 1,
+        'version': 2,
+        'total': 94,
         'measured_at': '2026-12-01T00:00:00+00:00',
         'packages': {
             'core': {'line': 96.25, 'branch': 90.1},
@@ -254,10 +262,10 @@ def test_total_badge_is_red_when_a_component_misses_its_floor(tmp_path):
 
 
 def test_old_total_badge_carries_its_measurement_date(tmp_path):
-    coverage_badges.render(
-        single_figures(), tmp_path, '2026-11-15T00:00:00+00:00', max_age_days=30
-    )
-    assert '94% 2026-12-01' in (tmp_path / 'coverage.svg').read_text()
+    figures = single_figures()
+    figures['measured_at'] = '2026-10-01T00:00:00+00:00'
+    coverage_badges.render(figures, tmp_path, '2026-11-15T00:00:00+00:00', max_age_days=30)
+    assert '94% 2026-10-01' in (tmp_path / 'coverage.svg').read_text()
 
 
 def test_fresh_total_badge_carries_no_date(tmp_path):
