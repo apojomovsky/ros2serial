@@ -371,10 +371,8 @@ r2s_status_t Node::register_publisher(
   const char *type_name, const uint8_t *type_hash, uint8_t *topic_id,
   QoS qos)
 {
-  if (!m_owned) {
-    reg.error = 1u;
-    return R2S_ERR_BOUNDS;
-  }
+  /* The registry is zero-initialized, so this needs no constructed node:
+   * the templates register through the detail seam for the same reason. */
   return detail::register_publisher(topic, table, type_index, type_name, type_hash, topic_id, qos);
 }
 
@@ -384,10 +382,8 @@ r2s_status_t Node::register_subscriber(
   void (*dispatch)(void *, const uint8_t *, uint16_t, uint8_t, uint8_t),
   uint8_t *topic_id, QoS qos)
 {
-  if (!m_owned) {
-    reg.error = 1u;
-    return R2S_ERR_BOUNDS;
-  }
+  /* The registry is zero-initialized, so this needs no constructed node:
+   * the templates register through the detail seam for the same reason. */
   return detail::register_subscriber(topic, type_name, type_hash, record, dispatch, topic_id, qos);
 }
 } // namespace runtime_api
