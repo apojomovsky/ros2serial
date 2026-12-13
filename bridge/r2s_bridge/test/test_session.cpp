@@ -2570,6 +2570,9 @@ TEST(SessionError, UsesTheSingularOccurrenceForACountOfOne)
 }
 
 // covers: ERR-5
+// The harness stubs the converter without its ROS libraries, so no field
+// path resolves there; the bridge suite owns this test.
+#ifndef R2S_HARNESS_STUB_CONVERTER
 TEST(SessionError, NamesTheTopicAndFieldPathWhenTheyResolve)
 {
     std::vector<std::pair<SessionLog, std::string>> lines;
@@ -2600,6 +2603,7 @@ TEST(SessionError, NamesTheTopicAndFieldPathWhenTheyResolve)
     EXPECT_NE(lines[0].second.find("battery"), std::string::npos) << lines[0].second;
     EXPECT_NE(lines[0].second.find("data"), std::string::npos) << lines[0].second;
 }
+#endif  // R2S_HARNESS_STUB_CONVERTER
 
 // covers: ERR-1, ERR-2
 TEST(SessionError, NamesAKnownTopicForAnotherCode)

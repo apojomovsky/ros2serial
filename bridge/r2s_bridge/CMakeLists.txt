@@ -60,7 +60,8 @@ add_library(r2s_bridge_component SHARED
   src/session.cpp
   src/termios_transport.cpp
   src/time_sync.cpp
-  src/type_support.cpp)
+  src/type_support.cpp
+  src/verdict_cache.cpp)
 target_include_directories(r2s_bridge_component PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
