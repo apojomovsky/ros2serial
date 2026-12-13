@@ -3,10 +3,10 @@
 
 // The verdict cache behind every handshake ([SES-38]): pure map logic over
 // injected loaders, so the ROS-free mutation harness links it directly.
-#include "r2s_bridge/type_support.hpp"
-
 #include <map>
 #include <string>
+
+#include "r2s_bridge/type_support.hpp"
 
 namespace r2s_bridge
 {
