@@ -592,12 +592,13 @@ static r2s_rx_buf_t r2s_rx_buf;
  * callback the row names; anything else is refused and counted. */
 void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, uint16_t len)
 {
-  uint8_t index;
-  uint8_t narrow;
+  uint8_t index = 0xFFu;
+  uint8_t narrow = 0u;
   uint8_t field = 0xFFu;
 
   /* A publish-only list expands no case below, so every name here is
    * unused there; the casts keep that list warning-free. */
+  /* GCOVR_EXCL_START: the casts emit no instructions. */
   (void)seq;
   (void)payload;
   (void)len;
@@ -605,6 +606,7 @@ void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, u
   (void)narrow;
   (void)field;
   (void)r2s_rx_buf;
+  /* GCOVR_EXCL_STOP */
 
   switch (topic_id) {
   R2S_TOPICS(R2S_X_DISPATCH)
@@ -2004,12 +2006,13 @@ static r2s_rx_buf_t r2s_rx_buf;
  * callback the row names; anything else is refused and counted. */
 void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, uint16_t len)
 {
-  uint8_t index;
-  uint8_t narrow;
+  uint8_t index = 0xFFu;
+  uint8_t narrow = 0u;
   uint8_t field = 0xFFu;
 
   /* A publish-only list expands no case below, so every name here is
    * unused there; the casts keep that list warning-free. */
+  /* GCOVR_EXCL_START: the casts emit no instructions. */
   (void)seq;
   (void)payload;
   (void)len;
@@ -2017,6 +2020,7 @@ void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, u
   (void)narrow;
   (void)field;
   (void)r2s_rx_buf;
+  /* GCOVR_EXCL_STOP */
 
   switch (topic_id) {
   R2S_TOPICS(R2S_X_DISPATCH)

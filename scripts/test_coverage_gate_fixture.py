@@ -116,12 +116,14 @@ def fixture(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     shutil.copy(ROOT / 'tools' / 'coverage_gate.py', repo / 'tools' / 'coverage_gate.py')
     (repo / 'scripts' / 'core-test.sh').write_text('#!/usr/bin/env bash\nexit 0\n')
     (repo / 'scripts' / 'build-host-lib.sh').write_text('#!/usr/bin/env bash\nexit 0\n')
+    (repo / 'scripts' / 'cpp-test.sh').write_text('#!/usr/bin/env bash\nexit 0\n')
     (repo / 'bridge' / 'dummy.txt').write_text('bridge sources live here on a real tree\n')
     for name in (
         'scripts/coverage-gate.sh',
         'scripts/e2e-lease.sh',
         'scripts/core-test.sh',
         'scripts/build-host-lib.sh',
+        'scripts/cpp-test.sh',
     ):
         path = repo / name
         path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
@@ -249,7 +251,7 @@ def test_the_gate_excludes_throw_branches_from_every_measurement(tmp_path):
     result = run_gate(repo, run_env, '96 91', '96 91', {'R2S_GCOVR_LOG': str(log)})
     assert result.returncode == 0, result.stdout + result.stderr
     calls = log.read_text().splitlines()
-    assert len(calls) == 4, 'one gcovr call per measurement:\n' + '\n'.join(calls)
+    assert len(calls) == 6, 'one gcovr call per measurement:\n' + '\n'.join(calls)
     for call in calls:
         assert '--exclude-throw-branches' in call.split(), 'throw edges measured:\n' + call
 
@@ -433,6 +435,41 @@ def test_the_gate_ignores_a_changed_file_with_no_coverage_data(tmp_path):
     result = run_gate(repo, run_env, '96 91', '96 91')
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'with no coverage data: core/src/ghost.c' in result.stdout
+
+
+def test_the_gate_judges_a_component_missing_from_the_base_by_the_floors(tmp_path):
+    repo, run_env = fixture(tmp_path)
+    git = ['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false']
+    env = {'PATH': '/usr/bin:/bin', 'HOME': str(tmp_path)}
+    subprocess.run(
+        [*git, 'checkout', 'master'], cwd=repo, env=env, check=True, capture_output=True
+    )
+    filters = repo / 'scripts' / 'coverage-filters.sh'
+    full = filters.read_text()
+    kept = []
+    skipping = False
+    for line in full.splitlines(keepends=True):
+        if line.startswith('CPP_FILTER=('):
+            skipping = True
+            continue
+        if skipping:
+            if line.rstrip() == ')':
+                skipping = False
+            continue
+        kept.append(line)
+    filters.write_text(''.join(kept))
+    subprocess.run([*git, 'commit', '-a', '--amend', '--no-edit'], cwd=repo, env=env, check=True)
+    subprocess.run(
+        [*git, 'checkout', '--detach'], cwd=repo, env=env, check=True, capture_output=True
+    )
+    filters.write_text(full)
+    subprocess.run([*git, 'add', '-A'], cwd=repo, env=env, check=True, capture_output=True)
+    subprocess.run(
+        [*git, 'commit', '-m', 'head'], cwd=repo, env=env, check=True, capture_output=True
+    )
+    result = run_gate(repo, run_env, '96 91', '96 91')
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'coverage: cpp line 96.00% branch 91.00%: ok' in result.stdout
 
 
 def test_the_gate_reaches_a_verdict_with_no_base_to_compare(tmp_path):

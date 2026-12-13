@@ -34,6 +34,7 @@ TEST_F(BridgeParameters, DeclaresEverySpecifiedParameterWithItsDefault)
     rclcpp::Parameter("hupcl", true),
     rclcpp::Parameter("boot_wait_ms", 2500),
     rclcpp::Parameter("node_map", ""),
+    rclcpp::Parameter("expected_node_name", ""),
     rclcpp::Parameter("reconnect_period_ms", 1000),
     rclcpp::Parameter("heartbeat_period_ms", 500),
     rclcpp::Parameter("link_timeout_ms", 2000),

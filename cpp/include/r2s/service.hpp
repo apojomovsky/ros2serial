@@ -310,11 +310,15 @@ private:
     {
       case R2S_OK:
         break;
+        /* GCOVR_EXCL_START: Trigger and SetBool requests are fixed size; a
+         * bad bool fails as DECODE, and only a counted overflow is BOUNDS.
+         * A future counted request must cover this arm. */
       case R2S_ERR_BOUNDS:
         r2s_error_note(R2S_ERROR_BOUND, 7u, index, 1u);
         r2s_framer_count_refused();
         self->stage_answer(req_id, R2S_SVC_BAD_PAYLOAD);
         return;
+        /* GCOVR_EXCL_STOP */
       default:
         r2s_framer_count_refused();
         self->stage_answer(req_id, R2S_SVC_BAD_PAYLOAD);
@@ -520,11 +524,13 @@ public:
       r2s_error_note(R2S_ERROR_TX_BUSY, 7u, m_index, 1u);
       return false;
     }
+    /* GCOVR_EXCL_START: Trigger requests are empty and always encode. */
     if (r2s_codec_encode(msg_traits<Request>::table(), msg_traits<Request>::type_index(), &req,
                             R2S_SERVICE_NARROW, &out, &field) != R2S_OK)
     {
       return false;
     }
+    /* GCOVR_EXCL_STOP */
     if (r2s_service_call(m_index, payload, out.len, &req_id) != R2S_OK) {
       return false;
     }
@@ -540,9 +546,15 @@ public:
       if (rc == R2S_SVC_EMPTY) {
         continue;
       }
+      /* GCOVR_EXCL_START: the core stages a RESPONSE only under the
+       * outstanding call's req id and the timeout path reports that same
+       * id, so a staged mismatch is unreachable through the API. The check
+       * stays so a future core change surfaces here instead of decoding
+       * another call's answer. */
       if (take_req != req_id) {
         continue;
       }
+      /* GCOVR_EXCL_STOP */
       if (status != R2S_SVC_OK) {
         return false;
       }
