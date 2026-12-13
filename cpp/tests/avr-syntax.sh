@@ -141,7 +141,8 @@ void on_spin_accepted(r2s::action::ServerGoalHandle<Spin> &handle)
     feedback.data = 1.0f;
     (void)handle.publish_feedback(feedback);
 }
-r2s::action::Server<Spin> fib("spin", on_spin_goal, on_spin_cancel, on_spin_accepted);
+r2s::Node node("spin");
+r2s::action::Server<Spin> fib(node, "spin", on_spin_goal, on_spin_cancel, on_spin_accepted);
 EOF
 cat >"$build/check_action_static.cpp" <<'EOF'
 #include <std_msgs/msg/float32.hpp>
@@ -190,7 +191,8 @@ void on_static_accepted(r2s::action::ServerGoalHandle<StaticSpin> &handle)
 {
     (void)handle;
 }
-#define R2S_ACTIONS(X) X(StaticSpin, static_fib, "spin", on_static_goal, on_static_cancel, on_static_accepted)
+r2s::Node node("spin");
+#define R2S_ACTIONS(X) X(StaticSpin, static_fib, node, "spin", on_static_goal, on_static_cancel, on_static_accepted)
 R2S_ACTIONS(R2S_ACTION_X_SERVER)
 EOF
 action_sources=("$build/check_action_sketch.cpp" "$build/check_action_static.cpp")
