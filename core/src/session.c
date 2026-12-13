@@ -1035,10 +1035,14 @@ static void on_time(uint32_t delimiter_tick, const uint8_t *payload, uint16_t le
 #endif
 
 /* Answers a non-handshake host frame with HELLO, at most once per 100 ms
- * (SES-3). Solicited answers do not go through here and are never limited. */
+ * (SES-3). Solicited answers do not go through here and are never limited.
+ * The stamp moves only when the budget holds the reply, so a spent budget
+ * delays the answer instead of losing it. */
 static void answer_with_hello(uint32_t now)
 {
-  if ((uint32_t)(now - session.last_nack_tick) >= ms_to_ticks(HELLO_NACK_MS)) {
+  if ((uint32_t)(now - session.last_nack_tick) >= ms_to_ticks(HELLO_NACK_MS) &&
+    r2s_tx_spin_used() < R2S_SPIN_MAX_TX)
+  {
     session.last_nack_tick = now;
     send_hello();
   }
@@ -1239,7 +1243,13 @@ void r2s_spin_some(void)
   if (r2s_in_dispatch() != 0u) {
     return;
   }
-  while (n < R2S_SPIN_MAX_FRAMES && r2s_framer_poll(&frame) != 0u) {
+  /* The spin shares one transmit budget across its answers, so a host in a
+   * retry loop cannot keep a blocking port writing. Frames past the budget
+   * stay queued for later spins, and the host retry rules cover the wait. */
+  r2s_tx_note_spin_start();
+  while (n < R2S_SPIN_MAX_FRAMES && r2s_tx_spin_used() < R2S_SPIN_MAX_TX &&
+    r2s_framer_poll(&frame) != 0u)
+  {
     on_frame(&frame);
     r2s_framer_release();
     n++;
@@ -1283,17 +1293,24 @@ void r2s_spin_some(void)
     r2s_actions_poll(now);
   }
 #endif
+  /* The stamps move only when the budget holds the frame, so a spent
+   * budget delays the periodic frame instead of losing it. */
   if (session.state == ANNOUNCING) {
     if (session.heard == 0u &&
-      (uint32_t)(now - session.last_hello_tick) >= ms_to_ticks(HELLO_REPEAT_MS))
+      (uint32_t)(now - session.last_hello_tick) >= ms_to_ticks(HELLO_REPEAT_MS) &&
+      r2s_tx_spin_used() < R2S_SPIN_MAX_TX)
     {
       session.last_hello_tick = now;
       send_hello();
     }
-  } else if ((uint32_t)(now - session.last_hb_tick) >= ms_to_ticks(R2S_HEARTBEAT_MS)) {
+  } else if ((uint32_t)(now - session.last_hb_tick) >= ms_to_ticks(R2S_HEARTBEAT_MS) &&
+    r2s_tx_spin_used() < R2S_SPIN_MAX_TX)
+  {
     session.last_hb_tick = now;
     send_heartbeat();
   }
+  /* Publishes and logs outside the spin stand alone again. */
+  r2s_tx_note_spin_end();
 }
 
 uint8_t r2s_connected(void)

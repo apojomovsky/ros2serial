@@ -41,6 +41,33 @@ extern "C" {
 #ifndef R2S_SPIN_MAX_TX
 #define R2S_SPIN_MAX_TX 2u
 #endif
+
+/// Opens the per-spin transmit window.
+/**
+ * Resets the count of frames begun in this spin and arms the
+ * R2S_SPIN_MAX_TX bound, so r2s_spin_some() shares one budget across its
+ * answers, retries, heartbeat and error reports. Firmware never calls it;
+ * the spin owns the window it measures.
+ */
+void r2s_tx_note_spin_start(void);
+
+/// Closes the per-spin transmit window.
+/**
+ * Disarms the R2S_SPIN_MAX_TX bound, so publishes and logs outside the spin
+ * stand alone again. Firmware never calls it; the spin owns the window it
+ * measures.
+ */
+void r2s_tx_note_spin_end(void);
+
+/// Frames begun since the spin window opened.
+/**
+ * The spin reads it to leave RX bytes queued once the budget is spent, so
+ * the rest waits for later spins instead of writing on a blocking port.
+ *
+ * \return How many frames began since r2s_tx_note_spin_start().
+ */
+uint8_t r2s_tx_spin_used(void);
+
 #if R2S_TX_CHUNK < 1 || R2S_TX_CHUNK > 255
 #error "R2S_TX_CHUNK is a byte count from 1 to 255"
 #endif

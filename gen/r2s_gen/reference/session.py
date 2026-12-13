@@ -165,6 +165,8 @@ class McuSession:
         self.rx_buf = bytearray()
         self.pending: list[tuple[bytes, int]] = []
         self.tx: list[bytes] = []
+        self.spin_tx = 0
+        self._in_spin = False
         self.state = ANNOUNCING
         self.token = 0
         self.status: list[int] = []
@@ -228,6 +230,8 @@ class McuSession:
         self.last_hb = 0
         self.last_nack = (self.tick - HELLO_NACK_MS) & MASK_32
         self.heard = False
+        self.spin_tx = 0
+        self._in_spin = False
         self._send_hello()
 
     def take_tx(self) -> list[bytes]:
@@ -245,11 +249,22 @@ class McuSession:
             else:
                 self.rx_buf.append(byte)
 
+    def _emit(self, topic_id: int, seq: int, payload: bytes) -> bool:
+        """Queue one frame, unless the spin already spent its transmit budget."""
+        if self._in_spin and self.spin_tx >= SPIN_MAX_TX:
+            return False
+        self.tx.append(encode_frame(topic_id, seq, payload))
+        if self._in_spin:
+            self.spin_tx += 1
+        return True
+
     def spin(self) -> None:
-        """Up to SPIN_MAX_FRAMES delivered frames, then the error flush and timers."""
+        """Up to SPIN_MAX_FRAMES delivered frames and SPIN_MAX_TX sent, then timers."""
         delivered = 0
         refused: list[bytes] = []
-        while delivered < SPIN_MAX_FRAMES and self.pending:
+        self.spin_tx = 0
+        self._in_spin = True
+        while delivered < SPIN_MAX_FRAMES and self.spin_tx < SPIN_MAX_TX and self.pending:
             encoded, at = self.pending.pop(0)
             if self._accept(encoded, at):
                 delivered += 1
@@ -258,6 +273,7 @@ class McuSession:
         self._note_framer_errors(refused)
         self._flush_errors()
         self._timers()
+        self._in_spin = False
 
     def _note_framer_errors(self, refused: list[bytes]) -> None:
         """
@@ -325,7 +341,8 @@ class McuSession:
                     self.err_field[code],
                 )
             )
-            self.tx.append(encode_frame(ERROR_TOPIC, self.err_seq, payload))
+            if not self._emit(ERROR_TOPIC, self.err_seq, payload):
+                continue
             self.err_seq = (self.err_seq + 1) & MASK_8
             self.err_pending[code] = 0
             if code == ERR_NOT_CONNECTED_CODE:
@@ -558,8 +575,8 @@ class McuSession:
             + name
             + self._default_bytes(param)
         )
-        self.tx.append(encode_frame(PARAM_CHANNEL, self.param_seq, payload))
-        self.param_seq = (self.param_seq + 1) & MASK_8
+        if self._emit(PARAM_CHANNEL, self.param_seq, payload):
+            self.param_seq = (self.param_seq + 1) & MASK_8
 
     def _send_plain_status(self, index: int, status: int) -> None:
         """
@@ -569,12 +586,14 @@ class McuSession:
         frame, rel_seq 0.
         """
         payload = bytes((OP_PARAM_STATUS, 0, index, status))
-        self.tx.append(encode_frame(PARAM_CHANNEL, self.param_seq, payload))
-        self.param_seq = (self.param_seq + 1) & MASK_8
+        if self._emit(PARAM_CHANNEL, self.param_seq, payload):
+            self.param_seq = (self.param_seq + 1) & MASK_8
 
     def _send_ack(self, channel: int, rel: int) -> None:
         """One ack for the reliable frame received (REL-1, REL-8)."""
-        self.tx.append(encode_frame(ACK_CHANNEL, self.ack_seq, bytes((channel, rel))))
+        if not self._emit(ACK_CHANNEL, self.ack_seq, bytes((channel, rel))):
+            self._note_error(ERR_TX_BUSY, channel, 0xFF, 1)
+            return
         self.ack_seq = (self.ack_seq + 1) & MASK_8
 
     def _queue_status(self, index: int, status: int) -> None:
@@ -610,9 +629,11 @@ class McuSession:
     def _send_status(self) -> None:
         """Send the outstanding STATUS out with the next frame seq (REL-4)."""
         assert self.rel_outstanding is not None
-        self.tx.append(encode_frame(PARAM_CHANNEL, self.param_seq, self.rel_outstanding))
-        self.param_seq = (self.param_seq + 1) & MASK_8
-        self.rel_deadline = self.tick
+        if self._emit(PARAM_CHANNEL, self.param_seq, self.rel_outstanding):
+            self.param_seq = (self.param_seq + 1) & MASK_8
+            self.rel_deadline = self.tick
+        else:
+            self.rel_deadline = (self.tick - REL_RETRY_MS) & MASK_32
         self.rel_retries = 0
 
     def _promote_status(self) -> None:
@@ -718,7 +739,9 @@ class McuSession:
         self._note_connected()
 
     def _answer_with_hello(self) -> None:
-        if (self.tick - self.last_nack) & MASK_32 >= HELLO_NACK_MS:
+        if (self.tick - self.last_nack) & MASK_32 >= HELLO_NACK_MS and (
+            not self._in_spin or self.spin_tx < SPIN_MAX_TX
+        ):
             self.last_nack = self.tick
             self._send_hello()
 
@@ -737,8 +760,8 @@ class McuSession:
             + varint_mod.encode(len(name))
             + name
         )
-        self.tx.append(encode_frame(0, self.ctrl_seq, payload))
-        self.ctrl_seq = (self.ctrl_seq + 1) & MASK_8
+        if self._emit(0, self.ctrl_seq, payload):
+            self.ctrl_seq = (self.ctrl_seq + 1) & MASK_8
 
     def _send_topic(self, index: int) -> None:
         topic = self.topics[index]
@@ -752,8 +775,8 @@ class McuSession:
             + varint_mod.encode(len(topic_name))
             + topic_name
         )
-        self.tx.append(encode_frame(0, self.ctrl_seq, payload))
-        self.ctrl_seq = (self.ctrl_seq + 1) & MASK_8
+        if self._emit(0, self.ctrl_seq, payload):
+            self.ctrl_seq = (self.ctrl_seq + 1) & MASK_8
 
     def _send_heartbeat(self) -> None:
         payload = (
@@ -762,8 +785,8 @@ class McuSession:
             + (self.counters['rx_overflows'] & MASK_16).to_bytes(2, 'little')
             + (self.counters['dropped'] & MASK_16).to_bytes(2, 'little')
         )
-        self.tx.append(encode_frame(4, self.hb_seq, payload))
-        self.hb_seq = (self.hb_seq + 1) & MASK_8
+        if self._emit(4, self.hb_seq, payload):
+            self.hb_seq = (self.hb_seq + 1) & MASK_8
 
     def _retransmit_status(self) -> None:
         """
@@ -780,21 +803,29 @@ class McuSession:
             self.counters['dropped'] += 1
             self._promote_status()
             return
-        self.rel_retries += 1
-        self.rel_deadline = self.tick
-        self.tx.append(encode_frame(PARAM_CHANNEL, self.param_seq, self.rel_outstanding))
-        self.param_seq = (self.param_seq + 1) & MASK_8
+        if self._emit(PARAM_CHANNEL, self.param_seq, self.rel_outstanding):
+            self.param_seq = (self.param_seq + 1) & MASK_8
+            self.rel_retries += 1
+            self.rel_deadline = self.tick
+        else:
+            self.rel_deadline = (self.tick - REL_RETRY_MS) & MASK_32
 
     def _timers(self) -> None:
         if self.state == CONNECTED and (self.tick - self.last_host) & MASK_32 >= LINK_TIMEOUT_MS:
             self._enter_announcing()
         if self.state == ANNOUNCING:
-            if not self.heard and (self.tick - self.last_hello) & MASK_32 >= HELLO_REPEAT_MS:
+            if (
+                not self.heard
+                and (self.tick - self.last_hello) & MASK_32 >= HELLO_REPEAT_MS
+                and (not self._in_spin or self.spin_tx < SPIN_MAX_TX)
+            ):
                 self.last_hello = self.tick
                 self._send_hello()
         else:
             if self.rel_outstanding is not None:
                 self._retransmit_status()
-            if (self.tick - self.last_hb) & MASK_32 >= HEARTBEAT_MS:
+            if (self.tick - self.last_hb) & MASK_32 >= HEARTBEAT_MS and (
+                not self._in_spin or self.spin_tx < SPIN_MAX_TX
+            ):
                 self.last_hb = self.tick
                 self._send_heartbeat()
