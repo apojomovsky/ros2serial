@@ -13,10 +13,8 @@ no C++ flag.
 """
 
 import argparse
-import os
 import re
 import subprocess
-import sys
 from dataclasses import replace
 from pathlib import Path
 
