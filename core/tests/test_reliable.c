@@ -359,7 +359,6 @@ void test_reliable_retry_waits_for_the_next_spin_past_the_budget(void)
   const uint8_t status[] = {0x04u, 0x00u, 0x00u, 0x00u};
   /* Two answered TOPIC_REQs, then the heartbeat of the 500 ms timer. */
   const uint8_t heartbeat[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
-  uint16_t wire_len;
   uint16_t i;
 
   configure();
@@ -373,7 +372,8 @@ void test_reliable_retry_waits_for_the_next_spin_past_the_budget(void)
   fake_port_advance(500);
   fake_port_tx_clear();
   for (i = 0u; i < 2u; i++) {
-    wire_len = r2s_test_frame(wire, 0, (uint8_t)i, topic_req, sizeof topic_req);
+    uint16_t wire_len = r2s_test_frame(wire, 0, (uint8_t)i, topic_req, sizeof topic_req);
+
     fake_port_queue_rx(wire, wire_len);
   }
   r2s_spin_some();

@@ -1020,13 +1020,14 @@ void test_session_busy_error_report_waits_for_the_next_spin_past_the_budget(void
   /* code 2, the unknown 0x12 id, one occurrence, no field. */
   const uint8_t report[] = {0x02u, 0x12u, 0x01u, 0x00u, 0xFFu};
   static uint8_t queued[WIRE_MAX];
-  uint16_t wire_len;
   uint16_t i;
 
   configure(one_topic, 1);
   fake_port_tx_clear();
   for (i = 0u; i < 3u; i++) {
-    wire_len = r2s_test_frame(queued, 0, (uint8_t)i, status_unknown, sizeof status_unknown);
+    uint16_t wire_len = r2s_test_frame(queued, 0, (uint8_t)i, status_unknown,
+      sizeof status_unknown);
+
     fake_port_queue_rx(queued, wire_len);
   }
   r2s_spin_some();
