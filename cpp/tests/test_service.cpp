@@ -1408,6 +1408,25 @@ void test_service_client_after_the_first_spin_is_refused(void)
   TEST_ASSERT_EQUAL_UINT8(0, r2s_services_count());
 }
 
+void test_service_node_reports_a_service_refusal(void)
+{
+  r2s::Node node("svc");
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+
+  node.spin_some();
+  TEST_ASSERT_FALSE(node.registration_error());
+  {
+    r2s::Service<std_srvs::srv::Trigger> late(node, "late", &on_reset);
+
+    TEST_ASSERT_EQUAL_UINT8(0xFFu, late.index());
+  }
+  /* The topics registered cleanly, so only the service refusal shows, and
+   * the node carries it while the topic flag stays clear. */
+  TEST_ASSERT_TRUE(node.registration_error());
+  TEST_ASSERT_FALSE(r2s::detail::registration_error());
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_topic_count());
+}
+
 /* covers: SVR-2 */
 void test_service_refused_float_leaves_no_registration(void)
 {
@@ -1420,7 +1439,7 @@ void test_service_refused_float_leaves_no_registration(void)
   {
     r2s::Publisher<std_msgs::msg::Float32> late_pub(node, "late_pub");
 
-    TEST_ASSERT_EQUAL_INT8(R2S_ERR_TOPIC_REJECTED, late_pub.publish(battery));
+    TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, late_pub.publish(battery));
   }
   {
     r2s::Subscription<std_msgs::msg::Float32> late_sub(node, "late_sub", &on_float);

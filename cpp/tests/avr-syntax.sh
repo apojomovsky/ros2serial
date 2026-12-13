@@ -454,6 +454,18 @@ elif ! grep -q "deleted function" "$build/copy_deleted.log"; then
   echo "avr-syntax: the copy case fails without naming the deleted function"
   status=1
 fi
+# A send nobody checks is a lost message: an unchecked publish fails to
+# compile with -Werror, so a sketch that ignores a send is refused on the
+# board toolchain too. The check pins the nodiscard failure, so a publish
+# that becomes discardable again fails here.
+if avr-g++ "${flags[@]}" -fsyntax-only "$root/cpp/tests/nodiscard_publish.cpp" \
+  2>"$build/nodiscard_publish.log"; then
+  echo "avr-syntax: cpp/tests/nodiscard_publish.cpp compiled although publish is nodiscard"
+  status=1
+elif ! grep -E -q "warn_unused_result|nodiscard" "$build/nodiscard_publish.log"; then
+  echo "avr-syntax: the nodiscard case fails without naming the nodiscard attribute"
+  status=1
+fi
 # The Arduino build of the migration guide's after sketch, so the native
 # API's Serial branch and its flash-string log compile for the board. The
 # log channel is a build flag, so the sketch that logs passes it. The port

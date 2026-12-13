@@ -159,6 +159,15 @@ void test_static_begin_leaves_the_table_unbound(void)
   TEST_ASSERT_EQUAL_UINT8(0, r2s_topic_count());
 }
 
+void test_static_configure_failure_sets_the_error(void)
+{
+  r2s::Node node(NULL);
+
+  node.spin_some();
+  TEST_ASSERT_TRUE(node.registration_error());
+  TEST_ASSERT_FALSE(node.connected());
+}
+
 /* covers: CTL-4 */
 void test_static_publisher_and_subscriber_carry_their_direction_flags(void)
 {

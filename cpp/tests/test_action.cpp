@@ -1547,6 +1547,26 @@ void test_action_direct_dispatch_for_a_dead_server_answers_rejected(void)
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
 }
 
+void test_action_node_reports_an_action_refusal(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Publisher<Float32> battery_pub(node, "battery");
+
+  reset_calls();
+  node.spin_some();
+  TEST_ASSERT_FALSE(node.registration_error());
+  {
+    r2s::action::Server<Spin> late("spin2", on_goal, on_cancel, on_accepted);
+
+    TEST_ASSERT_EQUAL_UINT8(0xFFu, late.index());
+  }
+  /* The topics registered cleanly, so only the action refusal shows, and
+   * the node carries it while the topic flag stays clear. */
+  TEST_ASSERT_TRUE(node.registration_error());
+  TEST_ASSERT_FALSE(r2s::detail::registration_error());
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_topic_count());
+}
+
 /* covers: ACT-1 */
 void test_action_full_table_refuses_one_more(void)
 {
