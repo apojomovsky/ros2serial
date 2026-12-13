@@ -328,7 +328,7 @@ The README carries one badge per measured package: core, bridge, gen and cpp. Ea
 | --- | --- | --- |
 | While editing | `make test CORE=1` (or the component being changed) | Seconds |
 | `pre-commit` hook | Format, whitespace, and a `-Werror` core build of the touched files | Under 30 s |
-| `pre-push` hook | Only the stale fast gates (`lint`, `commits`, `core`, `gen`, `cpp`, `docs`: the `local` task); a fresh tree is a fast no-op | Cheap, minutes |
+| `pre-push` hook | Host-only fast gates (force-push refusal, prose, changed-format, pushed commit messages), each with a hard per-step timeout; no container call, no suite lane | Seconds |
 | Takeoff (`make pre-pr-check TEST=1`) | The same fast gates as the hook; scopes named on the command line and `R2S_FULL=1` still run locally | Cheap, minutes |
 | Every PR | Unit, component, contract, integration on posix, simavr scenarios, fuzz smoke (60 s per target), sanitizers, coverage, spec coverage, budgets, build matrix, golden, docs snippets | Under 20 min wall clock, in parallel jobs |
 | Nightly | Long fuzzing (30 min per target), seed-corpus coverage report, gated mutation testing, extended property and model-based runs, fault-injection soak on posix (2 h, seeded), clean soak on simavr (2 h), big-endian, Rolling, e2e isolation pairs | Hours |
@@ -336,14 +336,23 @@ The README carries one badge per measured package: core, bridge, gen and cpp. Ea
 
 When the PR suite exceeds its budget, the slowest tests are made faster or moved down a level; the budget is not raised without the maintainer's approval.
 
-A green push does not mean a green PR. The pre-push hook and the takeoff
-run only the `local` task (`lint`, `commits`, `core`, `gen`, `cpp`, `docs`):
-fast gates that catch the mistakes a push actually makes. Everything else
-(`scripts`, `bridge`, `ament_lint`, `coverage`, `examples`, `budgets`,
-`readme`, `fuzz`, the end-to-end legs, `esp32`, `pic`, `platformio`,
-`nightly`) runs in
-CI on every pull request, where parallel jobs keep it fast. A failure there
-still blocks the merge, no matter how green the push was.
+A green push does not mean a green PR. The pre-push hook runs only
+host-only checks that answer what the push itself did: the force-push
+refusal, the prose gate, the changed-format gate, and the pushed commit
+messages. Each gated step carries a hard per-step timeout
+(`R2S_PRE_PUSH_TIMEOUT`, 90 seconds by default), so a hung step fails the
+push instead of holding a worker, and every push settles inside five
+minutes. The hook makes no container call and runs no suite lane. The
+takeoff (`make pre-pr-check TEST=1`) runs the stale fast gates locally
+(the `local` task: `lint`, `commits`, `core`, `gen`, `cpp`, `docs`).
+Everything else (`scripts`, `bridge`, `ament_lint`, `coverage`,
+`examples`, `budgets`, `readme`, `fuzz`, the end-to-end legs, `esp32`,
+`pic`, `platformio`, `stm32`, `rp2040`, `nightly`, `soak`) runs in
+CI on every pull request, where parallel jobs keep it fast: `lint`,
+`core`, `gen`, `cpp` and `docs` in their same-named `ci.yml` jobs,
+`commits` in the `pr-title.yml` workflow, and the rest in the jobs
+`tools/ci_jobs.py` maps them to. A failure there still blocks the merge,
+no matter how green the push was.
 
 Each Taskfile task lists the files its section reads (`Taskfile.yml`), and the lint and commits tasks always run. `tools/taskfile_coverage.py` fails the lint section on a tracked file no task lists, so adding a file the suite should cover means listing it, and files no section reads carry their reason in that script's allowlist. A task also has to list the scripts its runners execute: `tools/test_ci_jobs.py` follows each task's `cmds` through the runners it names, cut to the scope the task sets, and fails when an invoked `scripts/` or `tools/` file is missing from that task's sources, so a helper cannot drop out of selection unnoticed. Scopes named on the command line select their tasks, and `R2S_FULL=1` forces them. CI is where the suite runs: the plan gates each section job on the jobs the pull request's files can affect, and a PR merges only on green CI.
 
