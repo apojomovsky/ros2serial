@@ -54,6 +54,15 @@ if [ -n "$base" ] && git show "$base:scripts/coverage-filters.sh" >"$work/filter
 else
   cp "$root/scripts/coverage-filters.sh" "$work/filters.sh" || exit 1
 fi
+# A base whose ruler has no CPP_FILTER predates the C++ wiring: its tree
+# has neither the filter set nor the coverage config, so the component is
+# new. Only the head is measured, with the head ruler, and judged by the
+# floors alone, the way a missing base judges everything by the floors.
+cpp_new=0
+if [ -n "$base" ] \
+  && ! bash -c 'source "$1" && declare -p CPP_FILTER >/dev/null 2>&1' _ "$work/filters.sh"; then
+  cpp_new=1
+fi
 
 measure_core() {
   local tree=$1 build=$2 out=$3 detail=$4 filters=$5
@@ -134,6 +143,12 @@ measure_gen() {
   ( cd "$tree" && coverage json --data-file="$data" -o "$out" >&2 ) || return 1
 }
 
+measure_cpp() {
+  local tree=$1 build=$2 out=$3 detail=$4 filters=$5
+  R2S_BUILD_DIR=$build bash "$tree/scripts/cpp-test.sh" coverage >&2 || return 1
+  gcovr_tree "$tree" "$out" "$detail" "$build/cpp/coverage" "$filters" CPP_FILTER || return 1
+}
+
 # The measured paths per component, kept next to the gcovr filter file they
 # mirror: a changed line only judges the component whose paths hold it.
 # Bridge paths drop the rcl shell the filters also drop, so a change there
@@ -194,6 +209,14 @@ measure_bridge "$root" "$work/head/bridge" "$work/bridge-head.json" "$work/bridg
   "$work/filters.sh" || exit 1
 echo "== coverage: gen on HEAD"
 measure_gen "$root" "$work/head" "$work/gen-head.json" || exit 1
+echo "== coverage: cpp on HEAD"
+if [ "$cpp_new" -eq 1 ]; then
+  measure_cpp "$root" "$work/head" "$work/cpp-head.json" "$work/cpp-head-detail.json" \
+    "$root/scripts/coverage-filters.sh" || exit 1
+else
+  measure_cpp "$root" "$work/head" "$work/cpp-head.json" "$work/cpp-head-detail.json" \
+    "$work/filters.sh" || exit 1
+fi
 if [ -n "$base" ]; then
   echo "== coverage: core on $base"
   measure_core "$work/base" "$work/base-build" "$work/core-base.json" "$work/core-base-detail.json" \
@@ -203,6 +226,11 @@ if [ -n "$base" ]; then
     "$work/bridge-base-detail.json" "$work/filters.sh" || exit 1
   echo "== coverage: gen on $base"
   measure_gen "$work/base" "$work/base-build" "$work/gen-base.json" || exit 1
+  if [ "$cpp_new" -eq 0 ]; then
+    echo "== coverage: cpp on $base"
+    measure_cpp "$work/base" "$work/base-build" "$work/cpp-base.json" "$work/cpp-base-detail.json" \
+      "$work/filters.sh" || exit 1
+  fi
   echo "== coverage: changed lines since $base"
   patch_diff "$base" core/src/ "$work/patch-core.diff" "$work/patch-core.names" || exit 1
   patch_diff "$base" bridge/r2s_bridge/src "$work/bridge-src.diff" "$work/bridge-src.names" || exit 1
@@ -217,6 +245,7 @@ if [ -n "$base" ]; then
       -e 'bridge/r2s_bridge/include/r2s_bridge/bridge\.hpp$' || true; } \
     | sort -u >"$work/patch-bridge.names" || exit 1
   patch_diff "$base" gen/r2s_gen/ "$work/patch-gen.diff" "$work/patch-gen.names" || exit 1
+  patch_diff "$base" cpp/ "$work/patch-cpp.diff" "$work/patch-cpp.names" || exit 1
 fi
 
 failed=0
@@ -228,10 +257,20 @@ if [ -n "$base" ]; then
     "$work/bridge-head-detail.json" "$work/patch-bridge.diff" "$work/patch-bridge.names" || failed=1
   gate_component gen "$work/gen-head.json" "$work/gen-base.json" \
     "$work/gen-head.json" "$work/patch-gen.diff" "$work/patch-gen.names" || failed=1
+  if [ "$cpp_new" -eq 1 ]; then
+    # A new component has no base figure: the floors alone judge it. The
+    # subshell clears the base for this call only, so the other components
+    # keep their patch verdicts.
+    ( base=; gate_component cpp "$work/cpp-head.json" ) || failed=1
+  else
+    gate_component cpp "$work/cpp-head.json" "$work/cpp-base.json" \
+      "$work/cpp-head-detail.json" "$work/patch-cpp.diff" "$work/patch-cpp.names" || failed=1
+  fi
 else
   gate_component core "$work/core-head.json" "$work/core-base.json" || failed=1
   gate_component bridge "$work/bridge-head.json" "$work/bridge-base.json" || failed=1
   gate_component gen "$work/gen-head.json" "$work/gen-base.json" || failed=1
+  gate_component cpp "$work/cpp-head.json" "$work/cpp-base.json" || failed=1
 fi
 # After a green gate the publish step draws the badges from this run's head
 # reports, so the site figures are never typed by hand. The directory stays
@@ -240,6 +279,6 @@ if [ "$failed" -eq 0 ] && [ -n "${R2S_COVERAGE_BADGES_DIR:-}" ]; then
   echo "== coverage: badges in $R2S_COVERAGE_BADGES_DIR"
   python3 tools/coverage_badges.py --core "$work/core-head.json" \
     --bridge "$work/bridge-head.json" --gen "$work/gen-head.json" \
-    --out-dir "$R2S_COVERAGE_BADGES_DIR" || failed=1
+    --cpp "$work/cpp-head.json" --out-dir "$R2S_COVERAGE_BADGES_DIR" || failed=1
 fi
 exit $failed

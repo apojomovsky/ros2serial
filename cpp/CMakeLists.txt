@@ -54,6 +54,12 @@ if(R2S_SANITIZE)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
+option(R2S_COVERAGE "Build with line and branch coverage instrumentation" OFF)
+if(R2S_COVERAGE)
+  add_compile_options(--coverage -O0)
+  add_link_options(--coverage)
+endif()
+
 # The core, the runtime layer and the fake port. The handwritten dispatch of
 # the core's tests stays out: the runtime brings its own, and two of them
 # would collide.
@@ -121,6 +127,7 @@ function(r2s_cpp_unit_test source)
 endfunction()
 
 r2s_cpp_unit_test(tests/test_runtime.cpp r2s_runtime)
+r2s_cpp_unit_test(tests/test_bool.cpp r2s_runtime r2s_bundled)
 r2s_cpp_unit_test(tests/test_time.cpp r2s_runtime)
 r2s_cpp_unit_test(tests/test_action.cpp r2s_runtime)
 r2s_cpp_unit_test(tests/test_service.cpp r2s_runtime r2s_bundled)
@@ -149,6 +156,13 @@ execute_process(
 string(REPLACE "\n" ";" R2S_STATIC_LINK_TESTS "${R2S_STATIC_LINK_TESTS}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_static_link.cpp")
 foreach(opt O0 Og)
+  # The coverage build instruments every object it compiles, and gcovr keeps
+  # a separate record per optimization graph: the -Og copy of the runtime
+  # sources would report its own untaken arcs beside the measured ones. The
+  # probe still builds and runs in every other configuration.
+  if(R2S_COVERAGE AND opt STREQUAL "Og")
+    continue()
+  endif()
   set(link_target test_static_link_${opt})
   set(link_runner "${CMAKE_CURRENT_BINARY_DIR}/${link_target}_runner.cpp")
   add_custom_command(
