@@ -130,8 +130,10 @@ public:
 };
 
 /* Boots a node the way a sketch does: begin the port, then run the first
- * spin, which binds the static topic table. */
-static void begin(const char *name)
+ * spin, which binds the static topic table. The name binds by reference,
+ * like every declaration name, so a sketch passes its own literal. */
+template<size_t N>
+static void begin(const char (& name)[N])
 {
   static StubPort port;
 
@@ -344,7 +346,9 @@ void test_static_connected_tracks_the_handshake(void)
 /* covers: SES-1 */
 void test_static_null_name_refuses_the_bind(void)
 {
-  r2s::Node node(NULL);
+  /* The escape hatch carries the null past the deleted plain-pointer
+   * overload, so the refusal still happens at run time. */
+  r2s::Node node(r2s::static_name(NULL));
   StubPort port;
 
   node.begin(port, 115200UL);

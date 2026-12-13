@@ -97,7 +97,7 @@ OUTPUTS = {task: JOBS[job] for task, job in TASK_JOBS.items()}
 # Tasks ci.yml never plans, each with the reason it stays out.
 TASKS_WITHOUT_A_JOB = {
     'default': 'the aggregate that runs every section locally',
-    'local': 'the fast gates the hook and the takeoff run',
+    'local': 'the fast gates the takeoff runs; the hook runs a smaller host-only subset',
     'commits': 'pr-title.yml runs it on every pull request event',
     'soak': 'schedule-only soak, selected by name and by the schedule',
     'bigendian': 'nightly-only big-endian job, selected by name and by the schedule',
