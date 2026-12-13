@@ -29,7 +29,14 @@
 #include "r2s/r2s_error.h"
 #include "r2s/r2s_framer.h"
 #include "r2s/dispatch.hpp"
+
+/* A static sketch stages this header without the runtime one, behind
+ * its own node header: the constructor below then binds the static
+ * node, and the runtime node elsewhere. Both node headers never mix,
+ * so exactly one Node is visible here. */
+#ifndef R2S_STATIC_HPP
 #include "r2s/runtime.hpp"
+#endif
 
 /* An AVR board cannot carry the bundle's frames beside the channel's own
  * buffers: the action sketch caps the frame at 128, and a bigger frame
@@ -392,9 +399,10 @@ public:
    * The registry is zero-initialized, so a server constructed before
    * its node still announces: construction order across source files
    * never matters. A registration past the first spin is refused, like
-   * a topic: the index reads 0xFF then. The parameter is not named
-   * node, since a sketch names its own node that way and the warning
-   * would fire on every such sketch.
+   * a topic: the index reads 0xFF then. The node is the sketch's own:
+   * the static node in a static sketch, the runtime node elsewhere.
+   * The parameter is not named node, since a sketch names its own node
+   * that way and the warning would fire on every such sketch.
    *
    * \param[in,out] owner the node to announce against.
    * \param[in] action_name what to announce.
@@ -640,9 +648,8 @@ inline bool registration_error()
  * node, the traits specializations and the callbacks the rows name:
  * the expansion instantiates each server, so it needs the whole row.
  * Beside the runtime declaration `Server<Type> obj(node, name, ...)`
- * the row reads `X(Type, obj, node, name, ...)`. A static sketch
- * cannot list rows: its node header refuses the runtime one, so it
- * constructs the server with the deprecated spelling instead.
+ * the row reads `X(Type, obj, node, name, ...)`, with the static
+ * node in a static sketch.
  *
  * \param[in] Type the action type this row declares.
  * \param[in] obj the server object this row defines.
