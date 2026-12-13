@@ -9,8 +9,9 @@ every observable after it. The event set covers the implemented session: the
 handshake, heartbeats, user traffic, corrupted input, the timers, publish
 calls, the error reports they can trigger, the parameter walk answers and
 the reliable SET and ack exchange with its retransmit timers, the services
-REQUEST and RESPONSE paths, the actions GOAL and CANCEL paths with their
-retry timer, and the time PING and CORRECTION frames. Log traffic stays out:
+REQUEST and RESPONSE paths with short frames refused, the actions GOAL and
+CANCEL paths with their retry timer and short frames refused, and the time
+PING and CORRECTION frames. Log traffic stays out:
 it carries no session state. The firmware announces no service and no action,
 so every REQUEST refuses and every GOAL answers unknown.
 """
@@ -227,6 +228,15 @@ class SessionMachine(RuleBasedStateMachine):
             bytes((model.OP_SVC_RESPONSE, self._next_svc_rel(), req_id, status)) + body,
         )
 
+    @rule(shape=st.sampled_from(['one_byte', 'three_byte']))
+    def svc_short(self, shape: str) -> None:
+        """Short service frames are refused without an ack on both sides."""
+        if shape == 'one_byte':
+            payload = bytes((model.OP_SVC_REQUEST,))
+        else:
+            payload = bytes((model.OP_SVC_REQUEST, 0, 0))
+        self.pair.feed_frame(7, self._seq(7), payload)
+
     @rule(index=st.sampled_from([0, 1]))
     def act_query(self, index: int) -> None:
         self.pair.feed_frame(8, self._seq(8), bytes((model.OP_ACT_QUERY, index)))
@@ -252,6 +262,20 @@ class SessionMachine(RuleBasedStateMachine):
         rel = self._next_act_rel()
         self.act_sent.append(rel)
         self.pair.feed_frame(8, self._seq(8), bytes((model.OP_ACT_CANCEL, rel, goal_seq)))
+
+    @rule()
+    def act_short_goal(self) -> None:
+        """A three-byte GOAL is refused without an ack on both sides."""
+        self.pair.feed_frame(8, self._seq(8), bytes((model.OP_ACT_GOAL, self._next_act_rel(), 0)))
+
+    @rule(shape=st.sampled_from(['two_byte', 'four_byte']))
+    def act_bad_cancel(self, shape: str) -> None:
+        """A CANCEL past three bytes is refused without an ack on both sides."""
+        if shape == 'two_byte':
+            payload = bytes((model.OP_ACT_CANCEL, self._next_act_rel()))
+        else:
+            payload = bytes((model.OP_ACT_CANCEL, self._next_act_rel(), 0, 0))
+        self.pair.feed_frame(8, self._seq(8), payload)
 
     @rule()
     def act_ack_last(self) -> None:
