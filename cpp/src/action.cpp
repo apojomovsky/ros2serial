@@ -162,21 +162,24 @@ void note_terminal(uint8_t index, uint8_t goal_seq)
 
 void pump_lost_goals(void)
 {
-  uint8_t i;
+  uint8_t i = 0u;
 
   for (i = 0u; i < reg.count; i++) {
-    void (*thunk)(void *);
-    void *record;
+    void (*thunk)(void *) = nullptr;
+    void *record = nullptr;
 
     if (reg.watching[i] == 0u) {
       continue;
     }
-    /* A dead server owns no handle to report through: its destructor
-     * cleared the slot, so the watch clears with it. */
+    /* GCOVR_EXCL_START: unregister_server clears the watch in the same
+     * call that clears the slot, so a watched dead server is unreachable
+     * through the API. The check stays so a future split of the two
+     * clears reads quiet instead of firing a lost callback. */
     if (r2s_action_servers[i].server == nullptr) {
       reg.watching[i] = 0u;
       continue;
     }
+    /* GCOVR_EXCL_STOP */
     /* The core drops every goal to IDLE on a link loss or a reset, so
      * a watched goal the core no longer runs was dropped outside any
      * terminal call. */
