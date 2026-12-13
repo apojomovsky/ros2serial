@@ -12,8 +12,11 @@
 # adds beyond the copied seeds under that directory for upload: crashers
 # (crash, timeout, OOM and leak inputs) under crashers/<target>, other new
 # inputs under new-inputs/<target>; without it the scratch copy is deleted.
-# Every run prints its seed; R2S_FUZZ_SEED replays a printed seed, and an
-# unset seed picks a fresh one. Exits 1 on any build, seed or crash.
+# R2S_FUZZ_CORPUS_CACHE names a directory of per-target caches the nightly
+# run keeps: before fuzzing, each target folds its cached inputs back in
+# with -merge=1, so one night starts where the last one left off. Every run
+# prints its seed; R2S_FUZZ_SEED replays a printed seed, and an unset seed
+# picks a fresh one. Exits 1 on any build, seed or crash.
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root" || exit 2
@@ -30,6 +33,7 @@ done
 seconds=${R2S_FUZZ_SECONDS:-60}
 coverage=${R2S_FUZZ_COVERAGE:-0}
 artifacts=${R2S_FUZZ_ARTIFACTS_DIR:-}
+cache=${R2S_FUZZ_CORPUS_CACHE:-}
 # One seed per run, shared with the bridge script below: a printed seed
 # replays the exact mutation sequence, while an unset seed keeps the nightly
 # exploring fresh inputs instead of repeating the PR smoke.
@@ -85,43 +89,59 @@ target_sources() {
       ;;
   esac
 }
-for target in "${core_targets[@]}"; do
-  sources=$(target_sources "$target") || {
-    failed+=("$target")
-    continue
-  }
-  source="core/fuzz/fuzz_$target.c"
-  binary="$build/fuzz_$target"
-  echo "-- fuzz: $target"
-  # The core's own flags (core/CMakeLists.txt), so the targets meet the same
-  # warnings gate, plus the libFuzzer and sanitizer runtime they run under.
-  # shellcheck disable=SC2086 # sources holds several files.
+# The codec decodes with R2S_MAX_NEST=2 from core/features.env; the nest-4
+# build compiles the same target past it, so the deeper interpreter paths
+# fuzz too. Extra defines come after the shared ones, so they win.
+build_core_target() {
+  # $1: fuzz source, $2: output binary, $3: extra clang defines or empty.
+  # shellcheck disable=SC2086 # sources and extra hold several files.
   clang -std=c99 -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow \
     -Wstrict-prototypes -Wmissing-prototypes -Wundef \
     "${defines[@]}" \
     -I core/include -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
-    -fno-omit-frame-pointer -g -O1 $sources "$source" -o "$binary" || {
-    echo "-- fuzz: $target build FAILED"
-    failed+=("$target")
-    continue
-  }
-  # Fuzzing writes new findings back into its corpus directory, so each target
-  # runs on a scratch copy: the committed seeds stay byte-identical while
-  # libFuzzer still runs every seed before it starts mutating. Crashers land
-  # in the scratch copy too, never in the checkout.
+    -fno-omit-frame-pointer -g -O1 $sources "$1" -o "$2" $3
+}
+
+run_core_target() {
+  # $1: label, $2: binary, $3: corpus name. Fuzzing writes new findings back
+  # into its corpus directory, so each target runs on a scratch copy: the
+  # committed seeds stay byte-identical while libFuzzer still runs every
+  # seed before it starts mutating. Crashers land in the scratch copy too,
+  # never in the checkout.
+  label=$1
+  run_binary=$2
+  corpus=$3
+  dict_flags=()
+  if [ -f "$root/core/fuzz/fuzz_$corpus.dict" ]; then
+    dict_flags=("-dict=$root/core/fuzz/fuzz_$corpus.dict")
+  fi
+  echo "-- fuzz: $label"
   work=$(mktemp -d) || exit 1
-  cp "core/fuzz/corpus/$target"/* "$work"/
+  cp "core/fuzz/corpus/$corpus"/* "$work"/
+  # The nightly cache folds the last night's findings back in with -merge=1
+  # before the run starts mutating, so discoveries persist across nights.
+  if [ -n "$cache" ] && [ -d "$cache/$corpus" ] && [ -n "$(ls -A "$cache/$corpus")" ]; then
+    echo "-- fuzz: $label merging cached corpus"
+    "$run_binary" -merge=1 -seed="$seed" -artifact_prefix="$work/" "$work" "$cache/$corpus" || {
+      echo "-- fuzz: $label merge FAILED"
+      failed+=("$label")
+      rm -rf "$work"
+      return 1
+    }
+  fi
   ok=1
   if [ "$seconds" = 0 ]; then
-    "$binary" -runs=0 -timeout=30 -seed="$seed" -artifact_prefix="$work/" "$work" || {
-      echo "-- fuzz: $target seed FAILED"
-      failed+=("$target")
+    "$run_binary" -runs=0 -timeout=30 -seed="$seed" "${dict_flags[@]}" \
+      -artifact_prefix="$work/" "$work" || {
+      echo "-- fuzz: $label seed FAILED"
+      failed+=("$label")
       ok=0
     }
   else
-    "$binary" -max_total_time="$seconds" -timeout=30 -print_final_stats=1 -seed="$seed" -artifact_prefix="$work/" "$work" || {
-      echo "-- fuzz: $target fuzz FAILED"
-      failed+=("$target")
+    "$run_binary" -max_total_time="$seconds" -timeout=30 -print_final_stats=1 \
+      -seed="$seed" "${dict_flags[@]}" -artifact_prefix="$work/" "$work" || {
+      echo "-- fuzz: $label fuzz FAILED"
+      failed+=("$label")
       ok=0
     }
   fi
@@ -135,24 +155,51 @@ for target in "${core_targets[@]}"; do
     kept=0
     for entry in "$work"/*; do
       name=${entry##*/}
-      [ -e "core/fuzz/corpus/$target/$name" ] && continue
+      [ -e "core/fuzz/corpus/$corpus/$name" ] && continue
       case "$name" in
         crash-* | timeout-* | oom-* | leak-*)
-          mkdir -p "$artifacts/crashers/$target" || exit 1
-          cp "$entry" "$artifacts/crashers/$target/$name" || exit 1
+          mkdir -p "$artifacts/crashers/$corpus" || exit 1
+          cp "$entry" "$artifacts/crashers/$corpus/$name" || exit 1
           crashers=$((crashers + 1))
           ;;
         *)
-          mkdir -p "$artifacts/new-inputs/$target" || exit 1
-          cp "$entry" "$artifacts/new-inputs/$target/$name" || exit 1
+          mkdir -p "$artifacts/new-inputs/$corpus" || exit 1
+          cp "$entry" "$artifacts/new-inputs/$corpus/$name" || exit 1
           kept=$((kept + 1))
           ;;
       esac
     done
-    echo "-- fuzz: $target kept $crashers crashers and $kept new inputs in $artifacts"
+    echo "-- fuzz: $label kept $crashers crashers and $kept new inputs in $artifacts"
   fi
   rm -rf "$work"
-  [ "$ok" = 1 ] && echo "-- fuzz: $target ok"
+  [ "$ok" = 1 ] && echo "-- fuzz: $label ok"
+  return 0
+}
+
+for target in "${core_targets[@]}"; do
+  sources=$(target_sources "$target") || {
+    failed+=("$target")
+    continue
+  }
+  source="core/fuzz/fuzz_$target.c"
+  binary="$build/fuzz_$target"
+  # The core's own flags (core/CMakeLists.txt), so the targets meet the same
+  # warnings gate, plus the libFuzzer and sanitizer runtime they run under.
+  build_core_target "$source" "$binary" "" || {
+    echo "-- fuzz: $target build FAILED"
+    failed+=("$target")
+    continue
+  }
+  run_core_target "$target" "$binary" "$target" || continue
+  if [ "$target" = codec ]; then
+    nest4="$build/fuzz_codec_nest4"
+    build_core_target "$source" "$nest4" "-DR2S_MAX_NEST=4" || {
+      echo "-- fuzz: codec_nest4 build FAILED"
+      failed+=("codec_nest4")
+      continue
+    }
+    run_core_target "codec_nest4" "$nest4" "codec" || continue
+  fi
 done
 # The bridge targets build in the ROS image through their own script, which
 # the same fuzz job runs here so one TARGET name reaches every target.

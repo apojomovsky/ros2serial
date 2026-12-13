@@ -295,6 +295,29 @@ def test_the_nightly_keeps_crashers_as_a_separate_artifact():
     assert any('coverage' in name for name in names), names
 
 
+def test_a_cached_bridge_corpus_merges_before_fuzzing(tmp_path):
+    """The bridge script folds the nightly cache back in too: the merge
+    flag reaches the bridge target when the cache holds inputs."""
+    cache = tmp_path / 'cache' / 'bridge_session'
+    cache.mkdir(parents=True)
+    (cache / 'nightly-abc').write_bytes(b'\x01\x02\x03')
+    env = stub_env(tmp_path, {'clang++': FAKE_CLANG, 'cmake': FAKE_CMAKE})
+    env.update(
+        {
+            'TARGET': 'bridge_session',
+            'R2S_FUZZ_SECONDS': '1',
+            'R2S_FUZZ_SEED': '1234',
+            'AMENT_PREFIX_PATH': str(tmp_path),
+            'R2S_PYTHON_EXECUTABLE': sys.executable,
+            'R2S_FUZZ_CORPUS_CACHE': str(tmp_path / 'cache'),
+        }
+    )
+    result = run_script('fuzz-bridge.sh', env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    argv = (tmp_path / 'argv.log').read_text(encoding='utf-8')
+    assert '-merge=1' in argv, argv
+
+
 def test_the_nightly_persists_its_corpus_through_a_per_target_cache():
     """The long run starts from more than the committed seeds: it restores
     a per-target corpus cache and hands it to the fuzz script, so each
