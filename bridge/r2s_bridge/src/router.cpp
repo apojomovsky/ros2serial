@@ -845,7 +845,7 @@ struct Router::Impl
     }
     try {
       return node_services_.base->resolve_topic_or_service_name(name, is_service);
-    } catch (const std::exception &) {
+    } catch (const std::exception &) {  // GCOVR_EXCL_BR_LINE: only std::exception escapes
       return name;
     }
   }
@@ -859,9 +859,11 @@ struct Router::Impl
   {
     int result = 0;
     std::size_t at = 0;
-    if (rcl_validate_topic_name(name.c_str(), &result, &at) != RCL_RET_OK ||
-      result != RCL_TOPIC_NAME_VALID)
-    {
+    const auto pre = rcl_validate_topic_name(name.c_str(), &result, &at);
+    if (pre != RCL_RET_OK) {  // GCOVR_EXCL_LINE: rcl fails only on a null name, never passed here
+      return false;
+    }
+    if (result != RCL_TOPIC_NAME_VALID) {
       return false;
     }
     if (node_services_.base == nullptr) {
@@ -870,8 +872,12 @@ struct Router::Impl
     const std::string expanded = expand_name(name, is_service);
     int full = 0;
     std::size_t full_at = 0;
-    return rmw_validate_full_topic_name(expanded.c_str(), &full, &full_at) == RMW_RET_OK &&
-      full == RMW_TOPIC_VALID;
+    const auto full_ret =
+      rmw_validate_full_topic_name(expanded.c_str(), &full, &full_at);
+    if (full_ret != RMW_RET_OK) {  // GCOVR_EXCL_LINE: rmw fails only on a null name, never passed here
+      return false;
+    }
+    return full == RMW_TOPIC_VALID;
   }
 
   // One announced name against the policy ([SES-40], [SES-41], [SES-42])

@@ -1542,7 +1542,10 @@ struct Session::Impl
         // spellings of one remapped service conflict the same way.
         const std::string claimed = claimed_name(info.service_name, true);
         for (const ServiceInfo & seen : collected_services) {
-          if (seen.index != info.index && claimed_name(seen.service_name, true) == claimed) {
+          if (seen.index == info.index) {
+            continue;
+          }
+          if (claimed_name(seen.service_name, true) == claimed) {
             verdict = kServiceStatusNameConflict;
             log(SessionLog::kError,
               "SVC refused: the name '" + info.service_name + "' is announced twice");
@@ -1658,7 +1661,10 @@ struct Session::Impl
         // spellings of one remapped action conflict the same way.
         const std::string claimed = claimed_name(info.action_name, false);
         for (const ActionInfo & seen : collected_actions) {
-          if (seen.index != info.index && claimed_name(seen.action_name, false) == claimed) {
+          if (seen.index == info.index) {
+            continue;
+          }
+          if (claimed_name(seen.action_name, false) == claimed) {
             verdict = kActionStatusNameConflict;
             log(SessionLog::kError,
               "ACT refused: the name '" + info.action_name + "' is announced twice");
