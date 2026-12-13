@@ -133,3 +133,33 @@ def test_a_bad_pushed_commit_message_fails_the_push(tmp_path):
     assert out.returncode == 1, out.stdout + out.stderr
     assert 'commit check' in (out.stdout + out.stderr)
     assert 'subject must be' in (out.stdout + out.stderr)
+
+
+def test_a_prose_violation_fails_the_push(tmp_path):
+    """The hook blocks on a prose finding, not just names the gate."""
+    _, wt = fixture(tmp_path)
+    (wt / 'a.py').write_text('# a comment with an \u2014 em dash\n')
+    git(wt, 'add', '-A')
+    git(wt, 'commit', '-q', '-m', 'feat(core): a')
+    out = pre_push(wt, push_line(wt), R2S_PRE_PUSH_TIMEOUT='60')
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert 'prose gate' in (out.stdout + out.stderr)
+    assert 'em-dash' in (out.stdout + out.stderr)
+
+
+def test_a_format_finding_fails_the_push(tmp_path):
+    """The hook blocks on a format finding, not just names the gate."""
+    fake = tmp_path / 'bin'
+    fake.mkdir()
+    tool = fake / 'ament_cpplint'
+    tool.write_text('#!/usr/bin/env bash\nprintf \'%s\\n\' "$1:1: fake finding"\n')
+    tool.chmod(0o755)
+    _, wt = fixture(tmp_path)
+    (wt / 'a.cpp').write_text('int main() { return 0; }\n')
+    git(wt, 'add', '-A')
+    git(wt, 'commit', '-q', '-m', 'feat(core): a')
+    path = str(fake) + os.pathsep + os.environ['PATH']
+    out = pre_push(wt, push_line(wt), R2S_PRE_PUSH_TIMEOUT='60', PATH=path)
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert 'format gate' in (out.stdout + out.stderr)
+    assert 'fake finding' in (out.stdout + out.stderr)
