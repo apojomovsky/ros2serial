@@ -857,6 +857,8 @@ void test_action_late_registration_leaves_the_running_goal_executing(void)
   TEST_ASSERT_TRUE(r2s::action::registration_error());
   TEST_ASSERT_EQUAL_UINT8(1, r2s_actions_count());
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
 }
 
 void test_action_destroyed_server_after_spin_sets_the_error(void)
