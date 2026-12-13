@@ -104,6 +104,7 @@ simulation.
 | --- | --- | --- | --- | --- |
 | 0.5.0 board run | Uno | - | not run for 0.5.0 | Board unavailable |
 | 0.5.0 board run | Mega | `master` before the 0.5.0 cut | PASS | `make hardware-check` on 2026-11-18, Arduino AVR core 1.8.6; no figures recorded |
+| 20x handshake reconnect | Genuine Mega 2560 (16U2) | `5e9aad5` | PASS | 20 consecutive connects on 2026-12-13 against the tutorial firmware already on the board (no flash): `ros2 launch r2s_bridge r2s_bridge.launch.py port:=/dev/ttyACM2` through the dev image, `connected: MCU node 'tutorial'` at 3.1-3.2 s every time, 15 s budget each |
 
 A row is filled in with the firmware commit, the Arduino core version and the
 verdict, or with the failure and the ticket it became.
