@@ -35,9 +35,9 @@
 #else
 #include <rcl/error_handling.h>
 #include <rcl/service.h>
+#endif
 #include <rcl/validate_topic_name.h>
 #include <rmw/validate_full_topic_name.h>
-#endif
 
 #include <rcl_action/action_server.h>
 #include <rcl_action/goal_handle.h>
