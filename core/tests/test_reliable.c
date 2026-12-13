@@ -298,6 +298,27 @@ void test_reliable_set_applies_and_reports_with_ack(void)
   TEST_ASSERT_EQUAL_UINT8(0, r2s_params_get(0)->value.b);
 }
 
+/* covers: REL-1, REL-8, REL-4 */
+void test_reliable_pair_goes_out_in_one_spin(void)
+{
+  /* SET rel 0, index 0, false: one request earning an ack with its reply. */
+  const uint8_t set[] = {0x03u, 0x00u, 0x00u, 0x00u};
+  const uint8_t ack[] = {0x03u, 0x00u};
+  const uint8_t status[] = {0x04u, 0x00u, 0x00u, 0x00u};
+  uint16_t wire_len;
+
+  configure();
+  connect();
+  fake_port_tx_clear();
+  /* The whole frame arrives before the spin, so both answers share it. */
+  wire_len = r2s_test_frame(wire, 3, 0, set, sizeof set);
+  fake_port_queue_rx(wire, wire_len);
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 6, 0, ack, sizeof ack);
+  assert_tx(1, 3, 0, status, sizeof status);
+}
+
 /* covers: REL-8 */
 void test_reliable_duplicate_set_is_acked_not_applied(void)
 {
