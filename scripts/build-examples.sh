@@ -620,7 +620,7 @@ if ! skip_example arduino_xmacro_custom; then
     arduino-cli compile --fqbn "arduino:avr:$board" --build-property "compiler.c.extra_flags=$custextras" \
       --build-property "compiler.cpp.extra_flags=$custextras" \
       --library "$custstage" --build-path "$out/build" --output-dir "$out" examples/arduino_xmacro_custom || status=1
-    if ! elf_has_symbol "$out/arduino_xmacro_custom.ino.elf" r2s_bundled_entries_r2s_examples_SensorReading; then
+    if ! elf_has_symbol "$out/arduino_xmacro_custom.ino.elf" r2s_bundled_entries_r2s_examples_msg_SensorReading; then
       echo "arduino_xmacro_custom ($board): the firmware links no descriptor for the custom type" >&2
       status=1
     fi
