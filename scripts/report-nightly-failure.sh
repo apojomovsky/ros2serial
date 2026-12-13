@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+# File one issue per failed job of a scheduled nightly run, so distinct
+# failures stay apart instead of sharing one thread. Each issue carries
+# its job in the title and quotes that job's failure lines beside the
+# run link. An issue already open under the same title gets a comment.
+# Usage: report-nightly-failure.sh <run-id>
+set -uo pipefail
+[ $# -eq 1 ] || { echo "usage: report-nightly-failure.sh <run-id>" >&2; exit 2; }
+[ -n "${GH_REPO:-}" ] || { echo "GH_REPO is not set" >&2; exit 2; }
+run=$1
+server=${GITHUB_SERVER_URL:-https://github.com}
+failed=$(gh run view "$run" --json jobs --jq '.jobs[] | select(.conclusion == "failure") | "\(.databaseId) \(.name)"') || exit 1
+[ -n "$failed" ] || { echo "no failed jobs in run $run"; exit 0; }
+while IFS= read -r row; do
+  id=${row%% *}
+  name=${row#* }
+  title="Nightly $name failed"
+  lines=$(gh run view --job "$id" --log-failed 2>/dev/null | grep -E "e2e-failure:|^(FAIL|ERROR): |Processes under test stopped before tests completed|Process '.+' exited with [0-9]+" | head -30) || lines=""
+  tmp=$(mktemp) || exit 1
+  {
+    echo "The scheduled nightly run failed in job $name:"
+    echo "$server/$GH_REPO/actions/runs/$run/job/$id"
+    echo
+    if [ -n "$lines" ]; then
+      echo "Failure lines:"
+      echo '```'
+      printf '%s\n' "$lines"
+      echo '```'
+    else
+      echo "No failure lines matched in the failed log."
+    fi
+  } >"$tmp"
+  existing=$(gh issue list --state open --label needs-triage --json number,title --jq --arg title "$title" '.[] | select(.title == $title) | .number') || { rm -f "$tmp"; exit 1; }
+  if [ -n "$existing" ]; then
+    gh issue comment "$existing" --body-file "$tmp" || { rm -f "$tmp"; exit 1; }
+  else
+    gh issue create --title "$title" --label needs-triage --body-file "$tmp" || { rm -f "$tmp"; exit 1; }
+  fi
+  rm -f "$tmp"
+done <<<"$failed"
