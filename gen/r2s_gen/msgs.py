@@ -483,8 +483,8 @@ def _check_scalar(base: str, value: str, where: str, string_bound: int | None) -
             elif _INT_BASED.fullmatch(value) is not None:
                 try:
                     number = int(value, 0)
-                except ValueError:
-                    number = None
+                except ValueError:  # pragma: no cover - prefixed forms skip the digit limit
+                    number = None  # pragma: no cover - unreachable with the guard above
         if number is None or not low <= number <= high:
             raise MessageError(
                 where,
@@ -507,7 +507,7 @@ def _check_scalar(base: str, value: str, where: str, string_bound: int | None) -
     if base in ('string', 'wstring'):
         _check_string(base, value, where, string_bound)
         return
-    raise MessageError(
+    raise MessageError(  # pragma: no cover - message and wchar types are refused above
         where, f"'{value}' is not a valid {base} value", 'write a number, bool or string'
     )
 
@@ -554,11 +554,9 @@ def _matching_quote(text: str, quote: str) -> int:
 def _split_strings(inner: str, default: str, label: str, where: str) -> list[str]:
     """Split a string array default into elements, honouring quotes and commas."""
     elements: list[str] = []
-    rest = inner
+    rest = inner.strip(' ')
     while rest:
         rest = rest.lstrip(' ')
-        if not rest:
-            break
         if rest.startswith(','):
             raise MessageError(
                 where,

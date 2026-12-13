@@ -239,7 +239,7 @@ def check_emitted_names(resolved: Mapping[str, ResolvedMessage]) -> None:
     for type_name in sorted(resolved):
         cname = _cname(type_name)
         if cname in seen and seen[cname] != type_name:
-            raise MessageError(
+            raise MessageError(  # pragma: no cover - the kind in the name rules out a collision
                 type_name,
                 f"mangled C name '{cname}' collides with '{seen[cname]}'",
                 'rename one of the types',
