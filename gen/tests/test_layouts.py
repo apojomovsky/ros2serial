@@ -351,7 +351,7 @@ def test_no_assert_remains_in_the_generator_package():
         f'{path.relative_to(root.parent)}:{number}'
         for path in root.rglob('*.py')
         for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1)
-        if re.match(r'\s*assert(\s|$)', line)
+        if re.match(r'\s*assert(\s|\(|$)', line)
     )
 
     assert offenders == []
