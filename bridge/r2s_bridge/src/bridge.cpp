@@ -48,6 +48,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   declare_parameter<bool>("hupcl", true);
   declare_parameter<int>("boot_wait_ms", 2500);
   declare_parameter<std::string>("node_map", "");
+  declare_parameter<std::string>("expected_node_name", "");
   declare_parameter<int>("reconnect_period_ms", 1000);
   declare_parameter<int>("heartbeat_period_ms", 500);
   declare_parameter<int>("link_timeout_ms", 2000);
@@ -130,6 +131,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   pacing.baud = static_cast<int>(get_parameter("baud").as_int());
 
   SessionConfig link;
+  link.expected_node_name = get_parameter("expected_node_name").as_string();
   link.reconnect_period_ms = static_cast<int>(get_parameter("reconnect_period_ms").as_int());
   link.boot_wait_ms = static_cast<int>(get_parameter("boot_wait_ms").as_int());
   link.heartbeat_period_ms = static_cast<int>(get_parameter("heartbeat_period_ms").as_int());

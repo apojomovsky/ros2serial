@@ -1238,13 +1238,24 @@ struct Router::Impl
     // A new handshake renews the repair attempts: a still-missing route
     // retries from scratch instead of inheriting a spent episode.
     repairs_.fill(RepairState{});
-    if (identical && !routes.empty()) {
+    // A changed node name is a new device, never a reboot: every endpoint
+    // is rebuilt and no previous parameter value is pushed ([SES-48]).
+    // The session already reports the table as not identical, so this only
+    // arms the parameter reset below.
+    const std::string node_name = session_.node_name();
+    const bool node_changed = ever_handshook_ && node_name != last_mcu_node_name_;
+    last_mcu_node_name_ = node_name;
+    if (identical && !node_changed && !routes.empty()) {
       // The endpoints stay, but the MCU's new limits may exceed the old
       // bucket: refresh the burst without touching the queues.
       scheduler_.set_max_burst(
                 static_cast<double>(Scheduler::encoded_frame_bound(session_.mcu_max_frame())));
     } else {
       sync_routes();
+    }
+    if (node_changed) {
+      std::lock_guard<std::mutex> params_guard(params_mutex_);
+      params_reset_pending_ = true;
     }
     // Every handshake re-syncs the parameters: a reboot resets the MCU
     // to its defaults, so the current values go out again ([PAR-9]). The
@@ -2758,14 +2769,40 @@ struct Router::Impl
     if (node_params_ == nullptr) {
       return;
     }
+    std::vector<std::string> reset_names;
     std::vector<ParamInfo> announced;
     {
       std::lock_guard<std::mutex> guard(params_mutex_);
-      if (!param_sync_pending_) {
+      if (params_reset_pending_) {
+        // A new device behind the port: every tracked name goes, so the
+        // announcement below declares from its own defaults with no
+        // previous value pushed ([SES-48]). The middleware calls run past
+        // the map lock, the way the prune below does.
+        params_reset_pending_ = false;
+        for (const auto & entry : mcu_params_) {
+          reset_names.push_back(entry.first);
+        }
+        mcu_params_.clear();
+      }
+      if (param_sync_pending_) {
+        param_sync_pending_ = false;
+        announced = std::move(pending_params_);
+      } else if (reset_names.empty()) {
         return;
       }
-      param_sync_pending_ = false;
-      announced = std::move(pending_params_);
+    }
+    for (const std::string & name : reset_names) {
+      if (node_params_->has_parameter(name)) {
+        try {
+          node_params_->undeclare_parameter(name);
+        // GCOV_EXCL_START: undeclare raced an external undeclare after the check above
+        } catch (const std::exception & error) {
+          emit(SessionLog::kWarning,
+            "parameter '" + name + "': not reset for the new device (" + error.what() + ")");
+          continue;
+        }
+        // GCOV_EXCL_STOP
+      }
     }
     for (const ParamInfo & info : announced) {
       if (info.name.empty()) {
@@ -3088,6 +3125,13 @@ struct Router::Impl
   // map itself.
   std::vector<ParamInfo> pending_params_;
   bool param_sync_pending_ = false;
+  // A new device behind the port: the next push undeclares every tracked
+  // name first, so the new announcement declares from its own defaults
+  // with no previous value pushed ([SES-48]). Guarded by the map's lock.
+  bool params_reset_pending_ = false;
+  // The node name of the last completed handshake, to tell a new device
+  // from a reboot. Guarded by the router lock, read at handshake time.
+  std::string last_mcu_node_name_;
   Converter converter_;
   Scheduler scheduler_;
     // The per-key hold behind the repeated data-path drop warnings
