@@ -213,15 +213,38 @@ def _cname(type_name: str) -> str:
     """
     Spell a canonical type as the bundle's suffix.
 
-    `std_msgs/msg/Float32` to `std_msgs_Float32`.
+    The kind stays in the name, so the spelling is injective: `std_msgs/msg/Float32`
+    to `std_msgs_msg_Float32`, and a `pkg/msg/X_Goal` never lands on `pkg/action/X_Goal`.
     """
     if '/action/' in type_name:
         package, _, name = type_name.partition('/action/')
+        kind = 'action'
     elif '/srv/' in type_name:
         package, _, name = type_name.partition('/srv/')
+        kind = 'srv'
     else:
         package, _, name = type_name.partition('/msg/')
-    return f'{package}_{name}'
+        kind = 'msg'
+    return f'{package}_{kind}_{name}'
+
+
+def check_emitted_names(resolved: Mapping[str, ResolvedMessage]) -> None:
+    """
+    Refuse two resolved types sharing one mangled C name, naming both.
+
+    The mangling carries the kind, so valid types cannot collide; the check
+    names both types if that ever breaks.
+    """
+    seen: dict[str, str] = {}
+    for type_name in sorted(resolved):
+        cname = _cname(type_name)
+        if cname in seen and seen[cname] != type_name:
+            raise MessageError(
+                type_name,
+                f"mangled C name '{cname}' collides with '{seen[cname]}'",
+                'rename one of the types',
+            )
+        seen[cname] = type_name
 
 
 def _kind(type_name: str) -> tuple[str, str, str]:
@@ -286,6 +309,7 @@ def emit_library(library: Library) -> dict[str, str]:
     """
     resolved = library.resolved
     repository = library.repository
+    check_emitted_names(resolved)
     # One table per action, shared by its goal, feedback and result: the
     # action header numbers the parts in one joint walk, so each part's
     # table holds the whole closure and every part keeps the header's index.

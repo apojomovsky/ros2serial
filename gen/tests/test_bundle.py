@@ -680,8 +680,8 @@ int main(void)
     field = 0xFFu;
     CHECK(
         r2s_codec_encode(
-            &R2S_BUNDLED_TABLE_sensor_msgs_JointState,
-            R2S_BUNDLED_INDEX_sensor_msgs_JointState,
+            &R2S_BUNDLED_TABLE_sensor_msgs_msg_JointState,
+            R2S_BUNDLED_INDEX_sensor_msgs_msg_JointState,
             &joints,
             narrow,
             &out,
@@ -706,8 +706,8 @@ int main(void)
         narrow_twist.angular.z = 6.0;
         CHECK(
             r2s_codec_encode(
-                &R2S_BUNDLED_TABLE_geometry_msgs_Twist,
-                R2S_BUNDLED_INDEX_geometry_msgs_Twist,
+                &R2S_BUNDLED_TABLE_geometry_msgs_msg_Twist,
+                R2S_BUNDLED_INDEX_geometry_msgs_msg_Twist,
                 &narrow_twist,
                 narrow,
                 &out,
@@ -986,8 +986,8 @@ int main(void)
     field = 0xFFu;
     CHECK(
         r2s_codec_encode(
-            &R2S_BUNDLED_TABLE_sensor_msgs_JointState,
-            R2S_BUNDLED_INDEX_sensor_msgs_JointState,
+            &R2S_BUNDLED_TABLE_sensor_msgs_msg_JointState,
+            R2S_BUNDLED_INDEX_sensor_msgs_msg_JointState,
             &joints,
             narrow,
             &out,
@@ -1012,8 +1012,8 @@ int main(void)
         narrow_twist.angular.z = 6.0;
         CHECK(
             r2s_codec_encode(
-                &R2S_BUNDLED_TABLE_geometry_msgs_Twist,
-                R2S_BUNDLED_INDEX_geometry_msgs_Twist,
+                &R2S_BUNDLED_TABLE_geometry_msgs_msg_Twist,
+                R2S_BUNDLED_INDEX_geometry_msgs_msg_Twist,
                 &narrow_twist,
                 narrow,
                 &out,
@@ -1375,7 +1375,7 @@ def test_a_bundled_type_without_entries_keeps_its_table_defined(tmp_path, monkey
     text = bundle._bundled_c(library, {'test_msgs/msg/Empty': table})
 
     assert (
-        'const uint8_t R2S_FLASH r2s_bundled_entries_test_msgs_Empty[1] = {0x00};'
+        'const uint8_t R2S_FLASH r2s_bundled_entries_test_msgs_msg_Empty[1] = {0x00};'
         in text.splitlines()
     )
 

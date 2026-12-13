@@ -80,10 +80,11 @@ def suffix(type_name: str) -> str:
     """
     Return a canonical type as the bundle's suffix.
 
-    `std_msgs/msg/Float32` to `std_msgs_Float32`.
+    The kind stays in the name, so the spelling is injective: `std_msgs/msg/Float32`
+    to `std_msgs_msg_Float32`, matching the bundle's own mangling.
     """
-    package, _, name = _split(type_name)
-    return f'{package}_{name}'
+    package, kind, name = _split(type_name)
+    return f'{package}_{kind}_{name}'
 
 
 def service_path(service_name: str) -> str:
