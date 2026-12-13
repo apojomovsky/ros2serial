@@ -74,6 +74,21 @@ def test_gen_without_base_checks_only_the_floor(tmp_path):
     assert coverage_gate.check_files('gen', head) == ([], [])
 
 
+def test_cpp_at_the_floors_passes(tmp_path):
+    head = write_summary(tmp_path / 'head.json', 90, 100, 85, 100)
+    assert coverage_gate.check_files('cpp', head) == ([], [])
+
+
+def test_cpp_below_the_floor_fails(tmp_path):
+    head = write_summary(tmp_path / 'head.json', 89, 100, 85, 100)
+    assert any('floor' in p for p in errors('cpp', head))
+
+
+def test_cpp_below_the_branch_floor_fails(tmp_path):
+    head = write_summary(tmp_path / 'head.json', 90, 100, 84, 100)
+    assert any('floor' in p for p in errors('cpp', head))
+
+
 def test_an_empty_measurement_is_a_problem(tmp_path):
     head = write_summary(tmp_path / 'head.json', 0, 0, 0, 0)
     assert errors('core', head) == ['coverage: core measured no lines']
@@ -259,6 +274,26 @@ def test_patch_fails_naming_the_uncovered_changed_line(tmp_path):
     )
     problems, _, _ = check_patch('core', tmp_path, detail, diff)
     assert problems == ['coverage: core patch: core/src/f.c:2: uncovered line']
+
+
+def test_cpp_patch_fails_naming_the_uncovered_changed_line(tmp_path):
+    write_source(tmp_path, 'cpp/src/runtime.cpp', 'int f(void) {\n  return 1;\n}\n')
+    detail = write_gcovr_detail(
+        tmp_path / 'detail.json',
+        {'cpp/src/runtime.cpp': [(1, 2, False, []), (2, 0, False, [])]},
+    )
+    diff = (
+        'diff --git a/cpp/src/runtime.cpp b/cpp/src/runtime.cpp\n'
+        'new file mode 100644\n'
+        '--- /dev/null\n'
+        '+++ b/cpp/src/runtime.cpp\n'
+        '@@ -0,0 +1,3 @@\n'
+        '+int f(void) {\n'
+        '+  return 1;\n'
+        '+}\n'
+    )
+    problems, _, _ = check_patch('cpp', tmp_path, detail, diff)
+    assert problems == ['coverage: cpp patch: cpp/src/runtime.cpp:2: uncovered line']
 
 
 def test_patch_accepts_a_reasoned_line_exclusion(tmp_path):
