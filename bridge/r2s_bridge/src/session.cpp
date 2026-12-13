@@ -474,10 +474,16 @@ struct Session::Impl
     log(level, line);
   }
 
-  void refuse_hello(const std::string & text)
+  // A refused HELLO logs at error once per reason and at debug after
+  // that. The key is the reason (version, mode, features, tick_hz,
+  // max_frame, name, payload): the text embeds device values, so keying
+  // on it would grow without bound. The latest text still lands in
+  // handshake_refused_ every time, so /diagnostics names the last refusal.
+  void refuse_hello(const std::string & reason, const std::string & text)
   {
-    log(hello_refusals_seen_.insert(text).second ? SessionLog::kError : SessionLog::kDebug,
-        text);
+    log(
+      hello_refusal_reasons_seen_.insert(reason).second ? SessionLog::kError : SessionLog::kDebug,
+      text);
     handshake_refused_ = text;
   }
 
@@ -515,7 +521,7 @@ struct Session::Impl
     reader->clear_link_fault();
     slot_full_logged_ = false;
     handshake_refused_.clear();
-    hello_refusals_seen_.clear();
+    hello_refusal_reasons_seen_.clear();
     open_failures_seen_.clear();
     clear_queue();
     reset_hold_until_ms_ = 0;
@@ -541,7 +547,7 @@ struct Session::Impl
     }
     transport.reset();
     handshake_refused_.clear();
-    hello_refusals_seen_.clear();
+    hello_refusal_reasons_seen_.clear();
     reset_hold_until_ms_ = 0;
     clear_queue();
     awaiting_topic = false;
@@ -1111,49 +1117,51 @@ struct Session::Impl
       !reader.u8(facts.param_count) || !reader.u8(facts.service_count) ||
       !reader.u8(facts.action_count))
     {
-      refuse_hello("HELLO refused: the payload is shorter than its fields");
+      refuse_hello("payload", "HELLO refused: the payload is shorter than its fields");
       return false;
     }
     if (facts.version != R2S_PROTOCOL_VERSION) {
-      refuse_hello("HELLO refused: the MCU protocol version is " +
+      refuse_hello("version",
+        "HELLO refused: the MCU protocol version is " +
                                         std::to_string(facts.version) +
           ", the host protocol version is " +
                                         std::to_string(R2S_PROTOCOL_VERSION));
       return false;
     }
     if (facts.mode != kModeFull) {
-      refuse_hello(
-                "HELLO refused: compact mode needs a node map, which is not supported yet");
+      refuse_hello("mode",
+        "HELLO refused: compact mode needs a node map, which is not supported yet");
       return false;
     }
     if ((facts.features & kSvcActFeaturesBits) != 0u &&
       (facts.features & kReliableFeaturesBit) == 0u)
     {
-      refuse_hello("HELLO refused: services without the reliable bit");
+      refuse_hello("features", "HELLO refused: services without the reliable bit");
       return false;
     }
     if (((facts.features & kParamFeaturesBit) == 0u && facts.param_count != 0u) ||
       ((facts.features & kSvcFeaturesBit) == 0u && facts.service_count != 0u) ||
       ((facts.features & kActFeaturesBit) == 0u && facts.action_count != 0u))
     {
-      refuse_hello("HELLO refused: a walk count is set without its feature bit");
+      refuse_hello("features", "HELLO refused: a walk count is set without its feature bit");
       return false;
     }
     if (!tick_hz_is_valid(facts.tick_hz)) {
-      refuse_hello("HELLO refused: tick_hz " + std::to_string(facts.tick_hz) +
+      refuse_hello("tick_hz",
+        "HELLO refused: tick_hz " + std::to_string(facts.tick_hz) +
                                         " is not 1000 times a divisor of 10^6");
       return false;
     }
     if (facts.max_frame > kMaxFrameLimit) {
-      refuse_hello("HELLO refused: max_frame is above the protocol limit");
+      refuse_hello("max_frame", "HELLO refused: max_frame is above the protocol limit");
       return false;
     }
     if (!reader.string(facts.node_name) || !reader.at_end()) {
-      refuse_hello("HELLO refused: the node name does not match the payload");
+      refuse_hello("name", "HELLO refused: the node name does not match the payload");
       return false;
     }
     if (!config.expected_node_name.empty() && facts.node_name != config.expected_node_name) {
-      refuse_hello(
+      refuse_hello("name",
         "HELLO refused: unexpected node name '" + facts.node_name + "', expected '" +
         config.expected_node_name + "'");
       return false;
@@ -2713,7 +2721,8 @@ struct Session::Impl
   HelloFacts hello;
   bool seen_hello = false;
   std::string handshake_refused_;
-  std::set<std::string> hello_refusals_seen_;
+  // One entry per refusal reason, cleared on every open and close.
+  std::set<std::string> hello_refusal_reasons_seen_;
     // The open failure messages warned about since the last open: the
     // first sighting warns, repeats stay at debug.
   std::set<std::string> open_failures_seen_;
