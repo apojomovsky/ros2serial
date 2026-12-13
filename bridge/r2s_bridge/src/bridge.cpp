@@ -129,8 +129,10 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
     "rate_limit.overrides", std::vector<std::string>{}, read_only());
   declare_parameter<int>("tx_budget_pct", 50, read_only_int_between(0, 100));
   declare_parameter<int>("qos_depth", 10, read_only_int_at_least(1));
-  declare_parameter<std::vector<std::string>>("qos.overrides", std::vector<std::string>{}, read_only());
-  declare_parameter<std::vector<std::string>>("names.allow", std::vector<std::string>{}, read_only());
+  declare_parameter<std::vector<std::string>>(
+    "qos.overrides", std::vector<std::string>{}, read_only());
+  declare_parameter<std::vector<std::string>>(
+    "names.allow", std::vector<std::string>{}, read_only());
 
   // The bridge's own lines stay on the node logger; the MCU's lines go to
   // the mcu child, so they reach /rosout under <node>.mcu (docs/00-design.md,

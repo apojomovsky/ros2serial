@@ -280,7 +280,10 @@ std::map<std::string, double> parse_rate_overrides(
       std::size_t used = 0;
       hz = std::stod(entry.substr(at + 1u), &used);
       ok = used == entry.size() - at - 1u && std::isfinite(hz) && hz >= 0.0;
+    // GCOVR_EXCL_BR_START: stod, substr and emplace only throw
+    // std::exceptions, so the filter edge for any other type never fires
     } catch (const std::exception &) {
+    // GCOVR_EXCL_BR_STOP
       ok = false;
     }
     if (!ok) {

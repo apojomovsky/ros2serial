@@ -98,7 +98,7 @@ std::vector<int> supported_rates()
     out.push_back(entry.rate);
   }
   return out;
-}
+}  // GCOVR_EXCL_LINE: the empty epilogue carries no counter though every call returns here
 
 speed_t speed_for(int baud, const std::string & port)
 {
