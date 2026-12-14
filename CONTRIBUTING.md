@@ -157,6 +157,7 @@ Node image through Docker:
 | `coverage` | `make test COVERAGE=1` |
 | `e2e-avr` | `make e2e-avr` |
 | `bridge` | `make test-bridge` |
+| `bridge-tsan` | `R2S_SANITIZE=thread make test-bridge` |
 | `e2e-posix` | `make e2e-posix` |
 | `fuzz-smoke` | `make test FUZZ=1` |
 | `build-matrix` | `make test EXAMPLES=1` |

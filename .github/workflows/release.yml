@@ -75,10 +75,6 @@ jobs:
       # scheduled failure reporter, not a blocked publish. The isolated
       # package build below is the gate that replaces it.
       pic_sim: false
-      # The TSan leg is advisory and schedule-only too: a first-run failure
-      # is triaged through the scheduled failure reporter, not a blocked
-      # publish.
-      tsan: false
       # The scaled session model is schedule-only too: the tag already runs
       # the 30-example PR run through the full suite.
       model: false

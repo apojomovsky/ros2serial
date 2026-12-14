@@ -316,6 +316,7 @@ Coverage is a floor that catches untested code; mutation score is the measure of
 - A changed line in a generated file, or in a file the package does not measure, is ignored and reported as ignored, never silently dropped.
 - Branch coverage excludes compiler-generated exception edges: every gcovr measurement passes `--exclude-throw-branches`, so the arcs of calls that never throw in tests never enter the denominator.
 - Core, bridge, gen and cpp are judged per changed line and against their floors; the `scripts/`/`tools/` floors are not gated yet. The base is still measured with the same command and reported next to the head figure, so the comparison stays honest.
+- A base that no longer measures does not block the pull request that repairs it. The gate reports the base as unmeasured, skips the delta checks, and judges the head by its floors and its changed lines alone, passing only when the head is green. The log and the job summary name the base commit and the failing suite. A red head still fails, and so does a head below its floors or with uncovered changed lines.
 - The floors start at these values from the first ticket of each component, rather than being raised later: tests are written first, so there is no untested backlog to catch up on. The core and bridge mutation floors returned to 85% and 70% with #926, which triaged the 2026-12-06 survivors.
 
 ### Coverage badge
@@ -379,7 +380,7 @@ The SCRIPTS scope runs in CI as one job per shard over the collected node ids, s
 | Core contract | Every vector in `spec/vectors/` through the C code | Unity runner generated from YAML | Every PR |
 | Core sanitizers | Unit tests under ASan and UBSan | clang | Every PR |
 | Bridge sanitizers | Bridge gtests under ASan and UBSan, with LSan suppressions for leaks outside this repository in `bridge/lsan_suppressions.txt` | `scripts/bridge-test.sh` with `R2S_BRIDGE_SANITIZE=1` | Every PR, jazzy leg only |
-| Bridge thread sanitizer | The threaded bridge tests under TSan, with suppressions for races outside this repository in `bridge/tsan_suppressions.txt`; advisory only, because TSan disables ASLR for itself through personality(ADDR_NO_RANDOMIZE), which the default Docker seccomp profile denies, so the leg cannot start reliably in containers (#800) | `scripts/bridge-test.sh` with `R2S_SANITIZE=thread` | Nightly, jazzy leg only |
+| Bridge thread sanitizer | The threaded bridge tests under TSan, with suppressions for races outside this repository in `bridge/tsan_suppressions.txt`; required since #942, after #969 fixed the Router and LinkWaitable races the advisory leg had reported (#800) | `scripts/bridge-test.sh` with `R2S_SANITIZE=thread` | Every PR on the bridge scope, master push and manual run, jazzy leg only |
 | Core model-based | Session against the Python model through `libr2s_host` | hypothesis + ctypes | Every PR (bounded), longer nightly |
 | Coverage and spec coverage | Line, branch, spec IDs, error paths | gcovr, coverage.py, `tools/spec_coverage.py` | Every PR |
 | Mutation testing | Core, C++ layer, generator, bridge logic | Mull, mutmut (R13) | Nightly |

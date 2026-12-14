@@ -464,6 +464,26 @@ jobs:
           path: isolation-logs/
           if-no-files-found: warn
 
+  # The threaded bridge tests under ThreadSanitizer, required since #942:
+  # the helper threads beside the executor share state behind mutexes, and
+  # only this leg runs them under TSan (#800). A direct job, not a
+  # reusable-workflow call, so the pull request shows bridge-tsan instead
+  # of a nightly caller (#586). The dev image is the jazzy one, so this is
+  # the jazzy leg. A pull request runs it when the plan selects the bridge
+  # scope, while master pushes and manual runs keep it.
+  bridge-tsan:
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.bridge == '1'
+    runs-on: ubuntu-24.04
+    # The five threaded tests under TSan, plus the image floor.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: ./.github/actions/dev-image
+      - run: make test BRIDGE=1
+        env:
+          R2S_SANITIZE: thread
+
   # The reusable nightly jobs left on a pull request: only the long
   # fuzzing, and only when the fuzz-long label opts in. The isolation
   # pairs run as the e2e-isolation job above, so no pull request runs a
@@ -494,9 +514,6 @@ jobs:
       # runs it: the schedule and the tag keep it, while only the long
       # fuzzing runs here.
       pic_sim: false
-      # The TSan leg is advisory and nightly-only: a pull request never
-      # runs it, and the scheduled run keeps it.
-      tsan: false
       # The scaled session model is schedule-only too: pull requests run
       # the 30-example PR run through the gen scope instead.
       model: false

@@ -170,7 +170,8 @@ void main(void)
 
     node.begin(port, 115200UL);
     battery.data = 0.0f;
-    (void)battery_pub.publish(battery);
+    r2s_status_t pub_rc = battery_pub.publish(battery);
+    (void)pub_rc;
     node.spin_some();
 }
 EOF
