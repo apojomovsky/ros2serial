@@ -278,7 +278,9 @@ public:
    * after a link loss or a reset dropped the goal, so a sketch that
    * drives an actuator stops it instead of running past the host.
    * The handle tracks the accepted goal seq, so a new goal after a
-   * reconnect reads active again.
+   * reconnect reads active again. The core holds a finished goal busy
+   * until its RESULT is acked; the handle reads quiet from the
+   * terminal call itself, not from that ack.
    *
    * \return Whether the core runs this handle's goal.
    */
@@ -291,6 +293,9 @@ public:
       return false;
     }
     /* GCOVR_EXCL_STOP */
+    if (m_done) {
+      return false;
+    }
     if (r2s_actions_state(m_index) == R2S_ACT_IDLE) {
       return false;
     }
@@ -338,7 +343,7 @@ private:
   friend class Server<T>;
 
   ServerGoalHandle()
-  : m_goal(NULL), m_index(0xFFu), m_seq(0u), m_canceling(false)
+  : m_goal(NULL), m_index(0xFFu), m_seq(0u), m_canceling(false), m_done(false)
   {
   }
 
@@ -361,6 +366,7 @@ private:
     /* GCOVR_EXCL_STOP */
     rc = r2s_actions_result(m_index, m_seq, outcome, scratch, out.len);
     if (rc == R2S_OK) {
+      m_done = true;
       detail::note_terminal(m_index, m_seq);
     }
     return rc;
@@ -370,6 +376,7 @@ private:
   uint8_t m_index;
   uint8_t m_seq;
   bool m_canceling;
+  bool m_done;
 };
 
 template<typename T>
@@ -663,6 +670,7 @@ private:
     if (decision == GoalResponse::ACCEPT_AND_EXECUTE) {
       self->m_handle.m_seq = goal_seq;
       self->m_handle.m_canceling = false;
+      self->m_handle.m_done = false;
       detail::note_accepted(index, goal_seq);
       {
         r2s::detail::dispatch_guard guard;
