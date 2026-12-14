@@ -444,6 +444,9 @@ if avr-g++ "${flags[@]}" -fsyntax-only "$root/cpp/tests/stamp_noflag.cpp" \
 elif ! grep -q "r2s::Node::stamp() needs R2S_WITH_TIME" "$build/stamp_noflag.log"; then
   echo "avr-syntax: the noflag stamp case fails without the pinned message"
   status=1
+elif ! grep -q "r2s::Node::time_synced() needs R2S_WITH_TIME" "$build/stamp_noflag.log"; then
+  echo "avr-syntax: the noflag time_synced case fails without the pinned message"
+  status=1
 fi
 # The declarations are neither copyable nor movable: copying or moving one
 # fails to compile naming the deleted function, so a sketch that copies a

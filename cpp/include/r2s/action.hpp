@@ -121,12 +121,13 @@ namespace detail
 /// Registers one server's action and callbacks, binding the core table.
 /**
  * Hands back the server's index, or 0xFF when the registry refuses it:
- * past the first spin, a full table, or a name, type or hash the
- * DECLARE frame cannot carry.
+ * a foreign owner, past the first spin, a full table, or a name, type
+ * or hash the DECLARE frame cannot carry.
  *
  * The name is kept by reference and re-read at every announce; the
  * Server constructors enforce the lifetime.
  *
+ * \param[in] owner the declaring node's address, compared by address only.
  * \param[in] action_name what to announce, kept by reference.
  * \param[in] type_name the announced type name.
  * \param[in] type_hash the first eight bytes of the type hash.
@@ -136,8 +137,8 @@ namespace detail
  * \return The server's index, or 0xFF on refusal.
  */
 uint8_t register_server(
-  const char *action_name, const char *type_name, const uint8_t *type_hash,
-  void *record,
+  const void *owner, const char *action_name, const char *type_name,
+  const uint8_t *type_hash, void *record,
   void (*dispatch_goal)(void *, uint8_t, uint8_t, const uint8_t *, uint16_t),
   void (*dispatch_cancel)(void *, uint8_t, uint8_t));
 /// Clears one server's record.
@@ -150,11 +151,6 @@ uint8_t register_server(
  * \param[in] index the server's registry index to clear.
  */
 void unregister_server(uint8_t index);
-/// Closes the table with the first spin, as the topic table does.
-/**
- * A registration after this is refused instead of announced.
- */
-void note_bound(void);
 /// One frame-sized scratch buffer shared by every server of the channel.
 /**
  * Feedback and results encode here, so the channel carries one
@@ -415,7 +411,9 @@ public:
    * that way and the warning would fire on every such sketch. A literal
    * or a static array binds directly; any other pointer needs an
    * r2s::static_name, so a name built in a shorter-lived buffer is
-   * refused instead of dangling across reconnects.
+   * refused instead of dangling across reconnects. A registration past
+   * the first spin is refused, like a topic, as is one against a node
+   * that does not own the session: ok() reads false then.
    *
    * \param[in,out] owner the node to announce against.
    * \param[in] N the size of the name array, including its terminator.
@@ -457,8 +455,7 @@ public:
   : m_index(0xFFu), m_goal_cb(goal_cb), m_cancel_cb(cancel_cb), m_accepted_cb(accepted_cb),
     m_lost_cb(lost_cb)
   {
-    (void)owner;
-    init(action_name.value);
+    init(&owner, action_name.value);
   }
   /// Any other name form serves no goal with a node: wrap it before announcing.
   /**
@@ -481,76 +478,6 @@ public:
     CancelResponse (*cancel_cb)(const typename T::Goal & msg),
     void (*accepted_cb)(ServerGoalHandle<T> & handle),
     void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr) = delete;
-  /// Any other name form serves no goal: wrap it before announcing.
-  /**
-   * This overload refuses the call, so only a literal, a static array
-   * or an r2s::static_name reaches the constructors above. It is a
-   * template because a plain pointer overload would also catch literals.
-   *
-   * \tparam U the rejected name type.
-   * \param[in] action_name the rejected name.
-   * \param[in] goal_cb the callback answering each new goal.
-   * \param[in] cancel_cb the callback answering each cancel.
-   * \param[in] accepted_cb the callback receiving the running goal.
-   * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
-   */
-  template<typename U>
-  Server(
-    U action_name, GoalResponse (*goal_cb)(const typename T::Goal & msg),
-    CancelResponse (*cancel_cb)(const typename T::Goal & msg),
-    void (*accepted_cb)(ServerGoalHandle<T> & handle),
-    void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr) = delete;
-
-  /// Registers the action without a node.
-  /**
-   * Deprecated: pass the node first instead, like every other
-   * declaration. This spelling stays for one release, then it is
-   * removed. A literal or a static array binds directly; any other
-   * pointer needs an r2s::static_name.
-   *
-   * \param[in] N the size of the name array, including its terminator.
-   * \param[in] action_name what to announce, kept by reference.
-   * \param[in] goal_cb the callback answering each new goal.
-   * \param[in] cancel_cb the callback answering each cancel.
-   * \param[in] accepted_cb the callback receiving the running goal.
-   * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
-   */
-  template<size_t N>
-  Server(
-    const char (& action_name)[N],
-    GoalResponse (*goal_cb)(const typename T::Goal & msg),
-    CancelResponse (*cancel_cb)(const typename T::Goal & msg),
-    void (*accepted_cb)(ServerGoalHandle<T> & handle),
-    void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr)
-  : Server(static_name(action_name), goal_cb, cancel_cb, accepted_cb, lost_cb)
-  {
-  }
-  /// Registers the action without a node from a static pointer.
-  /**
-   * Deprecated: pass the node first instead, like every other
-   * declaration. This spelling stays for one release, then it is
-   * removed. The escape hatch for a name the caller keeps alive
-   * another way, such as a static pointer: the wrapper records that
-   * promise at the call site.
-   *
-   * \param[in] action_name what to announce, kept by reference.
-   * \param[in] goal_cb the callback answering each new goal.
-   * \param[in] cancel_cb the callback answering each cancel.
-   * \param[in] accepted_cb the callback receiving the running goal.
-   * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
-   */
-  Server(
-    static_name action_name,
-    GoalResponse (*goal_cb)(const typename T::Goal & msg),
-    CancelResponse (*cancel_cb)(const typename T::Goal & msg),
-    void (*accepted_cb)(ServerGoalHandle<T> & handle),
-    void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr)
-  __attribute__((deprecated("pass the node first: Server(node, name, ...)")))
-  : m_index(0xFFu), m_goal_cb(goal_cb), m_cancel_cb(cancel_cb), m_accepted_cb(accepted_cb),
-    m_lost_cb(lost_cb)
-  {
-    init(action_name.value);
-  }
 
   /// No copies: one server answers one action.
   Server(const Server &) = delete;
@@ -574,13 +501,17 @@ public:
     }
   }
 
-  /// The registry index of this server, or 0xFF when registration failed.
+  /// True when the registry accepted the action.
   /**
-   * \return The server's registry index.
+   * A post-bind or foreign-owner registration refuses, and so does a
+   * full table or a name the frame cannot carry: ok() then reads false,
+   * and the node carries the registration error.
+   *
+   * \return True when the action registered.
    */
-  uint8_t index() const
+  bool ok() const
   {
-    return m_index;
+    return m_index != 0xFFu;
   }
 
   /// Reports a dropped goal through this callback instead.
@@ -600,7 +531,7 @@ public:
   }
 
 private:
-  void init(const char *action_name)
+  void init(const void *owner, const char *action_name)
   {
     /* An exchange the frame cannot hold fails here instead of dropping
      * every goal at run time. A goal or result frame is the payload with
@@ -609,7 +540,7 @@ private:
      * exchange with one byte of margin on feedback (FRM-2). */
     static_assert(traits<T>::max_payload() + 8u <= R2S_MAX_FRAME,
       "r2s::action::Server payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
-    m_index = detail::register_server(action_name, traits<T>::type_name(),
+    m_index = detail::register_server(owner, action_name, traits<T>::type_name(),
           traits<T>::type_hash(), this,
                                           &dispatch_goal, &dispatch_cancel);
     m_handle.m_goal = &m_goal;

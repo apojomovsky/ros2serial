@@ -359,8 +359,8 @@ int main(int argc, char **argv)
    * announce cannot hold refuses here, before the ready line, instead of
    * failing the handshake with no detail. */
   node.spin_some();
-  if (node.registration_error() != 0 || reset_srv.index() == 0xFFu ||
-    set_bool_srv.index() == 0xFFu || trigger_cli.index() == 0xFFu)
+  if (node.registration_error() != 0 || !reset_srv.ok() ||
+    !set_bool_srv.ok() || !trigger_cli.ok())
   {
     fprintf(stderr, "r2s_posix: cannot configure node '%s'\n", opts.node);
     return 2;

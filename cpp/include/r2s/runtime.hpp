@@ -33,6 +33,10 @@
  * reaches it without the message helpers below. */
 #include "r2s/dispatch.hpp"
 
+/* The rules every declaration registry shares; apart so each channel
+ * admits through the same bound and claim. */
+#include "r2s/registry.hpp"
+
 #ifdef ARDUINO
 #include "r2s_arduino_port.h"
 #endif
@@ -100,9 +104,10 @@ namespace r2s
 /**
  * Best effort, keep-latest or reliable. The values are the CTL-4 flag
  * bits they announce, the same mapping the generator uses for the qos
- * names in r2s.yaml.
+ * names in r2s.yaml. The enumerators read SCREAMING_SNAKE_CASE, like
+ * rclcpp_action and the C core.
  */
-enum class QoS : uint8_t { BestEffort = 0x00u, KeepLatest = 0x04u, Reliable = 0x08u };
+enum class QoS : uint8_t { BEST_EFFORT = 0x00u, KEEP_LATEST = 0x04u, RELIABLE = 0x08u };
 
 template<typename T>
 /// What every message type must provide.
@@ -187,6 +192,7 @@ void dispatch_subscriber(
  * entry does. The name is kept by reference and re-read at every
  * announce; the Publisher constructors enforce the lifetime.
  *
+ * \param[in] owner the declaring node's address, compared by address only.
  * \param[in] topic what to announce, kept by reference.
  * \param[in] table the codec table of the message type.
  * \param[in] type_index the type index inside table.
@@ -195,12 +201,12 @@ void dispatch_subscriber(
  * \param[out] topic_id where the announced id lands.
  * \param[in] qos how the bridge serves the topic.
  * \return R2S_OK with the id stored, R2S_ERR_NOT_REGISTERED when the
- * table is closed or full, or a name is null.
+ * owner is foreign, the table is closed or full, or a name is null.
  */
 r2s_status_t register_publisher(
-  const char *topic, const r2s_codec_table_t *table, uint16_t type_index,
-  const char *type_name, const uint8_t *type_hash, uint8_t *topic_id,
-  QoS qos = QoS::BestEffort);
+  const void *owner, const char *topic, const r2s_codec_table_t *table,
+  uint16_t type_index, const char *type_name, const uint8_t *type_hash,
+  uint8_t *topic_id, QoS qos = QoS::BEST_EFFORT);
 /// Announces a subscriber topic against the session.
 /**
  * A subscriber's table and type index live in its own typed record, so
@@ -209,6 +215,7 @@ r2s_status_t register_publisher(
  * entry does. The name is kept by reference and re-read at every
  * announce; the Subscription constructors enforce the lifetime.
  *
+ * \param[in] owner the declaring node's address, compared by address only.
  * \param[in] topic what to listen on, kept by reference.
  * \param[in] type_name the announced type name.
  * \param[in] type_hash the first eight bytes of the type hash.
@@ -217,13 +224,13 @@ r2s_status_t register_publisher(
  * \param[out] topic_id where the announced id lands.
  * \param[in] qos how the bridge serves the topic.
  * \return R2S_OK with the id stored, R2S_ERR_NOT_REGISTERED when the
- * table is closed or full, or a name is null.
+ * owner is foreign, the table is closed or full, or a name is null.
  */
 r2s_status_t register_subscriber(
-  const char *topic, const char *type_name, const uint8_t *type_hash,
-  void *record,
+  const void *owner, const char *topic, const char *type_name,
+  const uint8_t *type_hash, void *record,
   void (*dispatch)(void *, const uint8_t *, uint16_t, uint8_t, uint8_t),
-  uint8_t *topic_id, QoS qos = QoS::BestEffort);
+  uint8_t *topic_id, QoS qos = QoS::BEST_EFFORT);
 /// Sends one encoded message on an announced topic.
 /**
  * \param[in] topic_id the announced id to send on.
@@ -394,7 +401,7 @@ public:
   template<typename T = void>
   bool time_synced() const
   {
-    static_assert(!sizeof(T *), "r2s::Node::stamp() needs R2S_WITH_TIME");
+    static_assert(!sizeof(T *), "r2s::Node::time_synced() needs R2S_WITH_TIME");
     return false;
   }
 #endif
@@ -447,12 +454,12 @@ public:
    * \param[out] topic_id where the announced id lands.
    * \param[in] qos how the bridge serves the topic.
    * \return R2S_OK with the id stored, R2S_ERR_NOT_REGISTERED when the
-   * table is closed or full, or a name is null.
+   * owner is foreign, the table is closed or full, or a name is null.
    */
   r2s_status_t register_publisher(
     const char *topic, const r2s_codec_table_t *table, uint16_t type_index,
     const char *type_name, const uint8_t *type_hash, uint8_t *topic_id,
-    QoS qos = QoS::BestEffort);
+    QoS qos = QoS::BEST_EFFORT);
   /// The registration a sketch calls directly.
   /**
    * The Subscription template registers through the detail seam instead,
@@ -470,18 +477,24 @@ public:
    * \param[out] topic_id where the announced id lands.
    * \param[in] qos how the bridge serves the topic.
    * \return R2S_OK with the id stored, R2S_ERR_NOT_REGISTERED when the
-   * table is closed or full, or a name is null.
+   * owner is foreign, the table is closed or full, or a name is null.
    */
   r2s_status_t register_subscriber(
     const char *topic, const char *type_name, const uint8_t *type_hash,
     void *record,
     void (*dispatch)(void *, const uint8_t *, uint16_t, uint8_t, uint8_t),
-    uint8_t *topic_id, QoS qos = QoS::BestEffort);
+    uint8_t *topic_id, QoS qos = QoS::BEST_EFFORT);
+
+  /// No copies: one node owns the session.
+  Node(const Node &) = delete;
+  /// No copies: one node owns the session.
+  Node & operator=(const Node &) = delete;
+  /// No moves: one node owns the session.
+  Node(Node &&) = delete;
+  /// No moves: one node owns the session.
+  Node & operator=(Node &&) = delete;
 
 private:
-  Node(const Node &);
-  Node & operator=(const Node &);
-
   /// Claims the core's one session for the name the constructor stored.
   /**
    * A second node sets the registration error instead of taking the
@@ -524,7 +537,7 @@ public:
    * \param[in] qos how the bridge serves the topic.
    */
   template<size_t N>
-  Publisher(Node & owner, const char (& topic)[N], QoS qos = QoS::BestEffort)
+  Publisher(Node & owner, const char (& topic)[N], QoS qos = QoS::BEST_EFFORT)
   : Publisher(owner, static_name(topic), qos)
   {
   }
@@ -532,14 +545,15 @@ public:
   /**
    * The escape hatch for a topic the caller keeps alive another way,
    * such as a static pointer: the wrapper records that promise at the
-   * call site. A table that already closed refuses it, and the node
-   * keeps its registration error.
+   * call site. A table that already closed refuses it, as does a node
+   * that does not own the session, and the node keeps its registration
+   * error.
    *
    * \param[in,out] owner the node to announce against.
    * \param[in] topic what to announce, kept by reference.
    * \param[in] qos how the bridge serves the topic.
    */
-  Publisher(Node & owner, static_name topic, QoS qos = QoS::BestEffort)
+  Publisher(Node & owner, static_name topic, QoS qos = QoS::BEST_EFFORT)
   {
     /* A declaration the frame cannot hold fails here instead of failing
      * every publish at run time. The topic frame is the payload with its
@@ -548,9 +562,8 @@ public:
       "r2s::Publisher payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
     uint8_t id = 0xFFu;
 
-    (void)owner;
     m_topic_id = 0xFFu;
-    (void)detail::register_publisher(topic.value, msg_traits<T>::table(),
+    (void)detail::register_publisher(&owner, topic.value, msg_traits<T>::table(),
           msg_traits<T>::type_index(),
       msg_traits<T>::type_name(), msg_traits<T>::type_hash(), &id, qos);
     m_topic_id = id;
@@ -567,7 +580,7 @@ public:
    * \param[in] qos how the bridge serves the topic.
    */
   template<typename U>
-  Publisher(Node & owner, U topic, QoS qos = QoS::BestEffort) = delete;
+  Publisher(Node & owner, U topic, QoS qos = QoS::BEST_EFFORT) = delete;
 
   /// No copies: one publisher announces one topic.
   Publisher(const Publisher &) = delete;
@@ -589,6 +602,19 @@ public:
     if (m_topic_id != 0xFFu) {
       detail::unregister_publisher(m_topic_id);
     }
+  }
+
+  /// True when the registry accepted the topic.
+  /**
+   * A post-bind or foreign-owner registration refuses, and so does a
+   * full table or a name the frame cannot carry: ok() then reads false,
+   * and the node carries the registration error.
+   *
+   * \return True when the topic registered.
+   */
+  bool ok() const
+  {
+    return m_topic_id != 0xFFu;
   }
 
   /// Sends the message on the wire.
@@ -658,7 +684,7 @@ public:
   template<size_t N>
   Subscription(
     Node & owner, const char (& topic)[N], void (*callback)(const T & msg),
-    QoS qos = QoS::BestEffort)
+    QoS qos = QoS::BEST_EFFORT)
   : Subscription(owner, static_name(topic), callback, qos)
   {
   }
@@ -676,7 +702,7 @@ public:
    */
   Subscription(
     Node & owner, static_name topic, void (*callback)(const T & msg),
-    QoS qos = QoS::BestEffort)
+    QoS qos = QoS::BEST_EFFORT)
   {
     /* A declaration the frame cannot hold fails here instead of dropping
      * every frame at run time. The topic frame is the payload with its
@@ -685,13 +711,12 @@ public:
       "r2s::Subscription payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
     uint8_t id = 0xFFu;
 
-    (void)owner;
     m_topic_id = 0xFFu;
     m_subscriber.table = msg_traits<T>::table();
     m_subscriber.type_index = msg_traits<T>::type_index();
     m_subscriber.storage = &m_storage;
     m_subscriber.callback = callback;
-    (void)detail::register_subscriber(topic.value, msg_traits<T>::type_name(),
+    (void)detail::register_subscriber(&owner, topic.value, msg_traits<T>::type_name(),
       msg_traits<T>::type_hash(), &m_subscriber, &detail::dispatch_subscriber<T>, &id, qos);
     m_topic_id = id;
   }
@@ -710,7 +735,7 @@ public:
   template<typename U>
   Subscription(
     Node & owner, U topic, void (*callback)(const T & msg),
-    QoS qos = QoS::BestEffort) = delete;
+    QoS qos = QoS::BEST_EFFORT) = delete;
 
   /// No copies: one subscription owns one dispatch slot.
   Subscription(const Subscription &) = delete;
@@ -732,6 +757,19 @@ public:
     if (m_topic_id != 0xFFu) {
       detail::unregister_subscriber(m_topic_id);
     }
+  }
+
+  /// True when the registry accepted the topic.
+  /**
+   * A post-bind or foreign-owner registration refuses, and so does a
+   * full table or a name the frame cannot carry: ok() then reads false,
+   * and the node carries the registration error.
+   *
+   * \return True when the topic registered.
+   */
+  bool ok() const
+  {
+    return m_topic_id != 0xFFu;
   }
 
 private:

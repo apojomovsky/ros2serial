@@ -276,7 +276,7 @@ void test_action_static_array_and_name_registers(void)
   TEST_ASSERT_EQUAL_UINT8(1, r2s_actions_count());
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_actions_copy(0, &entry));
   TEST_ASSERT_EQUAL_STRING("spin", entry.action_name);
-  TEST_ASSERT_EQUAL_UINT8(0, fib.index());
+  TEST_ASSERT_TRUE(fib.ok());
 }
 
 /* covers: ACT-3, ACT-8 */
@@ -722,7 +722,7 @@ void test_action_static_rows_declare_and_run(void)
   connect_resolved(node);
   TEST_ASSERT_FALSE(r2s::action::registration_error());
   TEST_ASSERT_EQUAL_UINT8(1, r2s_actions_count());
-  TEST_ASSERT_EQUAL_UINT8(0, static_fib.index());
+  TEST_ASSERT_TRUE(static_fib.ok());
 }
 
 void test_action_destroyed_server_before_spin_ignores_its_goal(void)
@@ -819,7 +819,7 @@ void test_action_register_after_the_first_spin_is_refused(void)
   {
     r2s::action::Server<Spin> late(node, "spin2", on_goal, on_cancel, on_accepted);
 
-    TEST_ASSERT_EQUAL_UINT8(0xFFu, late.index());
+    TEST_ASSERT_FALSE(late.ok());
   }
   TEST_ASSERT_TRUE(r2s::action::registration_error());
   TEST_ASSERT_EQUAL_UINT8(1, r2s_actions_count());
@@ -852,7 +852,7 @@ void test_action_late_registration_leaves_the_running_goal_executing(void)
   {
     r2s::action::Server<Spin> late(node, "spin2", on_goal, on_cancel, on_accepted);
 
-    TEST_ASSERT_EQUAL_UINT8(0xFFu, late.index());
+    TEST_ASSERT_FALSE(late.ok());
   }
   TEST_ASSERT_TRUE(r2s::action::registration_error());
   TEST_ASSERT_EQUAL_UINT8(1, r2s_actions_count());
@@ -1541,22 +1541,23 @@ void test_action_seam_refusals_are_silent(void)
 
   reset_calls();
   TEST_ASSERT_EQUAL_UINT8(0xFFu,
-    r2s::action::detail::register_server(NULL, "test", type_hash, &record, &action_null_goal,
+    r2s::action::detail::register_server(NULL, NULL, "test", type_hash, &record, &action_null_goal,
       &action_null_cancel));
   TEST_ASSERT_EQUAL_UINT8(0xFFu,
-    r2s::action::detail::register_server("spin", NULL, type_hash, &record, &action_null_goal,
+    r2s::action::detail::register_server(NULL, "spin", NULL, type_hash, &record, &action_null_goal,
       &action_null_cancel));
   TEST_ASSERT_EQUAL_UINT8(0xFFu,
-    r2s::action::detail::register_server("spin", "test", NULL, &record, &action_null_goal,
+    r2s::action::detail::register_server(NULL, "spin", "test", NULL, &record, &action_null_goal,
       &action_null_cancel));
   TEST_ASSERT_EQUAL_UINT8(0xFFu,
-    r2s::action::detail::register_server("spin", "test", type_hash, NULL, &action_null_goal,
+    r2s::action::detail::register_server(NULL, "spin", "test", type_hash, NULL, &action_null_goal,
       &action_null_cancel));
   TEST_ASSERT_EQUAL_UINT8(0xFFu,
-    r2s::action::detail::register_server("spin", "test", type_hash, &record, NULL,
+    r2s::action::detail::register_server(NULL, "spin", "test", type_hash, &record, NULL,
       &action_null_cancel));
   TEST_ASSERT_EQUAL_UINT8(0xFFu,
-    r2s::action::detail::register_server("spin", "test", type_hash, &record, &action_null_goal,
+    r2s::action::detail::register_server(NULL, "spin", "test", type_hash, &record,
+    &action_null_goal,
       NULL));
   r2s::action::detail::unregister_server(0xFFu);
   r2s::action::detail::note_accepted(0xFFu, 0u);
@@ -1613,13 +1614,27 @@ void test_action_node_reports_an_action_refusal(void)
   {
     r2s::action::Server<Spin> late(node, "spin2", on_goal, on_cancel, on_accepted);
 
-    TEST_ASSERT_EQUAL_UINT8(0xFFu, late.index());
+    TEST_ASSERT_FALSE(late.ok());
   }
   /* The topics registered cleanly, so only the action refusal shows, and
    * the node carries it while the topic flag stays clear. */
   TEST_ASSERT_TRUE(node.registration_error());
   TEST_ASSERT_FALSE(r2s::detail::registration_error());
   TEST_ASSERT_EQUAL_UINT8(1, r2s_topic_count());
+}
+
+void test_action_second_node_server_is_refused(void)
+{
+  r2s::Node node("base_controller");
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
+  r2s::Node other("other_controller");
+  r2s::action::Server<Spin> late(other, "spin2", on_goal, on_cancel, on_accepted);
+
+  reset_calls();
+  TEST_ASSERT_TRUE(fib.ok());
+  TEST_ASSERT_FALSE(late.ok());
+  TEST_ASSERT_TRUE(other.registration_error());
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_actions_count());
 }
 
 /* covers: ACT-1 */
@@ -1637,7 +1652,7 @@ void test_action_full_table_refuses_one_more(void)
   {
     r2s::action::Server<Spin> overflow(node, "overflow", on_goal, on_cancel, on_accepted);
 
-    TEST_ASSERT_EQUAL_UINT8(0xFFu, overflow.index());
+    TEST_ASSERT_FALSE(overflow.ok());
   }
   TEST_ASSERT_TRUE(r2s::action::registration_error());
 }
@@ -1652,7 +1667,7 @@ void test_action_register_with_a_null_name_is_refused(void)
     node, r2s::static_name(NULL), on_goal, on_cancel, on_accepted);
 
   reset_calls();
-  TEST_ASSERT_EQUAL_UINT8(0xFFu, nameless.index());
+  TEST_ASSERT_FALSE(nameless.ok());
   TEST_ASSERT_TRUE(r2s::action::registration_error());
 }
 
@@ -1667,6 +1682,6 @@ void test_action_register_with_an_oversize_name_is_refused(void)
   r2s::action::Server<Spin> oversize(node, long_name, on_goal, on_cancel, on_accepted);
 
   reset_calls();
-  TEST_ASSERT_EQUAL_UINT8(0xFFu, oversize.index());
+  TEST_ASSERT_FALSE(oversize.ok());
   TEST_ASSERT_TRUE(r2s::action::registration_error());
 }
