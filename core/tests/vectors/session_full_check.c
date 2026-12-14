@@ -1415,6 +1415,10 @@ void r2s_vec_check_session(const r2s_vec_session_t *v)
     r.exact_seq = 0u;
     r.drop_result_rel = 1u;
     r.auto_result = 1u;
+    /* The ack of the busy GOAL_RESP never arrives, so the MCU repeats it
+     * once before the duplicate is acked. */
+    r.lost_host[0] = 18u;
+    r.n_lost_host = 1u;
     setup_walk(&r);
     replay_window(&r, 0u);
   } else {
