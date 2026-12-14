@@ -708,3 +708,17 @@ def test_long_topic_names_emit_uncrustify_clean_code(tmp_path):
         single_c.write_text(source, encoding='utf-8')
         singles.extend([single_h, single_c])
     _uncrustify_clean([pair_h, pair_c] + singles)
+
+
+def test_publish_one_reports_an_unregistered_index_as_not_registered(tmp_path):
+    loaded = load(
+        'node: base_controller\ntopics:\n  - name: battery\n'
+        '    type: std_msgs/msg/Float32\n    direction: pub\n',
+        tmp_path,
+    )
+    repository, resolved = resolve_for(loaded)
+    _, source = topics.generate(loaded, resolved, repository)
+
+    assert 'if (index == 0xFFu ||' not in source
+    assert 'return R2S_ERR_NOT_REGISTERED;' in source
+    assert 'return R2S_ERR_TOPIC_REJECTED;' in source

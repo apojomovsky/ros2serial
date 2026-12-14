@@ -1520,3 +1520,18 @@ def test_the_bundle_ships_every_frozen_action_nested_header():
         assert path in files(), path
         frozen = root / 'include' / Path(path).relative_to('src')
         assert files()[path] == frozen.read_text(encoding='utf-8'), path
+
+
+def test_bundled_publish_reports_an_unregistered_index_as_not_registered():
+    published = []
+    for name, text in files().items():
+        for match in re.finditer(r'static .*?r2s_publish_one\(', text):
+            end = text.find('\n}\n', match.start())
+            assert end != -1, name
+            published.append((name, text[match.start() : end]))
+
+    assert published
+    for name, body in published:
+        assert 'if (index == 0xFFu ||' not in body.replace(' \\\n', ''), name
+        assert 'return R2S_ERR_NOT_REGISTERED;' in body, name
+        assert 'return R2S_ERR_TOPIC_REJECTED;' in body, name
