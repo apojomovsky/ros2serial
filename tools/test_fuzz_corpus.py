@@ -136,6 +136,50 @@ def test_bridge_session_seeds_cover_every_mcu_step():
     assert covered > 0
 
 
+def _expand_records(seed):
+    # The session and router harnesses resolve length 0xFFFF as "repeat
+    # the last record", with the count in the topic and seq bytes, and
+    # stop at the 8192-record cap or a truncated tail.
+    records = []
+    offset = 0
+    while offset + 4 <= len(seed) and len(records) < 8192:
+        topic, seq = seed[offset], seed[offset + 1]
+        length = int.from_bytes(seed[offset + 2 : offset + 4], 'little')
+        offset += 4
+        if length == 0xFFFF:
+            if not records:
+                continue
+            records.extend([records[-1]] * min(topic | (seq << 8), 8192 - len(records)))
+            continue
+        payload = seed[offset : offset + length]
+        assert len(payload) == length, 'a record payload is whole'
+        records.append((topic, seq, payload))
+        offset += length
+    return records
+
+
+def test_bridge_router_seeds_replay_connecting_transcripts():
+    session = _bridge_seeds('bridge_session')
+    router = _bridge_seeds('bridge_router')
+    assert router, 'the bridge router corpus is empty'
+    for name, seed in router.items():
+        assert name.startswith('transcript_'), f'{name} is not a transcript'
+        assert session[name] == seed, f'{name} differs from the session transcript'
+        records = _records(seed)
+        assert records, f'{name} holds no frame'
+        topic_id, _seq, payload = records[0]
+        assert topic_id == 0, f'{name} does not open on the control channel'
+        assert payload and payload[0] == 0x02, f'{name} does not open with HELLO'
+
+
+def test_bridge_session_repeat_seed_encodes_thousands_of_frames():
+    seeds = _bridge_seeds('bridge_session')
+    repeats = {name: seed for name, seed in seeds.items() if name.startswith('regression_repeat_')}
+    assert repeats, 'no repeat-opcode seed in the bridge session corpus'
+    for name, seed in repeats.items():
+        assert len(_expand_records(seed)) >= 1000, f'{name} encodes fewer than 1000 frames'
+
+
 def test_bridge_converter_seeds_cover_the_fuzzed_types():
     seeds = _bridge_seeds('bridge_converter')
     assert seeds, 'the bridge converter corpus is empty'
