@@ -278,12 +278,16 @@ uint16_t r2s_session_rx_lost(uint8_t index)
 #ifdef R2S_WITH_PARAMS
 /* A re-handshake drops the parameter stream's reliable state (REL-5). The
  * ack channel's frame seq is shared by every reliable channel, so the link
- * reset below owns it instead of this stream. */
+ * reset below owns it instead of this stream. The retry test library keeps
+ * the last applied rel_seq past the handshake, so a retried SET past it is
+ * acked but never applied and no verdict goes out. */
 static void drop_reliable(void)
 {
   session.tx_seq_param = 0u;
+#ifndef R2S_TEST_INJECT_KEEP_RXREL
   session.rx_rel_last = 0u;
   session.rx_rel_valid = 0u;
+#endif
   session.tx_rel_next = 0u;
   session.rel_out_active = 0u;
   session.rel_out_retries = 0u;
