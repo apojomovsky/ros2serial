@@ -82,8 +82,9 @@ message naming the flag.
 
 The old `publish` returned `0` for sent and `-1` for anything else. The native
 call returns the status that says which refusal happened: the [firmware
-guide](firmware.md#declare-your-interface) names each code and says when to
-retry.
+guide](firmware.md#declare-your-interface) names the common codes and says
+when to retry, and the [design](00-design.md#c-p0) records the host-rejection
+code beside the registration rule.
 
 ### Registration happens before the first spin
 

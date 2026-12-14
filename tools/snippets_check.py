@@ -37,9 +37,10 @@ generator output as r2s_generated.h, the bundled message header as
 r2s_bundled.h, the bundle sketch header as ros2serial.h), so snippets using
 today's real headers compile instead of being skipped. A snippet includes at
 most one of r2s_generated.h and r2s_bundled.h, which define the same message
-structs; including both is an error naming both headers. A snippet may include <Arduino.h>:
-the check stages a stub declaring the board's Serial with the begin(unsigned long) shape the
-firmware entry points need, so a sketch written for a board still compiles without one.
+structs; including both is an error naming both headers. A snippet may include
+<Arduino.h>, for which the check stages a stub declaring the board's Serial
+with the begin(unsigned long) shape the firmware entry points need, so a
+sketch written for a board still compiles without one.
 """
 
 import argparse
