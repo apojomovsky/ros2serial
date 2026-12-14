@@ -478,8 +478,8 @@ void test_static_c_publish_on_an_unregistered_index_fails_and_sends_nothing(void
   fake_port_tx_clear();
   /* Topic 99 never announces, so the lookup hands the helper 0xFF. */
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, r2s_publish_one(99u,
-      r2s_session_find_topic(99u), (uint16_t)R2S_BUNDLED_INDEX_std_msgs_Float32, &battery,
-      &r2s_bundled_table_std_msgs_Float32));
+      r2s_session_find_topic(99u), (uint16_t)R2S_BUNDLED_INDEX_std_msgs_msg_Float32, &battery,
+      &r2s_bundled_table_std_msgs_msg_Float32));
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
