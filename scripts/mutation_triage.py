@@ -7,14 +7,15 @@
 Mull and mutmut speak different formats, so scripts/run-mutation.sh
 normalizes each into {"component", "mutants": [{id, file, line, mutator,
 outcome}]} before calling this: mull.json for the core, mutmut.json for
-the generator, bridge.json for the ROS-free bridge harness. This script
-scores each component against the floors in tools/robustness.yaml (which
-repeat docs/01-testing.md, section 6), lists the surviving mutants that
-still need a test, and records the acknowledged equivalents with their
-reasons. Without --gate a low score only shows in the report; with it a
-measured score below its floor fails, so the nightly run goes red. An
-area without results reads no data and never fails. Malformed input
-always fails, so a broken nightly run is loud.
+the generator, bridge.json for the ROS-free bridge harness, cpp.json for
+the C++ layer harness. This script scores each component against the
+floors in tools/robustness.yaml (which repeat docs/01-testing.md,
+section 6), lists the surviving mutants that still need a test, and
+records the acknowledged equivalents with their reasons. Without --gate
+a low score only shows in the report; with it a measured score below its
+floor fails, so the nightly run goes red. An area without results reads
+no data and never fails. Malformed input always fails, so a broken
+nightly run is loud.
 """
 
 import argparse
@@ -100,6 +101,7 @@ def main():
     parser.add_argument('--mull', required=True)
     parser.add_argument('--mutmut', required=True)
     parser.add_argument('--bridge', default=None)
+    parser.add_argument('--cpp', default=None)
     parser.add_argument('--equivalent', required=True)
     parser.add_argument('--out', required=True)
     parser.add_argument('--gate', action='store_true')
@@ -109,6 +111,8 @@ def main():
     results = [load_json(args.mull), load_json(args.mutmut)]
     if args.bridge is not None:
         results.append(load_json(args.bridge))
+    if args.cpp is not None:
+        results.append(load_json(args.cpp))
     check_results(results, floors)
     known = load_equivalent(args.equivalent)
     by_component = {result['component']: result.get('mutants', []) for result in results}
@@ -127,6 +131,19 @@ def main():
         lines.append(
             f'| {component} | {killed} | {total} | {percent} | {floors[component]}% | {mark} |'
         )
+    lines += ['', '## Scores per file', '']
+    lines += [
+        '| Component | File | Killed | Total | Score | Status |',
+        '| --- | --- | --- | --- | --- | --- |',
+    ]
+    for component in COMPONENTS:
+        by_file = {}
+        for mutant in by_component.get(component, []):
+            by_file.setdefault(mutant['file'], []).append(mutant)
+        for path in sorted(by_file):
+            killed, total, percent = score(by_file[path])
+            mark = 'ok' if 100 * killed // total >= floors[component] else 'below floor'
+            lines.append(f'| {component} | {path} | {killed} | {total} | {percent} | {mark} |')
     survivors = [
         m for mutants in by_component.values() for m in mutants if m['outcome'] == 'survived'
     ]

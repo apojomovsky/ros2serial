@@ -39,4 +39,4 @@ callout 1 300 83 The board's /count and /led
 
 [08-host-node-led.png]
 rect 0 183 113 19
-callout 1 330 192 LED state from the host node
+callout 1 36 280 LED state from the host node

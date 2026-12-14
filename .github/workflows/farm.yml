@@ -53,7 +53,7 @@ jobs:
         run: |
           bash scripts/apt-install.sh update
           rosdep update
-          rosdep install --from-paths core cpp ports/arduino gen rosidl bridge --ignore-src -r -y --rosdistro "$ROS_DISTRO"
+          rosdep install --from-paths core cpp ports/arduino gen rosidl bridge ros2serial --ignore-src -r -y --rosdistro "$ROS_DISTRO"
         env:
           ROS_DISTRO: ${{ matrix.distro }}
       - name: Build, test and smoke the released packages

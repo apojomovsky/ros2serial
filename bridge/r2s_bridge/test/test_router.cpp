@@ -47,6 +47,7 @@
 
 #include "frame_helpers.hpp"
 #include "manual_clock.hpp"
+#include "slot_guard.hpp"
 #include "r2s_bridge/action_types.hpp"
 #include "r2s_bridge/converter.hpp"
 #include "r2s_bridge/link_waitable.hpp"
@@ -445,6 +446,8 @@ public:
   }
 
 private:
+  // First, so it is destroyed last: the router below holds the only slot.
+  SlotLeakGuard leak_guard_;
   std::uint16_t max_frame_;
   FakeTransport transport_;
   ManualClock clock_;
@@ -465,6 +468,10 @@ protected:
   {
     rclcpp::shutdown();
   }
+
+  // The table is process-global: the guard fails the test that leaks a
+  // slot instead of a later one.
+  SlotLeakGuard leak_guard_;
 };
 
 // A three-topic walk whose echo_vel the middleware refuses: the type
@@ -2523,42 +2530,60 @@ TEST_F(RouterNode, FallsBackToTheLogSinkWithoutAnMcuSink)
 
 TEST(RouterOverrides, ParsesTopicRates)
 {
-    std::vector<std::string> logged;
-    const std::map<std::string, double> rates =
-    parse_rate_overrides({"cmd_vel=20", "battery=0.5"},
-      [&logged](SessionLog, const std::string & text) {logged.push_back(text);});
+    const std::map<std::string, double> rates = parse_rate_overrides({"cmd_vel=20", "battery=0.5"});
     EXPECT_EQ(rates.size(), 2u);
     EXPECT_DOUBLE_EQ(rates.at("cmd_vel"), 20.0);
     EXPECT_DOUBLE_EQ(rates.at("battery"), 0.5);
-    EXPECT_TRUE(logged.empty());
 }
 
-TEST(RouterOverrides, SkipsMalformedEntries)
+TEST(RouterOverrides, MalformedEntriesThrowNamingTheEntry)
 {
-    std::vector<std::string> logged;
-    const std::map<std::string, double> rates =
-    parse_rate_overrides({"bogus", "cmd_vel=-1", "again=1=2", "x==", "=5", "topic=", "fast=inf"},
-      [&logged](SessionLog, const std::string & text) {logged.push_back(text);});
-    EXPECT_TRUE(rates.empty());
-    EXPECT_TRUE(logged_has(logged, "bogus"));
-    EXPECT_TRUE(logged_has(logged, "cmd_vel=-1"));
-    EXPECT_TRUE(logged_has(logged, "x=="));
-    EXPECT_TRUE(logged_has(logged, "=5"));
-    EXPECT_TRUE(logged_has(logged, "topic="));
-    EXPECT_TRUE(logged_has(logged, "fast=inf"));
+    for (const std::string & entry :
+      {"bogus", "cmd_vel=-1", "again=1=2", "x==", "=5", "topic=", "fast=inf"})
+    {
+    SCOPED_TRACE(entry);
+    try {
+    parse_rate_overrides({entry});
+    FAIL() << "a malformed entry opens no bridge";
+    } catch (const std::invalid_argument & error) {
+    EXPECT_NE(std::string(error.what()).find(entry), std::string::npos);
+    }
+    }
 }
 
-TEST(RouterOverrides, IgnoresOverridesWithoutASink)
+TEST(RouterOverrides, DuplicateTopicsThrowNamingTheEntry)
 {
-    const std::map<std::string, double> rates = parse_rate_overrides({"cmd_vel=20"}, nullptr);
-    ASSERT_EQ(rates.size(), 1u);
-    EXPECT_DOUBLE_EQ(rates.at("cmd_vel"), 20.0);
+    try {
+    parse_rate_overrides({"cmd_vel=20", "cmd_vel=30"});
+    FAIL() << "a duplicate topic opens no bridge";
+    } catch (const std::invalid_argument & error) {
+    EXPECT_NE(std::string(error.what()).find("cmd_vel=30"), std::string::npos);
+    }
 }
 
-TEST(RouterOverrides, DropsAGarbageOverrideWithoutASink)
+namespace
 {
-    const std::map<std::string, double> rates = parse_rate_overrides({"cmd_vel="}, nullptr);
-    EXPECT_TRUE(rates.empty()) << "a garbage override is dropped even when no sink logs it";
+std::size_t count_logged(const std::vector<std::string> & logged, const std::string & part)
+{
+  return static_cast<std::size_t>(std::count_if(logged.begin(), logged.end(),
+    [&part](const std::string & line) {return line.find(part) != std::string::npos;}));
+}
+}  // namespace
+
+TEST_F(RouterNode, OverridesNamingNoAnnouncedTopicWarnOncePerHandshake)
+{
+    RouterParams params;
+    params.rate_limits = {{"cmd_vel", 5.0}, {"ghost", 5.0}};
+    params.qos_overrides = {{"battery", QosOverride{}}, {"phantom", QosOverride{}}};
+    RouterFixture fixture("unused", remapped(), std::move(params));
+    fixture.handshake();
+    EXPECT_EQ(count_logged(fixture.logged(), "ghost"), 1u);
+    EXPECT_EQ(count_logged(fixture.logged(), "phantom"), 1u);
+    EXPECT_EQ(count_logged(fixture.logged(), "names no announced topic"), 2u);
+    fixture.handshake(0x01u, 8u);
+    EXPECT_EQ(count_logged(fixture.logged(), "ghost"), 2u);
+    EXPECT_EQ(count_logged(fixture.logged(), "phantom"), 2u);
+    EXPECT_EQ(count_logged(fixture.logged(), "names no announced topic"), 4u);
 }
 
 TEST_F(RouterNode, MalformedLengthPrefixIsABadVarint)
