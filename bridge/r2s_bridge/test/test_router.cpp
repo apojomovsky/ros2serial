@@ -14,6 +14,8 @@
 #include <action_msgs/srv/cancel_goal.h>
 #include <rosidl_runtime_c/service_type_support_struct.h>
 #include <rosidl_runtime_c/string_functions.h>
+#include <std_srvs/srv/trigger.h>
+#include <tf2_msgs/action/lookup_transform.h>
 
 #include <algorithm>
 #include <array>
@@ -40,9 +42,7 @@
 #include <std_msgs/msg/float32.hpp>
 #include <std_msgs/msg/int32_multi_array.hpp>
 #include <std_msgs/msg/string.hpp>
-#include <std_srvs/srv/trigger.h>
 #include <std_srvs/srv/trigger.hpp>
-#include <tf2_msgs/action/lookup_transform.h>
 #include <tf2_msgs/action/lookup_transform.hpp>
 
 #include "frame_helpers.hpp"
