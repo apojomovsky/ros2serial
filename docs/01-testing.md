@@ -181,7 +181,7 @@ Alongside the levels, these test kinds apply where they fit:
 R2S_FUZZ_SEED=<n> TARGET=<target> make fuzz
 ```
 
-Crash, timeout and OOM inputs survive a red run under `crashers/<target>` in `R2S_FUZZ_ARTIFACTS_DIR`: the PR smoke uploads them as `fuzz-smoke-crashers`, the nightly as `fuzz-crashers`, so a rerun starts from the seed and the kept input.
+Crash, timeout and OOM inputs survive a red run under `crashers/<target>` in `R2S_FUZZ_ARTIFACTS_DIR`: the PR smoke uploads them as `fuzz-smoke-crashers`, the nightly as `fuzz-crashers`, so a rerun starts from the seed and the kept input. The nightly additionally keeps every target's new inputs in a per-target cache and folds it back in with `-merge=1`, so each night starts where the last one left off instead of restarting from the committed seeds.
 
 ### 5.3 Test doubles
 
@@ -386,7 +386,7 @@ The SCRIPTS scope runs in CI as one job per shard over the collected node ids, s
 | Mutation testing | Core, C++ layer, generator, bridge logic | Mull, mutmut (R13) | Nightly |
 | Zone check | Core free of function pointers, float operations and C++ includes | `tools/zone_check.py` on object files | Every PR |
 | Big-endian | Core unit tests on a big-endian target | qemu-user (for example s390x) | Nightly |
-| Fuzzing | rCOBS decoder, framer, codec with every descriptor, session input, bridge session, bridge converter | libFuzzer; corpora in `core/fuzz/corpus/` and `bridge/r2s_bridge/fuzz/corpus/` | 60 s per target on PRs, 30 min nightly or on PRs labelled `fuzz-long` |
+| Fuzzing | rCOBS decoder, framer with a dictionary, codec with every descriptor at two nest depths, structure-aware session input (framed records plus application calls) with a dictionary, bridge session, bridge converter | libFuzzer; corpora in `core/fuzz/corpus/` and `bridge/r2s_bridge/fuzz/corpus/`, a per-target cache across nights, session seed-coverage floors | 60 s per target on PRs, 30 min nightly or on PRs labelled `fuzz-long` |
 | Generator unit and golden | Config validation, [bounds](message-bounds.md), naming and collisions, error messages; generated files for example configs | pytest; `make regen` for intentional changes | Every PR |
 | Generator property and differential | Random message definitions and values: generate C, compile on host, round-trip, compare with the reference | hypothesis + host gcc | Every PR (bounded), more nightly |
 | Generator hashes | RIHS01 equals the installed type support's hash for bundled types, per distro | pytest in the ROS containers | Every PR |
