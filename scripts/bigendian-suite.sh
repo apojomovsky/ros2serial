@@ -4,8 +4,9 @@
 
 # The big-endian test scope: runs inside the docker/bigendian image, never in
 # a pull request check. It cross-builds the core unit and vector tests for
-# s390x and runs them under qemu-s390x, then runs the generator reference
-# suite and the vector check with the image's Python. The bridge stays out:
+# s390x and runs them under qemu-s390x, then runs the const-table probe
+# directly with the cross compiler and the generator reference suite and
+# the vector check with the image's Python. The bridge stays out:
 # rclcpp is not available cross-compiled, so nothing here imports ROS, and
 # the ROS-dependent generator tests skip without an underlay. The model tests
 # load a native host library; only the qemu run proves the core. Usage, from
@@ -43,6 +44,13 @@ cmake -S core -B "$build/core" -G Ninja -DPython3_EXECUTABLE="$r2s_python" \
   >"$build/core-configure.log" 2>&1 || { cat "$build/core-configure.log"; exit 1; }
 cmake --build "$build/core" >"$build/core-build.log" 2>&1 || { tail -20 "$build/core-build.log"; exit 1; }
 ctest --test-dir "$build/core" --output-on-failure --schedule-random || exit 1
+
+# The const-table probe is a host-interpreter script test, so the emulated
+# run above leaves it out: qemu cannot execute the host python. The suite
+# runs the same check directly with the cross compiler, which still proves
+# the qualifier error on s390x gcc.
+"$r2s_python" "$root/core/tests/params_const_check.py" s390x-linux-gnu-gcc \
+  "$root/core/tests/params_const_probe.c" "$root/core/include" || exit 1
 
 # The generator reference suite with the image's Python, from the scratch
 # directory: hypothesis writes its example database under the working

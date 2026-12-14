@@ -62,7 +62,7 @@ namespace r2s
 /* The table the C bundle holds for this type's closure: the bytes the
  * codec reads are the ones the C bundle emits. */
 extern "C" {
-extern const r2s_codec_table_t r2s_bundled_table_std_msgs_ColorRGBA;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_msg_ColorRGBA;
 }
 
 /* The primary template the runtime layer declares; a message header
@@ -75,7 +75,7 @@ struct msg_traits<std_msgs::msg::ColorRGBA>
 {
   static const r2s_codec_table_t * table()
   {
-    return &r2s_bundled_table_std_msgs_ColorRGBA;
+    return &r2s_bundled_table_std_msgs_msg_ColorRGBA;
   }
 
   static uint16_t type_index()

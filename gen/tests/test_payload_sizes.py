@@ -180,10 +180,15 @@ def _nested_field(name: str, remaining: int, draw) -> tuple[str, object, int]:
     return f'{INNER}[<={length}] {name}', [_inner_values()] * length, length * _INNER_MIN + 2
 
 
+def _inner_field(prim: str) -> str:
+    """Name the inner field holding one primitive: never a reserved word."""
+    return f'{prim}_field'
+
+
 def _inner_values() -> dict:
     """Max fill for the inner type: every primitive once, scalars only."""
-    values = dict(_MAX_VALUE)
-    values['string'] = b'a' * INNER_STRING_BOUND
+    values = {_inner_field(prim): value for prim, value in _MAX_VALUE.items()}
+    values[_inner_field('string')] = b'a' * INNER_STRING_BOUND
     return values
 
 
@@ -192,9 +197,9 @@ def _inner_definition() -> str:
     lines = []
     for prim in PRIMITIVES:
         if prim == 'string':
-            lines.append(f'string<={INNER_STRING_BOUND} {prim}\n')
+            lines.append(f'string<={INNER_STRING_BOUND} {_inner_field(prim)}\n')
         else:
-            lines.append(f'{prim} {prim}\n')
+            lines.append(f'{prim} {_inner_field(prim)}\n')
     return ''.join(lines)
 
 

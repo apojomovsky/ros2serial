@@ -21,6 +21,10 @@ fuzz-artifacts/
 # Task's checksum store: a local cache, restored from CI, never committed.
 .task/
 
+# The hypothesis corpus is local-only; the .gitkeep stays so the path exists.
+gen/tests/parse_db/*
+!gen/tests/parse_db/.gitkeep
+
 # A manual doxygen run writes beside its Doxyfile; scripts/rosdoc2.sh cleans
 # its own output, this keeps a manual run from dirtying the tree.
 doc_output/

@@ -636,6 +636,34 @@ def test_the_make_reproducer_runs_the_big_endian_driver():
     assert 'scripts/run-bigendian.sh' in makefile
 
 
+def test_the_big_endian_suite_runs_the_const_probe_outside_qemu():
+    """The const-table probe is a host-interpreter script test: under the
+    cross emulator qemu tries to run the host python as an s390x binary, so
+    the suite runs the same check directly with the cross compiler and fails
+    the leg when the probe passes."""
+    suite = (ROOT / 'scripts' / 'bigendian-suite.sh').read_text(encoding='utf-8')
+    assert 'params_const_check.py' in suite
+    assert 'params_const_probe.c' in suite
+    assert 's390x-linux-gnu-gcc' in suite
+    assert '|| exit 1' in suite
+
+
+def test_the_const_probe_stays_out_of_the_emulated_run():
+    """The emulated ctest cannot execute the host python script, so the core
+    suite registers the probe only when it is not cross-compiling. The guard
+    names the emulator variable in full: the bare cross-compiling flag would
+    also match it as a prefix."""
+    text = (ROOT / 'core/tests/CMakeLists.txt').read_text(encoding='utf-8')
+    assert 'CMAKE_CROSSCOMPILING_EMULATOR' in text
+
+
+def test_the_mutation_run_declares_its_script_tests():
+    """Script tests have no built binary on purpose: the runner holds them
+    in one declared list instead of a special case per name."""
+    runner = (ROOT / 'scripts' / 'run-mutation.sh').read_text(encoding='utf-8')
+    assert 'params_const_rejected' in runner
+
+
 def test_the_mutation_image_resolves_the_mull_package_dependencies():
     dockerfile = (ROOT / 'docker' / 'mutation' / 'Dockerfile').read_text(encoding='utf-8')
     assert 'Mull-18-' in dockerfile and 'LLVM-' in dockerfile
