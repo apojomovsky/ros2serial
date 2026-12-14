@@ -859,9 +859,11 @@ struct Router::Impl
     int result = 0;
     std::size_t at = 0;
     const auto pre = rcl_validate_topic_name(name.c_str(), &result, &at);
-    if (pre != RCL_RET_OK) {  // GCOVR_EXCL_LINE: rcl fails only on null input
+    // GCOVR_EXCL_START: rcl fails only on null input, never passed here
+    if (pre != RCL_RET_OK) {
       return false;
     }
+    // GCOVR_EXCL_STOP
     if (result != RCL_TOPIC_NAME_VALID) {
       return false;
     }
@@ -873,9 +875,11 @@ struct Router::Impl
     std::size_t full_at = 0;
     const auto full_ret =
       rmw_validate_full_topic_name(expanded.c_str(), &full, &full_at);
-    if (full_ret != RMW_RET_OK) {  // GCOVR_EXCL_LINE: rmw fails only on null input
+    // GCOVR_EXCL_START: rmw fails only on null input, never passed here
+    if (full_ret != RMW_RET_OK) {
       return false;
     }
+    // GCOVR_EXCL_STOP
     return full == RMW_TOPIC_VALID;
   }
 
