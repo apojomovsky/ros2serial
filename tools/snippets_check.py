@@ -37,7 +37,9 @@ generator output as r2s_generated.h, the bundled message header as
 r2s_bundled.h, the bundle sketch header as ros2serial.h), so snippets using
 today's real headers compile instead of being skipped. A snippet includes at
 most one of r2s_generated.h and r2s_bundled.h, which define the same message
-structs; including both is an error naming both headers.
+structs; including both is an error naming both headers. A snippet may include <Arduino.h>:
+the check stages a stub declaring the board's Serial with the begin(unsigned long) shape the
+firmware entry points need, so a sketch written for a board still compiles without one.
 """
 
 import argparse
@@ -296,16 +298,39 @@ def _staged_headers(code: str) -> set[str]:
     return found
 
 
+ARDUINO_STUB = """\
+#ifndef R2S_SNIPPET_ARDUINO_H
+#define R2S_SNIPPET_ARDUINO_H
+
+// Stand-in for the Arduino core header, which the check does not have. Docs
+// sketches name the board's Serial; the stub declares that shape, which is
+// all Node::begin needs. Compiles with -fsyntax-only, so no definition ships.
+struct R2sSnippetStream
+{
+  void begin(unsigned long baud)
+  {
+    (void)baud;
+  }
+};
+extern R2sSnippetStream Serial;
+
+#endif
+"""
+
+
 def _stage_fixtures(root: Path, workdir: Path) -> None:
     # Generated-header fixtures the snippets include: the golden generator
     # output and the bundled message header under the names firmware uses,
     # and the bundle sketch header.
     # Missing files stay out, so a tree without them behaves as before and a
-    # snippet needing one fails with the compiler's file-not-found error.
+    # snippet needing one fails with the compiler's file-not-found error. The
+    # Arduino stub is always staged: nothing else on the check's include path
+    # provides that name.
     for src, name in GENERATED_FIXTURES:
         fixture = root / src
         if fixture.is_file():
             shutil.copyfile(fixture, workdir / name)
+    (workdir / 'Arduino.h').write_text(ARDUINO_STUB)
 
 
 LIMIT = re.compile(r'^\s*#\s*define\s+R2S_MAX_FRAME\s+([0-9]+)u?\s*$', re.MULTILINE)

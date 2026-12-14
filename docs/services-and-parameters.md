@@ -56,8 +56,10 @@ firmware declaring it.
 Services support both directions: a ROS client calling an MCU server, and an MCU
 client calling a ROS server. The `r2s::Service` and `r2s::Client` classes are the
 sketch interface, and `examples/arduino_service` uses both. A rosserial sketch's
-`advertiseService` and `serviceClient` port onto them; the
-[migration guide](03-port-rosserial-sketch.md#services) maps each call.
+`advertiseService` and `serviceClient` port onto them: the constructor in each
+declaration does the registering, and the [migration
+guide](03-port-rosserial-sketch.md) ports a sketch that uses the same pattern
+for topics.
 
 Enable `R2S_WITH_SERVICES` in every firmware translation unit, as well as the
 sketch. For an MCU server declaring `reset` as `std_srvs/srv/Trigger`:
