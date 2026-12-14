@@ -301,22 +301,21 @@ def test_a_gitkeep_only_directory_is_not_a_port(tmp_path):
     assert check_layout.check(tmp_path) == []
 
 
-def test_stm32_and_rp2040_are_exempt_from_the_host_test(tmp_path):
+def test_rp2040_is_exempt_from_the_host_test(tmp_path):
     import shutil
 
     make_skeleton(tmp_path)
-    for name in ('stm32', 'rp2040'):
-        shutil.rmtree(tmp_path / 'ports' / name / 'tests')
+    shutil.rmtree(tmp_path / 'ports/rp2040/tests')
     assert check_layout.check(tmp_path) == []
 
 
-def test_stm32_still_needs_a_build_script_and_an_implementation(tmp_path):
+def test_rp2040_still_needs_a_build_script_and_an_implementation(tmp_path):
     make_skeleton(tmp_path)
-    (tmp_path / 'ports/stm32/build.sh').unlink()
-    (tmp_path / 'ports/stm32/r2s_stm32_port.c').write_text('void setup(void) {}\n')
+    (tmp_path / 'ports/rp2040/build.sh').unlink()
+    (tmp_path / 'ports/rp2040/r2s_rp2040_port.c').write_text('void setup(void) {}\n')
     assert check_layout.check(tmp_path) == [
-        'ports/stm32 has no build script (build.sh or run.sh)',
-        'ports/stm32 has no implementation (a source naming r2s_port_read and r2s_port_tick)',
+        'ports/rp2040 has no build script (build.sh or run.sh)',
+        'ports/rp2040 has no implementation (a source naming r2s_port_read and r2s_port_tick)',
     ]
 
 

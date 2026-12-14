@@ -12,53 +12,55 @@
 #include "r2s/r2s_port.h"
 
 #include "r2s_board.h"
+#include "r2s_stm32_regs.h"
 
-#define RCC_BASE 0x40021000u
-#define RCC_APB2ENR (*(volatile uint32_t *)(RCC_BASE + 0x18u))
-#define RCC_APB2ENR_IOPAEN (1u << 2u)
-#define RCC_APB2ENR_USART1EN (1u << 14u)
+int main(void);
 
-#define GPIOA_BASE 0x40010800u
-#define GPIOA_CRL (*(volatile uint32_t *)(GPIOA_BASE + 0x00u))
-#define GPIOA_CRL_PA9_SHIFT 4u
-#define GPIOA_CRL_PA10_SHIFT 8u
-/* PA9 alternate push-pull at 50 MHz; PA10 floating input. */
-#define GPIOA_CRL_PA9_ALT_PP 0xBu
-#define GPIOA_CRL_PA10_FLOAT 0x4u
-#define GPIOA_CRL_NIBBLE_MASK 0xFu
+static volatile uint32_t s_ms;
 
-#define USART1_BASE 0x40013800u
-#define USART1_SR (*(volatile uint32_t *)(USART1_BASE + 0x00u))
-#define USART1_DR (*(volatile uint32_t *)(USART1_BASE + 0x04u))
-#define USART1_BRR (*(volatile uint32_t *)(USART1_BASE + 0x08u))
-#define USART1_CR1 (*(volatile uint32_t *)(USART1_BASE + 0x0Cu))
-#define USART_SR_TXE (1u << 7u)
-#define USART_SR_RXNE (1u << 5u)
-#define USART_CR1_UE (1u << 13u)
-#define USART_CR1_TE (1u << 3u)
-#define USART_CR1_RE (1u << 2u)
-/* 8 MHz over 16 times 115200 gives 4.34: mantissa 4, fraction 5. */
-#define USART1_BRR_VALUE ((4u << 4u) | 5u)
+#ifdef R2S_STM32_HOST_TEST
+r2s_stm32_rcc_t R2S_STM32_TEST_rcc;
+r2s_stm32_gpio_t R2S_STM32_TEST_gpioa;
+r2s_stm32_usart_t R2S_STM32_TEST_usart1;
+r2s_stm32_systick_t R2S_STM32_TEST_systick;
+uint8_t R2S_STM32_TEST_tx[256];
+uint16_t R2S_STM32_TEST_tx_count;
 
-#define SYSTICK_CTRL (*(volatile uint32_t *)0xE000E010u)
-#define SYSTICK_LOAD (*(volatile uint32_t *)0xE000E014u)
-#define SYSTICK_ENABLE (1u << 0u)
-#define SYSTICK_TICKINT (1u << 1u)
-/* The internal clock over 8 is 1 MHz, so 1000 ticks make a millisecond. */
-#define SYSTICK_RELOAD 999u
+void r2s_stm32_test_regs_reset(void)
+{
+  r2s_stm32_rcc_t rcc = {0};
+  r2s_stm32_gpio_t gpioa = {0};
+  r2s_stm32_usart_t usart1 = {0};
+  r2s_stm32_systick_t systick = {0};
+  uint16_t i;
+
+  R2S_STM32_TEST_rcc = rcc;
+  R2S_STM32_TEST_gpioa = gpioa;
+  R2S_STM32_TEST_usart1 = usart1;
+  R2S_STM32_TEST_systick = systick;
+  s_ms = 0u;
+  for (i = 0u; i < sizeof(R2S_STM32_TEST_tx); i++) {
+    R2S_STM32_TEST_tx[i] = 0u;
+  }
+  R2S_STM32_TEST_tx_count = 0u;
+}
+
+void r2s_stm32_test_tick_advance(uint32_t ms)
+{
+  s_ms += ms;
+}
+#endif
 
 /* The stack top is an address, and the table takes it as one: naming it
  * as a function designator avoids the object-to-function cast. */
+#ifndef R2S_STM32_HOST_TEST
 extern void _estack(void);
 extern uint32_t _sidata;
 extern uint32_t _sdata;
 extern uint32_t _edata;
 extern uint32_t _sbss;
 extern uint32_t _ebss;
-
-int main(void);
-
-static volatile uint32_t s_ms;
+#endif
 
 void Reset_Handler(void);
 void Default_Handler(void);
@@ -78,7 +80,9 @@ void SysTick_Handler(void)
   s_ms++;
 }
 
-/* Copies .data from flash, zeroes .bss, then runs the firmware. */
+/* Copies .data from flash, zeroes .bss, then runs the firmware. The host
+ * test never links this: its symbols live in the linker script. */
+#ifndef R2S_STM32_HOST_TEST
 void Reset_Handler(void)
 {
   uint32_t *src = &_sidata;
@@ -102,8 +106,11 @@ void Reset_Handler(void)
   for (;; ) {
   }
 }
+#endif
 
-/* The core exceptions plus the 43 medium-density device interrupts. */
+/* The core exceptions plus the 43 medium-density device interrupts. The
+ * host test never links this: the stack top lives in the linker script. */
+#ifndef R2S_STM32_HOST_TEST
 __attribute__((section(".isr_vector"))) void (*const s_vectors[])(void) = {
   _estack,
   Reset_Handler,
@@ -165,31 +172,41 @@ __attribute__((section(".isr_vector"))) void (*const s_vectors[])(void) = {
   Default_Handler,
   Default_Handler,
 };
+#endif
 
 /* Starts USART1 at 115200 8-N-1 on PA9/PA10 and the millisecond tick. */
 void r2s_board_init(void)
 {
   uint32_t crl;
 
-  RCC_APB2ENR |= RCC_APB2ENR_IOPAEN | RCC_APB2ENR_USART1EN;
-  crl = GPIOA_CRL;
-  crl &= ~((uint32_t)(GPIOA_CRL_NIBBLE_MASK << GPIOA_CRL_PA9_SHIFT) |
-    (uint32_t)(GPIOA_CRL_NIBBLE_MASK << GPIOA_CRL_PA10_SHIFT));
-  crl |= (uint32_t)(GPIOA_CRL_PA9_ALT_PP << GPIOA_CRL_PA9_SHIFT) |
-    (uint32_t)(GPIOA_CRL_PA10_FLOAT << GPIOA_CRL_PA10_SHIFT);
-  GPIOA_CRL = crl;
-  USART1_BRR = USART1_BRR_VALUE;
-  USART1_CR1 = USART_CR1_UE | USART_CR1_TE | USART_CR1_RE;
-  SYSTICK_LOAD = SYSTICK_RELOAD;
-  SYSTICK_CTRL = SYSTICK_ENABLE | SYSTICK_TICKINT;
+  R2S_STM32_RCC->APB2ENR |=
+    (R2S_STM32_RCC_APB2ENR_IOPAEN | R2S_STM32_RCC_APB2ENR_USART1EN);
+  crl = R2S_STM32_GPIOA->CRL;
+  crl &= ~((uint32_t)(R2S_STM32_GPIOA_CRL_NIBBLE_MASK <<
+    R2S_STM32_GPIOA_CRL_PA9_SHIFT) |
+    (uint32_t)(R2S_STM32_GPIOA_CRL_NIBBLE_MASK <<
+    R2S_STM32_GPIOA_CRL_PA10_SHIFT));
+  crl |= (uint32_t)(R2S_STM32_GPIOA_CRL_PA9_ALT_PP <<
+    R2S_STM32_GPIOA_CRL_PA9_SHIFT) |
+    (uint32_t)(R2S_STM32_GPIOA_CRL_PA10_FLOAT <<
+    R2S_STM32_GPIOA_CRL_PA10_SHIFT);
+  R2S_STM32_GPIOA->CRL = crl;
+  R2S_STM32_USART1->BRR = R2S_STM32_USART1_BRR_VALUE;
+  R2S_STM32_USART1->CR1 =
+    (R2S_STM32_USART_CR1_UE | R2S_STM32_USART_CR1_TE | R2S_STM32_USART_CR1_RE);
+  R2S_STM32_SYSTICK->LOAD = R2S_STM32_SYSTICK_RELOAD;
+  R2S_STM32_SYSTICK->CTRL =
+    (R2S_STM32_SYSTICK_ENABLE | R2S_STM32_SYSTICK_TICKINT);
 }
 
 uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
 {
   uint16_t count = 0u;
 
-  while (count < max && (USART1_SR & USART_SR_RXNE) != 0u) {
-    buf[count] = (uint8_t)USART1_DR;
+  while ((count < max) &&
+    ((R2S_STM32_USART1->SR & R2S_STM32_USART_SR_RXNE) != 0u))
+  {
+    buf[count] = r2s_stm32_usart_recv(R2S_STM32_USART1);
     count++;
   }
   return count;
@@ -200,9 +217,9 @@ void r2s_port_write(const uint8_t *buf, uint16_t len)
   uint16_t i;
 
   for (i = 0u; i < len; i++) {
-    while ((USART1_SR & USART_SR_TXE) == 0u) {
+    while ((R2S_STM32_USART1->SR & R2S_STM32_USART_SR_TXE) == 0u) {
     }
-    USART1_DR = buf[i];
+    r2s_stm32_usart_send(R2S_STM32_USART1, buf[i]);
   }
 }
 
