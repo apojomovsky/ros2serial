@@ -72,7 +72,9 @@ guide](firmware.md#message-storage-and-limits) states the rule,
 Each optional channel is a build input, defined in every firmware translation
 unit as well as the sketch: `R2S_WITH_SERVICES` for `r2s::Service` and
 `r2s::Client`, `R2S_WITH_PARAMS` for the parameter table, `R2S_WITH_ACTIONS`
-for `r2s::action::Server`, and `R2S_WITH_LOG` for the log macros. [Enabling a
+for `r2s::action::Server`, and `R2S_WITH_LOG` for the log macros. Without
+`R2S_WITH_LOG` the macros compile out, so a sketch that logs still builds for
+a firmware without the channel. [Enabling a
 channel](services-and-parameters.md#enabling-a-channel) carries the exact
 compile lines, including the smaller frame limit the services channel needs on
 an Uno. A sketch that names a channel without its flag fails to build with a
@@ -83,8 +85,8 @@ message naming the flag.
 The old `publish` returned `0` for sent and `-1` for anything else. The native
 call returns the status that says which refusal happened: the [firmware
 guide](firmware.md#declare-your-interface) names the common codes and says
-when to retry, and the [design](00-design.md#c-p0) records the host-rejection
-code beside the registration rule.
+when to retry, and the [design](00-design.md) records the host-rejection code
+beside the registration rule in its C++ (P0) section.
 
 ### Registration happens before the first spin
 
