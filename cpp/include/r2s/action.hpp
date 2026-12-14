@@ -243,7 +243,7 @@ public:
    * \return R2S_OK, or R2S_ERR_BOUNDS when the message does not encode,
    * or the core feedback errors.
    */
-  r2s_status_t publish_feedback(const typename T::Feedback & msg)
+  R2S_NODISCARD r2s_status_t publish_feedback(const typename T::Feedback & msg)
   {
     uint8_t *scratch = detail::scratch_buffer();
     r2s_codec_out_t out = {scratch, R2S_MAX_FRAME, 0u, 0u};
@@ -305,7 +305,7 @@ public:
    * \return R2S_OK, or R2S_ERR_BOUNDS when the message does not encode,
    * or the core result errors.
    */
-  r2s_status_t succeed(const typename T::Result & msg)
+  R2S_NODISCARD r2s_status_t succeed(const typename T::Result & msg)
   {
     return send_result(msg, R2S_ACT_SUCCEEDED);
   }
@@ -317,7 +317,7 @@ public:
    * \return R2S_OK, or R2S_ERR_BOUNDS when the message does not encode,
    * or the core result errors.
    */
-  r2s_status_t abort(const typename T::Result & msg)
+  R2S_NODISCARD r2s_status_t abort(const typename T::Result & msg)
   {
     return send_result(msg, R2S_ACT_ABORTED);
   }
@@ -329,7 +329,7 @@ public:
    * \return R2S_OK, or R2S_ERR_BOUNDS when the message does not encode,
    * or the core result errors.
    */
-  r2s_status_t canceled(const typename T::Result & msg)
+  R2S_NODISCARD r2s_status_t canceled(const typename T::Result & msg)
   {
     return send_result(msg, R2S_ACT_CANCELED);
   }

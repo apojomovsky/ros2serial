@@ -139,7 +139,8 @@ void on_spin_accepted(r2s::action::ServerGoalHandle<Spin> &handle)
 {
     std_msgs::msg::Float32 feedback;
     feedback.data = 1.0f;
-    (void)handle.publish_feedback(feedback);
+    r2s_status_t fb_rc = handle.publish_feedback(feedback);
+    (void)fb_rc;
 }
 r2s::Node node("spin");
 r2s::action::Server<Spin> fib(node, "spin", on_spin_goal, on_spin_cancel, on_spin_accepted);
@@ -253,13 +254,15 @@ void loop()
     tf2_msgs::msg::TFMessage tf;
 
     battery.data = 1.0f;
-    battery_pub.publish(battery);
+    r2s_status_t pub_rc = battery_pub.publish(battery);
+    (void)pub_rc;
     (void)snprintf(text.data, sizeof(text.data), "%s", "hello");
     frame.stamp.sec = 1;
     (void)snprintf(frame.frame_id, sizeof(frame.frame_id), "%s", "base_link");
     tf.transforms.size = 1u;
     tf.transforms.data[0].child_frame_id[0] = '\0';
-    tf_pub.publish(tf);
+    r2s_status_t tf_rc = tf_pub.publish(tf);
+    (void)tf_rc;
     node.spin_some();
 }
 EOF
@@ -454,6 +457,20 @@ if avr-g++ "${copy_flags[@]}" -fsyntax-only "$root/cpp/tests/copy_deleted.cpp" \
   status=1
 elif ! grep -q "deleted function" "$build/copy_deleted.log"; then
   echo "avr-syntax: the copy case fails without naming the deleted function"
+  status=1
+fi
+# A send nobody checks is a lost message: an unchecked publish fails to
+# compile with -Werror, so a sketch that ignores a send is refused on the
+# board toolchain too. The check pins the nodiscard failure, so a publish
+# that becomes discardable again fails here. The file compiles to an object
+# rather than syntax-only: the GNU attribute the C++11 board compiler reads
+# only reports a discarded result while generating code.
+if avr-g++ "${flags[@]}" -c "$root/cpp/tests/nodiscard_publish.cpp" -o "$build/nodiscard_publish.o" \
+  2>"$build/nodiscard_publish.log"; then
+  echo "avr-syntax: cpp/tests/nodiscard_publish.cpp compiled although publish is nodiscard"
+  status=1
+elif ! grep -E -q "warn_unused_result|nodiscard" "$build/nodiscard_publish.log"; then
+  echo "avr-syntax: the nodiscard case fails without naming the nodiscard attribute"
   status=1
 fi
 # Declaration names are kept by reference, so passing a plain pointer is

@@ -821,7 +821,7 @@ void test_runtime_dispatch_refuses_a_frame_with_trailing_bytes(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
-void test_runtime_publish_on_a_refused_topic_is_rejected(void)
+void test_runtime_publish_on_a_locally_refused_topic_is_not_registered(void)
 {
   r2s::Node node("base_controller");
   Float32 battery = {1.5f};
@@ -831,7 +831,7 @@ void test_runtime_publish_on_a_refused_topic_is_rejected(void)
   {
     r2s::Publisher<Float32> late_battery(node, "late_battery");
 
-    TEST_ASSERT_EQUAL_INT8(R2S_ERR_TOPIC_REJECTED, late_battery.publish(battery));
+    TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, late_battery.publish(battery));
     TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
   }
   TEST_ASSERT_TRUE(node.registration_error());
@@ -868,7 +868,7 @@ void test_runtime_full_topic_table_refuses_one_more(void)
   }
   /* The open table refuses one more while still open. */
   id = 0xFFu;
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED,
     node.register_publisher("overflow", &R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32,
       "std_msgs/msg/Float32", s_float32_hash, &id));
   TEST_ASSERT_EQUAL_UINT8(0xFFu, id);
@@ -876,7 +876,7 @@ void test_runtime_full_topic_table_refuses_one_more(void)
   handshake(R2S_TOPIC_MAX_COUNT);
   /* The first spin closed the registry, so a late topic is refused too. */
   id = 0xFFu;
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED,
     node.register_publisher("late", &R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32,
       "std_msgs/msg/Float32", s_float32_hash, &id));
   TEST_ASSERT_EQUAL_UINT8(0xFFu, id);
@@ -890,19 +890,19 @@ void test_runtime_register_with_a_null_name_is_refused(void)
   uint8_t id = 0xFFu;
   uint8_t sub_id = 0xFFu;
 
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED,
     node.register_publisher(NULL, &R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32,
       "std_msgs/msg/Float32", s_float32_hash, &id));
   TEST_ASSERT_EQUAL_UINT8(0xFFu, id);
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED,
     node.register_publisher("battery", &R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32,
       NULL, s_float32_hash, &id));
   TEST_ASSERT_EQUAL_UINT8(0xFFu, id);
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED,
     node.register_publisher("battery", &R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32,
       "std_msgs/msg/Float32", NULL, &id));
   TEST_ASSERT_EQUAL_UINT8(0xFFu, id);
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED,
     node.register_subscriber(NULL, "std_msgs/msg/Float32", s_float32_hash, NULL, NULL, &sub_id));
   TEST_ASSERT_EQUAL_UINT8(0xFFu, sub_id);
   TEST_ASSERT_TRUE(node.registration_error());
@@ -931,9 +931,9 @@ void test_runtime_refused_string_publisher_publishes_and_dies_silently(void)
     r2s::Publisher<String> late_text(node, "late_text");
 
     /* The registry closed with the first spin, so the id stays 0xFF:
-     * publishing reports the refused topic and destroying skips the
+     * publishing reports the local refusal and destroying skips the
      * unregister. */
-    TEST_ASSERT_EQUAL_INT8(R2S_ERR_TOPIC_REJECTED, late_text.publish(text));
+    TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, late_text.publish(text));
   }
   TEST_ASSERT_TRUE(node.registration_error());
   TEST_ASSERT_EQUAL_UINT8(0, r2s_topic_count());
@@ -977,11 +977,11 @@ void test_runtime_early_subscription_receives_and_refuses_trailing(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
-void test_runtime_publish_with_an_unknown_topic_is_rejected(void)
+void test_runtime_publish_with_an_unknown_topic_is_not_registered(void)
 {
   Float32 battery = {1.5f};
 
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_TOPIC_REJECTED, r2s::detail::publish(99u, &battery));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, r2s::detail::publish(99u, &battery));
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
@@ -1081,7 +1081,7 @@ void test_runtime_frame_for_a_publisher_topic_is_refused_silently(void)
   uint16_t len;
   const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
 
-  (void)battery_pub.publish(battery);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, battery_pub.publish(battery));
   node.spin_some();
   handshake(1u);
   {
