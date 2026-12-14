@@ -699,6 +699,39 @@ def test_spin_tx_budget_holds_back_busy_note():
     pair.check('busy note and retry sent next')
 
 
+# covers: SES-2, REL-2, REL-8
+def test_spin_tx_budget_holds_back_act_response():
+    pair = Pair()
+    handshake(pair, token=9)
+    pair.host.queue(wire(0, 10, bytes((model.OP_TOPIC_REQ, 0))))
+    pair.model.feed(wire(0, 10, bytes((model.OP_TOPIC_REQ, 0))))
+    pair.host.queue(wire(8, 0, bytes((model.OP_ACT_GOAL, 0, 0, 0))))
+    pair.model.feed(wire(8, 0, bytes((model.OP_ACT_GOAL, 0, 0, 0))))
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('topic and ack sent, act response held')
+    assert len(pair.last_host_tx) == model.SPIN_MAX_TX
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('act response sent next')
+
+
+# covers: SES-2, REL-2
+def test_spin_tx_budget_holds_back_act_retry():
+    pair = Pair()
+    handshake(pair, token=9)
+    pair.feed_frame(8, 0, bytes((model.OP_ACT_GOAL, 0, 0, 0)))
+    for seq in range(2):
+        data = wire(0, 10 + seq, bytes((model.OP_TOPIC_REQ, 0)))
+        pair.host.queue(data)
+        pair.model.feed(data)
+    pair.advance(500)
+    assert len(pair.last_host_tx) == model.SPIN_MAX_TX
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('act retry and heartbeat sent next')
+
+
 # covers: SES-1
 def test_spin_limit_holds_backlog_frames():
     pair = Pair()
