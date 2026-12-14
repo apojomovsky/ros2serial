@@ -639,17 +639,22 @@ def test_the_make_reproducer_runs_the_big_endian_driver():
 def test_the_big_endian_suite_runs_the_const_probe_outside_qemu():
     """The const-table probe is a host-interpreter script test: under the
     cross emulator qemu tries to run the host python as an s390x binary, so
-    the suite runs the same check directly with the cross compiler."""
+    the suite runs the same check directly with the cross compiler and fails
+    the leg when the probe passes."""
     suite = (ROOT / 'scripts' / 'bigendian-suite.sh').read_text(encoding='utf-8')
     assert 'params_const_check.py' in suite
     assert 'params_const_probe.c' in suite
+    assert 's390x-linux-gnu-gcc' in suite
+    assert '|| exit 1' in suite
 
 
 def test_the_const_probe_stays_out_of_the_emulated_run():
     """The emulated ctest cannot execute the host python script, so the core
-    suite registers the probe only when it is not cross-compiling."""
+    suite registers the probe only when it is not cross-compiling. The guard
+    names the emulator variable in full: the bare cross-compiling flag would
+    also match it as a prefix."""
     text = (ROOT / 'core/tests/CMakeLists.txt').read_text(encoding='utf-8')
-    assert 'CMAKE_CROSSCOMPILING' in text
+    assert 'CMAKE_CROSSCOMPILING_EMULATOR' in text
 
 
 def test_the_mutation_run_declares_its_script_tests():

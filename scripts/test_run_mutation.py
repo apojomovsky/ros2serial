@@ -301,20 +301,13 @@ def test_a_below_floor_score_fails_the_run_after_printing_the_report(tmp_path):
 
 # A ctest listing with a script test beside the binaries: the core build
 # registers params_const_rejected with no executable behind it, while every
-# binary group the cmake stub builds keeps its test_foo stand-in.
+# binary group the cmake stub builds keeps its test_foo stand-in. Every
+# enumerated tree (core, bridge, cpp) lists the extra entry, so the run
+# proves the shared script-test list filters it in all three loops.
 SCRIPT_CTEST = """#!/bin/bash
-dir=
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    --test-dir) dir=$2; shift 2 ;;
-    *) shift ;;
-  esac
-done
 echo 'Test project /tmp/build'
 echo '  Test   #1: test_foo.test_bar'
-case "$dir" in
-  *core-build) echo '  Test   #2: __EXTRA__' ;;
-esac
+echo '  Test   #2: __EXTRA__'
 """
 
 
@@ -325,7 +318,7 @@ def write_ctest_with_extra(bindir, extra):
 
 def test_the_mutation_run_accepts_a_script_test_without_a_binary(tmp_path):
     """params_const_rejected is a script test with no built binary on
-    purpose: the core enumeration must skip it instead of failing the
+    purpose: every enumeration must skip it instead of failing the
     nightly on `binary not built`."""
     bindir = tmp_path / 'bin'
     bindir.mkdir()
