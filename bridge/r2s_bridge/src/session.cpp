@@ -2950,6 +2950,23 @@ const std::vector<ActionInfo> & Session::actions() const
   return impl_->actions_;
 }
 
+Session::WalkCollected Session::walk_collected() const
+{
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
+  WalkCollected sizes;
+  sizes.topics = impl_->collected.size();
+  sizes.params = impl_->collected_params.size();
+  sizes.services = impl_->collected_services.size();
+  sizes.actions = impl_->collected_actions.size();
+  return sizes;
+}
+
+std::size_t Session::hello_refusal_reasons() const
+{
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
+  return impl_->hello_refusal_reasons_seen_.size();
+}
+
 McuCounters Session::mcu_counters() const
 {
   std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
