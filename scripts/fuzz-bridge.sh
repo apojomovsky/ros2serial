@@ -4,7 +4,7 @@
 
 # Build the bridge libFuzzer targets and run each over its seed corpus, then
 # fuzz it. Usage: fuzz-bridge.sh; env TARGET picks one target
-# (bridge_session, bridge_converter), default both; env R2S_FUZZ_SECONDS
+# (bridge_session, bridge_converter, bridge_router), default all; env R2S_FUZZ_SECONDS
 # sets the fuzz time per target, default 60; 0 only runs the seeds.
 # R2S_FUZZ_ARTIFACTS_DIR keeps whatever libFuzzer adds beyond the copied
 # seeds under that directory for upload: crashers (crash, timeout, OOM and
@@ -30,11 +30,11 @@ fi
 python3 tools/fuzz_corpus.py --check || exit 1
 
 build=${R2S_BUILD_DIR:-$HOME/.cache/ros2serial/build$(echo "$root" | tr / -)}/fuzz-bridge
-targets=(${TARGET:-bridge_session bridge_converter})
+targets=(${TARGET:-bridge_session bridge_converter bridge_router})
 build_targets=()
 for target in "${targets[@]}"; do
   case "$target" in
-    bridge_session | bridge_converter) build_targets+=(fuzz_$target) ;;
+    bridge_session | bridge_converter | bridge_router) build_targets+=(fuzz_$target) ;;
     *)
       echo "unknown bridge fuzz target '$target'"
       exit 1
@@ -89,7 +89,8 @@ cmake --build "$build" --target "${build_targets[@]}" bridge_seed_probe -j"$(npr
 # The probe first: the fuzz runs accept a refusal, so a transcript that
 # never connects or a seed that never converts would pass silently.
 "$build/bridge_seed_probe" bridge/r2s_bridge/fuzz/corpus/bridge_session \
-  bridge/r2s_bridge/fuzz/corpus/bridge_converter || {
+  bridge/r2s_bridge/fuzz/corpus/bridge_converter \
+  bridge/r2s_bridge/fuzz/corpus/bridge_router || {
   echo "-- fuzz-bridge: seed probe FAILED"
   exit 1
 }

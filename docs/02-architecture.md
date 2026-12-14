@@ -125,7 +125,7 @@ Layouts include
 firmware announces each topic in a TOPIC frame; the bridge resolves the
 type support, compares the hash, and answers TOPIC_STATUS. Sketches that
 skip the generator use the X-macro list instead and announce the same
-frames. C++ output (`--cpp`) is not emitted yet. See
+frames. See
 [Part I, Declaring topics](00-design.md#declaring-topics) and
 [Part II, Code generator specification](00-design.md#code-generator-specification).
 
