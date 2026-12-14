@@ -281,7 +281,7 @@ void test_runtime_default_registration_announces_best_effort(void)
 void test_runtime_publisher_with_keep_latest_announces_the_flag(void)
 {
   r2s::Node node("base_controller");
-  r2s::Publisher<Float32> battery_pub(node, "battery", r2s::QoS::KeepLatest);
+  r2s::Publisher<Float32> battery_pub(node, "battery", r2s::QoS::KEEP_LATEST);
 
   node.spin_some();
   TEST_ASSERT_EQUAL_UINT8(0x04u, r2s_topic_get(0)->flags & 0x0Cu);
@@ -292,7 +292,7 @@ void test_runtime_publisher_with_keep_latest_announces_the_flag(void)
 void test_runtime_subscription_with_reliable_announces_the_flag(void)
 {
   r2s::Node node("base_controller");
-  r2s::Subscription<Twist> cmd_vel_sub(node, "cmd_vel", on_twist, r2s::QoS::Reliable);
+  r2s::Subscription<Twist> cmd_vel_sub(node, "cmd_vel", on_twist, r2s::QoS::RELIABLE);
 
   node.spin_some();
   TEST_ASSERT_EQUAL_UINT8(0x08u, r2s_topic_get(0)->flags & 0x0Cu);
@@ -637,6 +637,34 @@ void test_runtime_second_node_sets_the_error(void)
 
   node.spin_some();
   TEST_ASSERT_TRUE(other.registration_error());
+}
+
+void test_runtime_second_node_publisher_is_refused(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Publisher<Float32> battery_pub(node, "battery");
+  r2s::Node other("other_controller");
+  r2s::Publisher<Float32> late_pub(other, "late_pub");
+
+  TEST_ASSERT_TRUE(battery_pub.ok());
+  TEST_ASSERT_FALSE(late_pub.ok());
+  TEST_ASSERT_TRUE(other.registration_error());
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_topic_count());
+}
+
+void test_runtime_second_node_subscription_is_refused(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Subscription<Twist> cmd_vel_sub(node, "cmd_vel", on_twist);
+  r2s::Node other("other_controller");
+  r2s::Subscription<Twist> late_sub(other, "late_sub", on_twist);
+
+  TEST_ASSERT_TRUE(cmd_vel_sub.ok());
+  TEST_ASSERT_FALSE(late_sub.ok());
+  TEST_ASSERT_TRUE(other.registration_error());
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_topic_count());
 }
 
 void test_runtime_node_reports_the_connection_and_the_tick(void)

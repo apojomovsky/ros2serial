@@ -166,7 +166,7 @@ void test_service_server_registers_the_table_entry(void)
 
   (void)battery;
   r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
-  TEST_ASSERT_EQUAL_UINT8(0, reset.index());
+  TEST_ASSERT_TRUE(reset.ok());
   TEST_ASSERT_EQUAL_UINT8(1, r2s_services_count());
   TEST_ASSERT_EQUAL_STRING("std_srvs/srv/Trigger", r2s_services_get(0)->type_name);
   TEST_ASSERT_EQUAL_STRING("reset", r2s_services_get(0)->service_name);
@@ -185,8 +185,8 @@ void test_service_static_arrays_and_names_register(void)
   r2s::Client<std_srvs::srv::Trigger> trigger(node, r2s::static_name(computed_name));
 
   TEST_ASSERT_FALSE(node.registration_error());
-  TEST_ASSERT_EQUAL_UINT8(0, reset.index());
-  TEST_ASSERT_EQUAL_UINT8(1, trigger.index());
+  TEST_ASSERT_TRUE(reset.ok());
+  TEST_ASSERT_TRUE(trigger.ok());
   TEST_ASSERT_EQUAL_UINT8(2, r2s_services_count());
   TEST_ASSERT_EQUAL_STRING("reset", r2s_services_get(0)->service_name);
   TEST_ASSERT_EQUAL_STRING("trigger", r2s_services_get(1)->service_name);
@@ -309,7 +309,7 @@ void test_service_register_after_the_first_spin_is_refused(void)
   (void)battery;
   node.spin_some();
   r2s::Service<std_srvs::srv::Trigger> late(node, "late", &on_reset);
-  TEST_ASSERT_EQUAL_UINT8(0xFFu, late.index());
+  TEST_ASSERT_FALSE(late.ok());
   TEST_ASSERT_TRUE(r2s::service::registration_error());
   TEST_ASSERT_EQUAL_UINT8(1, r2s_services_count());
 }
@@ -323,7 +323,7 @@ void test_service_client_registers_the_call_entry(void)
 
   (void)battery;
   r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
-  TEST_ASSERT_EQUAL_UINT8(0, trigger.index());
+  TEST_ASSERT_TRUE(trigger.ok());
   TEST_ASSERT_EQUAL_UINT8(1, r2s_services_count());
   TEST_ASSERT_EQUAL_STRING("std_srvs/srv/Trigger", r2s_services_get(0)->type_name);
   TEST_ASSERT_EQUAL_STRING("trigger", r2s_services_get(0)->service_name);
@@ -1311,7 +1311,7 @@ void test_service_register_setbool_after_the_first_spin_is_refused(void)
   {
     r2s::Service<std_srvs::srv::SetBool> late(node, "late", &on_setbool);
 
-    TEST_ASSERT_EQUAL_UINT8(0xFFu, late.index());
+    TEST_ASSERT_FALSE(late.ok());
   }
   TEST_ASSERT_TRUE(r2s::service::registration_error());
 }
@@ -1336,13 +1336,13 @@ void test_service_full_table_refuses_one_more(void)
   {
     r2s::Service<std_srvs::srv::Trigger> overflow(node, "overflow", &on_reset);
 
-    TEST_ASSERT_EQUAL_UINT8(0xFFu, overflow.index());
+    TEST_ASSERT_FALSE(overflow.ok());
   }
   /* The open table refuses a client too while still full. */
   {
     r2s::Client<std_srvs::srv::Trigger> overflow_client(node, "overflow_client");
 
-    TEST_ASSERT_EQUAL_UINT8(0xFFu, overflow_client.index());
+    TEST_ASSERT_FALSE(overflow_client.ok());
   }
   TEST_ASSERT_TRUE(r2s::service::registration_error());
 }
@@ -1359,7 +1359,7 @@ void test_service_register_with_a_null_name_is_refused(void)
    * overload, so the refusal still happens at run time. */
   r2s::Service<std_srvs::srv::Trigger> nameless(node, r2s::static_name(NULL), &on_reset);
 
-  TEST_ASSERT_EQUAL_UINT8(0xFFu, nameless.index());
+  TEST_ASSERT_FALSE(nameless.ok());
   TEST_ASSERT_TRUE(r2s::service::registration_error());
 }
 
@@ -1376,7 +1376,7 @@ void test_service_register_with_an_oversize_name_is_refused(void)
   long_name[sizeof long_name - 1u] = '\0';
   r2s::Service<std_srvs::srv::Trigger> oversize(node, long_name, &on_reset);
 
-  TEST_ASSERT_EQUAL_UINT8(0xFFu, oversize.index());
+  TEST_ASSERT_FALSE(oversize.ok());
   TEST_ASSERT_TRUE(r2s::service::registration_error());
 }
 
@@ -1388,26 +1388,32 @@ void test_service_register_with_a_null_field_is_refused(void)
   const uint8_t *const type_hash = hash;
 
   TEST_ASSERT_EQUAL_UINT8(0xFFu,
-    r2s::service::detail::register_server(NULL, "test", type_hash, &record, &service_null_request,
+    r2s::service::detail::register_server(NULL, NULL, "test", type_hash, &record,
+    &service_null_request,
       &service_null_flush));
   TEST_ASSERT_EQUAL_UINT8(0xFFu,
-    r2s::service::detail::register_server("svc", NULL, type_hash, &record, &service_null_request,
+    r2s::service::detail::register_server(NULL, "svc", NULL, type_hash, &record,
+    &service_null_request,
       &service_null_flush));
   TEST_ASSERT_EQUAL_UINT8(0xFFu,
-    r2s::service::detail::register_server("svc", "test", NULL, &record, &service_null_request,
+    r2s::service::detail::register_server(NULL, "svc", "test", NULL, &record, &service_null_request,
       &service_null_flush));
   TEST_ASSERT_EQUAL_UINT8(0xFFu,
-    r2s::service::detail::register_server("svc", "test", type_hash, NULL, &service_null_request,
+    r2s::service::detail::register_server(NULL, "svc", "test", type_hash, NULL,
+    &service_null_request,
       &service_null_flush));
   TEST_ASSERT_EQUAL_UINT8(0xFFu,
-    r2s::service::detail::register_server("svc", "test", type_hash, &record, NULL,
+    r2s::service::detail::register_server(NULL, "svc", "test", type_hash, &record, NULL,
       &service_null_flush));
   TEST_ASSERT_EQUAL_UINT8(0xFFu,
-    r2s::service::detail::register_server("svc", "test", type_hash, &record, &service_null_request,
+    r2s::service::detail::register_server(NULL, "svc", "test", type_hash, &record,
+    &service_null_request,
       NULL));
-  TEST_ASSERT_EQUAL_UINT8(0xFFu, r2s::service::detail::register_client(NULL, "test", type_hash));
-  TEST_ASSERT_EQUAL_UINT8(0xFFu, r2s::service::detail::register_client("svc", NULL, type_hash));
-  TEST_ASSERT_EQUAL_UINT8(0xFFu, r2s::service::detail::register_client("svc", "test", NULL));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_client(NULL, NULL, "test", type_hash));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_client(NULL, "svc", NULL, type_hash));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, r2s::service::detail::register_client(NULL, "svc", "test", NULL));
   r2s::service::detail::unregister_server(0xFFu);
   TEST_ASSERT_TRUE(r2s::service::registration_error());
   TEST_ASSERT_EQUAL_UINT8(0, r2s_services_count());
@@ -1422,7 +1428,7 @@ void test_service_client_after_the_first_spin_is_refused(void)
   {
     r2s::Client<std_srvs::srv::Trigger> late(node, "late");
 
-    TEST_ASSERT_EQUAL_UINT8(0xFFu, late.index());
+    TEST_ASSERT_FALSE(late.ok());
   }
   TEST_ASSERT_TRUE(r2s::service::registration_error());
   TEST_ASSERT_EQUAL_UINT8(0, r2s_services_count());
@@ -1438,13 +1444,39 @@ void test_service_node_reports_a_service_refusal(void)
   {
     r2s::Service<std_srvs::srv::Trigger> late(node, "late", &on_reset);
 
-    TEST_ASSERT_EQUAL_UINT8(0xFFu, late.index());
+    TEST_ASSERT_FALSE(late.ok());
   }
   /* The topics registered cleanly, so only the service refusal shows, and
    * the node carries it while the topic flag stays clear. */
   TEST_ASSERT_TRUE(node.registration_error());
   TEST_ASSERT_FALSE(r2s::detail::registration_error());
   TEST_ASSERT_EQUAL_UINT8(1, r2s_topic_count());
+}
+
+void test_service_second_node_service_is_refused(void)
+{
+  r2s::Node node("svc");
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  r2s::Node other("other");
+  r2s::Service<std_srvs::srv::Trigger> late(other, "late", &on_reset);
+
+  TEST_ASSERT_TRUE(reset.ok());
+  TEST_ASSERT_FALSE(late.ok());
+  TEST_ASSERT_TRUE(other.registration_error());
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_services_count());
+}
+
+void test_service_second_node_client_is_refused(void)
+{
+  r2s::Node node("svc");
+  r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
+  r2s::Node other("other");
+  r2s::Client<std_srvs::srv::Trigger> late(other, "late");
+
+  TEST_ASSERT_TRUE(trigger.ok());
+  TEST_ASSERT_FALSE(late.ok());
+  TEST_ASSERT_TRUE(other.registration_error());
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_services_count());
 }
 
 /* covers: SVR-2 */
@@ -1511,7 +1543,7 @@ void test_service_client_with_an_oversize_name_is_refused(void)
   {
     r2s::Client<std_srvs::srv::Trigger> oversize(node, long_name);
 
-    TEST_ASSERT_EQUAL_UINT8(0xFFu, oversize.index());
+    TEST_ASSERT_FALSE(oversize.ok());
   }
   TEST_ASSERT_TRUE(r2s::service::registration_error());
 }
