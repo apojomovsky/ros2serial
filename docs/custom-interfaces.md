@@ -368,7 +368,7 @@ names it like a message and writes no struct and no traits:
 
 r2s::Service<my_robot_interfaces::srv::Calibrate> calibrate_srv(node, "calibrate",
                                                                on_calibrate);
-r2s::action::Server<my_robot_interfaces::action::Run> run("run", on_run_goal,
+r2s::action::Server<my_robot_interfaces::action::Run> run(node, "run", on_run_goal,
                                                           on_run_cancel,
                                                           on_run_accepted);
 ```

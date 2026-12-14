@@ -78,7 +78,7 @@ static void on_run_accepted(
     s_last_feedback = millis();
 }
 
-r2s::action::Server<r2s_examples::action::Run> run("run", on_run_goal, on_run_cancel,
+r2s::action::Server<r2s_examples::action::Run> run(node, "run", on_run_goal, on_run_cancel,
                                                         on_run_accepted);
 
 void setup() { node.begin(Serial, 115200); }

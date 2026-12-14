@@ -14,7 +14,10 @@
 
 #ifdef R2S_WITH_ACTIONS
 
-#include "r2s/action.hpp"
+/* The registry defines its own records and only needs the dispatch
+ * guard: reaching the server header would pull the runtime registry
+ * into translation units that stage no runtime header. */
+#include "r2s/dispatch.hpp"
 
 #include "r2s/r2s_actions.h"
 
