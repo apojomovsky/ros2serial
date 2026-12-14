@@ -53,7 +53,7 @@ void on_spin_lost(r2s::action::ServerGoalHandle<tf2_msgs::action::LookupTransfor
 }
 
 r2s::Node node("base_controller");
-r2s::action::Server<tf2_msgs::action::LookupTransform> spin("spin", on_spin_goal,
+r2s::action::Server<tf2_msgs::action::LookupTransform> spin(node, "spin", on_spin_goal,
                                                             on_spin_cancel, on_spin_accepted,
                                                             on_spin_lost);
 
