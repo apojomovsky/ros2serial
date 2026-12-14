@@ -119,6 +119,37 @@ run_core_target() {
   echo "-- fuzz: $label"
   work=$(mktemp -d) || exit 1
   cp "core/fuzz/corpus/$corpus"/* "$work"/
+  # Whatever libFuzzer adds beyond the copied seeds is only kept when the
+  # caller names a directory for it. Crashers (crash, timeout, OOM and leak
+  # inputs) land apart from ordinary new inputs, so the CI uploads each
+  # under its own artifact name. A regression becomes a permanent seed when
+  # its author copies it to core/fuzz/corpus/<target>/regression_*.
+  harvest_core_work() {
+    # The merge-fail path below calls this too: a cached input that crashes
+    # the new binary is the reproducer, so it lands under crashers instead
+    # of dying with the scratch directory.
+    if [ -n "$artifacts" ]; then
+      crashers=0
+      kept=0
+      for entry in "$work"/*; do
+        name=${entry##*/}
+        [ -e "core/fuzz/corpus/$corpus/$name" ] && continue
+        case "$name" in
+          crash-* | timeout-* | oom-* | leak-*)
+            mkdir -p "$artifacts/crashers/$corpus" || exit 1
+            cp "$entry" "$artifacts/crashers/$corpus/$name" || exit 1
+            crashers=$((crashers + 1))
+            ;;
+          *)
+            mkdir -p "$artifacts/new-inputs/$corpus" || exit 1
+            cp "$entry" "$artifacts/new-inputs/$corpus/$name" || exit 1
+            kept=$((kept + 1))
+            ;;
+        esac
+      done
+      echo "-- fuzz: $label kept $crashers crashers and $kept new inputs in $artifacts"
+    fi
+  }
   # The nightly cache folds the last night's findings back in with -merge=1
   # before the run starts mutating, so discoveries persist across nights.
   if [ -n "$cache" ] && [ -d "$cache/$corpus" ] && [ -n "$(ls -A "$cache/$corpus")" ]; then
@@ -126,6 +157,7 @@ run_core_target() {
     "$run_binary" -merge=1 -seed="$seed" -artifact_prefix="$work/" "$work" "$cache/$corpus" || {
       echo "-- fuzz: $label merge FAILED"
       failed+=("$label")
+      harvest_core_work
       rm -rf "$work"
       return 1
     }
@@ -146,32 +178,7 @@ run_core_target() {
       ok=0
     }
   fi
-  # Whatever libFuzzer added beyond the copied seeds is only kept when the
-  # caller names a directory for it. Crashers (crash, timeout, OOM and leak
-  # inputs) land apart from ordinary new inputs, so the CI uploads each
-  # under its own artifact name. A regression becomes a permanent seed when
-  # its author copies it to core/fuzz/corpus/<target>/regression_*.
-  if [ -n "$artifacts" ]; then
-    crashers=0
-    kept=0
-    for entry in "$work"/*; do
-      name=${entry##*/}
-      [ -e "core/fuzz/corpus/$corpus/$name" ] && continue
-      case "$name" in
-        crash-* | timeout-* | oom-* | leak-*)
-          mkdir -p "$artifacts/crashers/$corpus" || exit 1
-          cp "$entry" "$artifacts/crashers/$corpus/$name" || exit 1
-          crashers=$((crashers + 1))
-          ;;
-        *)
-          mkdir -p "$artifacts/new-inputs/$corpus" || exit 1
-          cp "$entry" "$artifacts/new-inputs/$corpus/$name" || exit 1
-          kept=$((kept + 1))
-          ;;
-      esac
-    done
-    echo "-- fuzz: $label kept $crashers crashers and $kept new inputs in $artifacts"
-  fi
+  harvest_core_work
   rm -rf "$work"
   [ "$ok" = 1 ] && echo "-- fuzz: $label ok"
   return 0

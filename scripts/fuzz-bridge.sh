@@ -98,42 +98,14 @@ cmake --build "$build" --target "${build_targets[@]}" bridge_seed_probe -j"$(npr
 }
 
 failed=()
-for target in "${targets[@]}"; do
-  binary="$build/fuzz_$target"
-  corpus="bridge/r2s_bridge/fuzz/corpus/$target"
-  echo "-- fuzz: $target"
-  work=$(mktemp -d) || exit 1
-  cp "$corpus"/* "$work"/ || {
-    echo "-- fuzz: $target corpus copy FAILED"
-    failed+=("$target")
-    rm -rf "$work"
-    continue
-  }
-  ok=1
-  if [ -n "$cache" ] && [ -d "$cache/$target" ] && [ -n "$(ls -A "$cache/$target")" ]; then
-    echo "-- fuzz: $target merging cached corpus"
-    "$binary" -merge=1 -seed="$seed" -artifact_prefix="$work/" "$work" "$cache/$target" || {
-      echo "-- fuzz: $target merge FAILED"
-      failed+=("$target")
-      rm -rf "$work"
-      ok=0
-    }
-  fi
-  if [ "$ok" = 1 ] && [ "$seconds" = 0 ]; then
-    "$binary" -runs=0 -timeout=30 -seed="$seed" -artifact_prefix="$work/" "$work" || {
-      echo "-- fuzz: $target seed FAILED"
-      failed+=("$target")
-      ok=0
-    }
-  elif [ "$ok" = 1 ]; then
-    "$binary" -max_total_time="$seconds" -timeout=30 -print_final_stats=1 -seed="$seed" -artifact_prefix="$work/" "$work" || {
-      echo "-- fuzz: $target fuzz FAILED"
-      failed+=("$target")
-      ok=0
-    }
-  fi
-  # Crashers (crash, timeout, OOM and leak inputs) land apart from ordinary
-  # new inputs, so the CI uploads each under its own artifact name.
+# Whatever libFuzzer adds beyond the copied seeds is only kept when the
+# caller names a directory for it. Crashers (crash, timeout, OOM and leak
+# inputs) land apart from ordinary new inputs, so the CI uploads each under
+# its own artifact name.
+harvest_bridge_work() {
+  # The merge-fail path below calls this too: a cached input that crashes
+  # the new binary is the reproducer, so it lands under crashers instead
+  # of dying with the scratch directory.
   if [ -n "$artifacts" ] && [ -d "$work" ]; then
     crashers=0
     kept=0
@@ -155,6 +127,44 @@ for target in "${targets[@]}"; do
     done
     echo "-- fuzz: $target kept $crashers crashers and $kept new inputs in $artifacts"
   fi
+}
+for target in "${targets[@]}"; do
+  binary="$build/fuzz_$target"
+  corpus="bridge/r2s_bridge/fuzz/corpus/$target"
+  echo "-- fuzz: $target"
+  work=$(mktemp -d) || exit 1
+  cp "$corpus"/* "$work"/ || {
+    echo "-- fuzz: $target corpus copy FAILED"
+    failed+=("$target")
+    rm -rf "$work"
+    continue
+  }
+  ok=1
+  if [ -n "$cache" ] && [ -d "$cache/$target" ] && [ -n "$(ls -A "$cache/$target")" ]; then
+    echo "-- fuzz: $target merging cached corpus"
+    "$binary" -merge=1 -seed="$seed" -artifact_prefix="$work/" "$work" "$cache/$target" || {
+      echo "-- fuzz: $target merge FAILED"
+      failed+=("$target")
+      harvest_bridge_work
+      rm -rf "$work"
+      ok=0
+      continue
+    }
+  fi
+  if [ "$ok" = 1 ] && [ "$seconds" = 0 ]; then
+    "$binary" -runs=0 -timeout=30 -seed="$seed" -artifact_prefix="$work/" "$work" || {
+      echo "-- fuzz: $target seed FAILED"
+      failed+=("$target")
+      ok=0
+    }
+  elif [ "$ok" = 1 ]; then
+    "$binary" -max_total_time="$seconds" -timeout=30 -print_final_stats=1 -seed="$seed" -artifact_prefix="$work/" "$work" || {
+      echo "-- fuzz: $target fuzz FAILED"
+      failed+=("$target")
+      ok=0
+    }
+  fi
+  harvest_bridge_work
   rm -rf "$work"
   [ "$ok" = 1 ] && echo "-- fuzz: $target ok"
 done

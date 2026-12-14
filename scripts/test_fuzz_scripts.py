@@ -361,6 +361,28 @@ def test_a_cached_corpus_merges_before_fuzzing(tmp_path):
     assert '-merge=1' in argv, argv
 
 
+def test_a_failed_merge_still_keeps_the_crasher(tmp_path):
+    """A cached input that crashes the new binary is the reproducer: the
+    merge-fail path harvests it under crashers instead of deleting it with
+    the scratch directory."""
+    cache = tmp_path / 'cache' / 'framer'
+    cache.mkdir(parents=True)
+    (cache / 'nightly-abc').write_bytes(b'\x01\x02\x03')
+    env = stub_env(tmp_path, {'clang': FAKE_CLANG})
+    env.update(
+        {
+            'TARGET': 'framer',
+            'R2S_FUZZ_SECONDS': '1',
+            'R2S_FUZZ_SEED': '1234',
+            'R2S_FUZZ_CORPUS_CACHE': str(tmp_path / 'cache'),
+        }
+    )
+    result = run_script('fuzz.sh', env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    crashers = list((tmp_path / 'artifacts' / 'crashers' / 'framer').glob('crash-*'))
+    assert crashers, 'the merge crasher is gone with the scratch directory'
+
+
 def test_the_nightly_keeps_crashers_as_a_separate_artifact():
     """The long run uploads crashers apart from the new inputs, so a
     crasher is one download instead of a hunt through new coverage."""
@@ -399,6 +421,30 @@ def test_a_cached_bridge_corpus_merges_before_fuzzing(tmp_path):
     assert result.returncode == 1, result.stdout + result.stderr
     argv = (tmp_path / 'argv.log').read_text(encoding='utf-8')
     assert '-merge=1' in argv, argv
+
+
+def test_a_failed_bridge_merge_still_keeps_the_crasher(tmp_path):
+    """The bridge script harvests on the merge-fail path too: the cached
+    input that crashes the new binary lands under crashers instead of
+    dying with the scratch directory."""
+    cache = tmp_path / 'cache' / 'bridge_session'
+    cache.mkdir(parents=True)
+    (cache / 'nightly-abc').write_bytes(b'\x01\x02\x03')
+    env = stub_env(tmp_path, {'clang++': FAKE_CLANG, 'cmake': FAKE_CMAKE})
+    env.update(
+        {
+            'TARGET': 'bridge_session',
+            'R2S_FUZZ_SECONDS': '1',
+            'R2S_FUZZ_SEED': '1234',
+            'AMENT_PREFIX_PATH': str(tmp_path),
+            'R2S_PYTHON_EXECUTABLE': sys.executable,
+            'R2S_FUZZ_CORPUS_CACHE': str(tmp_path / 'cache'),
+        }
+    )
+    result = run_script('fuzz-bridge.sh', env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    timeouts = list((tmp_path / 'artifacts' / 'crashers' / 'bridge_session').glob('timeout-*'))
+    assert timeouts, 'the merge timeout input is gone with the scratch directory'
 
 
 def test_the_nightly_persists_its_corpus_through_a_per_target_cache():
