@@ -54,14 +54,39 @@ jobs:
     steps:
       - uses: actions/checkout@v4.2.2
       - uses: ./.github/actions/dev-image
+      # The per-target corpus cache: each night folds the last one's
+      # findings back in with -merge=1 and keeps its own, so discoveries
+      # persist instead of restarting from the committed seeds.
+      - uses: actions/cache@v4.2.2
+        with:
+          path: fuzz-nightly-corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
       - run: make test FUZZ=1
         env:
           R2S_FUZZ_SECONDS: 1800
           R2S_FUZZ_ARTIFACTS_DIR: fuzz-artifacts
+          R2S_FUZZ_CORPUS_CACHE: fuzz-nightly-corpus
+      # The cache keeps the newest findings per target, bounded so it stays
+      # small: libFuzzer writes thousands of near-duplicate inputs.
+      - if: always()
+        run: |
+          for inputs in fuzz-artifacts/new-inputs/*/; do
+            # Without nullglob an empty new-inputs dir leaves the literal
+            # pattern, so skip anything the glob did not resolve to.
+            [ -d "$inputs" ] || continue
+            target=$(basename "$inputs")
+            mkdir -p "fuzz-nightly-corpus/$target"
+            cp "$inputs"* "fuzz-nightly-corpus/$target"/ 2>/dev/null || true
+            ls -t "fuzz-nightly-corpus/$target" | tail -n +201 | (
+              cd "fuzz-nightly-corpus/$target" && xargs -r rm --
+            )
+          done
       # Seed-corpus coverage, deterministic and quick: which lines each
-      # target's seeds reach, as a report and never a gate. The same run
-      # keeps whatever the seeds add, so the uploads below hold all three.
-      # No seed is set here: each run prints a fresh one for the log.
+      # target's seeds reach. The session floors gate the report, the rest
+      # never gates. The same run keeps whatever the seeds add, so the
+      # uploads below hold all three. No seed is set here: each run prints
+      # a fresh one for the log.
       - run: make test FUZZ=1
         env:
           R2S_FUZZ_SECONDS: 0
