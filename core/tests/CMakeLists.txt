@@ -226,11 +226,16 @@ add_test(NAME cxx_headers COMMAND cxx_headers)
 # A const parameter table must not configure: the session writes the live
 # values, so a flash-placed table would fault on Cortex-M. The probe passes
 # a const table the old signature invited; the check passes only when the
-# probe fails to compile naming the qualifier, in every build.
-add_test(NAME params_const_rejected
-  COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/params_const_check.py"
-    "${CMAKE_C_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/params_const_probe.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../include")
+# probe fails to compile naming the qualifier, in every build the suite
+# runs. The check runs on the host interpreter, which a cross emulator
+# cannot execute, so a build that sets one leaves this test out: the
+# big-endian suite runs the same check directly with the cross compiler.
+if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
+  add_test(NAME params_const_rejected
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/params_const_check.py"
+      "${CMAKE_C_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/params_const_probe.c"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../include")
+endif()
 
 # Power-up probe: its own main without the Unity reset, so it observes the
 # BSS defaults the firmware boots with.

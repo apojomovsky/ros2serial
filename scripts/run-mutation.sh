@@ -56,8 +56,12 @@ cmake --build "$build" >"$out/core-build.log" 2>&1 || { tail -20 "$out/core-buil
 # design, so Mull's baseline run would reject them: they test the Unity
 # support macros, not product code, and stay out.
 skip="bytes_mismatch|overrun_unnoticed|selftest_mismatch"
+# ctest entries with no built binary on purpose: script-driven checks, not
+# executables. A test missing its binary that is not on this list still
+# fails loudly below, so a new script test lands here and nowhere else.
+script_tests="params_const_rejected"
 binaries=$(ctest --test-dir "$build" -N 2>/dev/null | sed -n 's/^ *Test *#*[0-9][0-9]*: //p' | cut -d. -f1 | sort -u \
-  | grep -Ev "^($skip)$" || true)
+  | grep -Ev "^($skip)$" | grep -Ev "^($script_tests)$" || true)
 [ -n "$binaries" ] || { echo "run-mutation.sh: no test binaries found in $build" >&2; exit 1; }
 # Mull discovers its configuration as mull.yml in the working directory,
 # which is the repository root here (the vector checks name their files
@@ -123,7 +127,8 @@ cmake -S mutation/bridge -B "$bridge_build" -G Ninja -DCMAKE_C_COMPILER=clang-18
   -DCMAKE_C_FLAGS="$plugin" -DCMAKE_CXX_FLAGS="$plugin" \
   >"$out/bridge-configure.log" 2>&1 || { cat "$out/bridge-configure.log"; exit 1; }
 cmake --build "$bridge_build" >"$out/bridge-build.log" 2>&1 || { tail -20 "$out/bridge-build.log"; exit 1; }
-bridge_binaries=$(ctest --test-dir "$bridge_build" -N 2>/dev/null | sed -n 's/^ *Test *#*[0-9][0-9]*: //p' | cut -d. -f1 | sort -u || true)
+bridge_binaries=$(ctest --test-dir "$bridge_build" -N 2>/dev/null | sed -n 's/^ *Test *#*[0-9][0-9]*: //p' | cut -d. -f1 | sort -u \
+  | grep -Ev "^($script_tests)$" || true)
 [ -n "$bridge_binaries" ] || { echo "run-mutation.sh: no test binaries found in $bridge_build" >&2; exit 1; }
 rm -f "$out/mull-bridge.sqlite"
 (
@@ -187,7 +192,8 @@ cmake -S mutation/cpp -B "$cpp_build" -G Ninja -DCMAKE_C_COMPILER=clang-18 -DCMA
   -DCMAKE_C_FLAGS="$plugin" -DCMAKE_CXX_FLAGS="$plugin" \
   >"$out/cpp-configure.log" 2>&1 || { cat "$out/cpp-configure.log"; exit 1; }
 cmake --build "$cpp_build" >"$out/cpp-build.log" 2>&1 || { tail -20 "$out/cpp-build.log"; exit 1; }
-cpp_binaries=$(ctest --test-dir "$cpp_build" -N 2>/dev/null | sed -n 's/^ *Test *#*[0-9][0-9]*: //p' | cut -d. -f1 | sort -u || true)
+cpp_binaries=$(ctest --test-dir "$cpp_build" -N 2>/dev/null | sed -n 's/^ *Test *#*[0-9][0-9]*: //p' | cut -d. -f1 | sort -u \
+  | grep -Ev "^($script_tests)$" || true)
 [ -n "$cpp_binaries" ] || { echo "run-mutation.sh: no test binaries found in $cpp_build" >&2; exit 1; }
 rm -f "$out/mull-cpp.sqlite"
 (
