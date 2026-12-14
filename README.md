@@ -69,7 +69,7 @@ ros2 run r2s_gen r2s-gen version
 
 Once the packages reach the ROS apt repository, `sudo apt install
 ros-jazzy-ros2serial` replaces this source build with the `ros2serial`
-metapackage; see [Installation](docs/installation.md).
+umbrella package; see [Installation](docs/installation.md).
 
 The host build does not compile or flash your Arduino. The next step prepares
 the firmware using tools installed by the workspace.
