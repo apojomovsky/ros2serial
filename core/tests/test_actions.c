@@ -14,6 +14,7 @@
 #include "r2s/r2s.h"
 #include "r2s/r2s_actions.h"
 #include "r2s/r2s_framer.h"
+#include "r2s/r2s_port.h"
 #include "r2s/r2s_session.h"
 #include "r2s/r2s_tx.h"
 #include "r2s/r2s_varint.h"
@@ -722,6 +723,44 @@ void test_actions_feedback_past_the_terminal_result_is_refused(void)
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
     r2s_actions_feedback(0u, 0u, feedback, sizeof feedback));
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+}
+
+/* covers: ACT-8 */
+void test_actions_flight_check_matches_only_its_own_goal(void)
+{
+  const uint8_t result[] = {0x00u};
+
+  configure_three();
+  connect();
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_actions_answer_goal(1u, 1u, R2S_ACT_ACCEPTED));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_actions_answer_goal(0u, 0u, R2S_ACT_ACCEPTED));
+  r2s_actions_on_ack(0u, r2s_port_tick());
+  r2s_actions_on_ack(1u, r2s_port_tick());
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+    r2s_actions_result(0u, 0u, R2S_ACT_SUCCEEDED, result, sizeof result));
+  /* The outstanding RESULT belongs to goal 0, so goal 1 still answers. */
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+    r2s_actions_answer_cancel(1u, 1u, R2S_ACT_CANCEL_REJECTED));
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(1));
+}
+
+/* covers: ACT-8 */
+void test_actions_flight_check_matches_only_its_own_pending_goal(void)
+{
+  const uint8_t result[] = {0x00u};
+
+  configure_three();
+  connect();
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_actions_answer_goal(1u, 1u, R2S_ACT_ACCEPTED));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_actions_answer_goal(0u, 0u, R2S_ACT_ACCEPTED));
+  r2s_actions_on_ack(0u, r2s_port_tick());
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+    r2s_actions_result(0u, 0u, R2S_ACT_SUCCEEDED, result, sizeof result));
+  /* The pending RESULT belongs to goal 0, so goal 1 still answers past
+   * the full slots with TX_BUSY rather than a bounds refusal. */
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_TX_BUSY,
+    r2s_actions_answer_cancel(1u, 1u, R2S_ACT_CANCEL_REJECTED));
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(1));
 }
 
 /* covers: ACT-8 */
