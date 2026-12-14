@@ -19,7 +19,7 @@ from r2s_gen import bundle
 from r2s_gen import config
 from r2s_gen import layouts
 from r2s_gen import limits
-from r2s_gen import types
+from r2s_gen import typelib
 from r2s_gen import vectors
 from r2s_gen.msgs import MessageError
 from r2s_gen.version import PROTOCOL_VERSION
@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     layouts.add_parser(subparsers)
     limits.add_parser(subparsers)
     bundle.add_parser(subparsers)
-    types.add_parser(subparsers)
+    typelib.add_parser(subparsers)
     vectors.add_parser(subparsers)
     return parser
 

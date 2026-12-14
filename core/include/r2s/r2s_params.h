@@ -81,17 +81,18 @@ typedef struct
 /// Hands the session its parameter table.
 /**
  * Installs count entries at params, each with a name, a known type, clean
- * flags and a default the DECLARE frame can carry. The live values start as
- * the defaults.
+ * flags and a default the DECLARE frame can carry. The table must be
+ * writable RAM: the live values start as the defaults, and the session
+ * stores each applied SET into them.
  *
- * \param[in] params the table to install.
+ * \param[out] params the writable table to install.
  * \param[in] count how many entries params holds.
  * \return R2S_OK, or R2S_ERR_BOUNDS when the table is missing, a name or
  * default is missing or unfit, or a DECLARE frame would not fit, leaving the
  * old table unchanged.
  * \pre The caller keeps params alive past the call.
  */
-r2s_status_t r2s_params_configure(const r2s_param_t *params, uint8_t count);
+r2s_status_t r2s_params_configure(r2s_param_t *params, uint8_t count);
 
 /// How many parameters the table holds, 0 before any configuration.
 /**

@@ -96,7 +96,6 @@ def generate(
     repository: msgs.MessageRepository,
     layout: str,
     source: str = 'r2s.yaml',
-    cpp: bool = False,
     *,
     source_root: str | None = None,
     source_label: str | None = None,
@@ -112,15 +111,12 @@ def generate(
     :param repository: the messages to resolve from.
     :param layout: the wrapper to emit.
     :param source: the file the errors name.
-    :param cpp: also emit the C++ header, which is not emitted yet.
     :param source_root: the directory the banners show the config relative to.
     :param source_label: the name the banners show for the config.
     :return: relative path to file text, in build order.
-    :raises MessageError: if the layout, handshake, or C++ flag is unsupported.
+    :raises MessageError: if the layout or handshake is unsupported.
     """
     files_for(layout)
-    if cpp:
-        raise MessageError('--cpp', 'C++ output is not emitted yet', 'drop --cpp')
     if loaded.handshake != 'full':
         raise MessageError(
             source,
@@ -280,9 +276,6 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         help='the wrapper to emit: arduino, cmake or platformio (default arduino)',
     )
     parser.add_argument(
-        '--cpp', action='store_true', help='also emit the C++ header (not emitted yet)'
-    )
-    parser.add_argument(
         '--source-root',
         default=None,
         metavar='DIR',
@@ -341,7 +334,6 @@ def run(args: argparse.Namespace) -> int:
         repository,
         args.layout,
         args.config,
-        args.cpp,
         source_root=args.source_root,
         source_label=args.source_label,
     )
