@@ -4,7 +4,7 @@
 
 # Push the current branch with the hooks, then confirm the remote ref matches
 # HEAD. Exit codes: 0 landed, 1 did not land, 2 usage, 3 remote unreachable.
-# A failed push is retried once; the pre-push suite stamp makes the retry cheap.
+# A failed push is retried once; the hook is host-only and fast, so the retry costs seconds.
 set -uo pipefail
 for arg in "$@"; do
   if [ "$arg" = "--no-verify" ]; then

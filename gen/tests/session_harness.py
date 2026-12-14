@@ -64,9 +64,10 @@ def model_topics(flags: list[int]) -> list[model.Topic]:
 
 
 # The build flags scripts/build-host-lib.sh compiles the C library with:
-# logging and parameters, no time sync. The model carries the same features
-# so the boot HELLO agrees.
-MODEL_FEATURES = 0x02 | 0x04 | 0x08 | 0x40
+# time, logging, parameters and the reliable channel, with services and
+# actions on top of it. The model carries the same features so the boot
+# HELLO agrees. The firmware announces no service and no action.
+MODEL_FEATURES = 0x01 | 0x02 | 0x04 | 0x08 | 0x40 | 0x80
 
 
 def model_params() -> list[model.Param]:

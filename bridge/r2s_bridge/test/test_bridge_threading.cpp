@@ -28,6 +28,7 @@
 #include <std_msgs/msg/float32.hpp>
 
 #include "frame_helpers.hpp"
+#include "slot_guard.hpp"
 #include "r2s_bridge/bridge.hpp"
 #include "rosidl_runtime_c/type_hash.h"
 
@@ -117,6 +118,10 @@ protected:
   {
     rclcpp::shutdown();
   }
+
+  // The table is process-global: the guard fails the test that leaks a
+  // slot instead of a later one.
+  SlotLeakGuard leak_guard_;
 };
 
 TEST_F(BridgeThreading, SharesOneMutuallyExclusiveCallbackGroup)

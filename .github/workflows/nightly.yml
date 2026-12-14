@@ -62,16 +62,14 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       issues: write
+      # The reporter lists the run's jobs and reads each failed job's
+      # log, which needs the actions scope beside the issues scope.
+      actions: read
     steps:
-      - run: |
-          title="Nightly run failed"
-          body="The scheduled nightly run failed: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          existing=$(gh issue list --search "$title in:title" --state open --json number --jq '.[0].number // empty')
-          if [ -n "$existing" ]; then
-            gh issue comment "$existing" --body "$body"
-          else
-            gh issue create --title "$title" --label needs-triage --body "$body"
-          fi
+      - uses: actions/checkout@v4.2.2
+      # One issue per failed job, naming the job and quoting its
+      # failure lines, so distinct failures stay apart.
+      - run: bash scripts/report-nightly-failure.sh "$GITHUB_RUN_ID"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

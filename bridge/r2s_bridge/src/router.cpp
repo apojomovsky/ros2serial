@@ -265,34 +265,33 @@ void encode_param_value(
 }  // namespace
 
 std::map<std::string, double> parse_rate_overrides(
-  const std::vector<std::string> & entries,
-  const LogSink & sink)
+  const std::vector<std::string> & entries)
 {
   std::map<std::string, double> rates;
   for (const std::string & entry : entries) {
+    const std::string why_prefix = "rate_limit.overrides: invalid entry '" + entry + "': ";
     const std::string::size_type at = entry.find('=');
-    std::string why;
-    double hz = 0.0;
     if (at == std::string::npos || at == 0u || at + 1u >= entry.size()) {
-      why = "want <topic>=<hz>";
-    } else {
-      try {
-        std::size_t used = 0;
-        hz = std::stod(entry.substr(at + 1u), &used);
-        if (used != entry.size() - at - 1u || !std::isfinite(hz) || hz < 0.0) {
-          why = "the rate is not a non-negative number";
-        }
-      } catch (const std::exception &) {
-        why = "the rate is not a non-negative number";
-      }
+      throw std::invalid_argument(why_prefix + "want <topic>=<hz>");
     }
-    if (!why.empty()) {
-      if (sink) {
-        sink(SessionLog::kError, "rate_limit.overrides: ignoring '" + entry + "': " + why);
-      }
-      continue;
+    double hz = 0.0;
+    bool ok = false;
+    try {
+      std::size_t used = 0;
+      hz = std::stod(entry.substr(at + 1u), &used);
+      ok = used == entry.size() - at - 1u && std::isfinite(hz) && hz >= 0.0;
+    // GCOVR_EXCL_BR_START: stod, substr and emplace only throw
+    // std::exceptions, so the filter edge for any other type never fires
+    } catch (const std::exception &) {
+    // GCOVR_EXCL_BR_STOP
+      ok = false;
     }
-    rates[entry.substr(0u, at)] = hz;
+    if (!ok) {
+      throw std::invalid_argument(why_prefix + "the rate is not a non-negative number");
+    }
+    if (!rates.emplace(entry.substr(0u, at), hz).second) {
+      throw std::invalid_argument(why_prefix + "duplicate topic");
+    }
   }
   return rates;
 }
@@ -1238,6 +1237,15 @@ struct Router::Impl
     // A new handshake renews the repair attempts: a still-missing route
     // retries from scratch instead of inheriting a spent episode.
     repairs_.fill(RepairState{});
+    // A changed node name is a new device, never a reboot: every endpoint
+    // is rebuilt and no previous parameter value is pushed ([SES-48]).
+    // The session already reports the table as not identical, so this only
+    // arms the parameter reset below.
+    const std::string node_name = session_.node_name();
+    const bool node_changed = ever_handshook_ && node_name != last_mcu_node_name_;
+    last_mcu_node_name_ = node_name;
+    // A changed name already reads as not identical: the session folds it
+    // into the verdict, so this only arms the parameter reset below.
     if (identical && !routes.empty()) {
       // The endpoints stay, but the MCU's new limits may exceed the old
       // bucket: refresh the burst without touching the queues.
@@ -1245,6 +1253,18 @@ struct Router::Impl
                 static_cast<double>(Scheduler::encoded_frame_bound(session_.mcu_max_frame())));
     } else {
       sync_routes();
+    }
+    warn_unused_overrides();
+    if (node_changed) {
+      // A new device behind the port: the tracking moves aside here, and
+      // the next push undeclares every name past the map lock, so the new
+      // announcement declares from its own defaults ([SES-48]).
+      std::lock_guard<std::mutex> params_guard(params_mutex_);
+      for (const auto & entry : mcu_params_) {
+        params_reset_names_.push_back(entry.first);
+        mcu_params_lifetime_names_.insert(entry.first);
+      }
+      mcu_params_.clear();
     }
     // Every handshake re-syncs the parameters: a reboot resets the MCU
     // to its defaults, so the current values go out again ([PAR-9]). The
@@ -1278,6 +1298,30 @@ struct Router::Impl
         continue;
       }
       ensure_route(info, SessionLog::kError);
+    }
+  }
+
+  // Overrides naming no announced topic warn once per handshake: a
+  // misspelled topic would otherwise pace nothing and match nothing.
+  void warn_unused_overrides()
+  {
+    std::set<std::string> announced;
+    for (const TopicInfo & info : session_.topics()) {
+      announced.insert(info.topic_name);
+    }
+    for (const auto & [name, hz] : params.rate_limits) {
+      (void)hz;
+      if (announced.count(name) == 0u) {
+        emit(SessionLog::kWarning,
+          "rate_limit.overrides: '" + name + "' names no announced topic");
+      }
+    }
+    for (const auto & [name, override] : params.qos_overrides) {
+      (void)override;
+      if (announced.count(name) == 0u) {
+        emit(SessionLog::kWarning,
+          "qos.overrides: '" + name + "' names no announced topic");
+      }
     }
   }
 
@@ -1691,8 +1735,8 @@ struct Router::Impl
       return false;
     }
     std::array<std::uint8_t, 16> uuid{};
-    // GCOVR_EXCL_START: typed ROS clients always set the goal id; the
-    // guard stays for a hostile client that bypasses them.
+    // GCOVR_EXCL_START: goal_id_of fails only for a hand-built struct; every
+    // goal request the middleware takes carries the installed goal id.
     if (!route.types.goal_id_of(route.goal_request_take, uuid)) {
       emit(SessionLog::kWarning,
         "action '" + route.info.action_name + "': dropped ROS goal without an id");
@@ -1782,14 +1826,11 @@ struct Router::Impl
     const ActiveGoal & goal, const std::array<std::uint8_t, 16> & uuid, std::int32_t sec,
     std::uint32_t nanosec) const
   {
-    // GCOVR_EXCL_START: mismatch needs a hostile client; typed cancels
-    // always name their own goal, so tests only match.
     const bool id_match = uuid_is_zero(uuid) || uuid == goal.uuid;
     const bool time_match = (sec == 0 && nanosec == 0u) ||
       (goal.accept_sec < sec ||
       (goal.accept_sec == sec && goal.accept_nanosec <= nanosec));
     return id_match && time_match;
-    // GCOVR_EXCL_STOP
   }
 
   // One taken ROS cancel request: matched against the live goal, forwarded
@@ -1806,8 +1847,8 @@ struct Router::Impl
     std::array<std::uint8_t, 16> uuid{};
     std::int32_t sec = 0;
     std::uint32_t nanosec = 0;
-    // GCOVR_EXCL_START: typed ROS clients always set the cancel id; the
-    // guard stays for a hostile client that bypasses them.
+    // GCOVR_EXCL_START: cancel_of fails only for a hand-built struct; every
+    // cancel request the middleware takes carries the installed goal info.
     if (!route.types.cancel_of(route.cancel_request_take, uuid, sec, nanosec)) {
       emit(SessionLog::kWarning,
         "action '" + route.info.action_name + "': dropped ROS cancel without an id");
@@ -1815,24 +1856,18 @@ struct Router::Impl
       return true;
     }
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_START: a cancel always names its accepted goal, so a
-    // taker without one cannot come from a typed client.
     if (!route.active) {
       answer_cancel(route, header, kCancelUnknownGoal, false);
       return true;
     }
-    // GCOVR_EXCL_STOP
     if (route.active->terminal >= 0) {
       answer_cancel(route, header, kCancelTerminated, false);
       return true;
     }
-    // GCOVR_EXCL_START: a mismatch names another goal's id, which only a
-    // hostile client sends; typed cancels always name their own goal.
     if (!cancel_matches(*route.active, uuid, sec, nanosec)) {
       answer_cancel(route, header, kCancelUnknownGoal, false);
       return true;
     }
-    // GCOVR_EXCL_STOP
     if (route.active->cancel_requested) {
       answer_cancel(route, header, kCancelNone, true, &*route.active);
       return true;
@@ -1918,20 +1953,19 @@ struct Router::Impl
       return false;
     }
     std::array<std::uint8_t, 16> uuid{};
-    // GCOVR_EXCL_START: typed ROS clients always set the result id, and
-    // the id always names the live goal; the guards stay for a hostile
-    // client that bypasses them.
+    // GCOVR_EXCL_START: result_id_of fails only for a hand-built struct; every
+    // result request the middleware takes carries the installed goal id.
     if (!route.types.result_id_of(route.result_request_take, uuid)) {
       emit(SessionLog::kWarning,
         "action '" + route.info.action_name + "': dropped ROS result without an id");
       answer_result_waiter(route, header, kGoalUnknown, std::nullopt);
       return true;
     }
+    // GCOVR_EXCL_STOP
     if (!route.active || route.active->uuid != uuid) {
       answer_result_waiter(route, header, kGoalUnknown, std::nullopt);
       return true;
     }
-    // GCOVR_EXCL_STOP
     if (route.active->terminal >= 0) {
       answer_result_waiter(route, header, route.active->terminal, route.active->packed_result);
       return true;
@@ -2001,9 +2035,6 @@ struct Router::Impl
       rcl_action_goal_handle_t *handle = rcl_action_accept_new_goal(&route.server, &info);
       answer_goal(route, route.pending->header, handle != nullptr,
         static_cast<std::int32_t>(sec), nanosec);
-      // GCOVR_EXCL_START: a duplicate goal id needs a client that reuses
-      // UUIDs, which the typed client never does; the guard stays for one
-      // that bypasses it.
       if (handle == nullptr) {
         rcl_reset_error();
         emit(SessionLog::kWarning,
@@ -2011,7 +2042,6 @@ struct Router::Impl
         route.pending.reset();
         return;
       }
-      // GCOVR_EXCL_STOP
       ActiveGoal goal;
       goal.uuid = route.pending->uuid;
       goal.wire_seq = seq;
@@ -2758,6 +2788,7 @@ struct Router::Impl
     if (node_params_ == nullptr) {
       return;
     }
+    std::vector<std::string> reset_names;
     std::vector<ParamInfo> announced;
     {
       std::lock_guard<std::mutex> guard(params_mutex_);
@@ -2766,6 +2797,20 @@ struct Router::Impl
       }
       param_sync_pending_ = false;
       announced = std::move(pending_params_);
+      reset_names = std::move(params_reset_names_);
+    }
+    for (const std::string & name : reset_names) {
+      if (node_params_->has_parameter(name)) {
+        try {
+          node_params_->undeclare_parameter(name);
+        // GCOV_EXCL_START: undeclare raced an external undeclare after the check above
+        } catch (const std::exception & error) {
+          emit(SessionLog::kWarning,
+            "parameter '" + name + "': not reset for the new device (" + error.what() + ")");
+          continue;
+        }
+        // GCOV_EXCL_STOP
+      }
     }
     for (const ParamInfo & info : announced) {
       if (info.name.empty()) {
@@ -2800,18 +2845,24 @@ struct Router::Impl
         }
       }
       // An untracked name consumes one lifetime slot, even a pruned name
-      // that returns: the prune erased its tracking. Past the cap the name
-      // is refused, once loudly and silently after, so the node never grows
-      // without bound across handshakes.
+      // that returns: the prune erased its tracking. A name that already
+      // holds a slot re-declares free: a swapped device pays nothing for
+      // the table it announces again. Past the cap the name is refused,
+      // once loudly and silently after, so the node never grows without
+      // bound across handshakes.
+      bool paid = false;
       if (!exists && !tracked) {
         bool capped = false;
         bool log_cap = false;
         {
           std::lock_guard<std::mutex> guard(params_mutex_);
-          capped = mcu_params_lifetime_ >= params.max_mcu_params;
-          if (capped && !mcu_params_capped_) {
-            mcu_params_capped_ = true;
-            log_cap = true;
+          paid = mcu_params_lifetime_names_.count(info.name) != 0u;
+          if (!paid) {
+            capped = mcu_params_lifetime_ >= params.max_mcu_params;
+            if (capped && !mcu_params_capped_) {
+              mcu_params_capped_ = true;
+              log_cap = true;
+            }
           }
         }
         // The emit runs past the map lock: the on-set hook reads the map
@@ -2841,9 +2892,13 @@ struct Router::Impl
                          "parameter '" + info.name + "': not declared (" + error.what() + ")");
           continue;
         }
-        // The declare landed, so the name holds its lifetime slot.
-        if (!tracked) {
+        // The declare landed, so the name takes its lifetime slot, unless
+        // it already held one: the paid check and this insert both run
+        // under the router lock, so no other writer slips the name into
+        // the set between them.
+        if (!tracked && !paid) {
           std::lock_guard<std::mutex> guard(params_mutex_);
+          mcu_params_lifetime_names_.insert(info.name);
           ++mcu_params_lifetime_;
         }
       }
@@ -2895,6 +2950,7 @@ struct Router::Impl
       }
       std::lock_guard<std::mutex> guard(params_mutex_);
       mcu_params_.erase(name);
+      mcu_params_lifetime_names_.erase(name);
     }
   }
 
@@ -3041,7 +3097,10 @@ struct Router::Impl
       std::lock_guard<std::recursive_mutex> guard(mutex);
       limit = session_.mcu_max_frame();
     }
-    if (packed.size() + 4u > limit) {
+    // No HELLO yet (a fresh boot wait): the MCU's limits are unknown, so
+    // the size check waits for the walk. The transmit drops and counts the
+    // frame while the session is down ([SES-36]).
+    if (limit != 0u && packed.size() + 4u > limit) {
       emit_drop("toobig:" + route.info.topic_name, SessionLog::kWarning,
         "topic '" + route.info.topic_name + "': ROS message packs to " +
         std::to_string(packed.size() + 4u) + " bytes, past the MCU max_frame " +
@@ -3082,12 +3141,23 @@ struct Router::Impl
   // whether the cap has refused a name yet. Guarded by the map's lock.
   std::size_t mcu_params_lifetime_ = 0;
   bool mcu_params_capped_ = false;
+  // Names that already hold a lifetime slot: a new device re-declares
+  // them free instead of paying again ([SES-48]), while a pruned name
+  // leaves the set and pays a fresh slot on return.
+  std::set<std::string> mcu_params_lifetime_names_;
   // The walk the last handshake collected, pushed to the middleware after
   // the poll returns: the declare and push take the node's lock and must
   // not run under the session lock. Guarded by the map's lock, like the
   // map itself.
   std::vector<ParamInfo> pending_params_;
   bool param_sync_pending_ = false;
+  // Names a new device retired: the next push undeclares each past the map
+  // lock, so the new announcement declares from its own defaults with no
+  // previous value pushed ([SES-48]). Guarded by the map's lock.
+  std::vector<std::string> params_reset_names_;
+  // The node name of the last completed handshake, to tell a new device
+  // from a reboot. Guarded by the router lock, read at handshake time.
+  std::string last_mcu_node_name_;
   Converter converter_;
   Scheduler scheduler_;
     // The per-key hold behind the repeated data-path drop warnings

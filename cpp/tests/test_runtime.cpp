@@ -144,6 +144,23 @@ static void on_string(const String & msg)
   s_got_string_calls++;
 }
 
+static uint8_t s_float_calls;
+
+static void on_float(const Float32 & msg)
+{
+  (void)msg;
+  s_float_calls++;
+}
+
+static uint8_t s_detail_spin_calls;
+
+static void on_twist_detail_spinning(const Twist & msg)
+{
+  s_got_twist = msg;
+  s_detail_spin_calls++;
+  r2s::detail::spin();
+}
+
 /* Queues bytes one at a time, spinning after each, as a slow link
  * delivers. */
 static void feed_slow(const uint8_t *data, uint16_t len)
@@ -189,6 +206,18 @@ static uint16_t twist_payload(uint8_t *out, const Twist & msg, uint8_t narrow)
   TEST_ASSERT_EQUAL_INT8(
         R2S_OK,
     r2s_codec_encode(&R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_TWIST, &msg, narrow, &sink, &field));
+  return sink.len;
+}
+
+/* The payload of a Float32, encoded the way the codec does. */
+static uint16_t float_payload(uint8_t *out, const Float32 & msg, uint8_t narrow)
+{
+  r2s_codec_out_t sink = {out, R2S_MAX_FRAME, 0u, 0u};
+  uint8_t field = 0xFFu;
+
+  TEST_ASSERT_EQUAL_INT8(
+        R2S_OK,
+    r2s_codec_encode(&R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32, &msg, narrow, &sink, &field));
   return sink.len;
 }
 
@@ -280,6 +309,26 @@ void test_runtime_table_announces_the_type_name_and_hash(void)
   TEST_ASSERT_EQUAL_STRING("std_msgs/msg/Float32", r2s_topic_get(0)->type_name);
   TEST_ASSERT_EQUAL_STRING("battery", r2s_topic_get(0)->topic_name);
   TEST_ASSERT_EQUAL_MEMORY(s_float32_hash, r2s_topic_get(0)->type_hash, 8u);
+}
+
+/* covers: CTL-4 */
+void test_runtime_static_arrays_and_names_announce(void)
+{
+  static const char node_name[] = "base_controller";
+  static const char pub_name[] = "battery";
+  static const char sub_name[] = "cmd_vel";
+  static const char * computed_name = "log_text";
+  r2s::Node node(node_name);
+  r2s::Publisher<Float32> battery_pub(node, pub_name);
+  r2s::Subscription<Twist> cmd_vel_sub(node, sub_name, on_twist);
+  r2s::Subscription<String> log_text_sub(node, r2s::static_name(computed_name), on_string);
+
+  node.spin_some();
+  TEST_ASSERT_FALSE(node.registration_error());
+  TEST_ASSERT_EQUAL_UINT8(3, r2s_topic_count());
+  TEST_ASSERT_EQUAL_STRING("battery", r2s_topic_get(0)->topic_name);
+  TEST_ASSERT_EQUAL_STRING("cmd_vel", r2s_topic_get(1)->topic_name);
+  TEST_ASSERT_EQUAL_STRING("log_text", r2s_topic_get(2)->topic_name);
 }
 
 /* covers: SES-4, ERR-1, ERR-2, ERR-3, ERR-6 */
@@ -455,6 +504,25 @@ void test_runtime_second_shorter_string_reads_clean(void)
   TEST_ASSERT_EQUAL_UINT8(0u, (uint8_t)s_got_string.data[2]);
   TEST_ASSERT_EQUAL_UINT8(0u, (uint8_t)s_got_string.data[3]);
   TEST_ASSERT_EQUAL_UINT8(0u, (uint8_t)s_got_string.data[8]);
+}
+
+/* covers: ENC-18, DSC-36 */
+void test_runtime_dispatch_refuses_a_string_with_trailing_bytes(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Subscription<String> log_text_sub(node, "log_text", on_string);
+  /* Two characters against the bound of eight, plus a trailing byte. */
+  const uint8_t text[] = {0x02u, 'h', 'i', 0x00u};
+  const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
+
+  s_got_string_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  feed_host(FIRST_TOPIC_ID, 0u, text, sizeof text);
+  TEST_ASSERT_EQUAL_UINT8(0, s_got_string_calls);
+  TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
 void test_runtime_topic_declared_after_the_first_spin_sets_the_error(void)
@@ -727,4 +795,370 @@ void test_runtime_destroyed_publisher_after_spin_sets_the_error(void)
     node.spin_some();
   }
   TEST_ASSERT_TRUE(node.registration_error());
+}
+
+/* covers: ENC-18, DSC-36 */
+void test_runtime_dispatch_refuses_a_frame_with_trailing_bytes(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Subscription<Twist> cmd_vel_sub(node, "cmd_vel", on_twist);
+  const Twist sent = {{1.5, -2.0, 0.5}, {1.0, -0.0, 3.0}};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+  const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
+
+  s_got_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  len = twist_payload(payload, sent, 0u);
+  /* A trailing byte past the Twist breaks the encoding rule, so the frame
+   * is refused with no report and no callback. */
+  payload[len] = 0x00u;
+  feed_host(FIRST_TOPIC_ID, 0u, payload, (uint16_t)(len + 1u));
+  TEST_ASSERT_EQUAL_UINT8(0, s_got_calls);
+  TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+void test_runtime_publish_on_a_refused_topic_is_rejected(void)
+{
+  r2s::Node node("base_controller");
+  Float32 battery = {1.5f};
+
+  node.spin_some();
+  fake_port_tx_clear();
+  {
+    r2s::Publisher<Float32> late_battery(node, "late_battery");
+
+    TEST_ASSERT_EQUAL_INT8(R2S_ERR_TOPIC_REJECTED, late_battery.publish(battery));
+    TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+  }
+  TEST_ASSERT_TRUE(node.registration_error());
+}
+
+void test_runtime_destroyed_refused_subscriptions_leave_no_error(void)
+{
+  r2s::Node node("base_controller");
+
+  node.spin_some();
+  {
+    r2s::Subscription<Twist> late_twist(node, "late_twist", on_twist);
+    r2s::Subscription<Float32> late_float(node, "late_float", on_float);
+    r2s::Subscription<String> late_string(node, "late_string", on_string);
+
+  }
+  TEST_ASSERT_TRUE(node.registration_error());
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_topic_count());
+}
+
+void test_runtime_full_topic_table_refuses_one_more(void)
+{
+  r2s::Node node("base_controller");
+  char name[8];
+  uint8_t id = 0xFFu;
+  uint8_t i;
+
+  for (i = 0u; i < R2S_TOPIC_MAX_COUNT; i++) {
+    (void)snprintf(name, sizeof name, "t%02u", i);
+    TEST_ASSERT_EQUAL_INT8(R2S_OK,
+      node.register_publisher(name, &R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32,
+        "std_msgs/msg/Float32", s_float32_hash, &id));
+    TEST_ASSERT_NOT_EQUAL_UINT8(0xFFu, id);
+  }
+  /* The open table refuses one more while still open. */
+  id = 0xFFu;
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
+    node.register_publisher("overflow", &R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32,
+      "std_msgs/msg/Float32", s_float32_hash, &id));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, id);
+  node.spin_some();
+  handshake(R2S_TOPIC_MAX_COUNT);
+  /* The first spin closed the registry, so a late topic is refused too. */
+  id = 0xFFu;
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
+    node.register_publisher("late", &R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32,
+      "std_msgs/msg/Float32", s_float32_hash, &id));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, id);
+  TEST_ASSERT_TRUE(node.registration_error());
+  TEST_ASSERT_EQUAL_UINT8(R2S_TOPIC_MAX_COUNT, r2s_topic_count());
+}
+
+void test_runtime_register_with_a_null_name_is_refused(void)
+{
+  r2s::Node node("base_controller");
+  uint8_t id = 0xFFu;
+  uint8_t sub_id = 0xFFu;
+
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
+    node.register_publisher(NULL, &R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32,
+      "std_msgs/msg/Float32", s_float32_hash, &id));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, id);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
+    node.register_publisher("battery", &R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32,
+      NULL, s_float32_hash, &id));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, id);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
+    node.register_publisher("battery", &R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32,
+      "std_msgs/msg/Float32", NULL, &id));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, id);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
+    node.register_subscriber(NULL, "std_msgs/msg/Float32", s_float32_hash, NULL, NULL, &sub_id));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, sub_id);
+  TEST_ASSERT_TRUE(node.registration_error());
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_topic_count());
+}
+
+void test_runtime_unregister_unknown_id_is_ignored(void)
+{
+  /* No registration holds 0xFF, so both calls return with nothing to
+   * clear and without setting the error flag. */
+  r2s::detail::unregister_publisher(0xFFu);
+  r2s::detail::unregister_subscriber(0xFFu);
+  TEST_ASSERT_FALSE(r2s::detail::registration_error());
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_topic_count());
+}
+
+void test_runtime_refused_string_publisher_publishes_and_dies_silently(void)
+{
+  r2s::Node node("base_controller");
+  String text;
+
+  (void)memset(&text, 0, sizeof text);
+  (void)memcpy(text.data, "hi", 2u);
+  node.spin_some();
+  {
+    r2s::Publisher<String> late_text(node, "late_text");
+
+    /* The registry closed with the first spin, so the id stays 0xFF:
+     * publishing reports the refused topic and destroying skips the
+     * unregister. */
+    TEST_ASSERT_EQUAL_INT8(R2S_ERR_TOPIC_REJECTED, late_text.publish(text));
+  }
+  TEST_ASSERT_TRUE(node.registration_error());
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_topic_count());
+}
+
+void test_runtime_register_subscription_after_the_first_spin_is_refused(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Subscription<Float32> early(node, "early", on_float);
+
+  node.spin_some();
+  TEST_ASSERT_FALSE(node.registration_error());
+  r2s::Subscription<Float32> late(node, "late", on_float);
+
+  TEST_ASSERT_TRUE(node.registration_error());
+}
+
+/* covers: ENC-18, DSC-36 */
+void test_runtime_early_subscription_receives_and_refuses_trailing(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Subscription<Float32> early(node, "early", on_float);
+  Float32 battery = {1.5f};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+  const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
+
+  s_float_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  len = float_payload(payload, battery, 0u);
+  feed_host(FIRST_TOPIC_ID, 0u, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(1, s_float_calls);
+  /* A trailing byte past the Float32 breaks an encoding rule, so the
+   * frame is refused without a report and without a second callback. */
+  payload[len] = 0x00u;
+  feed_host(FIRST_TOPIC_ID, 1u, payload, (uint16_t)(len + 1u));
+  TEST_ASSERT_EQUAL_UINT8(1, s_float_calls);
+  TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+void test_runtime_publish_with_an_unknown_topic_is_rejected(void)
+{
+  Float32 battery = {1.5f};
+
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_TOPIC_REJECTED, r2s::detail::publish(99u, &battery));
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+/* covers: DSC-35 */
+void test_runtime_publish_of_an_overlong_string_is_refused(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Publisher<String> log_text_pub(node, "log_text");
+  /* Nine characters against the handwritten bound of eight. */
+  String overlong;
+
+  (void)memcpy(overlong.data, "123456789", 9u);
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, log_text_pub.publish(overlong));
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+/* A spin from inside a subscription callback returns at once: the nested
+ * call must not re-enter the dispatch it already runs in. */
+void test_runtime_spin_from_a_subscription_callback_returns_at_once(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Subscription<Twist> cmd_vel_sub(node, "cmd_vel", on_twist_detail_spinning);
+  const Twist sent = {{1.5, -2.0, 0.5}, {1.0, -0.0, 3.0}};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+
+  s_detail_spin_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  len = twist_payload(payload, sent, 0u);
+  feed_host(FIRST_TOPIC_ID, 0u, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(1, s_detail_spin_calls);
+  TEST_ASSERT_EQUAL_MEMORY(&sent, &s_got_twist, sizeof sent);
+}
+
+/* covers: SES-1 */
+void test_runtime_second_node_spins_without_binding(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Publisher<Float32> battery_pub(node, "battery");
+
+  (void)battery_pub;
+  node.spin_some();
+  TEST_ASSERT_FALSE(node.registration_error());
+  {
+    r2s::Node other("backup_controller");
+
+    /* A second node never binds: the spin leaves the one table alone and
+     * reports the refused claim instead. */
+    other.spin_some();
+    TEST_ASSERT_TRUE(other.registration_error());
+  }
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_topic_count());
+}
+
+/* covers: SES-1 */
+void test_runtime_null_node_name_sets_the_error(void)
+{
+  /* The escape hatch carries the null past the deleted plain-pointer
+   * overload, so the refusal still happens at run time. */
+  r2s::Node node(r2s::static_name(NULL));
+  r2s::Publisher<Float32> battery_pub(node, "battery");
+
+  (void)battery_pub;
+  node.spin_some();
+  TEST_ASSERT_TRUE(node.registration_error());
+  TEST_ASSERT_FALSE(node.connected());
+}
+
+/* covers: SES-1 */
+void test_runtime_oversize_node_name_refuses_the_bind(void)
+{
+  static char long_name[R2S_MAX_FRAME];
+
+  (void)memset(long_name, 'n', sizeof long_name - 1u);
+  long_name[sizeof long_name - 1u] = '\0';
+  {
+    r2s::Node node(long_name);
+
+    /* A frame-sized name never fits the bind's hello frame. */
+    node.spin_some();
+    TEST_ASSERT_TRUE(node.registration_error());
+    TEST_ASSERT_FALSE(node.connected());
+  }
+}
+
+/* covers: SYS-5 */
+void test_runtime_frame_for_a_publisher_topic_is_refused_silently(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Publisher<Float32> battery_pub(node, "battery");
+  Float32 battery = {1.5f};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+  const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
+
+  (void)battery_pub.publish(battery);
+  node.spin_some();
+  handshake(1u);
+  {
+    r2s_codec_out_t sink = {payload, (uint16_t)sizeof payload, 0u, 0u};
+    uint8_t field = 0xFFu;
+
+    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32,
+                                                        &battery, 0u, &sink, &field));
+    len = sink.len;
+  }
+  fake_port_tx_clear();
+  feed_host(FIRST_TOPIC_ID, 0u, payload, len);
+  TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+/* covers: SYS-5 */
+void test_runtime_publish_and_frame_on_a_host_refused_topic_are_refused(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Publisher<Float32> battery_pub(node, "battery");
+  r2s::Subscription<Float32> battery_sub(node, "battery_state", on_float);
+  Float32 battery = {1.5f};
+  const uint8_t status_rejected[] = {0x05u, FIRST_TOPIC_ID, 0x02u};
+  const uint8_t status_rejected_1[] = {0x05u, (uint8_t)(FIRST_TOPIC_ID + 1u), 0x02u};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+  const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
+
+  s_float_calls = 0u;
+  node.spin_some();
+  handshake(2u);
+  /* The host refuses both topics after the handshake. */
+  feed_host(0u, 9u, status_rejected, sizeof status_rejected);
+  feed_host(0u, 10u, status_rejected_1, sizeof status_rejected_1);
+  {
+    r2s_codec_out_t sink = {payload, (uint16_t)sizeof payload, 0u, 0u};
+    uint8_t field = 0xFFu;
+
+    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32,
+                                                        &battery, 0u, &sink, &field));
+    len = sink.len;
+  }
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_TOPIC_REJECTED, battery_pub.publish(battery));
+  feed_host((uint8_t)(FIRST_TOPIC_ID + 1u), 0u, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(0, s_float_calls);
+  TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+/* covers: SYS-5 */
+void test_runtime_frame_for_a_rejected_topic_is_refused_silently(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Subscription<Float32> battery_sub(node, "battery", on_float);
+  Float32 battery = {1.5f};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+  const uint8_t status_rejected[] = {0x05u, FIRST_TOPIC_ID, 0x02u};
+  const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
+
+  s_float_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  feed_host(0u, 6u, status_rejected, sizeof status_rejected);
+  {
+    r2s_codec_out_t sink = {payload, (uint16_t)sizeof payload, 0u, 0u};
+    uint8_t field = 0xFFu;
+
+    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32,
+                                                        &battery, 0u, &sink, &field));
+    len = sink.len;
+  }
+  fake_port_tx_clear();
+  feed_host(FIRST_TOPIC_ID, 0u, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(0, s_float_calls);
+  TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }

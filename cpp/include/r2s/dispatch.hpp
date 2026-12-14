@@ -15,6 +15,33 @@
 
 namespace r2s
 {
+/// A name the caller keeps alive past the declaration.
+/**
+ * Every declaration keeps its names by reference and re-reads them at
+ * every announce, so the bytes must outlive the declaring object. A
+ * literal or a static array binds directly; wrap any other pointer with
+ * this type to assert that static lifetime at the call site. The static
+ * header twins this definition behind the same guard, so a unit that
+ * includes both declares it once.
+ */
+#ifndef R2S_STATIC_NAME_DECLARED
+#define R2S_STATIC_NAME_DECLARED
+struct static_name
+{
+  /// Remembers a name with static storage.
+  /**
+   * \param[in] name the name to announce, kept by reference.
+   */
+  explicit constexpr static_name(const char * name)
+  : value(name)
+  {
+  }
+
+  /// The announced name, kept by reference.
+  const char * value;
+};
+#endif
+
 namespace detail
 {
 /// The depth of user callbacks running on this link.
@@ -27,7 +54,10 @@ namespace detail
  */
 inline uint8_t & dispatch_depth(void)
 {
+  /* GCOVR_EXCL_START: function-local statics zero-initialize before main,
+   * so no runtime code runs here. The dispatch tests prove the counter. */
   static uint8_t depth = 0u;
+  /* GCOVR_EXCL_STOP */
 
   return depth;
 }

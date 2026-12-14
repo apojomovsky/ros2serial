@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -20,6 +21,7 @@
 
 #include "frame_helpers.hpp"
 #include "manual_clock.hpp"
+#include "slot_guard.hpp"
 #include "r2s_bridge/router.hpp"
 #include "rosidl_runtime_c/type_hash.h"
 
@@ -91,10 +93,19 @@ public:
     router_->poll();
   }
 
+  void advance(std::uint32_t ms)
+  {
+    clock_.advance(std::chrono::milliseconds(ms));
+    router_->poll();
+  }
+
   // Answers what the session asks until CONNECTED: two Float32 publishers.
   void handshake()
   {
     deliver_frame(kHelperControl, 0u, helper_hello(7u, 2u));
+    // The open's boot window is transmit-silent: the walk starts at its
+    // expiry, so the first REQ follows an advance past it.
+    advance(2500u);
     expect_topic_req(0u);
     const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
     deliver_frame(
@@ -144,6 +155,8 @@ public:
   }
 
 private:
+  // First, so it is destroyed last: the router below holds the only slot.
+  SlotLeakGuard leak_guard_;
   FakeTransport transport_;
   ManualClock clock_;
   rclcpp::Node::SharedPtr node_;
@@ -162,6 +175,10 @@ protected:
   {
     rclcpp::shutdown();
   }
+
+  // The table is process-global: the guard fails the test that leaks a
+  // slot instead of a later one.
+  SlotLeakGuard leak_guard_;
 };
 
 TEST_F(RouterPublishFailure, FailedPublishIsLoggedCountedAndSurvived)

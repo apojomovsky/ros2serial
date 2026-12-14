@@ -12,9 +12,7 @@
 [![Release](https://img.shields.io/github/v/release/apojomovsky/ros2serial?include_prereleases)](https://github.com/apojomovsky/ros2serial/releases)
 [![License: MIT](https://img.shields.io/github/license/apojomovsky/ros2serial)](LICENSE)
 [![ROS 2](https://img.shields.io/badge/ROS%202-Jazzy%20%7C%20Lyrical%20%7C%20Rolling-22314e?logo=ros)](docs/installation.md)
-[![core line coverage](https://apojomovsky.github.io/ros2serial/coverage/coverage-core.svg)](https://apojomovsky.github.io/ros2serial/coverage/coverage.json)
-[![bridge line coverage](https://apojomovsky.github.io/ros2serial/coverage/coverage-bridge.svg)](https://apojomovsky.github.io/ros2serial/coverage/coverage.json)
-[![gen line coverage](https://apojomovsky.github.io/ros2serial/coverage/coverage-gen.svg)](https://apojomovsky.github.io/ros2serial/coverage/coverage.json)
+[![coverage](https://apojomovsky.github.io/ros2serial/coverage/coverage.svg)](https://apojomovsky.github.io/ros2serial/coverage/coverage.html)
 
 </div>
 
@@ -68,6 +66,10 @@ colcon build --packages-up-to r2s_bridge r2s_gen --cmake-args -DBUILD_TESTING=OF
 source install/setup.bash
 ros2 run r2s_gen r2s-gen version
 ```
+
+Once the packages reach the ROS apt repository, `sudo apt install
+ros-jazzy-ros2serial` replaces this source build with the `ros2serial`
+metapackage; see [Installation](docs/installation.md).
 
 The host build does not compile or flash your Arduino. The next step prepares
 the firmware using tools installed by the workspace.

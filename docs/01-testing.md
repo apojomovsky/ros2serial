@@ -311,16 +311,16 @@ Coverage is a floor that catches untested code; mutation score is the measure of
 
 - **Spec coverage is 100%:** every spec ID has at least one test (`tools/spec_coverage.py`).
 - **Error-path coverage is 100%:** every `R2S_ERROR_*` report code, every `R2S_ERR_*` status and every counter is triggered by at least one test.
-- **Mutation testing** runs nightly with Mull (the core and the ROS-free bridge harness in `mutation/bridge`) and mutmut (the generator); research ticket R13 confirms the tools. The published scores and floors are on the [robustness page](robustness.md). A measured score below its floor in `tools/robustness.yaml` fails the nightly once the triage report is written; areas the run does not measure yet read no data and never fail. Surviving mutants are triaged: either a test is added, or the mutant is recorded as equivalent with a one-line reason.
+- **Mutation testing** runs nightly with Mull (the core, the ROS-free bridge harness in `mutation/bridge` and the C++ layer harness in `mutation/cpp`) and mutmut (the generator); research ticket R13 confirms the tools. The published scores and floors are on the [robustness page](robustness.md). A measured score below its floor in `tools/robustness.yaml` fails the nightly once the triage report is written; areas the run does not measure yet read no data and never fail. Surviving mutants are triaged: either a test is added, or the mutant is recorded as equivalent with a one-line reason.
 - Lines excluded from coverage carry an exclusion comment with a reason, and the exclusions are counted in the report. A changed line that is excluded without a reason fails the gate, naming the file and line.
 - A changed line in a generated file, or in a file the package does not measure, is ignored and reported as ignored, never silently dropped.
 - Branch coverage excludes compiler-generated exception edges: every gcovr measurement passes `--exclude-throw-branches`, so the arcs of calls that never throw in tests never enter the denominator.
-- Core, bridge and gen are judged per changed line and against their floors; the `cpp/` and `scripts/`/`tools/` floors are not gated yet. The base is still measured with the same command and reported next to the head figure, so the comparison stays honest.
+- Core, bridge, gen and cpp are judged per changed line and against their floors; the `scripts/`/`tools/` floors are not gated yet. The base is still measured with the same command and reported next to the head figure, so the comparison stays honest.
 - The floors start at these values from the first ticket of each component, rather than being raised later: tests are written first, so there is no untested backlog to catch up on. The core and bridge mutation floors returned to 85% and 70% with #926, which triaged the 2026-12-06 survivors.
 
-### Coverage badges
+### Coverage badge
 
-The README carries one badge per measured package: core, bridge and gen. Each badge shows the line coverage under the exclusion rules above, drawn from the coverage gate's own reports after a green coverage job on master, never typed by hand. The branch figures ride along in the machine-readable file the badges render from, and a figure older than thirty days carries its measurement date in the badge text. Coverage says what ran; mutation testing runs on top of it, and the nightly scores live on the [robustness page](robustness.md).
+The README carries one badge for the whole project: the line-weighted total over core, bridge, gen and cpp, rounded down to a whole percent. The badge colour follows the gate floors above: green while every component clears its line and branch floors, amber while any figure sits within five points of its floor, red while any figure misses its floor. The badge links to the detail page beside it, which lists every component with its line and branch figures, its floors and the measurement date, all drawn from the coverage gate's own reports after a green coverage job on master, never typed by hand. A figure older than thirty days carries its measurement date in the badge text. The per-component SVGs stay published for one release so existing links keep working, then they go. Coverage says what ran; mutation testing runs on top of it, and the nightly scores live on the [robustness page](robustness.md).
 
 ## 7. When tests run
 
@@ -328,21 +328,31 @@ The README carries one badge per measured package: core, bridge and gen. Each ba
 | --- | --- | --- |
 | While editing | `make test CORE=1` (or the component being changed) | Seconds |
 | `pre-commit` hook | Format, whitespace, and a `-Werror` core build of the touched files | Under 30 s |
-| `pre-push` hook | Only the stale fast gates (`lint`, `commits`, `core`, `gen`, `cpp`, `docs`: the `local` task); a fresh tree is a fast no-op | Cheap, minutes |
-| Takeoff (`make pre-pr-check TEST=1`) | The same fast gates as the hook; scopes named on the command line and `R2S_FULL=1` still run locally | Cheap, minutes |
+| `pre-push` hook | Host-only fast gates (force-push refusal, prose, changed-format, pushed commit messages), each with a hard per-step timeout inside a five-minute budget; no container call, no suite lane | Seconds typical |
+| Takeoff (`make pre-pr-check TEST=1`) | The stale fast gates locally (the `local` task: `lint`, `commits`, `core`, `gen`, `cpp`, `docs`); scopes named on the command line and `R2S_FULL=1` still run locally | Cheap, minutes |
 | Every PR | Unit, component, contract, integration on posix, simavr scenarios, fuzz smoke (60 s per target), sanitizers, coverage, spec coverage, budgets, build matrix, golden, docs snippets | Under 20 min wall clock, in parallel jobs |
 | Nightly | Long fuzzing (30 min per target), seed-corpus coverage report, gated mutation testing, extended property and model-based runs, fault-injection soak on posix (2 h, seeded), clean soak on simavr (2 h), big-endian, Rolling, e2e isolation pairs | Hours |
 | Release | On a tag the nightly caller and the e2e isolation pairs gate the publish, then `scripts/build-release-artifacts.sh` builds the Arduino zip and the Python sdist and wheel | |
 
 When the PR suite exceeds its budget, the slowest tests are made faster or moved down a level; the budget is not raised without the maintainer's approval.
 
-A green push does not mean a green PR. The pre-push hook and the takeoff
-run only the `local` task (`lint`, `commits`, `core`, `gen`, `cpp`, `docs`):
-fast gates that catch the mistakes a push actually makes. Everything else
-(`scripts`, `bridge`, `ament_lint`, `coverage`, `examples`, `budgets`,
-`readme`, `fuzz`, the end-to-end legs, `esp32`, `pic`, `platformio`,
-`nightly`) runs in
-CI on every pull request, where parallel jobs keep it fast. A failure there
+A green push does not mean a green PR. The pre-push hook runs only
+host-only checks that answer what the push itself did: the force-push
+refusal, the prose gate, the changed-format gate, and the pushed commit
+messages. Each gated step carries a hard per-step timeout
+(`R2S_PRE_PUSH_TIMEOUT`, 90 seconds by default) inside an overall
+five-minute budget, so a hung step fails the push instead of holding a
+worker. The hook makes no container call and runs no suite lane. The
+takeoff (`make pre-pr-check TEST=1`) runs the stale fast gates locally
+(the `local` task: `lint`, `commits`, `core`, `gen`, `cpp`, `docs`).
+Everything else (`scripts`, `bridge`, `ament_lint`, `coverage`,
+`examples`, `budgets`, `readme`, `fuzz`, the end-to-end legs, `esp32`,
+`pic`, `platformio`, `stm32`, `rp2040`, `nightly`) runs in
+CI on every pull request, where parallel jobs keep it fast: `lint`,
+`core`, `gen`, `cpp` and `docs` in their same-named `ci.yml` jobs,
+`commits` in the `pr-title.yml` workflow, and the rest in the jobs
+`tools/ci_jobs.py` maps them to. The `soak` scope and the nightly-only
+jobs stay schedule-only and never run on a pull request. A failure there
 still blocks the merge, no matter how green the push was.
 
 Each Taskfile task lists the files its section reads (`Taskfile.yml`), and the lint and commits tasks always run. `tools/taskfile_coverage.py` fails the lint section on a tracked file no task lists, so adding a file the suite should cover means listing it, and files no section reads carry their reason in that script's allowlist. A task also has to list the scripts its runners execute: `tools/test_ci_jobs.py` follows each task's `cmds` through the runners it names, cut to the scope the task sets, and fails when an invoked `scripts/` or `tools/` file is missing from that task's sources, so a helper cannot drop out of selection unnoticed. Scopes named on the command line select their tasks, and `R2S_FULL=1` forces them. CI is where the suite runs: the plan gates each section job on the jobs the pull request's files can affect, and a PR merges only on green CI.

@@ -42,11 +42,13 @@ jobs:
             --limit=1 --json databaseId --jq '.[0].databaseId')"
           if [ -n "$id" ] && gh run download "$id" --name coverage-badges --dir "$tmp" && \
             python3 -c "import json,sys; d=json.load(open(sys.argv[1] + '/coverage.json')); \
-              assert d['version'] == 1 and \
-              set(d['packages']) == {'core', 'bridge', 'gen'}" "$tmp"; then
+              assert d['version'] == 2 and \
+              set(d['packages']) == {'core', 'bridge', 'gen', 'cpp'}" "$tmp"; then
             mkdir -p build/site/coverage
-            cp "$tmp/coverage.json" "$tmp/coverage-core.svg" \
-              "$tmp/coverage-bridge.svg" "$tmp/coverage-gen.svg" build/site/coverage/
+            cp "$tmp/coverage.json" "$tmp/coverage.svg" "$tmp/coverage.html" \
+              "$tmp/coverage-core.svg" \
+              "$tmp/coverage-bridge.svg" "$tmp/coverage-gen.svg" "$tmp/coverage-cpp.svg" \
+              build/site/coverage/
           else
             echo 'keeping the last good badges'
           fi

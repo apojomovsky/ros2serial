@@ -71,6 +71,18 @@ target_compile_options(r2s_core_session PRIVATE -UR2S_WITH_LOG -UR2S_WITH_TIME -
                                                      -UR2S_WITH_SERVICES -UR2S_WITH_ACTIONS)
 r2s_support_lib(r2s_session_support r2s_core_session)
 
+# The exchange build behind the host-giveup session vectors: parameters,
+# services and actions with the transcript's tick, without logging or time,
+# so the exchange runs the real MCU receivers. Each -U drops the
+# directory-wide define after its -D, which CMake emits first.
+file(GLOB_RECURSE R2S_SESSION_FULL_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../src/*.c")
+add_library(r2s_core_session_full STATIC ${R2S_SESSION_FULL_SOURCES})
+target_include_directories(r2s_core_session_full PUBLIC ../include)
+target_compile_options(r2s_core_session_full PRIVATE ${R2S_WARNINGS})
+target_compile_definitions(r2s_core_session_full PRIVATE R2S_TICK_HZ=1000000)
+target_compile_options(r2s_core_session_full PRIVATE -UR2S_WITH_LOG -UR2S_WITH_TIME)
+r2s_support_lib(r2s_session_full_support r2s_core_session_full)
+
 # The services-only build behind the service example sketch: services without
 # parameters, actions, logging or time, so the HELLO feature test pins the
 # services bit riding with the reliable one. Each -U drops the
@@ -210,6 +222,15 @@ add_executable(cxx_headers cxx_headers.cpp)
 target_link_libraries(cxx_headers PRIVATE r2s_test_support)
 target_compile_options(cxx_headers PRIVATE -Wall -Wextra -Werror)
 add_test(NAME cxx_headers COMMAND cxx_headers)
+
+# A const parameter table must not configure: the session writes the live
+# values, so a flash-placed table would fault on Cortex-M. The probe passes
+# a const table the old signature invited; the check passes only when the
+# probe fails to compile naming the qualifier, in every build.
+add_test(NAME params_const_rejected
+  COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/params_const_check.py"
+    "${CMAKE_C_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/params_const_probe.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../include")
 
 # Power-up probe: its own main without the Unity reset, so it observes the
 # BSS defaults the firmware boots with.
@@ -390,6 +411,38 @@ target_compile_definitions(vectors_session_time PRIVATE R2S_TICK_HZ=1000000)
 target_link_libraries(vectors_session_time PRIVATE r2s_timeonly_support)
 add_test(NAME vectors_session_time COMMAND vectors_session_time)
 
+# The exchange replay runs the host-giveup transcripts the conforming
+# session passes byte for byte. The transcripts carry the exchange only:
+# the harness handshakes first with the tables the exchange names, and a
+# lost host frame is not fed, so the real MCU receiver runs over the
+# sender's give-up. The reenactment lives in
+# vectors/session_recv_check.c. The replay links the exchange build above,
+# whose tick the transcripts pin, so it cannot use the shared support
+# library and registers by hand.
+set(R2S_SESSION_RECV_NAMES param_set_after_host_giveup service_after_host_giveup
+                            action_after_host_giveup)
+set(R2S_SESSION_RECV_PATHS)
+foreach(name ${R2S_SESSION_RECV_NAMES})
+  set(path "${R2S_REPO_ROOT}/spec/vectors/session/${name}.yaml")
+  file(RELATIVE_PATH rel "${R2S_REPO_ROOT}" "${path}")
+  list(APPEND R2S_SESSION_RECV_FILES "${rel}")
+  list(APPEND R2S_SESSION_RECV_PATHS "${path}")
+endforeach()
+set(session_recv_runner "${CMAKE_CURRENT_BINARY_DIR}/vectors_session_recv_runner.c")
+add_custom_command(
+  OUTPUT "${session_recv_runner}"
+  COMMAND Python3::Interpreter "${R2S_RUNNER_TOOL}" vectors session
+          "${CMAKE_CURRENT_SOURCE_DIR}/vectors/session_recv_check.c" "${session_recv_runner}"
+          ${R2S_SESSION_RECV_FILES}
+  WORKING_DIRECTORY "${R2S_REPO_ROOT}"
+  DEPENDS ${R2S_SESSION_RECV_PATHS} "${R2S_RUNNER_TOOL}"
+  VERBATIM)
+add_executable(vectors_session_recv vectors/session_recv_check.c "${session_recv_runner}")
+target_compile_options(vectors_session_recv PRIVATE ${R2S_TEST_WARNINGS})
+target_compile_definitions(vectors_session_recv PRIVATE R2S_TICK_HZ=1000000)
+target_link_libraries(vectors_session_recv PRIVATE r2s_session_full_support)
+add_test(NAME vectors_session_recv COMMAND vectors_session_recv)
+
 # Every session transcript is either replayed above or owned by the host
 # runner, so a new transcript stops the configure step instead of landing
 # silently unrun. The refused HELLOs open with HELLOs no conforming firmware
@@ -397,7 +450,19 @@ add_test(NAME vectors_session_time COMMAND vectors_session_time)
 # host session instead, as it replays the parameter, service and action
 # transcripts through the host side of each exchange. The full and time
 # replays above cover the MCU side; the core unit tests pin the mechanisms
-# underneath.
+# underneath. The time transcript pins the host's own PING
+# schedule and the CORRECTION it sends; the MCU half of that exchange is
+# covered by the time vectors and test_time.c instead of a second replay.
+# The parameter transcripts exercise the host side of the parameter walk
+# and the reliable channel; the bridge session tests of X4 (reliable
+# channel) and X5 (parameters) replay them. The service and action
+# transcripts exercise the host side of their walks and exchanges; the
+# bridge session tests of X6 (services) replay the service walk, the
+# service call and the service refusal, and of X10c/X10d (actions) the
+# action walks. The transcripts stay host-owned: the core tests pin the
+# MCU side of each exchange. The host-giveup transcripts are shared both
+# ways: the exchange replay above runs the real MCU receiver over the
+# give-up, and the same bridge helpers run the real host sender.
 set(R2S_SESSION_HOST_NAMES
   refused_hello
   time_sync
@@ -422,12 +487,15 @@ set(R2S_SESSION_HOST_NAMES
   action_after_giveup
   action_cancel
   action_second_goal
-  action_reset_abort)
+  action_reset_abort
+  param_set_after_host_giveup
+  service_after_host_giveup
+  action_after_host_giveup)
 file(GLOB R2S_SESSION_ALL_PATHS CONFIGURE_DEPENDS "${R2S_REPO_ROOT}/spec/vectors/session/*.yaml")
 foreach(path ${R2S_SESSION_ALL_PATHS})
   get_filename_component(stem "${path}" NAME_WE)
-  if(NOT stem IN_LIST R2S_SESSION_REPLAY_NAMES AND NOT stem IN_LIST R2S_SESSION_HOST_NAMES
-     AND NOT stem IN_LIST R2S_SESSION_FULL_NAMES)
+  if(NOT stem IN_LIST R2S_SESSION_REPLAY_NAMES AND NOT stem IN_LIST R2S_SESSION_RECV_NAMES
+    AND NOT stem IN_LIST R2S_SESSION_HOST_NAMES AND NOT stem IN_LIST R2S_SESSION_FULL_NAMES)
     message(FATAL_ERROR "spec/vectors/session/${stem}.yaml is neither replayed nor host-owned: "
                         "add it to a list with the test that runs it")
   endif()

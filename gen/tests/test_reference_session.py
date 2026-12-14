@@ -508,3 +508,56 @@ def test_unknown_control_opcode_is_refused(opcode):
     session.spin()
     assert session.snapshot()['counters'] == (1, 0, 0, 1)
     assert session.take_tx() == []
+
+
+def test_sending_without_an_outstanding_status_is_an_error():
+    session = fresh()
+
+    with pytest.raises(model.MessageError) as caught:
+        session._send_status()
+
+    assert str(caught.value) == (
+        'McuSession._send_status: no outstanding STATUS to send;'
+        ' report the transcript that reached this state'
+    )
+
+
+def test_the_retry_timer_without_an_outstanding_status_is_an_error():
+    session = fresh()
+    session.rel_deadline = 0
+    session.tick = model.REL_RETRY_MS
+
+    with pytest.raises(model.MessageError) as caught:
+        session._retransmit_status()
+
+    assert str(caught.value) == (
+        'McuSession._retransmit_status: the retry timer ran with no outstanding STATUS;'
+        ' report the transcript that reached this state'
+    )
+
+
+def test_sending_without_an_outstanding_action_response_is_an_error():
+    session = fresh()
+
+    with pytest.raises(model.MessageError) as caught:
+        session._send_act_response()
+
+    assert str(caught.value) == (
+        'McuSession._send_act_response: no outstanding action response to send;'
+        ' report the transcript that reached this state'
+    )
+
+
+def test_the_retry_timer_without_an_outstanding_action_response_is_an_error():
+    session = fresh()
+    session.act_deadline = 0
+    session.tick = model.REL_RETRY_MS
+
+    with pytest.raises(model.MessageError) as caught:
+        session._retransmit_act_response()
+
+    assert str(caught.value) == (
+        'McuSession._retransmit_act_response:'
+        ' the retry timer ran with no outstanding action response;'
+        ' report the transcript that reached this state'
+    )

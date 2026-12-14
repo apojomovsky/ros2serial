@@ -113,8 +113,8 @@ void unregister_server(uint8_t index)
 uint8_t register_client(
   const char *service_name, const char *type_name, const uint8_t *type_hash)
 {
-  uint8_t i;
-  r2s_service_t entry;
+  uint8_t i = 0u;
+  r2s_service_t entry = {};
 
   if (reg.bound != 0u || reg.count >= R2S_SERVICE_MAX_COUNT) {
     reg.error = 1u;
