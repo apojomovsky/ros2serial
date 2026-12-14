@@ -339,7 +339,7 @@ def test_the_nightly_persists_its_corpus_through_a_per_target_cache():
         step
         for step in steps
         if 'make test FUZZ=1' in str(step.get('run', ''))
-        and 'R2S_FUZZ_SECONDS' in str((step.get('env', {}) or {}))
+        and 'R2S_FUZZ_SECONDS' in str(step.get('env', {}) or {})
     ]
     assert fuzz_runs, 'no long fuzzing run on the fuzz-long job'
     assert any('R2S_FUZZ_CORPUS_CACHE' in (step.get('env', {}) or {}) for step in fuzz_runs), (
