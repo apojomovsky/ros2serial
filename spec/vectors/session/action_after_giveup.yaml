@@ -3,6 +3,7 @@
 
 name: action_after_giveup
 covers: [REL-2, REL-8, ACT-3, ACT-4, ACT-8]
+features: [time, params, reliable, services, actions]
 steps:
   - from: mcu
     frame: "00 00 02 05 00 00 00 00 00 00 04 80 00 e8 03 00 00 cd 00 ff ff ff 04 6e 6f 64 65 05 fd"
@@ -58,23 +59,23 @@ steps:
     at_ms: 2850
   - from: host
     frame: "08 04 04 01 01 00 06 00 00 00 f1 0c"
-    at_ms: 2950
+    at_ms: 3400
     note: "goal 1, order 6"
   - from: mcu
     frame: "06 01 08 01 2e cd"
-    at_ms: 2955
+    at_ms: 3405
   - from: mcu
     frame: "08 03 05 02 01 02 c1 d5"
-    at_ms: 4480
+    at_ms: 4850
     note: "GOAL_RESP rel 2, goal 1, busy: the RESULT rel 1 and its 3 retries never arrived, so the MCU gave it up and this one applies"
   - from: host
     frame: "06 01 08 02 b5 ff"
-    at_ms: 4480
+    at_ms: 4850
   - from: mcu
     frame: "08 04 05 02 01 02 1d e5"
-    at_ms: 4980
+    at_ms: 5350
     note: "the ack was lost, so the MCU repeats GOAL_RESP rel 2"
   - from: host
     frame: "06 02 08 02 d1 10"
-    at_ms: 4980
+    at_ms: 5350
     note: "the duplicate is acked again, not applied"

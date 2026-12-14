@@ -336,6 +336,86 @@ target_compile_definitions(vectors_session PRIVATE R2S_TICK_HZ=1000000)
 target_link_libraries(vectors_session PRIVATE r2s_session_support)
 add_test(NAME vectors_session COMMAND vectors_session)
 
+# The parameter, service and action transcripts replay MCU-side through a
+# second build with every feature on: the DECLARE steps configure the
+# firmware, and the handshake HELLO is field-checked against the feature
+# set the vector names instead of byte-matched, since one build replays
+# every transcript while sizes and bits moved on since the vectors froze.
+# The exchange-only transcripts carry no handshake, so the harness in
+# vectors/session_full_check.c synthesizes one to CONNECTED with the
+# pre-history their counters assume, and drives the application side the
+# transcripts need. It links the shared all-features support library, so
+# it registers by hand like the session replay above.
+set(R2S_SESSION_FULL_NAMES
+  param_walk
+  param_walk_bounded
+  param_walk_retry
+  param_set_reliable
+  param_set_giveup
+  param_set_after_giveup
+  param_rehandshake
+  service_walk
+  service_walk_bounded
+  service_call
+  service_after_giveup
+  service_request_busy
+  service_response_busy
+  service_not_connected
+  action_walk
+  action_walk_bounded
+  action_goal
+  action_after_giveup
+  action_cancel
+  action_second_goal
+  action_reset_abort)
+set(R2S_SESSION_FULL_PATHS)
+set(R2S_SESSION_FULL_FILES)
+foreach(name ${R2S_SESSION_FULL_NAMES})
+  set(path "${R2S_REPO_ROOT}/spec/vectors/session/${name}.yaml")
+  file(RELATIVE_PATH rel "${R2S_REPO_ROOT}" "${path}")
+  list(APPEND R2S_SESSION_FULL_FILES "${rel}")
+  list(APPEND R2S_SESSION_FULL_PATHS "${path}")
+endforeach()
+set(session_full_runner "${CMAKE_CURRENT_BINARY_DIR}/vectors_session_full_runner.c")
+add_custom_command(
+  OUTPUT "${session_full_runner}"
+  COMMAND Python3::Interpreter "${R2S_RUNNER_TOOL}" vectors session
+          "${CMAKE_CURRENT_SOURCE_DIR}/vectors/session_full_check.c" "${session_full_runner}"
+          ${R2S_SESSION_FULL_FILES}
+  WORKING_DIRECTORY "${R2S_REPO_ROOT}"
+  DEPENDS ${R2S_SESSION_FULL_PATHS} "${R2S_RUNNER_TOOL}"
+  VERBATIM)
+add_executable(vectors_session_full vectors/session_full_check.c "${session_full_runner}")
+target_compile_options(vectors_session_full PRIVATE ${R2S_TEST_WARNINGS})
+target_compile_definitions(vectors_session_full PRIVATE R2S_TICK_HZ=1000)
+target_link_libraries(vectors_session_full PRIVATE r2s_test_support)
+add_test(NAME vectors_session_full COMMAND vectors_session_full)
+
+# The time transcript replays against a time-only 1 MHz build: its sizes
+# and feature bit match that build, so the HELLO matches byte for byte.
+file(GLOB_RECURSE R2S_TIMEONLY_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../src/*.c")
+add_library(r2s_core_timeonly STATIC ${R2S_TIMEONLY_SOURCES})
+target_include_directories(r2s_core_timeonly PUBLIC ../include)
+target_compile_options(r2s_core_timeonly PRIVATE ${R2S_WARNINGS})
+target_compile_definitions(r2s_core_timeonly PRIVATE R2S_TICK_HZ=1000000)
+target_compile_options(r2s_core_timeonly PRIVATE -UR2S_WITH_LOG -UR2S_WITH_PARAMS -UR2S_WITH_SERVICES
+                                                 -UR2S_WITH_ACTIONS)
+r2s_support_lib(r2s_timeonly_support r2s_core_timeonly)
+set(session_time_runner "${CMAKE_CURRENT_BINARY_DIR}/vectors_session_time_runner.c")
+add_custom_command(
+  OUTPUT "${session_time_runner}"
+  COMMAND Python3::Interpreter "${R2S_RUNNER_TOOL}" vectors session
+          "${CMAKE_CURRENT_SOURCE_DIR}/vectors/session_time_check.c" "${session_time_runner}"
+          spec/vectors/session/time_sync.yaml
+  WORKING_DIRECTORY "${R2S_REPO_ROOT}"
+  DEPENDS "${R2S_REPO_ROOT}/spec/vectors/session/time_sync.yaml" "${R2S_RUNNER_TOOL}"
+  VERBATIM)
+add_executable(vectors_session_time vectors/session_time_check.c "${session_time_runner}")
+target_compile_options(vectors_session_time PRIVATE ${R2S_TEST_WARNINGS})
+target_compile_definitions(vectors_session_time PRIVATE R2S_TICK_HZ=1000000)
+target_link_libraries(vectors_session_time PRIVATE r2s_timeonly_support)
+add_test(NAME vectors_session_time COMMAND vectors_session_time)
+
 # The exchange replay runs the host-giveup transcripts the conforming
 # session passes byte for byte. The transcripts carry the exchange only:
 # the harness handshakes first with the tables the exchange names, and a
@@ -372,7 +452,10 @@ add_test(NAME vectors_session_recv COMMAND vectors_session_recv)
 # runner, so a new transcript stops the configure step instead of landing
 # silently unrun. The refused HELLOs open with HELLOs no conforming firmware
 # sends; bridge/r2s_bridge/test/test_session.cpp replays them through the
-# host session instead. The time transcript pins the host's own PING
+# host session instead, as it replays the parameter, service and action
+# transcripts through the host side of each exchange. The full and time
+# replays above cover the MCU side; the core unit tests pin the mechanisms
+# underneath. The time transcript pins the host's own PING
 # schedule and the CORRECTION it sends; the MCU half of that exchange is
 # covered by the time vectors and test_time.c instead of a second replay.
 # The parameter transcripts exercise the host side of the parameter walk
@@ -417,11 +500,14 @@ file(GLOB R2S_SESSION_ALL_PATHS CONFIGURE_DEPENDS "${R2S_REPO_ROOT}/spec/vectors
 foreach(path ${R2S_SESSION_ALL_PATHS})
   get_filename_component(stem "${path}" NAME_WE)
   if(NOT stem IN_LIST R2S_SESSION_REPLAY_NAMES AND NOT stem IN_LIST R2S_SESSION_RECV_NAMES
-    AND NOT stem IN_LIST R2S_SESSION_HOST_NAMES)
+    AND NOT stem IN_LIST R2S_SESSION_HOST_NAMES AND NOT stem IN_LIST R2S_SESSION_FULL_NAMES)
     message(FATAL_ERROR "spec/vectors/session/${stem}.yaml is neither replayed nor host-owned: "
                         "add it to a list with the test that runs it")
   endif()
 endforeach()
+if(NOT time_sync IN_LIST R2S_SESSION_HOST_NAMES)
+  message(FATAL_ERROR "spec/vectors/session/time_sync.yaml lost its host owner")
+endif()
 
 # Every vector kind with files is either run above or listed here with the
 # ticket that adds its C check, so a kind with files but no check stops the

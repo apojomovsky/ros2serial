@@ -429,7 +429,7 @@ void test_action_cancel_accepted_then_canceled(void)
     want[4u + i] = result_payload[i];
   }
   TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->canceled(result));
-  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(0));
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_CANCELING, r2s_actions_state(0));
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   assert_tx(0, 8, 3, want, (uint16_t)(4u + len));
 }
@@ -486,7 +486,7 @@ void test_action_feedback_and_succeed(void)
     result_want[4u + i] = result_payload[i];
   }
   TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->succeed(result));
-  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(0));
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   assert_tx(1, 8, 3, result_want, (uint16_t)(4u + len));
 }
@@ -621,7 +621,7 @@ void test_action_two_servers_share_one_scratch_buffer(void)
   }
   TEST_ASSERT_EQUAL_INT8(R2S_OK, handle1->succeed(result));
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(0));
-  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(1));
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(1));
   TEST_ASSERT_EQUAL_UINT16(8, fake_port_tx_frame_count());
   assert_tx(0, 6, 0, goal_ack, sizeof goal_ack);
   assert_tx(1, 8, 2, accepted0, sizeof accepted0);
@@ -671,7 +671,7 @@ void test_action_abort_reports_aborted(void)
     want[4u + i] = result_payload[i];
   }
   TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->abort(result));
-  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(0));
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   assert_tx(0, 8, 2, want, (uint16_t)(4u + len));
 }
@@ -902,6 +902,7 @@ void test_action_handle_is_active_only_while_the_goal_runs(void)
   message.data = 1.0f;
   TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->succeed(message));
   TEST_ASSERT_FALSE(s_handle->is_active());
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, s_handle->publish_feedback(message));
   node.spin_some();
   TEST_ASSERT_EQUAL_UINT8(0, s_lost_calls);
@@ -1292,7 +1293,7 @@ void test_action_cancel_rejected_leaves_the_goal_running(void)
     want[4u + i] = result_payload[i];
   }
   TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->succeed(result));
-  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(0));
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   assert_tx(0, 8, 3, want, (uint16_t)(4u + len));
 }

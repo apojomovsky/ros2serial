@@ -72,6 +72,15 @@ IMPL_SHARED_KINDS = {
     'bridge': ('spec/vectors/messages/',),
 }
 
+#: Rule families whose claims count per side: the MCU firmware proves one
+#: side through core/tests, the host through the bridge tests. Vectors are
+#: the shared contract, so they count for neither side.
+SIDE_PREFIXES = ('REL-', 'PAR-', 'SVR-', 'ACT-')
+SIDED_TEST_ROOTS = {
+    'mcu': ('core/tests/',),
+    'host': ('bridge/',),
+}
+
 
 @dataclass
 class Report:
@@ -119,6 +128,36 @@ def impl_summary(coverage: dict[str, dict[str, list[str]]]) -> str:
         proven = ' '.join(impl for impl, wheres in impls.items() if wheres) or 'none'
         lines.append(f'  {rule}: {proven}')
     return 'decode coverage:\n' + '\n'.join(lines)
+
+
+def side_coverage(report: Report) -> dict[str, dict[str, list[str]]]:
+    """Where each REL, PAR, SVR and ACT rule is claimed, per side.
+
+    A rule counts for a side when that side's own tests claim it: the MCU
+    firmware through core/tests, the host through the bridge tests. Shared
+    session vectors bind both sides to the same bytes, so they count for
+    neither side here. Only rules the spec defines are reported.
+    """
+    out = {
+        rule: {side: [] for side in SIDED_TEST_ROOTS}
+        for rule in report.rules
+        if rule.startswith(SIDE_PREFIXES)
+    }
+    for rule, sides in out.items():
+        for where in report.covered.get(rule, []):
+            for side, roots in SIDED_TEST_ROOTS.items():
+                if where.startswith(roots):
+                    sides[side].append(where)
+    return out
+
+
+def side_summary(coverage: dict[str, dict[str, list[str]]]) -> str:
+    """One line per sided rule with the claim count of each side."""
+    lines = []
+    for rule, sides in coverage.items():
+        counts = ' '.join(f'{side} {len(wheres)}' for side, wheres in sides.items())
+        lines.append(f'  {rule}: {counts}')
+    return 'side coverage:\n' + '\n'.join(lines)
 
 
 def _marker(text: str) -> list[str] | None | str:
@@ -316,6 +355,7 @@ def main() -> int:
         print(p)
     print(report.summary())
     print(impl_summary(impl_coverage(report)))
+    print(side_summary(side_coverage(report)))
     return 1 if report.problems else 0
 
 

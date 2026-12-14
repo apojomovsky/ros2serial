@@ -378,11 +378,26 @@ def _case(kind: str, where: str, prefix: str, case: dict) -> tuple[str, str]:
     return e_def, f'{value}ul, {e}, {rule}'
 
 
+#: The CTL-2 feature bits by the names session vectors use in `features`.
+_SESSION_FEATURE_BITS = {
+    'time': 0x01,
+    'log': 0x02,
+    'params': 0x04,
+    'reliable': 0x08,
+    'narrow': 0x10,
+    'runtime': 0x20,
+    'services': 0x40,
+    'actions': 0x80,
+}
+
+
 def _session_case(where: str, prefix: str, doc: dict) -> tuple[str, str]:
     """A transcript vector's record: its name and its ordered steps.
 
     A step names its side, its time in milliseconds and its wire bytes with
-    the delimiter. The C check replays the steps through the MCU session.
+    the delimiter. A step without its own time runs with the previous one,
+    the way the host runner reads them. The C check replays the steps
+    through the MCU session.
     """
     name = doc.get('name')
     if not isinstance(name, str) or not name:
@@ -390,8 +405,22 @@ def _session_case(where: str, prefix: str, doc: dict) -> tuple[str, str]:
     steps = doc.get('steps')
     if not isinstance(steps, list) or not steps:
         raise VectorError(f'{where}: a session vector needs a steps list')
+    features = doc.get('features')
+    if features is None:
+        features_byte, has_features = 0, 0
+    elif isinstance(features, list) and all(isinstance(f, str) for f in features):
+        try:
+            features_byte = sum(_SESSION_FEATURE_BITS[f] for f in features)
+        except KeyError as e:
+            raise VectorError(
+                f'{where}: features names an unknown feature {e.args[0]!r}'
+            ) from None
+        has_features = 1
+    else:
+        raise VectorError(f'{where}: features must be a list of feature names')
     defs = ''
     inits = []
+    prev_ms = 0
     for i, step in enumerate(steps):
         at = f'{where} step {i}'
         if not isinstance(step, dict):
@@ -399,16 +428,17 @@ def _session_case(where: str, prefix: str, doc: dict) -> tuple[str, str]:
         side = step.get('from')
         if side not in ('host', 'mcu'):
             raise VectorError(f'{at}: from must be host or mcu, not {side!r}')
-        at_ms = step.get('at_ms', 0)
+        at_ms = step.get('at_ms', prev_ms)
         if not isinstance(at_ms, int) or isinstance(at_ms, bool) or at_ms < 0:
             raise VectorError(f'{at}: at_ms must be a non-negative integer')
+        prev_ms = at_ms
         data = _bytes(at, 'frame', step.get('frame'))
         definition, blob = _blob(f'{prefix}_s{i}', 'frame', data, step['frame'])
         defs += definition
         host = '1u' if side == 'host' else '0u'
         inits.append(f'{{{host}, {at_ms}u, {blob}}}')
     defs += f'static const r2s_vec_session_step_t {prefix}_steps[] = {{{", ".join(inits)}}};\n'
-    fields = f'{_c_string(name)}, {prefix}_steps, {len(steps)}u'
+    fields = f'{_c_string(name)}, {prefix}_steps, {len(steps)}u, {features_byte}u, {has_features}u'
     return defs, fields
 
 

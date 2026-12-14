@@ -147,6 +147,73 @@ def test_the_repository_passes():
     assert spec_coverage.check(Path(__file__).resolve().parent.parent).problems == []
 
 
+SIDED_SPEC = """# spec
+
+- [REL-1] A reliable rule.
+- [PAR-1] A parameter rule.
+"""
+
+
+def sided_tree(root: Path, files: dict[str, str]) -> Path:
+    for name, text in {'spec/protocol.md': SIDED_SPEC, **files}.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    return root
+
+
+def test_sided_rules_count_mcu_and_host_claims_separately(tmp_path):
+    root = sided_tree(
+        tmp_path,
+        {
+            'spec/vectors/rcobs/a.yaml': 'covers: [REL-1, PAR-1]\ncases: []\n',
+            'core/tests/test_rel.c': '/* covers: REL-1 */\nvoid test_rel(void) {}\n',
+            'bridge/r2s_bridge/test/test_rel.cpp': '// covers: REL-1\n// covers: PAR-1\n',
+        },
+    )
+    sides = spec_coverage.side_coverage(spec_coverage.check(root))
+    assert [w.split(':')[0] for w in sides['REL-1']['mcu']] == ['core/tests/test_rel.c']
+    assert [w.split(':')[0] for w in sides['REL-1']['host']] == [
+        'bridge/r2s_bridge/test/test_rel.cpp'
+    ]
+    assert sides['PAR-1']['mcu'] == []
+    assert [w.split(':')[0] for w in sides['PAR-1']['host']] == [
+        'bridge/r2s_bridge/test/test_rel.cpp'
+    ]
+
+
+def test_vectors_count_for_neither_side(tmp_path):
+    root = sided_tree(
+        tmp_path,
+        {'spec/vectors/session/a.yaml': 'covers: [REL-1]\nsteps: []\n'},
+    )
+    sides = spec_coverage.side_coverage(spec_coverage.check(root))
+    assert sides['REL-1'] == {'mcu': [], 'host': []}
+
+
+def test_non_sided_rules_are_not_in_side_coverage(tmp_path):
+    root = tree(
+        tmp_path,
+        {
+            'spec/vectors/rcobs/a.yaml': 'covers: [AAA-1]\\ncases: []\\n',
+            'core/tests/test_a.c': '/* covers: AAA-1 */\\nvoid test_a(void) {}\\n',
+        },
+    )
+    assert spec_coverage.side_coverage(spec_coverage.check(root)) == {}
+
+
+def test_the_side_summary_counts_each_side(tmp_path):
+    root = sided_tree(
+        tmp_path,
+        {
+            'spec/vectors/rcobs/a.yaml': 'covers: [REL-1, PAR-1]\ncases: []\n',
+            'core/tests/test_rel.c': '/* covers: REL-1 */\nvoid test_rel(void) {}\n',
+        },
+    )
+    assert spec_coverage.side_summary(spec_coverage.side_coverage(spec_coverage.check(root))) == (
+        'side coverage:\n  REL-1: mcu 1 host 0\n  PAR-1: mcu 0 host 0'
+    )
+
+
 DESIGN = '| C5 | Framer | C2 | x |\n| S4 | Vectors | S1 | x |\n'
 
 
