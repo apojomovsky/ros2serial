@@ -155,7 +155,11 @@ ros2 launch r2s_bridge r2s_bridge.launch.py port:=/dev/ttyACM0
 ```
 
 Opening the port resets the board, so allow the bootloader and the
-handshake to finish. In a second sourced terminal, list the topics:
+handshake to finish. The bridge stays silent for `boot_wait_ms` (2.5 s)
+after opening: HELLOs arriving in that window are recorded, and the topic
+walk starts only at its expiry, so a stale HELLO from before the reset
+never starts a walk the bootloader cannot answer. In a second sourced
+terminal, list the topics:
 
 ```sh
 ros2 topic list
@@ -170,8 +174,13 @@ ros2 topic list
 ```
 
 The board's pair is `/count` and `/led`; the rest belongs to the node
-itself. (A screenshot of this terminal waits for #1002, which tracks the
-bridge capture on real hardware.) Read one counter value:
+itself.
+
+![Terminal showing ros2 topic list with /count and /led among the topics](images/tutorial/07-topic-list.png)
+
+*The board's pair among the bridge's own topics.*
+
+Read one counter value:
 
 ```sh
 ros2 topic echo /count std_msgs/msg/UInt32 --once
@@ -256,8 +265,11 @@ data: false
 ```
 
 The board's built-in LED follows the counter now: on for even counts, off
-for odd ones. (A screenshot of this terminal waits for #1002 with the
-topic-list shot above.)
+for odd ones.
+
+![Terminal showing ros2 topic echo /led printing a reading](images/tutorial/08-host-node-led.png)
+
+*The host node's reading on /led.*
 
 ## 7. Optional: one service call
 
@@ -292,11 +304,10 @@ hardware](without-hardware.md).
 
 ## About the screenshots
 
-The six IDE illustrations above are captures of the real IDE, taken by
+The eight illustrations above are captures of the real run, taken by
 `make capture-tutorial-shots` with Arduino IDE 2.3.11 on a Mega 2560.
 The raw frames live under `docs/images/tutorial/raw/`, the annotated page
 images beside them, and `docs/images/tutorial/annotations.txt` says which
-arrow each image draws. Re-running the capture and
+callout each image draws. Re-running the capture and
 `scripts/annotate-tutorial-shots.sh` redraws every image from the new
-frames. The terminal shots 07-08 wait for #1002, which tracks the bridge
-capture on real hardware, so sections 5 and 6 carry no screenshots yet.
+frames.

@@ -471,6 +471,19 @@ elif ! grep -E -q "warn_unused_result|nodiscard" "$build/nodiscard_publish.log";
   echo "avr-syntax: the nodiscard case fails without naming the nodiscard attribute"
   status=1
 fi
+# Declaration names are kept by reference, so passing a plain pointer is
+# refused at compile time: a sketch that builds a name in a stack buffer
+# never announces a dangling one. The check names every declaration kind,
+# so it compiles with the services and actions channels on and the frame
+# the service cap allows.
+if avr-g++ "${copy_flags[@]}" -fsyntax-only "$root/cpp/tests/names_must_fail.cpp" \
+  2>"$build/names_must_fail.log"; then
+  echo "avr-syntax: cpp/tests/names_must_fail.cpp compiled although names need static storage"
+  status=1
+elif ! grep -q "deleted function" "$build/names_must_fail.log"; then
+  echo "avr-syntax: the pointer-name case fails without naming the deleted function"
+  status=1
+fi
 # The Arduino build of the migration guide's after sketch, so the native
 # API's Serial branch and its flash-string log compile for the board. The
 # log channel is a build flag, so the sketch that logs passes it. The port

@@ -233,6 +233,27 @@ def test_every_report_lands_in_the_report_directory(tmp_path):
     assert stray.exists() == existed, f'the run wrote {stray}'
 
 
+def test_the_cpp_report_lands_in_the_report_directory(tmp_path):
+    """The C++ layer loop normalizes into cpp.json beside the other rows."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    pkg = tmp_path / 'pypkg'
+    pkg.mkdir()
+    write_mutmut_pkg(pkg)
+    pythonpath = str(pkg) + os.pathsep + os.environ.get('PYTHONPATH', '')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
+    assert result.returncode == 0, result.stderr + result.stdout
+    landed = sorted(path.name for path in report_dir.glob('mull-cpp*')) + sorted(
+        path.name for path in report_dir.glob('cpp.json')
+    )
+    assert 'mull-cpp.sqlite' in landed, landed
+    assert 'mull-cpp.json' in landed, landed
+    assert 'cpp.json' in landed, landed
+
+
 def test_the_generator_stage_reaches_its_end(tmp_path):
     """Every mutmut call the runner makes must succeed in the staged workspace.
 

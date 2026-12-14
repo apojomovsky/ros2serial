@@ -113,8 +113,9 @@ jobs:
         env:
           R2S_SOAK_SECONDS: 7200
 
-  # Nightly-only mutation testing in its own image: Mull over the core
-  # and the ROS-free bridge harness, mutmut over the generator. It
+  # Nightly-only mutation testing in its own image: Mull over the core,
+  # the ROS-free bridge harness and the C++ layer harness, mutmut over
+  # the generator. It
   # publishes a triage report to the run summary and an artifact, and a
   # measured score below its floor in tools/robustness.yaml fails this job
   # once the report is written, so the scheduled failure reporter files

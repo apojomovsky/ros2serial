@@ -312,14 +312,16 @@ int main(int argc, char **argv)
   }
   /* Function-local objects, so the command line is parsed before anything
    * registers: a dropped topic is never constructed. The services carry
-   * their own records, so they live as long as the node spins. */
-  static r2s::Node node(opts.node);
+   * their own records, so they live as long as the node spins. The names
+   * below are literals or argv entries, so they outlive the firmware; the
+   * wrapper records that promise at each call site. */
+  static r2s::Node node(r2s::static_name(opts.node));
   r2s::Publisher<std_msgs::msg::Float32> *battery_pub = NULL;
   r2s::Publisher<std_msgs::msg::UInt16> *counter_pub = NULL;
   r2s::Publisher<std_msgs::msg::String> *log_pub = NULL;
   r2s::Publisher<builtin_interfaces::msg::Time> *time_pub = NULL;
   if (opts.pub != NULL) {
-    static r2s::Publisher<std_msgs::msg::Float32> pub(node, opts.pub);
+    static r2s::Publisher<std_msgs::msg::Float32> pub(node, r2s::static_name(opts.pub));
     battery_pub = &pub;
   }
   {
@@ -327,18 +329,21 @@ int main(int argc, char **argv)
     counter_pub = &counter16;
   }
   if (opts.sub != NULL) {
-    static r2s::Subscription<geometry_msgs::msg::Twist> sub(node, opts.sub, on_cmd_vel);
+    static r2s::Subscription<geometry_msgs::msg::Twist> sub(
+      node, r2s::static_name(opts.sub), on_cmd_vel);
   }
   if (opts.echo != NULL) {
-    static r2s::Publisher<geometry_msgs::msg::Twist> echo(node, opts.echo);
+    static r2s::Publisher<geometry_msgs::msg::Twist> echo(node, r2s::static_name(opts.echo));
     s_echo = &echo;
   }
   if (opts.log_text != NULL) {
-    static r2s::Publisher<std_msgs::msg::String> log_text(node, opts.log_text);
+    static r2s::Publisher<std_msgs::msg::String> log_text(
+      node, r2s::static_name(opts.log_text));
     log_pub = &log_text;
   }
   if (opts.time_now != NULL) {
-    static r2s::Publisher<builtin_interfaces::msg::Time> time_now(node, opts.time_now);
+    static r2s::Publisher<builtin_interfaces::msg::Time> time_now(
+      node, r2s::static_name(opts.time_now));
     time_pub = &time_now;
   }
   static r2s::Service<std_srvs::srv::Trigger> reset_srv(node, "reset", on_reset);

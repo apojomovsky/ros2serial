@@ -174,6 +174,24 @@ void test_service_server_registers_the_table_entry(void)
   TEST_ASSERT_EQUAL_MEMORY(s_trigger_hash, r2s_services_get(0)->type_hash, 8u);
 }
 
+/* covers: SVR-2 */
+void test_service_static_arrays_and_names_register(void)
+{
+  static const char node_name[] = "svc";
+  static const char server_name[] = "reset";
+  static const char * computed_name = "trigger";
+  r2s::Node node(node_name);
+  r2s::Service<std_srvs::srv::Trigger> reset(node, server_name, &on_reset);
+  r2s::Client<std_srvs::srv::Trigger> trigger(node, r2s::static_name(computed_name));
+
+  TEST_ASSERT_FALSE(node.registration_error());
+  TEST_ASSERT_EQUAL_UINT8(0, reset.index());
+  TEST_ASSERT_EQUAL_UINT8(1, trigger.index());
+  TEST_ASSERT_EQUAL_UINT8(2, r2s_services_count());
+  TEST_ASSERT_EQUAL_STRING("reset", r2s_services_get(0)->service_name);
+  TEST_ASSERT_EQUAL_STRING("trigger", r2s_services_get(1)->service_name);
+}
+
 /* covers: SVR-4, SVR-5, SVR-6 */
 void test_service_server_answers_a_request_with_the_callback_response(void)
 {
@@ -1337,7 +1355,9 @@ void test_service_register_with_a_null_name_is_refused(void)
   r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
 
   (void)battery;
-  r2s::Service<std_srvs::srv::Trigger> nameless(node, NULL, &on_reset);
+  /* The escape hatch carries the null past the deleted plain-pointer
+   * overload, so the refusal still happens at run time. */
+  r2s::Service<std_srvs::srv::Trigger> nameless(node, r2s::static_name(NULL), &on_reset);
 
   TEST_ASSERT_EQUAL_UINT8(0xFFu, nameless.index());
   TEST_ASSERT_TRUE(r2s::service::registration_error());
