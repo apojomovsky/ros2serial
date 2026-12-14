@@ -41,8 +41,8 @@ base in the job summary.
 
 | firmware | flash | flash budget | RAM | RAM budget | stack | stack budget |
 | --- | --- | --- | --- | --- | --- | --- |
-| arduino_action/mega/arduino_action.ino.elf | 15672 | 18000 | 1574 | 1700 | 173 | 210 |
-| arduino_action/uno/arduino_action.ino.elf | 15300 | 17500 | 1574 | 1700 | 165 | 200 |
+| arduino_action/mega/arduino_action.ino.elf | 15824 | 18000 | 1575 | 1700 | 173 | 210 |
+| arduino_action/uno/arduino_action.ino.elf | 15452 | 17500 | 1575 | 1700 | 165 | 200 |
 | arduino_blink/esp32/arduino_blink.ino.elf | 278492 | 333400 | 76005 | 91100 | n/a | n/a |
 | arduino_blink/mega/arduino_blink.ino.elf | 9496 | 10800 | 1122 | 1300 | 16 | 32 |
 | arduino_blink/uno/arduino_blink.ino.elf | 8760 | 9900 | 1122 | 1300 | 13 | 32 |
@@ -81,7 +81,7 @@ base in the job summary.
 | arduino_xmacro_custom/uno/arduino_xmacro_custom.ino.elf | 7914 | 9400 | 559 | 650 | 141 | 170 |
 | ch32v_minimal/ch32v/ch32v_minimal.elf | 9896 | 11500 | 388 | 440 | n/a | n/a |
 | cmake_minimal/hello_cmake | 11032 | 11200 | 669 | 760 | 184 | 224 |
-| r2s_examples/custom_firmware.elf | 17630 | 20200 | 1066 | 1320 | 302 | 350 |
+| r2s_examples/custom_firmware.elf | 17804 | 20200 | 1066 | 1320 | 302 | 350 |
 | rp2040/firmware.elf | 7891 | 9200 | 373 | 410 | n/a | n/a |
 | stm32/firmware.elf | 7479 | 8700 | 373 | 410 | n/a | n/a |
 
