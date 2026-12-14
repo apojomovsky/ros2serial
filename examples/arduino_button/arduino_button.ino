@@ -28,7 +28,7 @@ void loop()
     uint8_t reading = (uint8_t)digitalRead(2);
     std_msgs::msg::Bool msg = std_msgs::msg::Bool::zeroed();
 
-    // A refused registration never bound the table, so there is nothing to spin.
+    // A refused registration left the node unconnected, so there is nothing to send.
     if (node.registration_error()) {
         return;
     }

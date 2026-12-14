@@ -32,7 +32,7 @@ void loop()
     msg.max_range = 4.0f;
     msg.range = read_sonar();
     msg.variance = 0.0f;
-    // A refused registration never bound the table, so there is nothing to spin.
+    // A refused registration left the node unconnected, so there is nothing to send.
     if (node.registration_error()) {
         return;
     }

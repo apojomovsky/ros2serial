@@ -24,7 +24,7 @@ void loop()
 {
     static uint32_t count;
     static unsigned long last;
-    // A refused registration never bound the table, so there is nothing to spin.
+    // A refused registration left the node unconnected, so there is nothing to send.
     if (node.registration_error()) {
         return;
     }
