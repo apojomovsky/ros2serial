@@ -544,7 +544,7 @@ static void on_spin_accepted(
     (void)handle;
 }
 
-r2s::action::Server<tf2_msgs::action::LookupTransform> spin("spin", on_spin_goal,
+r2s::action::Server<tf2_msgs::action::LookupTransform> spin(node, "spin", on_spin_goal,
                                                             on_spin_cancel,
                                                             on_spin_accepted);
 ```
