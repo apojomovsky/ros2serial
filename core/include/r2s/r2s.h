@@ -70,9 +70,10 @@ void r2s_init(void);
 
 /// Pulls bytes, answers the host, sends heartbeats and watches the link.
 /**
- * Up to R2S_SPIN_MAX_FRAMES frames per call, then the timers. Returns
- * at once while a user callback runs: the framer still holds the frame
- * being dispatched, so a nested poll would redeliver it.
+ * Up to R2S_SPIN_MAX_FRAMES frames per call and R2S_SPIN_MAX_TX frames sent,
+ * then the timers. Frames past the transmit budget stay queued for later
+ * spins. Returns at once while a user callback runs: the framer still holds
+ * the frame being dispatched, so a nested poll would redeliver it.
  */
 void r2s_spin_some(void);
 

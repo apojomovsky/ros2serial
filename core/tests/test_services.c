@@ -995,7 +995,9 @@ void test_services_busy_answer_reports_busy_transmitter_when_blocked(void)
   TEST_ASSERT_EQUAL_UINT16(1, r2s_framer_counters()->dropped_frames);
   /* A second past the busy window: the error flush reports the busy
    * transmitter first, then the retry timer resends the outstanding call
-   * and the heartbeat goes out. */
+   * and the heartbeat goes out. A spin that already spent its transmit
+   * budget holds the periodic frame for the next spin instead of losing
+   * it, so the three frames still go out across the byte-by-byte spins. */
   fake_port_advance(1000);
   fake_port_tx_clear();
   {

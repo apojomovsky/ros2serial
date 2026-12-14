@@ -93,6 +93,17 @@ cycles per byte tripwire rather than pinning exact counts. The framing
 choice is measured the same way in `docs/benchmarks/framing-crc.md`.
 These tests are the performance budgets, and they fail the suite when
 the code outgrows them.
+
+One `r2s_spin_some()` call sends at most `R2S_SPIN_MAX_TX` frames
+(default 2), across its answers, retries, heartbeat and error reports,
+so a host in a retry loop cannot keep a blocking port writing for the
+whole receive budget. The worst case is two maximum frames back to back:
+each default 512-byte frame takes at most 516 bytes on the wire
+(`r2s_tx_wire_bound`), about 45 ms at 115200 baud with ten bits per byte,
+so a spin blocks at most about 90 ms even when every answer is as large
+as the link allows. The usual answers are far smaller: a short HELLO or
+TOPIC takes a few milliseconds, so a spin normally returns in under
+10 ms.
 """
 
 
