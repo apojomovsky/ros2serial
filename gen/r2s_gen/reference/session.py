@@ -465,7 +465,8 @@ class McuSession:
         elif topic == TIME_CHANNEL:
             if self.state == CONNECTED:
                 self._on_time(at, payload)
-            elif self.state == ANNOUNCING:
+            else:
+                # ANNOUNCING is the only other state.
                 self._answer_with_hello()
         elif topic == 4:
             if payload:
@@ -801,7 +802,7 @@ class McuSession:
                 self._answer_with_hello()
             return
         if self.state != CONNECTED:  # pragma: no cover - only ANNOUNCING and CONNECTED exist
-            return
+            return  # pragma: no cover - only ANNOUNCING and CONNECTED exist
         if len(payload) < 4:
             self._refuse()
             return

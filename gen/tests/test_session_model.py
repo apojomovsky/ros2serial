@@ -511,17 +511,84 @@ def test_not_connected_count_wraps_past_65535():
     pair.check('wrapped count flushes on READY')
 
 
-# covers: REL-2, ACT-5
+# covers: REL-2, REL-8
 def test_action_response_retransmits_then_gives_up():
     pair = Pair()
     handshake(pair)
     pair.feed_frame(8, 0, bytes((model.OP_ACT_GOAL, 0, 0, 0)))
-    pair.advance(500)
-    pair.check('action response retransmits at 500 ms')
-    pair.advance(500)
-    pair.advance(500)
-    pair.advance(500)
+    for seq in range(4):
+        # Heartbeats hold the link while the timer runs the response out.
+        pair.feed_frame(4, seq, b'')
+        pair.advance(500)
+        if seq == 0:
+            pair.check('action response retransmits at 500 ms')
     pair.check('action response drops after its retries')
+
+
+# covers: SES-3
+def test_time_frame_in_announcing_answers_hello():
+    pair = Pair()
+    pair.feed_frame(1, 0, bytes((model.OP_PING, 3)))
+    pair.check('PING in ANNOUNCING answers hello')
+
+
+# covers: SVR-1, SVR-5, SVR-6, REL-8
+def test_service_request_refuses_and_response_acks_once():
+    pair = Pair()
+    handshake(pair)
+    pair.feed_frame(7, 0, bytes((model.OP_SVC_REQUEST,)))
+    pair.feed_frame(7, 1, bytes((model.OP_SVC_REQUEST, 0, 0, 0)))
+    pair.feed_frame(7, 2, bytes((model.OP_SVC_RESPONSE, 0, 0, model.SVC_OK)))
+    pair.feed_frame(7, 3, bytes((model.OP_SVC_RESPONSE, 0, 1, model.SVC_OK)))
+    pair.feed_frame(7, 4, bytes((model.OP_SVC_RESPONSE, 1, 2, model.SVC_BUSY + 1)))
+    pair.check('short REQUEST refuses, RESPONSE acks and dedupes')
+
+
+# covers: ACT-3, ACT-8, REL-8, REL-9
+def test_action_goal_and_cancel_duplicates_then_busy():
+    pair = Pair()
+    handshake(pair)
+    pair.feed_frame(8, 0, bytes((model.OP_ACT_GOAL, 0, 0, 0)))
+    pair.feed_frame(8, 1, bytes((model.OP_ACT_GOAL, 0, 1, 0)))
+    pair.feed_frame(8, 2, bytes((model.OP_ACT_CANCEL, 1, 0)))
+    pair.feed_frame(8, 3, bytes((model.OP_ACT_CANCEL, 1, 0)))
+    pair.feed_frame(8, 4, bytes((model.OP_ACT_GOAL, 2, 2, 0)))
+    pair.feed_frame(8, 5, bytes((model.OP_ACT_CANCEL, 3, 1)))
+    pair.check('duplicates ack once, new frames past full slots report busy')
+
+
+# covers: ACT-1, ACT-3
+def test_action_bad_lengths_refuse():
+    pair = Pair()
+    handshake(pair)
+    pair.feed_frame(8, 0, bytes((model.OP_ACT_GOAL, 0, 0)))
+    pair.feed_frame(8, 1, bytes((model.OP_ACT_CANCEL, 1)))
+    pair.feed_frame(8, 2, bytes((model.OP_ACT_CANCEL, 2, 0, 0, 0)))
+    pair.check('short GOAL and off-size CANCEL refuse without an ack')
+
+
+# covers: REL-2, REL-8
+def test_action_ack_frees_queued_and_pending():
+    pair = Pair()
+    handshake(pair)
+    pair.feed_frame(8, 0, bytes((model.OP_ACT_GOAL, 0, 0, 0)))
+    pair.feed_frame(8, 1, bytes((model.OP_ACT_GOAL, 1, 1, 0)))
+    pair.feed_frame(6, 0, bytes((model.ACT_CHANNEL, 0)))
+    pair.check('acking the first response sends the pending one')
+    pair.feed_frame(6, 1, bytes((model.ACT_CHANNEL, 1)))
+    pair.check('acking the second response clears the stream')
+
+
+# covers: TIM-1, TIM-2, TIM-10
+def test_time_ping_and_bad_shapes():
+    pair = Pair()
+    handshake(pair)
+    pair.feed_frame(1, 0, bytes((model.OP_PING, 7)))
+    pair.feed_frame(1, 1, bytes((model.OP_PING,)))
+    pair.feed_frame(1, 2, b'')
+    pair.feed_frame(1, 3, bytes((model.OP_CORRECTION, 1, 2)))
+    pair.feed_frame(1, 4, bytes((0x09, 1, 2, 3)))
+    pair.check('PING answers, short and unknown time frames refuse')
 
 
 # covers: SES-1
