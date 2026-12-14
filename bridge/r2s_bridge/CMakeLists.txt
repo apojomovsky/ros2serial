@@ -307,6 +307,8 @@ if(BUILD_TESTING)
   # The server waker watches raw rcl servers by hand, so a wakeup is what
   # it asserts, not a take a poll loop could have produced.
   ament_add_gtest(test_server_waker test/test_server_waker.cpp)
+  target_include_directories(test_server_waker PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
   target_link_libraries(test_server_waker
     r2s_bridge_component
     action_msgs::action_msgs__rosidl_typesupport_cpp

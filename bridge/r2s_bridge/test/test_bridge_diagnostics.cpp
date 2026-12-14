@@ -33,6 +33,7 @@
 #include "manual_clock.hpp"
 #include "r2s_bridge/bridge.hpp"
 #include "slot_guard.hpp"
+#include "spin_helper.hpp"
 
 namespace r2s_bridge
 {
@@ -170,8 +171,8 @@ TEST_F(BridgeDiagnostics, PublishesBootWaitThenHandshaking)
         "/diagnostics", 10,
     [&received](diagnostic_msgs::msg::DiagnosticArray msg) {received.push_back(std::move(msg));});
     const auto both = [&bridge, &probe]() {
-      rclcpp::spin_some(bridge);
-      rclcpp::spin_some(probe);
+      spin_node(bridge);
+      spin_node(probe);
     };
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (received.empty() && std::chrono::steady_clock::now() < deadline) {
@@ -300,8 +301,8 @@ TEST_F(BridgeDiagnostics, AReadablePortDrivesTheSessionWithNoPoll)
         "/diagnostics", 10,
     [&received](diagnostic_msgs::msg::DiagnosticArray msg) {received.push_back(std::move(msg));});
     const auto both = [&bridge, &probe]() {
-      rclcpp::spin_some(bridge);
-      rclcpp::spin_some(probe);
+      spin_node(bridge);
+      spin_node(probe);
     };
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (received.empty() && std::chrono::steady_clock::now() < deadline) {

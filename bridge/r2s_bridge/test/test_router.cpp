@@ -48,6 +48,7 @@
 #include "frame_helpers.hpp"
 #include "manual_clock.hpp"
 #include "slot_guard.hpp"
+#include "spin_helper.hpp"
 #include "r2s_bridge/action_types.hpp"
 #include "r2s_bridge/converter.hpp"
 #include "r2s_bridge/link_waitable.hpp"
@@ -630,7 +631,7 @@ TEST_F(RouterNode, QosOverrideSetsPublisherReliabilitySes31)
         "power/battery", rclcpp::QoS(10).reliable(),
     [&received](const std_msgs::msg::Float32 & msg) {received.push_back(msg.data);});
     fixture.deliver_frame(kBattery, 0u, {0x00, 0x00, 0xC0, 0x3F});
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     ASSERT_EQ(received.size(), 1u);
     EXPECT_TRUE(logged_has(fixture.logged(), "battery"));
     EXPECT_TRUE(logged_has(fixture.logged(), "reliable"));
@@ -682,7 +683,7 @@ TEST_F(RouterNode, IncompatibleQosWarningNamesTopicAndFix)
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!logged_has(fixture.logged(), "incompatible") &&
       std::chrono::steady_clock::now() < deadline) {
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     }
     ASSERT_TRUE(logged_has(fixture.logged(), "incompatible"));
     EXPECT_TRUE(logged_has(fixture.logged(), "battery"));
@@ -691,7 +692,7 @@ TEST_F(RouterNode, IncompatibleQosWarningNamesTopicAndFix)
     EXPECT_TRUE(logged_has(fixture.logged(), "qos.overrides"));
     EXPECT_TRUE(logged_has(fixture.logged(), "battery=reliable"));
     for (int i = 0; i < 20; ++i) {
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     }
     int warnings = 0;
     for (const std::string & line : fixture.logged()) {
@@ -715,7 +716,7 @@ TEST_F(RouterNode, IncompatibleQosWarningOnSubscriptionRoute)
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!logged_has(fixture.logged(), "cmd_vel=best_effort") &&
       std::chrono::steady_clock::now() < deadline) {
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     }
     EXPECT_TRUE(logged_has(fixture.logged(), "incompatible"));
     EXPECT_TRUE(logged_has(fixture.logged(), "cmd_vel=best_effort"));
@@ -739,7 +740,7 @@ TEST_F(RouterNode, IncompatibleWarningsFireForBothRouteDirections)
     !(logged_has(fixture.logged(), "battery=reliable") &&
     logged_has(fixture.logged(), "cmd_vel=best_effort")) &&
       std::chrono::steady_clock::now() < deadline) {
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     }
     EXPECT_TRUE(logged_has(fixture.logged(), "battery=reliable"))
       << "the publisher route warns";
@@ -768,7 +769,7 @@ TEST_F(RouterNode, IncompatibleDurabilityWarningSuggestsTransientLocal)
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!logged_has(fixture.logged(), "battery=best_effort,transient_local") &&
       std::chrono::steady_clock::now() < deadline) {
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     }
     EXPECT_TRUE(logged_has(fixture.logged(), "incompatible QoS durability"));
     EXPECT_TRUE(logged_has(fixture.logged(), "battery=best_effort,transient_local"));
@@ -790,7 +791,7 @@ TEST_F(RouterNode, IncompatibleWarningWithOverrideSet)
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!logged_has(fixture.logged(), "battery=reliable") &&
       std::chrono::steady_clock::now() < deadline) {
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     }
     EXPECT_TRUE(logged_has(fixture.logged(), "battery=reliable"));
 }
@@ -810,7 +811,7 @@ TEST_F(RouterNode, IncompatibleSubscriptionDurabilityWarning)
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!logged_has(fixture.logged(), "'cmd_vel=best_effort'") &&
       std::chrono::steady_clock::now() < deadline) {
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     }
     EXPECT_TRUE(logged_has(fixture.logged(), "incompatible QoS durability"));
     EXPECT_TRUE(logged_has(fixture.logged(), "'cmd_vel=best_effort'"));
@@ -827,7 +828,7 @@ TEST_F(RouterNode, McuToHostForwardsTheConvertedMessage)
         "power/battery", rclcpp::QoS(10).best_effort(),
     [&received](const std_msgs::msg::Float32 & msg) {received.push_back(msg.data);});
     fixture.deliver_frame(kBattery, 0u, {0x00, 0x00, 0xC0, 0x3F});
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     ASSERT_EQ(received.size(), 1u);
     EXPECT_FLOAT_EQ(received[0], 1.5F);
 }
@@ -840,7 +841,7 @@ TEST_F(RouterNode, HostToMcuSendsThePackedMessage)
     geometry_msgs::msg::Twist twist;
     twist.linear.x = 1.0;
     pub->publish(twist);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.advance(1u);
     const std::vector<std::uint8_t> decoded = fixture.expect_one_frame();
     ASSERT_GE(decoded.size(), 4u);
@@ -863,7 +864,7 @@ TEST_F(RouterNode, HostToMcuFramesAreDroppedWhileNotConnected)
       geometry_msgs::msg::Twist twist;
       twist.linear.x = 1.0;
       pub->publish(twist);
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
     };
     const auto user_frames = [&](const std::vector<std::vector<std::uint8_t>> & units) {
       std::size_t count = 0;
@@ -980,7 +981,7 @@ bool spin_until_kicked(RouterFixture & fixture, KickHarness & harness)
 {
   const auto start = std::chrono::steady_clock::now();
   while (!harness.kicked && std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   return harness.kicked;
 }
@@ -1043,7 +1044,7 @@ TEST_F(RouterNode, ReceiveForwardsArrivalsWithNoTimerPass)
     [&received](const std_msgs::msg::Float32 & msg) {received.push_back(msg.data);});
     fixture.script_frame(kBattery, 0u, {0x00, 0x00, 0xC0, 0x3F});
     ASSERT_TRUE(fixture.router().receive()) << "the arrival is work the callback must do";
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     ASSERT_EQ(received.size(), 1u);
     EXPECT_FLOAT_EQ(received[0], 1.5F);
     EXPECT_FALSE(fixture.router().receive()) << "a drained link reports nothing to do";
@@ -1067,7 +1068,7 @@ TEST_F(RouterNode, BadPayloadLogsTheTopicAndField)
         "power/battery", rclcpp::QoS(10).best_effort(),
     [&received](const std_msgs::msg::Float32 & msg) {received.push_back(msg.data);});
     fixture.deliver_frame(kBattery, 0u, {0x00});
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     EXPECT_TRUE(received.empty()) << "a truncated payload is dropped, never published";
     EXPECT_TRUE(logged_has(fixture.logged(), "battery")) << "the drop names the topic";
     EXPECT_TRUE(logged_has(fixture.logged(), "data")) << "the drop names the field path";
@@ -1082,7 +1083,7 @@ TEST_F(RouterNode, TrailingBytesLogged)
         "power/battery", rclcpp::QoS(10).best_effort(),
     [&received](const std_msgs::msg::Float32 & msg) {received.push_back(msg.data);});
     fixture.deliver_frame(kBattery, 0u, {0x00, 0x00, 0xC0, 0x3F, 0xFF});
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     EXPECT_TRUE(received.empty()) << "a payload with trailing bytes is dropped, never published";
     EXPECT_TRUE(logged_has(fixture.logged(), "battery")) << "the drop names the topic";
 }
@@ -1096,7 +1097,7 @@ TEST_F(RouterNode, BadVarintLogged)
         "log_text", rclcpp::QoS(10).best_effort(),
     [&received](const std_msgs::msg::String & msg) {received.push_back(msg.data);});
     fixture.deliver_frame(RouterFixture::kLogText, 0u, {0x80, 0x00});
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     EXPECT_TRUE(received.empty()) << "a malformed length is dropped, never published";
     EXPECT_TRUE(logged_has(fixture.logged(), "log_text")) << "the drop names the topic";
 }
@@ -1110,7 +1111,7 @@ TEST_F(RouterNode, NulInStringLoggedWithFieldPath)
         "log_text", rclcpp::QoS(10).best_effort(),
     [&received](const std_msgs::msg::String & msg) {received.push_back(msg.data);});
     fixture.deliver_frame(RouterFixture::kLogText, 0u, {0x03, 0x61, 0x00, 0x62});
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     EXPECT_TRUE(received.empty()) << "a string with NUL is dropped, never published";
     EXPECT_TRUE(logged_has(fixture.logged(), "log_text")) << "the drop names the topic";
     EXPECT_TRUE(logged_has(fixture.logged(), "data")) << "the drop names the field path";
@@ -1124,7 +1125,7 @@ TEST_F(RouterNode, OverlongRosStringDropped)
     std_msgs::msg::String text;
     text.data = std::string(70000, 'x');
     pub->publish(text);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.advance(1u);
     EXPECT_TRUE(fixture.drain().empty()) << "an overlong string never goes out";
     EXPECT_TRUE(logged_has(fixture.logged(), "log_text")) << "the drop names the topic";
@@ -1209,7 +1210,7 @@ TEST_F(RouterNode, DuplicateIdMixedDirectionsKeepsTheFirstRoute)
         "power/battery", rclcpp::QoS(10).best_effort(),
     [&received](const std_msgs::msg::Float32 & msg) {received.push_back(msg.data);});
     fixture.deliver_frame(kBattery, 0u, {0x00, 0x00, 0xC0, 0x3F});
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     ASSERT_EQ(received.size(), 1u) << "the first route still decodes its own type";
     EXPECT_FLOAT_EQ(received[0], 1.5F);
 }
@@ -1590,7 +1591,7 @@ TEST_F(RouterNode, BadBoolLoggedWithFieldPath)
         "flag", rclcpp::QoS(10).best_effort(),
     [&received](const std_msgs::msg::Bool & msg) {received.push_back(msg.data);});
     fixture.deliver_frame(kBattery, 0u, {0x02});
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     EXPECT_TRUE(received.empty()) << "a bad bool byte is dropped, never published";
     EXPECT_TRUE(logged_has(fixture.logged(), "flag")) << "the drop names the topic";
     EXPECT_TRUE(logged_has(fixture.logged(), "data")) << "the drop names the field path";
@@ -1606,7 +1607,7 @@ TEST_F(RouterNode, FramesOutsideARouteAreIgnored)
     [&received](const std_msgs::msg::Float32 & msg) {received.push_back(msg.data);});
     fixture.deliver_frame(20u, 0u, {0x00, 0x00, 0xC0, 0x3F});
     fixture.deliver_frame(kCmdVel, 0u, {0x01});
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     EXPECT_TRUE(received.empty()) << "no route means no publication";
 }
 
@@ -1618,11 +1619,11 @@ TEST_F(RouterNode, KeepLatestSubDropsTheOlderMessage)
     geometry_msgs::msg::Twist first;
     first.linear.x = 1.0;
     pub->publish(first);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     geometry_msgs::msg::Twist second;
     second.linear.x = 2.0;
     pub->publish(second);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.advance(1u);
     EXPECT_EQ(fixture.router().dropped(kCmdVel), 1u) << "the replaced message is counted";
     const std::vector<std::uint8_t> decoded = fixture.expect_one_frame();
@@ -1639,7 +1640,7 @@ TEST_F(RouterNode, OversizeRosMessageIsDropped)
     auto pub = fixture.node()->create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 10);
     geometry_msgs::msg::Twist twist;
     pub->publish(twist);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.advance(1u);
     EXPECT_TRUE(fixture.drain().empty()) << "a frame past max_frame never goes out";
     EXPECT_TRUE(logged_has(fixture.logged(), "cmd_vel")) << "the drop names the topic";
@@ -1658,7 +1659,7 @@ TEST_F(RouterNode, IdenticalRehandshakeKeepsRoutes)
     EXPECT_EQ(fixture.router().publisher_count(), 1u);
     EXPECT_EQ(fixture.router().subscription_count(), 1u);
     fixture.deliver_frame(kBattery, 0u, {0x00, 0x00, 0xC0, 0x3F});
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     ASSERT_EQ(received.size(), 1u) << "traffic flows again after the re-handshake";
     EXPECT_FLOAT_EQ(received[0], 1.5F);
 }
@@ -1804,11 +1805,11 @@ TEST_F(RouterNode, RateOverrideKeysOnTheAnnouncedName)
     auto pub = fixture.node()->create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 10);
     geometry_msgs::msg::Twist twist;
     pub->publish(twist);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.advance(1u);
     EXPECT_EQ(fixture.drain().size(), 1u) << "the first frame goes out at once";
     pub->publish(twist);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.advance(1u);
     EXPECT_TRUE(fixture.drain().empty()) << "the announced-name override paces the remapped topic";
     fixture.advance(1000u);
@@ -1842,13 +1843,13 @@ TEST_F(RouterNode, RehandshakeRefreshesTheBurst)
       return count;
     };
     pub->publish(text);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.advance(1u);
     EXPECT_EQ(log_frames(), 0u) << "a 1506 byte frame never fits a 512 byte max_frame";
     fixture.handshake(0x01u, 8u, true, 0x01u, 2048u);
     EXPECT_EQ(fixture.router().subscription_count(), 2u) << "the identical table keeps its routes";
     pub->publish(text);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.advance(1u);
     EXPECT_EQ(log_frames(), 0u) << "the 1152 byte budget cannot carry 1513 bytes yet";
     fixture.advance(1000u);
@@ -1885,7 +1886,7 @@ TEST_F(RouterNode, MissingRouteIsRetriedOnLaterPolls)
         "power/battery", rclcpp::QoS(10).best_effort(),
     [&received](const std_msgs::msg::Float32 & msg) {received.push_back(msg.data);});
     fixture.deliver_frame(kBattery, 0u, {0x00, 0x00, 0xC0, 0x3F});
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     ASSERT_EQ(received.size(), 1u) << "the healthy route keeps flowing";
 }
 
@@ -2596,7 +2597,7 @@ TEST_F(RouterNode, MalformedLengthPrefixIsABadVarint)
     std::vector<std::uint8_t> payload{0xF0u, 0xA2u, 0x04u};
     payload.insert(payload.end(), 10u, 0x78u);
     fixture.deliver_frame(RouterFixture::kLogText, 0u, payload);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.advance(1u);
     EXPECT_TRUE(logged_has(fixture.logged(), "bad varint")) << "the drop names the varint";
     EXPECT_TRUE(logged_has(fixture.logged(), "log_text")) << "the drop names the topic";
@@ -2626,7 +2627,7 @@ TEST_F(RouterNode, OverlongArrayFromRosNamesOverBound)
     std_msgs::msg::Int32MultiArray array;
     array.data.assign(70000u, 1);
     pub->publish(array);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.advance(1u);
     EXPECT_TRUE(logged_has(fixture.logged(), "over bound")) << "the drop names the bound";
     EXPECT_TRUE(logged_has(fixture.logged(), "big")) << "the drop names the topic";
@@ -2659,7 +2660,7 @@ TEST_F(RouterNode, DropsMcuFramesOnSubscriptionTopics)
         "cmd_vel", rclcpp::QoS(10),
     [&received](const geometry_msgs::msg::Twist & msg) {received.push_back(msg);});
     fixture.deliver_frame(kCmdVel, 0u, std::vector<std::uint8_t>(48u, 0x00u));
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     EXPECT_TRUE(received.empty()) << "a host-to-MCU topic never publishes";
 }
 
@@ -2676,7 +2677,7 @@ TEST_F(RouterNode, HoldsBackpressureOnAWedgedLink)
     text.data = std::string(200u, 'l');
     for (int i = 0; i < 4; ++i) {
     pub->publish(text);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     }
   // Each poll sends one frame into the blocked session; the first three
   // fill its 515-byte MCU window and the fourth is refused, so the pass
@@ -2728,7 +2729,7 @@ TEST_F(RouterNode, CallsTheMcuServiceAndReturnsItsAnswer)
   bool found = false;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -2747,7 +2748,7 @@ TEST_F(RouterNode, CallsTheMcuServiceAndReturnsItsAnswer)
   fixture.deliver_frame(kServicesTopic, 0u,
     {kHelperSvcResponse, 0x00u, req, 0x00u, 0x01u, 0x00u});
   // The answer needs one spin to reach the client future.
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   ASSERT_EQ(future.wait_for(std::chrono::seconds(10)), std::future_status::ready);
   const auto response = future.get();
   EXPECT_TRUE(response->success);
@@ -2785,7 +2786,7 @@ TEST_F(RouterNode, PacksTheRosCallNarrowOn32BitDoubleMcus)
   bool found = false;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 7u && decoded[0] == kServicesTopic &&
@@ -2822,7 +2823,7 @@ TEST_F(RouterNode, PacksTheRosCallNarrowOn32BitDoubleMcus)
   std::vector<std::uint8_t> frame{kHelperSvcResponse, 0x00u, req, 0x00u};
   frame.insert(frame.end(), packed_answer.begin(), packed_answer.end());
   fixture.deliver_frame(kServicesTopic, 0u, frame);
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   ASSERT_EQ(future.wait_for(std::chrono::seconds(10)), std::future_status::ready);
   const auto response = future.get();
   EXPECT_TRUE(response->success);
@@ -2843,7 +2844,7 @@ TEST_F(RouterNode, RehandshakeAnswersTheInflightRosCall)
     bool found = false;
     while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -2863,7 +2864,7 @@ TEST_F(RouterNode, RehandshakeAnswersTheInflightRosCall)
     client->async_send_request(std::make_shared<std_srvs::srv::Trigger::Request>());
     for (int i = 0; i < 5; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     }
     for (const auto & unit : fixture.drain()) {
     const auto decoded = fixture.checked_decode(unit);
@@ -2874,7 +2875,7 @@ TEST_F(RouterNode, RehandshakeAnswersTheInflightRosCall)
   // No ROS server on trigger: the MCU call waits like the timeout test.
     fixture.deliver_frame(kServicesTopic, 0u, {kHelperSvcRequest, 0x00u, 0x07u, 0x01u});
     fixture.advance(100u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   // A HELLO while connected re-handshakes before anyone answers: every
   // dropped waiter must be retired, never left hanging.
     fixture.handshake_with_services();
@@ -2882,7 +2883,7 @@ TEST_F(RouterNode, RehandshakeAnswersTheInflightRosCall)
   // service churns discovery between the send and the take.
     const auto answered_at = std::chrono::steady_clock::now();
     while (std::chrono::steady_clock::now() - answered_at < std::chrono::seconds(10)) {
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     if (future.wait_for(std::chrono::seconds(0)) == std::future_status::ready &&
       queued.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
     {
@@ -2898,7 +2899,7 @@ TEST_F(RouterNode, RehandshakeAnswersTheInflightRosCall)
   // Past the MCU call timeout the retired req answers nothing late.
     for (int i = 0; i < 12; ++i) {
     fixture.advance(500u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.deliver_frame(kAckTopic, static_cast<std::uint8_t>(i), {kServicesTopic, 0x00u});
     }
     for (const auto & unit : fixture.drain()) {
@@ -2924,12 +2925,12 @@ TEST_F(RouterNode, ForwardsTheMcuCallAndAnswersIt)
       });
   fixture.handshake_with_services();
   for (int i = 0; i < 50; ++i) {
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   auto probe = fixture.node()->create_client<std_srvs::srv::Trigger>("trigger");
   ASSERT_TRUE(probe->wait_for_service(std::chrono::seconds(10)));
   for (int i = 0; i < 50; ++i) {
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   // The MCU calls index 1 with an empty Trigger request under req 7.
   fixture.deliver_frame(kServicesTopic, 0u, {kHelperSvcRequest, 0x00u, 0x07u, 0x01u});
@@ -2937,7 +2938,7 @@ TEST_F(RouterNode, ForwardsTheMcuCallAndAnswersIt)
   bool answered = false;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     if (!called) {
       continue;
     }
@@ -2989,7 +2990,7 @@ TEST_F(RouterNode, UnpacksTheMcuCallNarrowOn32BitDoubleMcus)
   fixture.deliver_frame(kServicesTopic, 1u,
     std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x01u, 0x01u});
   for (int i = 0; i < 50; ++i) {
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   // The MCU calls with a narrow-packed request: the K array as binary32.
   sensor_msgs::srv::SetCameraInfo_Request mcu_request;
@@ -3018,7 +3019,7 @@ TEST_F(RouterNode, UnpacksTheMcuCallNarrowOn32BitDoubleMcus)
   bool answered = false;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     if (!seen) {
       continue;
     }
@@ -3053,7 +3054,7 @@ TEST_F(RouterNode, TimesOutAnUnansweredMcuCall)
   fixture.deliver_frame(kServicesTopic, 0u, {kHelperSvcRequest, 0x00u, 0x07u, 0x01u});
   for (int i = 0; i < 12; ++i) {
     fixture.advance(500u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.deliver_frame(kAckTopic, static_cast<std::uint8_t>(i), {kServicesTopic, 0x00u});
   }
   bool busy = false;
@@ -3106,7 +3107,7 @@ TEST_F(RouterNode, RefusesServicesWithoutNodeInterfaces)
   fixture.handshake_with_services();
   for (int i = 0; i < 12; ++i) {
     fixture.advance(150u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   // Neither the server nor the client endpoint exists.
   auto reset = fixture.node()->create_client<std_srvs::srv::Trigger>("reset");
@@ -3164,7 +3165,7 @@ TEST_F(RouterNode, AnswersTheSecondServerAfterTheFirst)
   std::uint8_t first_req = 0u;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -3184,7 +3185,7 @@ TEST_F(RouterNode, AnswersTheSecondServerAfterTheFirst)
   fixture.deliver_frame(kServicesTopic, 0u,
     {kHelperSvcResponse, 0x00u, first_req, 0x00u, 0x01u, 0x00u});
   // The answer needs one spin to reach the client future.
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   ASSERT_EQ(answer1.wait_for(std::chrono::seconds(10)), std::future_status::ready);
   // The ack frees the stream for the second route behind it.
   fixture.deliver_frame(kAckTopic, 0u, {kServicesTopic, 0x00u});
@@ -3194,7 +3195,7 @@ TEST_F(RouterNode, AnswersTheSecondServerAfterTheFirst)
   std::uint8_t second_req = 0u;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(20)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 7u && decoded[0] == kServicesTopic &&
@@ -3212,7 +3213,7 @@ TEST_F(RouterNode, AnswersTheSecondServerAfterTheFirst)
   fixture.deliver_frame(kServicesTopic, 1u,
     {kHelperSvcResponse, 0x01u, second_req, 0x00u, 0x01u, 0x00u});
   // The answer needs one spin to reach the client future.
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   ASSERT_EQ(answer2.wait_for(std::chrono::seconds(10)), std::future_status::ready);
   EXPECT_TRUE(answer2.get()->success);
 }
@@ -3231,7 +3232,7 @@ TEST_F(RouterNode, AnswersDefaultWhenTheMcuAnswerDoesNotUnpack)
   std::uint8_t req = 0u;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -3249,7 +3250,7 @@ TEST_F(RouterNode, AnswersDefaultWhenTheMcuAnswerDoesNotUnpack)
   // A boolean out of range never unpacks: the caller gets the default.
   fixture.deliver_frame(kServicesTopic, 0u, {kHelperSvcResponse, 0x00u, req, 0x00u, 0x02u});
   // The answer needs one spin to reach the client future.
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   ASSERT_EQ(future.wait_for(std::chrono::seconds(10)), std::future_status::ready);
   const auto response = future.get();
   EXPECT_FALSE(response->success);
@@ -3270,7 +3271,7 @@ TEST_F(RouterNode, AnswersDefaultWhenTheMcuReportsBusy)
   std::uint8_t req = 0u;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -3288,7 +3289,7 @@ TEST_F(RouterNode, AnswersDefaultWhenTheMcuReportsBusy)
   // A busy MCU answers nothing itself: the caller gets the default.
   fixture.deliver_frame(kServicesTopic, 0u, {kHelperSvcResponse, 0x00u, req, 0x03u});
   // The answer needs one spin to reach the client future.
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   ASSERT_EQ(future.wait_for(std::chrono::seconds(10)), std::future_status::ready);
   const auto response = future.get();
   EXPECT_FALSE(response->success);
@@ -3310,7 +3311,7 @@ TEST_F(RouterNode, PromotesThePendingCallWhenTheAckArrives)
   std::uint8_t first_req = 0u;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -3331,7 +3332,7 @@ TEST_F(RouterNode, PromotesThePendingCallWhenTheAckArrives)
     client->async_send_request(std::make_shared<std_srvs::srv::Trigger::Request>());
   for (int i = 0; i < 5; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       EXPECT_FALSE(decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -3343,12 +3344,12 @@ TEST_F(RouterNode, PromotesThePendingCallWhenTheAckArrives)
   // outstanding, so the pumped second call waits in the pending slot.
   fixture.deliver_frame(kServicesTopic, 0u,
     {kHelperSvcResponse, 0x00u, first_req, 0x00u, 0x01u, 0x00u});
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   ASSERT_EQ(first.wait_for(std::chrono::seconds(10)), std::future_status::ready);
   EXPECT_TRUE(first.get()->success) << "the first answer completes its caller";
   for (int i = 0; i < 2; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       EXPECT_FALSE(decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -3363,7 +3364,7 @@ TEST_F(RouterNode, PromotesThePendingCallWhenTheAckArrives)
   std::uint8_t second_req = 0u;
   while (std::chrono::steady_clock::now() - stop < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -3383,7 +3384,7 @@ TEST_F(RouterNode, PromotesThePendingCallWhenTheAckArrives)
   // stream; the answer completes the waiting future.
   fixture.deliver_frame(kServicesTopic, 0u,
     {kHelperSvcResponse, 0x01u, second_req, 0x00u, 0x01u, 0x00u});
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   ASSERT_EQ(second.wait_for(std::chrono::seconds(10)), std::future_status::ready);
   const auto response = second.get();
   EXPECT_TRUE(response->success);
@@ -3405,7 +3406,7 @@ TEST_F(RouterNode, DropsTheUnackedCallAndPromotesThePendingOne)
   std::uint8_t first_req = 0u;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -3426,7 +3427,7 @@ TEST_F(RouterNode, DropsTheUnackedCallAndPromotesThePendingOne)
   // outstanding, so the pumped second call waits in the pending slot.
   fixture.deliver_frame(kServicesTopic, 0u,
     {kHelperSvcResponse, 0x00u, first_req, 0x00u, 0x01u, 0x00u});
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   ASSERT_EQ(first.wait_for(std::chrono::seconds(10)), std::future_status::ready);
   EXPECT_TRUE(first.get()->success) << "the first answer completes its caller";
   // Acks for a stranger rel_seq keep the link alive without freeing the
@@ -3434,7 +3435,7 @@ TEST_F(RouterNode, DropsTheUnackedCallAndPromotesThePendingOne)
   // spends the last retry and drops it, promoting the pending call.
   for (int i = 0; i < 3; ++i) {
     fixture.advance(500u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.deliver_frame(
       kAckTopic, static_cast<std::uint8_t>(i), {kServicesTopic, 0x07u});
     for (const auto & unit : fixture.drain()) {
@@ -3445,7 +3446,7 @@ TEST_F(RouterNode, DropsTheUnackedCallAndPromotesThePendingOne)
     }
   }
   fixture.advance(500u);
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   fixture.deliver_frame(kAckTopic, 3u, {kServicesTopic, 0x07u});
   EXPECT_TRUE(logged_has(fixture.logged(), "no ack for the service frame"))
     << "the unacked frame is dropped and counted";
@@ -3455,7 +3456,7 @@ TEST_F(RouterNode, DropsTheUnackedCallAndPromotesThePendingOne)
   bool promoted = false;
   for (int i = 4; i < 6 && !promoted; ++i) {
     fixture.advance(500u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.deliver_frame(
       kAckTopic, static_cast<std::uint8_t>(i), {kServicesTopic, 0x07u});
     for (const auto & unit : fixture.drain()) {
@@ -3472,7 +3473,7 @@ TEST_F(RouterNode, DropsTheUnackedCallAndPromotesThePendingOne)
   fixture.deliver_frame(kAckTopic, 6u, {kServicesTopic, 0x01u});
   fixture.deliver_frame(kServicesTopic, 0u,
     {kHelperSvcResponse, 0x01u, second_req, 0x00u, 0x01u, 0x00u});
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   ASSERT_EQ(second.wait_for(std::chrono::seconds(10)), std::future_status::ready);
   const auto response = second.get();
   EXPECT_TRUE(response->success);
@@ -3507,7 +3508,7 @@ TEST_F(RouterNode, RefusesTheCallThatExceedsTheFrameCap)
   bool answered = false;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     if (future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
       answered = true;
       break;
@@ -3540,7 +3541,7 @@ TEST_F(RouterNode, DropsTheFourthCallWhileOneIsInflight)
   std::uint8_t first_req = 0u;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -3569,7 +3570,7 @@ TEST_F(RouterNode, DropsTheFourthCallWhileOneIsInflight)
   bool answered = false;
   while (std::chrono::steady_clock::now() - stop < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     if (dropped.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
       answered = true;
       break;
@@ -3607,7 +3608,7 @@ TEST_F(RouterNode, DropsTheMcuCallThatDoesNotUnpack)
   bool answered = false;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 7u && decoded[0] == kServicesTopic &&
@@ -3636,7 +3637,7 @@ TEST_F(RouterNode, RefusesTheRosAnswerThatExceedsTheFrameCap)
     });
   fixture.handshake_with_services();
   for (int i = 0; i < 50; ++i) {
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   // The ROS answer packs, but the frame it needs fits no channel, so the
   // send refuses it and nothing reaches the wire.
@@ -3645,7 +3646,7 @@ TEST_F(RouterNode, RefusesTheRosAnswerThatExceedsTheFrameCap)
   bool refused = false;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     if (logged_has(fixture.logged(), "refused the ROS answer")) {
       refused = true;
       break;
@@ -3689,7 +3690,7 @@ TEST_F(RouterNode, DropsARosRequestThatDoesNotPack)
   bool answered = false;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     if (future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
       answered = true;
       break;
@@ -3721,7 +3722,7 @@ TEST_F(RouterNode, AnswersEmptyWhenTheMcuNeverAnswers)
   bool requested = false;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -3738,7 +3739,7 @@ TEST_F(RouterNode, AnswersEmptyWhenTheMcuNeverAnswers)
   // The MCU stays silent: acks keep the link alive past the call timeout.
   for (int i = 0; i < 12; ++i) {
     fixture.advance(500u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.deliver_frame(kAckTopic, static_cast<std::uint8_t>(i), {kServicesTopic, 0x00u});
   }
   ASSERT_EQ(future.wait_for(std::chrono::seconds(10)), std::future_status::ready);
@@ -3764,14 +3765,14 @@ TEST_F(RouterNode, ReportsBusyWhenTheRosAnswerDoesNotPack)
     });
   fixture.handshake_with_services();
   for (int i = 0; i < 50; ++i) {
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   fixture.deliver_frame(kServicesTopic, 0u, {kHelperSvcRequest, 0x00u, 0x07u, 0x01u});
   const auto start = std::chrono::steady_clock::now();
   bool busy = false;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -3800,7 +3801,7 @@ TEST_F(RouterNode, HoldsTheRosAnswerWhileTheLinkIsBusy)
     });
   fixture.handshake_with_services();
   for (int i = 0; i < 50; ++i) {
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   auto caller = fixture.node()->create_client<std_srvs::srv::Trigger>("reset");
   ASSERT_TRUE(caller->wait_for_service(std::chrono::seconds(10)));
@@ -3810,7 +3811,7 @@ TEST_F(RouterNode, HoldsTheRosAnswerWhileTheLinkIsBusy)
   bool requested = false;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -3831,7 +3832,7 @@ TEST_F(RouterNode, HoldsTheRosAnswerWhileTheLinkIsBusy)
   // through while the held answer stays queued behind it.
   for (int i = 0; i < 25; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       EXPECT_FALSE(decoded.size() >= 7u && decoded[0] == kServicesTopic &&
@@ -3845,7 +3846,7 @@ TEST_F(RouterNode, HoldsTheRosAnswerWhileTheLinkIsBusy)
   bool promoted = false;
   while (std::chrono::steady_clock::now() - stop < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 7u && decoded[0] == kServicesTopic &&
@@ -3877,7 +3878,7 @@ TEST_F(RouterNode, IgnoresALateResponseAfterTheCallTimedOut)
   std::uint8_t first_req = 0u;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -3896,7 +3897,7 @@ TEST_F(RouterNode, IgnoresALateResponseAfterTheCallTimedOut)
   // call times out while the MCU stays silent.
   for (int i = 0; i < 11; ++i) {
     fixture.advance(500u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.deliver_frame(
       kAckTopic, static_cast<std::uint8_t>(i), {kServicesTopic, 0x07u});
     if (first.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -3909,7 +3910,7 @@ TEST_F(RouterNode, IgnoresALateResponseAfterTheCallTimedOut)
   // The MCU's late RESPONSE matches nothing and is ignored.
   fixture.deliver_frame(kServicesTopic, 0u,
     {kHelperSvcResponse, 0x00u, first_req, 0x00u, 0x01u, 0x00u});
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   // The stream is not wedged: the ack frees it and a new call completes.
   fixture.deliver_frame(kAckTopic, 11u, {kServicesTopic, 0x00u});
   auto second =
@@ -3919,7 +3920,7 @@ TEST_F(RouterNode, IgnoresALateResponseAfterTheCallTimedOut)
   std::uint8_t second_req = 0u;
   while (std::chrono::steady_clock::now() - stop < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -3936,7 +3937,7 @@ TEST_F(RouterNode, IgnoresALateResponseAfterTheCallTimedOut)
   ASSERT_TRUE(promoted);
   fixture.deliver_frame(kServicesTopic, 1u,
     {kHelperSvcResponse, 0x01u, second_req, 0x00u, 0x01u, 0x00u});
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   ASSERT_EQ(second.wait_for(std::chrono::seconds(10)), std::future_status::ready);
   EXPECT_TRUE(second.get()->success);
 }
@@ -4010,7 +4011,7 @@ bool spin_until_ready(RouterFixture & fixture, FutureT & future)
     std::chrono::steady_clock::now() - start < std::chrono::seconds(10))
   {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   return future.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 }
@@ -4022,7 +4023,7 @@ bool wait_for_wire_goal(
   const auto start = std::chrono::steady_clock::now();
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 7u && decoded[0] == kHelperActions &&
@@ -4107,7 +4108,7 @@ public:
     const auto start = std::chrono::steady_clock::now();
     while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
       fixture.advance(20u);
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       bool available = false;
       if (rcl_action_server_is_available(node_handle_, &client_, &available) == RCL_RET_OK &&
         available)
@@ -4152,7 +4153,7 @@ public:
     const auto start = std::chrono::steady_clock::now();
     while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
       fixture.advance(20u);
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       rmw_request_id_t header{};
       if (rcl_action_take_goal_response(&client_, &header, &goal_response_) == RCL_RET_OK) {
         accepted = goal_response_.accepted;
@@ -4169,7 +4170,7 @@ public:
     const auto start = std::chrono::steady_clock::now();
     while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
       fixture.advance(20u);
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       rmw_request_id_t header{};
       if (rcl_action_take_cancel_response(&client_, &header, &cancel_response_) == RCL_RET_OK) {
         return_code = cancel_response_.return_code;
@@ -4197,7 +4198,7 @@ public:
     const auto start = std::chrono::steady_clock::now();
     while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
       fixture.advance(20u);
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       rmw_request_id_t header{};
       if (rcl_action_take_result_response(&client_, &header, &result_response_) == RCL_RET_OK) {
         status = result_response_.status;
@@ -4269,7 +4270,7 @@ public:
     const auto start = std::chrono::steady_clock::now();
     while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
       fixture.advance(20u);
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       bool available = false;
       if (rcl_service_server_is_available(node_handle_, &client_, &available) == RCL_RET_OK &&
         available)
@@ -4293,7 +4294,7 @@ public:
     const auto start = std::chrono::steady_clock::now();
     while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
       fixture.advance(20u);
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       rmw_request_id_t header{};
       if (rcl_take_response(&client_, &header, &response_) == RCL_RET_OK) {
         success = response_.success;
@@ -4319,7 +4320,7 @@ bool wait_for_wire_cancel(RouterFixture & fixture, std::uint8_t seq)
   const auto start = std::chrono::steady_clock::now();
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 7u && decoded[0] == kHelperActions &&
@@ -4339,7 +4340,7 @@ std::vector<std::vector<std::uint8_t>> collect_wire(RouterFixture & fixture, int
   std::vector<std::vector<std::uint8_t>> decoded_frames;
   for (int i = 0; i < polls; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       decoded_frames.push_back(fixture.checked_decode(unit));
     }
@@ -4474,7 +4475,7 @@ TEST_F(RouterNode, RejectsACancelForAnotherGoal)
   EXPECT_EQ(return_code, 2) << "a cancel for another goal is refused";
   for (int i = 0; i < 10; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       EXPECT_FALSE(
@@ -4593,7 +4594,7 @@ TEST_F(RouterNode, CallsTheMcuServiceThroughARawClient)
   bool found = false;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
@@ -4624,7 +4625,7 @@ TEST_F(RouterNode, IgnoresACancelResponseWithNoPendingCancel)
   RouterFixture fixture("stray_cancel", remapped(), RouterParams{});
   handshake_with_actions(fixture);
   fixture.deliver_frame(kHelperActions, 2u, {kHelperActCancelResp, 0x00u, 0x00u, 0x00u});
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   EXPECT_TRUE(
     std::all_of(fixture.logged().begin(), fixture.logged().end(),
     [](const std::string & line) {
@@ -4681,7 +4682,7 @@ TEST_F(RouterNode, AcceptsAGoalAndStreamsFeedbackAndResult)
       const auto start = std::chrono::steady_clock::now();
       while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
         fixture.advance(20u);
-        rclcpp::spin_some(fixture.node());
+        spin_node(fixture.node());
         for (const auto & array : statuses) {
           for (const auto & entry : array.status_list) {
             if (entry.goal_info.goal_id.uuid == handle->get_goal_id() &&
@@ -4703,7 +4704,7 @@ TEST_F(RouterNode, AcceptsAGoalAndStreamsFeedbackAndResult)
   const auto start = std::chrono::steady_clock::now();
   while (!feedback_seen && std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   EXPECT_TRUE(feedback_seen);
   bool acked = false;
@@ -4812,7 +4813,7 @@ TEST_F(RouterNode, AcceptsAThirdGoalWithTwoRetiredHandles)
   bool executing = false;
   while (!executing && std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & array : statuses) {
       for (const auto & entry : array.status_list) {
         if (entry.goal_info.goal_id.uuid == second_handle->get_goal_id() && entry.status == 2) {
@@ -4843,7 +4844,7 @@ TEST_F(RouterNode, AcceptsAThirdGoalWithTwoRetiredHandles)
   executing = false;
   while (!executing && std::chrono::steady_clock::now() - third_start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & array : statuses) {
       for (const auto & entry : array.status_list) {
         if (entry.goal_info.goal_id.uuid == third_handle->get_goal_id() && entry.status == 2) {
@@ -4987,7 +4988,7 @@ TEST_F(RouterNode, RejectsASecondGoalWhileOneIsActive)
   bool second_wire = false;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(2)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 7u && decoded[0] == kHelperActions &&
@@ -5028,7 +5029,7 @@ TEST_F(RouterNode, CancelsAnActiveGoal)
   const auto start = std::chrono::steady_clock::now();
   while (!cancel_wire && std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kHelperActions &&
@@ -5092,7 +5093,7 @@ TEST_F(RouterNode, CancelsAllGoalsWithAZeroUuid)
   const auto start = std::chrono::steady_clock::now();
   while (!cancel_wire && std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kHelperActions &&
@@ -5164,7 +5165,7 @@ bool wait_for_indexed_goal(
   const auto start = std::chrono::steady_clock::now();
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 7u && decoded[0] == kHelperActions &&
@@ -5264,11 +5265,11 @@ TEST_F(RouterNode, RefusesActionsWithoutNodeInterfaces)
   // retry waits instead of hammering the creation.
   for (int i = 0; i < 3; ++i) {
     fixture.advance(0u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   for (int i = 0; i < 12; ++i) {
     fixture.advance(150u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   // Neither the action server nor any ROS endpoint exists.
   auto client = rclcpp_action::create_client<tf2_msgs::action::LookupTransform>(
@@ -5405,7 +5406,7 @@ TEST_F(RouterNode, IgnoresStaleActionFrames)
   const auto start = std::chrono::steady_clock::now();
   while (!feedback_seen && std::chrono::steady_clock::now() - start < std::chrono::seconds(2)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   EXPECT_FALSE(feedback_seen) << "stray frames never reach the ROS client";
 
@@ -5430,7 +5431,7 @@ TEST_F(RouterNode, IgnoresStaleActionFrames)
   const auto quiet = std::chrono::steady_clock::now();
   while (std::chrono::steady_clock::now() - quiet < std::chrono::seconds(2)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   EXPECT_FALSE(feedback_seen) << "terminal goals take no more feedback";
   EXPECT_EQ(fixture.router().diagnostics().link_state, "connected");
@@ -5481,7 +5482,7 @@ TEST_F(RouterNode, RejectsTheGoalTheMcuNeverAnswers)
   ASSERT_TRUE(wait_for_wire_goal(fixture, goal_seq, payload));
   // The manual clock jumps past the call timeout: no MCU answer arrives.
   fixture.advance(6000u);
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   ASSERT_TRUE(spin_until_ready(fixture, goal_handle));
   EXPECT_EQ(goal_handle.get(), nullptr) << "an unanswered goal is refused, not stranded";
   EXPECT_TRUE(logged_has(fixture.logged(), "never answered the goal"));
@@ -5491,7 +5492,7 @@ TEST_F(RouterNode, RejectsTheGoalTheMcuNeverAnswers)
   const auto quiet = std::chrono::steady_clock::now();
   while (std::chrono::steady_clock::now() - quiet < std::chrono::seconds(1)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
 }
 
@@ -5519,7 +5520,7 @@ TEST_F(RouterNode, RejectsTheCancelTheMcuNeverAnswers)
   bool cancel_wire = false;
   while (!cancel_wire && std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kHelperActions &&
@@ -5532,7 +5533,7 @@ TEST_F(RouterNode, RejectsTheCancelTheMcuNeverAnswers)
   ASSERT_TRUE(cancel_wire);
   // The manual clock jumps past the call timeout: no MCU answer arrives.
   fixture.advance(6000u);
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   ASSERT_TRUE(spin_until_ready(fixture, cancel));
   EXPECT_EQ(cancel.get()->return_code, 1) << "an unanswered cancel reports rejection";
   EXPECT_TRUE(logged_has(fixture.logged(), "never answered the cancel"));
@@ -5542,7 +5543,7 @@ TEST_F(RouterNode, RejectsTheCancelTheMcuNeverAnswers)
   const auto quiet = std::chrono::steady_clock::now();
   while (std::chrono::steady_clock::now() - quiet < std::chrono::seconds(1)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
 }
 
@@ -5575,7 +5576,7 @@ TEST_F(RouterNode, RejectsCallsWhileTheLinkIsDown)
     std::chrono::steady_clock::now() - cancel_start < std::chrono::seconds(10))
   {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kHelperActions &&
@@ -5588,7 +5589,7 @@ TEST_F(RouterNode, RejectsCallsWhileTheLinkIsDown)
   ASSERT_TRUE(cancel_wire);
 
   fixture.advance(3600001u);
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   ASSERT_TRUE(spin_until_ready(fixture, cancel));
   EXPECT_EQ(cancel.get()->return_code, 1) << "the lost cancel reports rejection";
   ASSERT_TRUE(spin_until_ready(fixture, result_future));
@@ -5656,7 +5657,7 @@ TEST_F(RouterNode, IgnoresAGoalResponseForAnotherSeq)
   fixture.deliver_frame(kHelperActions, 2u, {kHelperActGoalResp, 0x00u, 0x09u, 0x00u});
   for (int i = 0; i < 10; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   EXPECT_FALSE(
     goal_handle.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
@@ -5691,7 +5692,7 @@ TEST_F(RouterNode, DropsFeedbackForNoLiveGoal)
   fixture.deliver_frame(kHelperActions, 2u, {kHelperActFeedback, 0xFFu, 0x00u});
   for (int i = 0; i < 10; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   EXPECT_FALSE(feedback_seen) << "a bad-seq feedback publishes nothing";
 
@@ -5705,12 +5706,12 @@ TEST_F(RouterNode, DropsFeedbackForNoLiveGoal)
   fixture.deliver_frame(kAckTopic, 3u, {kHelperActions, 0x01u});
   for (int i = 0; i < 10; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   fixture.deliver_frame(kHelperActions, 4u, {kHelperActFeedback, 0xFFu, 0x00u});
   for (int i = 0; i < 10; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   EXPECT_FALSE(feedback_seen) << "a mismatched-seq feedback publishes nothing";
 }
@@ -5736,7 +5737,7 @@ TEST_F(RouterNode, DropsResultForNoLiveGoal)
   fixture.deliver_frame(kHelperActions, 2u, bad_frame);
   for (int i = 0; i < 10; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   // The bridge stays connected and the action server still answers.
   auto goal_handle = client->async_send_goal(make_spin_goal());
@@ -5767,7 +5768,7 @@ TEST_F(RouterNode, DropsAnUnackedGoalAfterThreeRetries)
   // Each pump frame drives the session poll past the next retry deadline.
   for (int i = 0; i < 4; ++i) {
     fixture.advance(500u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.deliver_frame(
       kAckTopic, static_cast<std::uint8_t>(i), {kHelperActions, 0x7Fu});
   }
@@ -5777,7 +5778,7 @@ TEST_F(RouterNode, DropsAnUnackedGoalAfterThreeRetries)
   fixture.deliver_frame(kHelperActions, 2u, {kHelperActGoalResp, 0x00u, goal_seq, 0x00u});
   for (int i = 0; i < 5; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   EXPECT_FALSE(goal_handle.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
     << "the dropped goal strands nothing and answers nothing";
@@ -5807,7 +5808,7 @@ TEST_F(RouterNode, DropsAnUnackedCancelAfterThreeRetries)
   const auto start = std::chrono::steady_clock::now();
   while (!cancel_wire && std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kHelperActions &&
@@ -5821,7 +5822,7 @@ TEST_F(RouterNode, DropsAnUnackedCancelAfterThreeRetries)
   // Never ack the CANCEL: three retries pass, then it drops.
   for (int i = 0; i < 4; ++i) {
     fixture.advance(500u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.deliver_frame(
       kAckTopic, static_cast<std::uint8_t>(i), {kHelperActions, 0x7Fu});
   }
@@ -5838,7 +5839,7 @@ TEST_F(RouterNode, DropsActionFramesBeforeHandshake)
   fixture.deliver_frame(kHelperActions, 0u, {kHelperActGoalResp, 0x00u, 0x00u, 0x00u});
   for (int i = 0; i < 5; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   // The handshake still completes after the early frame.
   handshake_with_actions(fixture);
@@ -5888,7 +5889,7 @@ TEST_F(RouterNode, RejectsTheCancelOfATerminalGoal)
   const auto start = std::chrono::steady_clock::now();
   while (std::chrono::steady_clock::now() - start < std::chrono::milliseconds(500)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kHelperActions &&
@@ -5976,7 +5977,7 @@ TEST_F(RouterNode, AbortsThePendingGoalOnDisconnect)
   std::vector<std::uint8_t> payload;
   ASSERT_TRUE(wait_for_wire_goal(fixture, goal_seq, payload));
   fixture.advance(3600001u);
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   ASSERT_TRUE(spin_until_ready(fixture, goal_handle));
   EXPECT_EQ(goal_handle.get(), nullptr) << "a pending goal is refused on disconnect";
 }
@@ -6005,7 +6006,7 @@ TEST_F(RouterNode, RefusesTheCancelTheMcuRefuses)
   bool cancel_wire = false;
   while (!cancel_wire && std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kHelperActions &&
@@ -6069,7 +6070,7 @@ TEST_F(RouterNode, AbortsTheGoalOnAnUndecodableFeedback)
   const auto start = std::chrono::steady_clock::now();
   while (!feedback_seen && std::chrono::steady_clock::now() - start < std::chrono::seconds(2)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   EXPECT_FALSE(feedback_seen) << "undecodable feedback never reaches the ROS client";
   EXPECT_TRUE(logged_has(fixture.logged(), "dropped feedback"));
@@ -6131,7 +6132,7 @@ TEST_F(RouterNode, PublishesTheAbortedStatusOnResync)
   fixture.script_frame(kHelperActions, 6u,
     std::vector<std::uint8_t>{kHelperActStatus, 0x00u, 0x01u, 0x01u});
   fixture.router().poll();
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   EXPECT_EQ(fixture.router().diagnostics().link_state, "connected")
     << "the re-handshake completed in one poll";
   ASSERT_TRUE(spin_until_ready(fixture, result_future));
@@ -6356,7 +6357,7 @@ TEST_F(RouterNode, CancelsOneOfTwoLiveGoals)
   bool cancel_wire = false;
   while (!cancel_wire && std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
       if (decoded.size() >= 6u && decoded[0] == kHelperActions &&
@@ -6397,7 +6398,7 @@ TEST_F(RouterNode, RefusesTheCancelTheLinkRefuses)
   // instead of queuing behind the dead link.
   auto cancel = client->async_cancel_goal(goal_handle.get());
   fixture.advance(3600001u);
-  rclcpp::spin_some(fixture.node());
+  spin_node(fixture.node());
   ASSERT_TRUE(spin_until_ready(fixture, cancel));
   EXPECT_EQ(cancel.get()->return_code, 1) << "a cancel on a dead link reports rejection";
   EXPECT_TRUE(logged_has(fixture.logged(), "the link refused the ROS cancel"));
@@ -6450,7 +6451,7 @@ TEST_F(RouterNode, DropsALateActionDeclare)
     helper_action_declare(0u, stale_hash.data(), "tf2_msgs/action/LookupTransform", "spin2"));
   for (int i = 0; i < 5; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   EXPECT_TRUE(client->wait_for_action_server(std::chrono::milliseconds(200)))
       << "the action server survives a stale declare";
@@ -6479,7 +6480,7 @@ TEST_F(RouterNode, DropsAGoalResponseWithABadDecision)
   fixture.deliver_frame(kHelperActions, 2u, {kHelperActGoalResp, 0x00u, 0x00u, 0xFFu});
   for (int i = 0; i < 5; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   EXPECT_FALSE(goal_handle.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
       << "a bad decision answers nothing";
@@ -6518,7 +6519,7 @@ TEST_F(RouterNode, DropsAResultWithABadOutcome)
   auto result_future = client->async_get_result(goal_handle.get());
   for (int i = 0; i < 5; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   EXPECT_FALSE(result_future.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
       << "a bad outcome completes nothing";
@@ -6542,7 +6543,7 @@ TEST_F(RouterNode, DropsASpuriousActionAck)
   fixture.deliver_frame(kAckTopic, 2u, {kHelperActions, 0x7Fu});
   for (int i = 0; i < 5; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   auto client = rclcpp_action::create_client<tf2_msgs::action::LookupTransform>(
     fixture.node(), "spin");
@@ -6564,7 +6565,7 @@ TEST_F(RouterNode, DropsMalformedActionFrames)
   fixture.deliver_frame(kHelperActions, 3u, {kHelperActResult, 0x01u, 0x00u});
   for (int i = 0; i < 5; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   // A wrong-index DECLARE during the next handshake is dropped: the
   // session is already past the actions walk.
@@ -6599,7 +6600,7 @@ TEST_F(RouterNode, DropsAWrongIndexDeclareDuringTheWalk)
     helper_action_declare(5u, hash.data(), "tf2_msgs/action/LookupTransform", "spin"));
   for (int i = 0; i < 5; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   // The walk completes on the correctly indexed DECLARE.
   fixture.deliver_frame(kHelperActions, 1u,
@@ -6629,7 +6630,7 @@ TEST_F(RouterNode, DropsAnEarlyDeclareBeforeTheActionsWalk)
     helper_action_declare(0u, hash.data(), "tf2_msgs/action/LookupTransform", "early"));
   for (int i = 0; i < 5; ++i) {
     fixture.advance(20u);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
   }
   handshake_with_actions(fixture);
   auto client = rclcpp_action::create_client<tf2_msgs::action::LookupTransform>(
@@ -6705,7 +6706,7 @@ TEST_F(RouterNode, PacerReportsTheNextPermit)
     // reason, so the test spins until the frame is out.
     bool framed = false;
     for (int i = 0; i < 10 && !framed; ++i) {
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       fixture.router().transmit();
       framed = !fixture.drain().empty();
     }
@@ -6713,7 +6714,7 @@ TEST_F(RouterNode, PacerReportsTheNextPermit)
     geometry_msgs::msg::Twist second;
     second.linear.x = 2.0;
     pub->publish(second);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.router().transmit();
     EXPECT_TRUE(fixture.drain().empty()) << "the second frame waits for its permit";
     const auto deadline = fixture.router().next_deadline();
@@ -6984,7 +6985,7 @@ TEST_F(RouterNode, ActiveGoalStatusIsServedOnItsDeadline)
     static_cast<void>(client->async_send_goal(make_spin_goal()));
     bool sent = false;
     for (int i = 0; i < 10 && !sent; ++i) {
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       fixture.router().transmit();
       for (const auto & unit : fixture.drain()) {
         const auto decoded = fixture.checked_decode(unit);
@@ -7007,7 +7008,7 @@ TEST_F(RouterNode, ActiveGoalStatusIsServedOnItsDeadline)
     fixture.deliver_frame(kAckTopic, 0u, {kHelperActions, 0x00u});
     static_cast<void>(status_sub);
     for (int i = 0; i < 10; ++i) {
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       fixture.router().transmit();
     }
     const auto executing = [&statuses]() {
@@ -7029,7 +7030,7 @@ TEST_F(RouterNode, ActiveGoalStatusIsServedOnItsDeadline)
         << "the status period beats the heartbeat";
     const std::size_t seen = statuses.size();
     fixture.advance(250);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     EXPECT_GT(statuses.size(), seen) << "the status republishes on its deadline";
     EXPECT_TRUE(executing());
     // The MCU completes the goal: a terminal goal sets no status timer.
@@ -7041,7 +7042,7 @@ TEST_F(RouterNode, ActiveGoalStatusIsServedOnItsDeadline)
     std::vector<std::uint8_t> frame{kHelperActResult, 0x01u, 0x00u, 0x04u};
     frame.insert(frame.end(), packed.begin(), packed.end());
     fixture.deliver_frame(kHelperActions, 3u, frame);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.router().transmit();
     const auto terminal = fixture.router().next_deadline();
     ASSERT_TRUE(terminal.has_value());
@@ -7064,7 +7065,7 @@ TEST_F(RouterNode, PendingCancelTimeoutIsServedOnItsDeadline)
     auto goal_future = client->async_send_goal(make_spin_goal());
     bool sent = false;
     for (int i = 0; i < 10 && !sent; ++i) {
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       fixture.router().transmit();
       for (const auto & unit : fixture.drain()) {
         const auto decoded = fixture.checked_decode(unit);
@@ -7080,7 +7081,7 @@ TEST_F(RouterNode, PendingCancelTimeoutIsServedOnItsDeadline)
     fixture.deliver_frame(kAckTopic, 0u, {kHelperActions, 0x00u});
     rclcpp_action::ClientGoalHandle<tf2_msgs::action::LookupTransform>::SharedPtr handle;
     for (int i = 0; i < 10 && !handle; ++i) {
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       fixture.router().transmit();
       if (goal_future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         handle = goal_future.get();
@@ -7090,7 +7091,7 @@ TEST_F(RouterNode, PendingCancelTimeoutIsServedOnItsDeadline)
     static_cast<void>(client->async_cancel_goal(handle));
     bool cancel_sent = false;
     for (int i = 0; i < 10 && !cancel_sent; ++i) {
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       fixture.router().transmit();
       for (const auto & unit : fixture.drain()) {
         const auto decoded = fixture.checked_decode(unit);
@@ -7106,7 +7107,7 @@ TEST_F(RouterNode, PendingCancelTimeoutIsServedOnItsDeadline)
     // the CANCEL under its second rel seq, so no retry outlives it.
     for (int i = 0; i < 9; ++i) {
       fixture.advance(500);
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       fixture.deliver_frame(
         kAckTopic, static_cast<std::uint8_t>(i), {kHelperActions, 0x01u});
     }
@@ -7127,7 +7128,7 @@ TEST_F(RouterNode, RosCallTimeoutIsServedOnItsDeadline)
     ASSERT_TRUE(client->wait_for_service(std::chrono::seconds(10)));
     auto future = client->async_send_request(std::make_shared<std_srvs::srv::Trigger::Request>());
     static_cast<void>(future);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.router().transmit();
     bool requested = false;
     for (const auto & unit : fixture.drain()) {
@@ -7146,7 +7147,7 @@ TEST_F(RouterNode, RosCallTimeoutIsServedOnItsDeadline)
     // The MCU stays silent: acks keep the link alive past the call timeout.
     for (int i = 0; i < 9; ++i) {
       fixture.advance(500);
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       fixture.deliver_frame(kAckTopic, static_cast<std::uint8_t>(i), {kServicesTopic, 0x00u});
     }
     const auto deadline = fixture.router().next_deadline();
@@ -7170,7 +7171,7 @@ TEST_F(RouterNode, McuCallWaitsOnARosAnswerQuantum)
         << "a call awaiting its ROS answer re-polls on a short quantum";
     for (int i = 0; i < 9; ++i) {
       fixture.advance(500);
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       fixture.deliver_frame(kAckTopic, static_cast<std::uint8_t>(i), {kServicesTopic, 0x00u});
     }
     const auto late = fixture.router().next_deadline();
@@ -7205,7 +7206,7 @@ TEST_F(RouterNode, PendingGoalTimeoutIsServedOnItsDeadline)
     static_cast<void>(client->async_send_goal(make_spin_goal()));
     bool sent = false;
     for (int i = 0; i < 10 && !sent; ++i) {
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       fixture.router().transmit();
       for (const auto & unit : fixture.drain()) {
         const auto decoded = fixture.checked_decode(unit);
@@ -7225,7 +7226,7 @@ TEST_F(RouterNode, PendingGoalTimeoutIsServedOnItsDeadline)
     // the GOAL, so no retry outlives the pending goal itself.
     for (int i = 0; i < 9; ++i) {
       fixture.advance(500);
-      rclcpp::spin_some(fixture.node());
+      spin_node(fixture.node());
       fixture.deliver_frame(
         kAckTopic, static_cast<std::uint8_t>(i), {kHelperActions, 0x00u});
     }
