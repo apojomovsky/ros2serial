@@ -103,10 +103,12 @@ void unregister_server(uint8_t index);
 /// Registers one server, binding the core table.
 /**
  * Hands back the server's index, or 0xFF when the registry refuses it:
- * past the first spin, a full table, or a name, type or hash the DECLARE
- * frame cannot carry. The name is kept by reference and re-read at
- * every announce; the Service constructors enforce the lifetime.
+ * a foreign owner, past the first spin, a full table, or a name, type
+ * or hash the DECLARE frame cannot carry. The name is kept by reference
+ * and re-read at every announce; the Service constructors enforce the
+ * lifetime.
  *
+ * \param[in] owner the declaring node's address, compared by address only.
  * \param[in] service_name what to serve, kept by reference.
  * \param[in] type_name the announced service type name.
  * \param[in] type_hash the first eight bytes of the service type hash.
@@ -116,8 +118,8 @@ void unregister_server(uint8_t index);
  * \return The server's index, or 0xFF on refusal.
  */
 uint8_t register_server(
-  const char *service_name, const char *type_name, const uint8_t *type_hash,
-  void *record,
+  const void *owner, const char *service_name, const char *type_name,
+  const uint8_t *type_hash, void *record,
   void (*dispatch_request)(void *, uint8_t, uint8_t, const uint8_t *, uint16_t),
   void (*dispatch_flush)(void *));
 /// Registers one client, binding the core table.
@@ -126,13 +128,15 @@ uint8_t register_server(
  * server registration. The name is kept by reference and re-read at
  * every announce; the Client constructors enforce the lifetime.
  *
+ * \param[in] owner the declaring node's address, compared by address only.
  * \param[in] service_name what to call, kept by reference.
  * \param[in] type_name the announced service type name.
  * \param[in] type_hash the first eight bytes of the service type hash.
  * \return The client's index, or 0xFF on refusal.
  */
 uint8_t register_client(
-  const char *service_name, const char *type_name, const uint8_t *type_hash);
+  const void *owner, const char *service_name, const char *type_name,
+  const uint8_t *type_hash);
 /// True when the firmware asked for something the registry refused.
 /**
  * A table the session would not bind, more services than the core holds,
@@ -150,11 +154,6 @@ bool registration_error(void);
  * \return The channel's scratch buffer, R2S_MAX_FRAME bytes.
  */
 uint8_t * scratch_buffer(void);
-/// Closes the table with the first spin, as the topic table does.
-/**
- * A registration after this is refused instead of announced.
- */
-void note_bound(void);
 /// Serves the services once: flushes pending answers, then takes requests.
 /**
  * Runs inside the node's spin, so sketches keep serving while they call.
@@ -203,7 +202,8 @@ public:
    * A literal or a static array binds directly; any other pointer needs
    * an r2s::static_name, so a name built in a shorter-lived buffer is
    * refused instead of dangling across reconnects. A registration past
-   * the first spin is refused, like a topic: the index reads 0xFF then.
+   * the first spin is refused, like a topic, as is one against a node
+   * that does not own the session: ok() reads false then.
    *
    * \param[in] N the size of the name array, including its terminator.
    * \param[in] owner the node whose session the declaration belongs to.
@@ -220,7 +220,8 @@ public:
    * The escape hatch for a name the caller keeps alive another way,
    * such as a static pointer: the wrapper records that promise at the
    * call site. A registration past the first spin is refused, like a
-   * topic: the index reads 0xFF then.
+   * topic, as is one against a node that does not own the session:
+   * ok() reads false then.
    *
    * \param[in] owner the node whose session the declaration belongs to.
    * \param[in] name what to serve, kept by reference.
@@ -235,9 +236,9 @@ public:
      * header bytes and four framing bytes (FRM-2, SVR-1). */
     static_assert(srv_traits<Request>::max_payload() + 8u <= R2S_MAX_FRAME,
       "r2s::Service payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
-    (void)owner;
-    m_index = service::detail::register_server(name.value, srv_traits<Svc>::service_name(),
-        srv_traits<Svc>::type_hash(), this, &dispatch_request, &dispatch_flush);
+    m_index = service::detail::register_server(&owner, name.value,
+        srv_traits<Svc>::service_name(), srv_traits<Svc>::type_hash(), this,
+        &dispatch_request, &dispatch_flush);
   }
   /// Any other name form serves nothing: wrap it before announcing.
   /**
@@ -275,13 +276,17 @@ public:
     }
   }
 
-  /// The registry index of this server, or 0xFF when registration failed.
+  /// True when the registry accepted the service.
   /**
-   * \return The server's registry index.
+   * A post-bind or foreign-owner registration refuses, and so does a
+   * full table or a name the frame cannot carry: ok() then reads false,
+   * and the node carries the registration error.
+   *
+   * \return True when the service registered.
    */
-  uint8_t index() const
+  bool ok() const
   {
-    return m_index;
+    return m_index != 0xFFu;
   }
 
 private:
@@ -428,7 +433,8 @@ public:
    * A literal or a static array binds directly; any other pointer needs
    * an r2s::static_name, so a name built in a shorter-lived buffer is
    * refused instead of dangling across reconnects. A registration past
-   * the first spin is refused, like a topic: the index reads 0xFF then.
+   * the first spin is refused, like a topic, as is one against a node
+   * that does not own the session: ok() reads false then.
    *
    * \param[in] N the size of the name array, including its terminator.
    * \param[in,out] owner the node to spin while the call waits.
@@ -444,7 +450,8 @@ public:
    * The escape hatch for a name the caller keeps alive another way,
    * such as a static pointer: the wrapper records that promise at the
    * call site. A registration past the first spin is refused, like a
-   * topic: the index reads 0xFF then.
+   * topic, as is one against a node that does not own the session:
+   * ok() reads false then.
    *
    * \param[in,out] owner the node to spin while the call waits.
    * \param[in] name what to call, kept by reference.
@@ -457,8 +464,8 @@ public:
      * header bytes and four framing bytes (FRM-2, SVR-1). */
     static_assert(srv_traits<Request>::max_payload() + 8u <= R2S_MAX_FRAME,
       "r2s::Client payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
-    m_index = service::detail::register_client(name.value, srv_traits<Svc>::service_name(),
-        srv_traits<Svc>::type_hash());
+    m_index = service::detail::register_client(&owner, name.value,
+        srv_traits<Svc>::service_name(), srv_traits<Svc>::type_hash());
   }
   /// Any other name form calls nothing: wrap it before announcing.
   /**
@@ -482,13 +489,17 @@ public:
   /// No moves: one client owns one registry entry.
   Client & operator=(Client &&) = delete;
 
-  /// The registry index of this client, or 0xFF when registration failed.
+  /// True when the registry accepted the call.
   /**
-   * \return The client's registry index.
+   * A post-bind or foreign-owner registration refuses, and so does a
+   * full table or a name the frame cannot carry: ok() then reads false,
+   * and the node carries the registration error.
+   *
+   * \return True when the call registered.
    */
-  uint8_t index() const
+  bool ok() const
   {
-    return m_index;
+    return m_index != 0xFFu;
   }
 
   /// Calls the service once, waiting for its answer.
