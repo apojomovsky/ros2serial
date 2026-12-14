@@ -43,6 +43,7 @@ public:
     Node(const char *) {}
     void begin(int, unsigned long) {}
     bool connected() { return online; }
+    bool registration_error() { return false; }
     void spin_some() { ++spins; }
 };
 template<class T> class Publisher {

@@ -807,3 +807,17 @@ def test_a_pair_without_the_stdint_anchor_is_an_error(tmp_path, monkeypatch):
     assert str(caught.value) == (
         'r2s.yaml: the anchor splice found 0 stdint includes, expected 1; regenerate the sources'
     )
+
+
+def test_publish_one_reports_an_unregistered_index_as_not_registered(tmp_path):
+    loaded = load(
+        'node: base_controller\ntopics:\n  - name: battery\n'
+        '    type: std_msgs/msg/Float32\n    direction: pub\n',
+        tmp_path,
+    )
+    repository, resolved = resolve_for(loaded)
+    _, source = topics.generate(loaded, resolved, repository)
+
+    assert 'if (index == 0xFFu ||' not in source
+    assert 'return R2S_ERR_NOT_REGISTERED;' in source
+    assert 'return R2S_ERR_TOPIC_REJECTED;' in source

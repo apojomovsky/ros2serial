@@ -147,8 +147,8 @@ def test_an_unknown_matrix_job_fails_instead_of_guessing(tmp_path):
 
 
 def test_the_tree_requires_the_decided_gates_and_nothing_advisory():
-    """The live tree derives the 35 ci.yml gates plus the five extras."""
+    """The live tree derives the 36 ci.yml gates plus the five extras."""
     names = required_checks.expected_checks(ROOT)
-    assert len(names) == 40, sorted(names)
+    assert len(names) == 41, sorted(names)
     assert {'commits', 'merge-settings', 'newlines', 'docs-surface', 'pins'} <= names
     assert not (ADVISORY & names), sorted(ADVISORY & names)

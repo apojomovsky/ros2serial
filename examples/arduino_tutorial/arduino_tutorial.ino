@@ -24,11 +24,17 @@ void loop()
 {
     static uint32_t count;
     static unsigned long last;
+    // A refused registration left the node unconnected, so there is nothing to send.
+    if (node.registration_error()) {
+        return;
+    }
     if (millis() - last >= 500u) {
         last = millis();
         std_msgs::msg::UInt32 msg = std_msgs::msg::UInt32::zeroed();
-        msg.data = count++;
-        count_pub.publish(msg);
+        msg.data = count;
+        if (count_pub.publish(msg) == R2S_OK) {
+            count++;
+        }
     }
     node.spin_some();
 }

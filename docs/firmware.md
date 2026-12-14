@@ -52,7 +52,8 @@ subscribers that start later. An event published once before a connection
 exists is lost.
 Check `node.connected()` before publishing and inspect the publish result:
 `R2S_OK` means accepted, `R2S_ERR_TX_BUSY` means retry or drop according to your
-application, and `R2S_ERR_NOT_CONNECTED` means the link is not ready.
+application, `R2S_ERR_NOT_CONNECTED` means the link is not ready, and
+`R2S_ERR_NOT_REGISTERED` means the sketch never registered the topic.
 Do not retry in a tight loop that prevents spin from servicing the link.
 
 ## Compile your sketch
