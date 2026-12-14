@@ -8,9 +8,11 @@ Covers the G10 output contract: cmake writes the generated pair plus a
 CMakeLists static library, arduino writes library.properties plus the pair
 under src/, platformio writes library.json plus the pair under src/, every
 file names the generator version and the config hash, and unsupported
-layouts, C++ output and compact handshakes fail precisely.
+layouts and compact handshakes fail precisely. The help text is pinned, with
+no C++ flag.
 """
 
+import argparse
 import re
 import subprocess
 from dataclasses import replace
@@ -304,14 +306,55 @@ def test_the_config_hash_moves_with_every_field(mutate):
     assert topics.config_hash(mutate(base)) != topics.config_hash(base)
 
 
-def test_cpp_output_is_rejected_precisely(tmp_path):
-    loaded = load(POSIX_TEXT, tmp_path)
-    repository, resolved = resolve_for(loaded)
+def _generate_help(monkeypatch) -> str:
+    """The generate help at a fixed width, so the golden pins every line."""
+    monkeypatch.setenv('COLUMNS', '80')
+    parser = cli.build_parser()
+    subparsers = next(
+        action for action in parser._actions if isinstance(action, argparse._SubParsersAction)
+    )
+    return subparsers.choices['generate'].format_help()
 
-    with pytest.raises(MessageError) as caught:
-        layouts.generate(loaded, resolved, repository, 'cmake', cpp=True)
 
-    assert str(caught.value) == '--cpp: C++ output is not emitted yet; drop --cpp'
+def test_generate_help_is_pinned_and_names_no_cpp(monkeypatch):
+    help_text = _generate_help(monkeypatch)
+
+    assert '--cpp' not in help_text
+    assert help_text == (GOLDEN / 'generate_help.txt').read_text(encoding='utf-8')
+
+
+def test_the_cpp_flag_is_not_accepted(tmp_path, capsys):
+    out = tmp_path / 'out'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(write_config(POSIX_TEXT, tmp_path)),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--cpp',
+            ]
+        )
+        == 2
+    )
+    assert 'unrecognized arguments: --cpp' in capsys.readouterr().err
+
+
+def test_no_assert_remains_in_the_generator_package():
+    """Asserts vanish under -O, so every guard raises instead: none remain."""
+    root = Path(layouts.__file__).resolve().parent
+    offenders = sorted(
+        f'{path.relative_to(root.parent)}:{number}'
+        for path in root.rglob('*.py')
+        for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1)
+        if re.match(r'\s*assert(\s|\(|$)', line)
+    )
+
+    assert offenders == []
 
 
 def test_a_compact_handshake_is_rejected_precisely(tmp_path):
