@@ -536,19 +536,19 @@ def test_the_retry_timer_without_an_outstanding_status_is_an_error():
     )
 
 
-def test_sending_without_an_outstanding_act_response_is_an_error():
+def test_sending_without_an_outstanding_action_response_is_an_error():
     session = fresh()
 
     with pytest.raises(model.MessageError) as caught:
         session._send_act_response()
 
     assert str(caught.value) == (
-        'McuSession._send_act_response: no outstanding response to send;'
+        'McuSession._send_act_response: no outstanding action response to send;'
         ' report the transcript that reached this state'
     )
 
 
-def test_the_act_retry_timer_without_an_outstanding_response_is_an_error():
+def test_the_retry_timer_without_an_outstanding_action_response_is_an_error():
     session = fresh()
     session.act_deadline = 0
     session.tick = model.REL_RETRY_MS
@@ -557,6 +557,7 @@ def test_the_act_retry_timer_without_an_outstanding_response_is_an_error():
         session._retransmit_act_response()
 
     assert str(caught.value) == (
-        'McuSession._retransmit_act_response: the retry timer ran with no outstanding response;'
+        'McuSession._retransmit_act_response:'
+        ' the retry timer ran with no outstanding action response;'
         ' report the transcript that reached this state'
     )
