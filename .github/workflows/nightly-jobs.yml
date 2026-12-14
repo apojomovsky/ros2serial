@@ -76,6 +76,9 @@ jobs:
       - if: always()
         run: |
           for inputs in fuzz-artifacts/new-inputs/*/; do
+            # Without nullglob an empty new-inputs dir leaves the literal
+            # pattern, so skip anything the glob did not resolve to.
+            [ -d "$inputs" ] || continue
             target=$(basename "$inputs")
             mkdir -p "fuzz-nightly-corpus/$target"
             cp "$inputs"* "fuzz-nightly-corpus/$target"/ 2>/dev/null || true

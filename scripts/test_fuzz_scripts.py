@@ -270,21 +270,43 @@ def test_the_session_dictionary_carries_every_control_opcode():
         assert word in text, f'opcode {opcode:#04x} missing from the session dictionary'
 
 
+def test_the_codec_target_builds_and_runs_its_nest_4_build(tmp_path):
+    """The codec target fuzzes twice: the nest-4 build compiles the same
+    target past the shared define, so the deeper interpreter paths fuzz too.
+    Each run logs one argv line, so removing the nest-4 block drops a line."""
+    env = stub_env(tmp_path, {'clang': FAKE_PASS_TOOL})
+    env.update({'TARGET': 'codec', 'R2S_FUZZ_SECONDS': '0'})
+    result = run_script('fuzz.sh', env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    argv = (tmp_path / 'argv.log').read_text(encoding='utf-8').splitlines()
+    assert len(argv) == 2, argv
+
+
 FAKE_PASS_TOOL = """\
 #!/bin/sh
-# A stub compiler or coverage tool that always passes: writes an exit-0
-# program to the -o output, so the script under test reaches the step the
-# test checks instead of stopping at a stubbed failure.
+# A stub compiler or coverage tool that always passes: writes a program to
+# the -o output, so the script under test reaches the step the test checks
+# instead of stopping at a stubbed failure. Fuzzer binaries log their argv
+# and exit 0; anything else only exits 0.
 out=""
 prev=""
 for arg in "$@"; do
     if [ "$prev" = "-o" ]; then out="$arg"; fi
     prev="$arg"
 done
-if [ -n "$out" ]; then
+if [ -z "$out" ]; then exit 0; fi
+name=$(basename "$out")
+if [ "$name" = "seed_probe" ] || [ "$name" = "bridge_seed_probe" ]; then
     printf '#!/bin/sh\\nexit 0\\n' >"$out"
-    chmod +x "$out"
+else
+    cat >"$out" <<'STUB'
+#!/bin/sh
+# A passing stub libFuzzer target: records argv and exits 0.
+echo "$@" >>"$R2S_STUB_ARGV_LOG"
+exit 0
+STUB
 fi
+chmod +x "$out"
 """
 
 
@@ -474,3 +496,20 @@ def test_the_nightly_persists_its_corpus_through_a_per_target_cache():
     assert any('R2S_FUZZ_CORPUS_CACHE' in (step.get('env', {}) or {}) for step in fuzz_runs), (
         'the long run throws its discoveries away every night'
     )
+
+
+def test_the_nightly_prune_skips_an_unmatched_glob():
+    """The cache prune loops over new-inputs without nullglob, so on a run
+    with no new inputs the literal pattern must not become a cache entry."""
+    import yaml
+
+    doc = yaml.safe_load(
+        (ROOT / '.github' / 'workflows' / 'nightly-jobs.yml').read_text(encoding='utf-8')
+    )
+    runs = [
+        str(step.get('run', ''))
+        for step in doc['jobs']['fuzz-long']['steps']
+        if 'new-inputs/*/' in str(step.get('run', ''))
+    ]
+    assert runs, 'no cache prune loop on the long fuzzing job'
+    assert all('[ -d ' in run for run in runs), 'the prune loop keeps a literal glob'
