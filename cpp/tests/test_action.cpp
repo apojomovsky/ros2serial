@@ -1610,7 +1610,7 @@ void test_action_node_reports_an_action_refusal(void)
   node.spin_some();
   TEST_ASSERT_FALSE(node.registration_error());
   {
-    r2s::action::Server<Spin> late("spin2", on_goal, on_cancel, on_accepted);
+    r2s::action::Server<Spin> late(node, "spin2", on_goal, on_cancel, on_accepted);
 
     TEST_ASSERT_EQUAL_UINT8(0xFFu, late.index());
   }
