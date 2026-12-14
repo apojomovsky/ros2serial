@@ -689,6 +689,85 @@ void test_actions_result_keeps_the_goal_busy_until_acked(void)
   assert_tx(2, 8, 3, want_busy, sizeof want_busy);
 }
 
+/* covers: ACT-8 */
+void test_actions_second_result_for_the_same_goal_is_refused(void)
+{
+  const uint8_t result[] = {0x00u};
+  const uint8_t host_ack[] = {0x08u, 0x00u};
+
+  start_goal();
+  feed_host(6, 0, host_ack, sizeof host_ack);
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+    r2s_actions_result(0u, 0u, R2S_ACT_SUCCEEDED, result, sizeof result));
+  /* One terminal verdict per goal: the second decides nothing. */
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
+    r2s_actions_result(0u, 0u, R2S_ACT_SUCCEEDED, result, sizeof result));
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+}
+
+/* covers: ACT-8 */
+void test_actions_feedback_past_the_terminal_result_is_refused(void)
+{
+  const uint8_t result[] = {0x00u};
+  const uint8_t feedback[] = {0x00u};
+  const uint8_t host_ack[] = {0x08u, 0x00u};
+
+  start_goal();
+  feed_host(6, 0, host_ack, sizeof host_ack);
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+    r2s_actions_result(0u, 0u, R2S_ACT_SUCCEEDED, result, sizeof result));
+  /* Feedback past the terminal RESULT reports on a goal that is over. */
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
+    r2s_actions_feedback(0u, 0u, feedback, sizeof feedback));
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+}
+
+/* covers: ACT-8 */
+void test_actions_cancel_past_a_pending_result_is_refused(void)
+{
+  const uint8_t accepted[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x05u, 0x00u, 0x00u, 0x00u};
+  const uint8_t result[] = {0x00u};
+
+  configure();
+  resolve_walk();
+  connect();
+  feed_host(8, 0, accepted, sizeof accepted);
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+  /* The GOAL_RESP is still outstanding, so the RESULT waits behind it,
+   * and the goal with it: a cancel past that decides nothing. */
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+    r2s_actions_result(0u, 0u, R2S_ACT_SUCCEEDED, result, sizeof result));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS,
+    r2s_actions_answer_cancel(0u, 0u, R2S_ACT_CANCEL_REJECTED));
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+}
+
+/* covers: ACT-8, REL-2 */
+void test_actions_dropped_result_for_a_gone_goal_retires_nothing(void)
+{
+  const uint8_t result[] = {0x00u};
+  const uint8_t empty[1] = {0u};
+  const uint8_t host_ack[] = {0x08u, 0x00u};
+
+  start_goal();
+  feed_host(6, 0, host_ack, sizeof host_ack);
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+    r2s_actions_result(0u, 0u, R2S_ACT_SUCCEEDED, result, sizeof result));
+  /* A fresh table drops the goal the RESULT belongs to: the drop still
+   * counts, but there is nothing left to retire. Rebinding alone keeps
+   * the retry stream, so the giveup still runs against the gone goal. */
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_actions_configure(one_action, 1));
+  for (uint8_t retry = 0u; retry < 4u; retry++) {
+    fake_port_advance(500);
+    feed_host(4, retry, empty, 0);
+  }
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_framer_counters()->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(0));
+}
+
 /* covers: ACT-8, REL-2 */
 void test_actions_result_giveup_returns_the_goal_to_idle(void)
 {
