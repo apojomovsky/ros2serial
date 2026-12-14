@@ -344,8 +344,9 @@ if(BUILD_TESTING)
     tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
 
   # One hostile device per test, each asserting a documented resource
-  # bound under attack. The suite runs alone under its label, since a
-  # flood in one test must not share timing with another binary.
+  # bound under attack. The "hostile" label names the suite; isolation
+  # comes from the leased DDS domain per suite run in bridge-test.sh,
+  # so one run never sees another run's graph.
   ament_add_gtest(test_hostile_device test/test_hostile_device.cpp)
   target_link_libraries(test_hostile_device
     r2s_bridge_component

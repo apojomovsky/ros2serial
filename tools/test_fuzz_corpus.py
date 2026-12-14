@@ -147,6 +147,8 @@ def _expand_records(seed):
         length = int.from_bytes(seed[offset + 2 : offset + 4], 'little')
         offset += 4
         if length == 0xFFFF:
+            if not records:
+                continue
             records.extend([records[-1]] * min(topic | (seq << 8), 8192 - len(records)))
             continue
         payload = seed[offset : offset + length]

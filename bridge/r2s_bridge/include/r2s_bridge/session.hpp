@@ -563,7 +563,7 @@ public:
    */
   const std::vector<ActionInfo> & actions() const;
 
-  /// How many entries each walk holds in the handshake in progress.
+  /// The in-progress size of each walk in the handshake in progress.
   /**
    * The completed handshakes report through topics(), params(), services()
    * and actions(); this reports the walks as they collect, so a test or a
