@@ -70,7 +70,7 @@ namespace r2s
 /* The table the C bundle holds for this type's closure: the bytes the
  * codec reads are the ones the C bundle emits. */
 extern "C" {
-extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_Range;
+extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_msg_Range;
 }
 
 /* The primary template the runtime layer declares; a message header
@@ -83,7 +83,7 @@ struct msg_traits<sensor_msgs::msg::Range>
 {
   static const r2s_codec_table_t * table()
   {
-    return &r2s_bundled_table_sensor_msgs_Range;
+    return &r2s_bundled_table_sensor_msgs_msg_Range;
   }
 
   static uint16_t type_index()

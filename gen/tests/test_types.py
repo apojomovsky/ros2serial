@@ -712,7 +712,7 @@ def test_a_large_service_call_fits_its_frame(tmp_path):
     small = compile_cxx(library, sketch, ('-DR2S_MAX_FRAME=100',))
 
     assert small.returncode != 0
-    assert 'r2s_svc_call_fits_demo_srvs_Big' in small.stderr
+    assert 'r2s_svc_call_fits_demo_srvs_srv_Big' in small.stderr
 
 
 def test_a_runtime_publisher_that_does_not_fit_fails_the_build_naming_the_type(tmp_path):

@@ -56,7 +56,7 @@ namespace r2s
 /* The table the C bundle holds for this type's closure: the bytes the
  * codec reads are the ones the C bundle emits. */
 extern "C" {
-extern const r2s_codec_table_t r2s_bundled_table_demo_msgs_Spin_Goal;
+extern const r2s_codec_table_t r2s_bundled_table_demo_msgs_action_Spin_Goal;
 }
 
 /* The primary template the runtime layer declares; a message header
@@ -69,7 +69,7 @@ struct msg_traits<demo_msgs::action::Spin_Goal>
 {
   static const r2s_codec_table_t * table()
   {
-    return &r2s_bundled_table_demo_msgs_Spin_Goal;
+    return &r2s_bundled_table_demo_msgs_action_Spin_Goal;
   }
 
   static uint16_t type_index()
@@ -148,7 +148,7 @@ namespace r2s
 /* The table the C bundle holds for this type's closure: the bytes the
  * codec reads are the ones the C bundle emits. */
 extern "C" {
-extern const r2s_codec_table_t r2s_bundled_table_demo_msgs_Spin_Result;
+extern const r2s_codec_table_t r2s_bundled_table_demo_msgs_action_Spin_Result;
 }
 
 /* The primary template the runtime layer declares; a message header
@@ -161,7 +161,7 @@ struct msg_traits<demo_msgs::action::Spin_Result>
 {
   static const r2s_codec_table_t * table()
   {
-    return &r2s_bundled_table_demo_msgs_Spin_Result;
+    return &r2s_bundled_table_demo_msgs_action_Spin_Result;
   }
 
   static uint16_t type_index()
@@ -246,7 +246,7 @@ namespace r2s
 /* The table the C bundle holds for this type's closure: the bytes the
  * codec reads are the ones the C bundle emits. */
 extern "C" {
-extern const r2s_codec_table_t r2s_bundled_table_demo_msgs_Spin_Feedback;
+extern const r2s_codec_table_t r2s_bundled_table_demo_msgs_action_Spin_Feedback;
 }
 
 /* The primary template the runtime layer declares; a message header
@@ -259,7 +259,7 @@ struct msg_traits<demo_msgs::action::Spin_Feedback>
 {
   static const r2s_codec_table_t * table()
   {
-    return &r2s_bundled_table_demo_msgs_Spin_Feedback;
+    return &r2s_bundled_table_demo_msgs_action_Spin_Feedback;
   }
 
   static uint16_t type_index()

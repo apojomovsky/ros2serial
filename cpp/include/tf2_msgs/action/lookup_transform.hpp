@@ -87,7 +87,7 @@ namespace r2s
 /* The table the C bundle holds for this type's closure: the bytes the
  * codec reads are the ones the C bundle emits. */
 extern "C" {
-extern const r2s_codec_table_t r2s_bundled_table_tf2_msgs_LookupTransform_Goal;
+extern const r2s_codec_table_t r2s_bundled_table_tf2_msgs_action_LookupTransform_Goal;
 }
 
 /* The primary template the runtime layer declares; a message header
@@ -100,7 +100,7 @@ struct msg_traits<tf2_msgs::action::LookupTransform_Goal>
 {
   static const r2s_codec_table_t * table()
   {
-    return &r2s_bundled_table_tf2_msgs_LookupTransform_Goal;
+    return &r2s_bundled_table_tf2_msgs_action_LookupTransform_Goal;
   }
 
   static uint16_t type_index()
@@ -179,7 +179,7 @@ namespace r2s
 /* The table the C bundle holds for this type's closure: the bytes the
  * codec reads are the ones the C bundle emits. */
 extern "C" {
-extern const r2s_codec_table_t r2s_bundled_table_tf2_msgs_LookupTransform_Result;
+extern const r2s_codec_table_t r2s_bundled_table_tf2_msgs_action_LookupTransform_Result;
 }
 
 /* The primary template the runtime layer declares; a message header
@@ -192,7 +192,7 @@ struct msg_traits<tf2_msgs::action::LookupTransform_Result>
 {
   static const r2s_codec_table_t * table()
   {
-    return &r2s_bundled_table_tf2_msgs_LookupTransform_Result;
+    return &r2s_bundled_table_tf2_msgs_action_LookupTransform_Result;
   }
 
   static uint16_t type_index()
@@ -264,7 +264,7 @@ namespace r2s
 /* The table the C bundle holds for this type's closure: the bytes the
  * codec reads are the ones the C bundle emits. */
 extern "C" {
-extern const r2s_codec_table_t r2s_bundled_table_tf2_msgs_LookupTransform_Feedback;
+extern const r2s_codec_table_t r2s_bundled_table_tf2_msgs_action_LookupTransform_Feedback;
 }
 
 /* The primary template the runtime layer declares; a message header
@@ -277,7 +277,7 @@ struct msg_traits<tf2_msgs::action::LookupTransform_Feedback>
 {
   static const r2s_codec_table_t * table()
   {
-    return &r2s_bundled_table_tf2_msgs_LookupTransform_Feedback;
+    return &r2s_bundled_table_tf2_msgs_action_LookupTransform_Feedback;
   }
 
   static uint16_t type_index()

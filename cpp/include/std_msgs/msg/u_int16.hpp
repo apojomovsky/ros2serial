@@ -56,7 +56,7 @@ namespace r2s
 /* The table the C bundle holds for this type's closure: the bytes the
  * codec reads are the ones the C bundle emits. */
 extern "C" {
-extern const r2s_codec_table_t r2s_bundled_table_std_msgs_UInt16;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_msg_UInt16;
 }
 
 /* The primary template the runtime layer declares; a message header
@@ -69,7 +69,7 @@ struct msg_traits<std_msgs::msg::UInt16>
 {
   static const r2s_codec_table_t * table()
   {
-    return &r2s_bundled_table_std_msgs_UInt16;
+    return &r2s_bundled_table_std_msgs_msg_UInt16;
   }
 
   static uint16_t type_index()
