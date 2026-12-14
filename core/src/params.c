@@ -15,7 +15,7 @@
 #ifdef R2S_WITH_PARAMS
 static struct
 {
-  const r2s_param_t *table;
+  r2s_param_t *table;
   uint8_t count;
 } params;
 
@@ -93,7 +93,7 @@ static r2s_status_t check_entry(const r2s_param_t *param)
   return R2S_OK;
 }
 
-r2s_status_t r2s_params_configure(const r2s_param_t *params_table, uint8_t count)
+r2s_status_t r2s_params_configure(r2s_param_t *params_table, uint8_t count)
 {
   uint8_t i;
 
@@ -108,20 +108,19 @@ r2s_status_t r2s_params_configure(const r2s_param_t *params_table, uint8_t count
   /* The live values start as the defaults, so a reconfiguration and a
    * reboot answer the same DECLARE. */
   for (i = 0u; i < count; i++) {
-    const r2s_param_t *from = &params_table[i];
-    r2s_param_t *to = (r2s_param_t *)&params_table[i];
+    r2s_param_t *entry = &params_table[i];
 
-    if (from->type == R2S_PARAM_BOOL) {
-      to->value.b = from->initial.b;
-    } else if (from->type == R2S_PARAM_I64) {
-      to->value.i = from->initial.i;
-    } else if (from->type == R2S_PARAM_F64) {
-      to->value.f = from->initial.f;
+    if (entry->type == R2S_PARAM_BOOL) {
+      entry->value.b = entry->initial.b;
+    } else if (entry->type == R2S_PARAM_I64) {
+      entry->value.i = entry->initial.i;
+    } else if (entry->type == R2S_PARAM_F64) {
+      entry->value.f = entry->initial.f;
     } else {
-      size_t len = strlen(from->initial.s);
+      size_t len = strlen(entry->initial.s);
 
-      memcpy(to->value.s, from->initial.s, len);
-      to->value.s[len] = '\0';
+      memcpy(entry->value.s, entry->initial.s, len);
+      entry->value.s[len] = '\0';
     }
   }
   params.table = params_table;
@@ -303,10 +302,10 @@ static uint64_t wire_u64(const uint8_t *value)
 
 void r2s_params_store(uint8_t index, const uint8_t *value, uint16_t len)
 {
-  /* The caller checked the value above, so the casts cannot truncate and
-   * the copy cannot overflow. Doubles move with memcpy, never with float
-   * arithmetic, which the zone check forbids. */
-  r2s_param_t *param = (r2s_param_t *)&params.table[index];
+  /* The caller checked the value above, so the copy cannot overflow.
+   * Doubles move with memcpy, never with float arithmetic, which the zone
+   * check forbids. */
+  r2s_param_t *param = &params.table[index];
 
   if (param->type == R2S_PARAM_BOOL) {
     param->value.b = value[0];
