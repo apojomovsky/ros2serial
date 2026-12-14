@@ -80,10 +80,11 @@ def suffix(type_name: str) -> str:
     """
     Return a canonical type as the bundle's suffix.
 
-    `std_msgs/msg/Float32` to `std_msgs_Float32`.
+    The kind stays in the name, so the spelling is injective: `std_msgs/msg/Float32`
+    to `std_msgs_msg_Float32`, matching the bundle's own mangling.
     """
-    package, _, name = _split(type_name)
-    return f'{package}_{name}'
+    package, kind, name = _split(type_name)
+    return f'{package}_{kind}_{name}'
 
 
 def service_path(service_name: str) -> str:
@@ -428,6 +429,20 @@ def _struct(message: ResolvedMessage) -> list[str]:
         # C99 has no empty struct and C++ no empty class, and an empty .msg
         # is valid.
         lines.append(f'{INDENT}uint8_t structure_needs_at_least_one_member;')
+    lines.extend(
+        [
+            '',
+            '  /* A value-initialized copy: a message declared without an',
+            '   * initializer is indeterminate, so this spells the zeroed one.',
+            '   * A static member keeps the struct an aggregate. */',
+            f'  static {name} zeroed()',
+            '  {',
+            f'    {name} out{{}};',
+            '',
+            '    return out;',
+            '  }',
+        ]
+    )
     lines.extend(['};', '', f'}} // namespace {kind}', '} // namespace ' + package])
     return lines
 

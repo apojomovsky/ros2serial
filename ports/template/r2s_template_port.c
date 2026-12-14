@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-/* Template port: the core's port contract over one UART with a
- * free-running counter as the millisecond source. Reception runs through
- * the core's ring, fed from the UART interrupt below. */
+/* Template port: the core's port contract over one UART with a timer
+ * interrupt as the millisecond source. Reception runs through the core's
+ * ring, fed from the UART interrupt below. Wiring the timer vector to
+ * r2s_template_tick_isr() is device-specific and lives in the port. */
 #include <stdint.h>
 
 #include "r2s/r2s_port.h"
@@ -24,6 +25,8 @@ r2s_template_uart_t R2S_TEMPLATE_TEST_uart;
 r2s_template_timer_t R2S_TEMPLATE_TEST_timer;
 uint8_t R2S_TEMPLATE_TEST_tx[256];
 uint16_t R2S_TEMPLATE_TEST_tx_count;
+uint8_t R2S_TEMPLATE_TEST_gie;
+uint16_t R2S_TEMPLATE_TEST_mask_count;
 
 void r2s_template_test_regs_reset(void)
 {
@@ -37,6 +40,8 @@ void r2s_template_test_regs_reset(void)
     R2S_TEMPLATE_TEST_tx[i] = 0u;
   }
   R2S_TEMPLATE_TEST_tx_count = 0u;
+  R2S_TEMPLATE_TEST_gie = 1u;
+  R2S_TEMPLATE_TEST_mask_count = 0u;
 }
 #endif
 
@@ -50,9 +55,15 @@ void r2s_template_init(uint32_t clk_hz, uint32_t baud)
    * so the receive interrupt rings each byte instead of waiting for a read. */
   R2S_TEMPLATE_UART->CTL |= R2S_TEMPLATE_CTL_RXNEIE;
 
-  /* Free-running from here: the tick reads CNT with no interrupt. */
+  /* Counting from here: the timer interrupt advances CNT, and the tick
+   * reads it with that interrupt masked. */
   R2S_TEMPLATE_TIMER->CTL = R2S_TEMPLATE_TIMER_STE;
   R2S_TEMPLATE_TIMER->CNT = 0u;
+}
+
+void r2s_template_tick_isr(void)
+{
+  R2S_TEMPLATE_TIMER->CNT++;
 }
 
 /* The core provides r2s_port_read() from the ring with R2S_WITH_RX_RING,
@@ -83,5 +94,9 @@ uint16_t r2s_port_tx_free(void)
 
 uint32_t r2s_port_tick(void)
 {
-  return r2s_template_ms(R2S_TEMPLATE_TIMER->CNT, R2S_TEMPLATE_COUNTS_PER_MS);
+  uint8_t was = r2s_template_irq_mask();
+  uint32_t cnt = R2S_TEMPLATE_TIMER->CNT;
+
+  r2s_template_irq_unmask(was);
+  return r2s_template_ms(cnt, R2S_TEMPLATE_COUNTS_PER_MS);
 }

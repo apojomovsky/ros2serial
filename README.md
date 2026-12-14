@@ -12,6 +12,7 @@
 [![Release](https://img.shields.io/github/v/release/apojomovsky/ros2serial?include_prereleases)](https://github.com/apojomovsky/ros2serial/releases)
 [![License: MIT](https://img.shields.io/github/license/apojomovsky/ros2serial)](LICENSE)
 [![ROS 2](https://img.shields.io/badge/ROS%202-Jazzy%20%7C%20Lyrical%20%7C%20Rolling-22314e?logo=ros)](docs/installation.md)
+[![coverage](https://apojomovsky.github.io/ros2serial/coverage/coverage.svg)](https://apojomovsky.github.io/ros2serial/coverage/coverage.html)
 
 </div>
 
@@ -41,6 +42,8 @@ checkout.
 
 ## Connect your first board
 
+Quickstart: [docs/tutorial.md](docs/tutorial.md).
+
 This walkthrough uses an Arduino Uno, ROS 2 Jazzy on Linux, and Arduino CLI.
 It assumes you can read your inputs and drive your outputs already. The example
 publishes an active-low button on pin 2 as `/button` and subscribes to `/led`
@@ -63,6 +66,10 @@ colcon build --packages-up-to r2s_bridge r2s_gen --cmake-args -DBUILD_TESTING=OF
 source install/setup.bash
 ros2 run r2s_gen r2s-gen version
 ```
+
+Once the packages reach the ROS apt repository, `sudo apt install
+ros-jazzy-ros2serial` replaces this source build with the `ros2serial`
+metapackage; see [Installation](docs/installation.md).
 
 The host build does not compile or flash your Arduino. The next step prepares
 the firmware using tools installed by the workspace.

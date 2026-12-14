@@ -132,11 +132,19 @@ esac
 # 12. Hooks installed.
 [ "$(git config core.hooksPath)" = .githooks ] || fix "git hooks are not installed: make setup-hooks"
 
-# 13. README and docs freshness (advisory).
-if grep -qE '^(core/include/|cpp/|gen/r2s_gen/cli.py|bridge/r2s_bridge/config/)' <<<"$changed" \
-  && ! grep -qE '^(README.md|docs/)' <<<"$changed" \
-  && ! { [ -n "${PR_BODY:-}" ] && grep -q 'README: n/a' "$PR_BODY" 2>/dev/null; }; then
-  note "user-visible files changed without README.md or docs/: update them or write README: n/a in the PR body"
+# 13. Docs surface in ci/docs-surface.txt: a user-visible change brings docs or a reason.
+if git rev-parse --verify -q "$base" >/dev/null; then
+  surface_args=()
+  [ -n "${PR_BODY:-}" ] && surface_args+=(--body-file "$PR_BODY")
+  surface_out=$(python3 "$root/scripts/docs_surface_check.py" --base "$base" "${surface_args[@]}" 2>&1)
+  surface_status=$?
+  if [ "$surface_status" = 1 ]; then
+    while read -r line; do
+      [ -n "$line" ] && fix "docs surface: $line"
+    done <<<"$surface_out"
+  elif [ "$surface_status" != 0 ]; then
+    note "docs surface check did not run: $surface_out"
+  fi
 fi
 
 # 14. The stale tasks locally: what the tree owes, the checksums decide.
@@ -153,10 +161,17 @@ if [ "${TEST:-}" = 1 ]; then
   # to date, as each task's checksum shows.
   # The output is kept, so a failure can be shown without running the suite
   # again: a second run would be refused by the lock the first one holds.
+  # What runs here and what stays in CI: the ritual runs the stale fast
+  # gates locally (lint, commits, core, gen, cpp, docs) and leaves scripts,
+  # bridge, ament_lint, coverage, examples, budgets, readme, fuzz, the
+  # end-to-end legs, the port builds, nightly and soak to CI, where
+  # parallel jobs keep them fast.
+  echo "takeoff: TEST=1 runs the stale fast gates locally (lint, commits, core, gen, cpp, docs)"
+  echo "takeoff: CI owns the rest (scripts, bridge, ament_lint, coverage, examples, budgets, readme, fuzz, e2e legs, port builds, nightly, soak)"
   suite_log=$(mktemp "${TMPDIR:-/tmp}/r2s-suite.XXXXXX")
-  # R2S_LOCAL=1 leaves everything but the fast gates to CI, as the
-  # pre-push hook does; a scope named on the command line (E2E=posix)
-  # still runs.
+  # R2S_LOCAL=1 leaves everything but the fast gates to CI (the hook
+  # runs a smaller host-only subset and never the suite); a scope named
+  # on the command line (E2E=posix) still runs.
   if ! env -u TEST -u BASE -u PR_BODY -u PR_TITLE R2S_LOCAL=1 bash "$root/scripts/run-tasks.sh" >"$suite_log" 2>&1; then
     # The failed sections are the point, so they are shown. The suite names
     # them on its last line; a section that is not named falls back to the

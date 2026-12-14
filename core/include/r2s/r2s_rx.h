@@ -38,17 +38,23 @@ extern "C" {
 
 /// Orders the buffer access before the index that publishes it.
 /**
- * For a core that reorders memory accesses. Empty on the targets we ship.
+ * A compiler barrier on GCC and Clang, empty elsewhere. It stops the
+ * compiler moving a slot access past the index store that publishes it; a
+ * port whose core also reorders at runtime defines its own barrier first.
  */
 #ifndef R2S_MEMORY_BARRIER
+#if defined(__GNUC__) || defined(__clang__)
+#define R2S_MEMORY_BARRIER() __asm__ volatile("" ::: "memory")
+#else
 #define R2S_MEMORY_BARRIER() ((void)0)
+#endif
 #endif
 
 /// Adds one received byte.
 /**
- * ISR-safe, and never blocks: a byte that arrives on a full ring is dropped,
- * so the framer learns of the loss from a delimiter resync or a bad CRC,
- * which is all a port can report.
+ * The only ISR-safe core call, and never blocking: a byte that arrives on
+ * a full ring is dropped, so the framer learns of the loss from a
+ * delimiter resync or a bad CRC, which is all a port can report.
  *
  * \param[in] byte the received byte.
  */

@@ -22,6 +22,7 @@ REQUIRED_DIRS = [
     'spec/vectors/messages',
     'spec/vectors/session',
     'spec/vectors/time',
+    'ros2serial',
     'core/include/r2s',
     'core/src',
     'core/tests',

@@ -235,7 +235,8 @@ cp core/include/r2s/*.h "$stage/src/r2s/" || status=1
 cp core/src/*.c "$stage/src/" || status=1
 rm -f "$stage/src/test_reset.c"
 cp ports/arduino/r2s_arduino_port.cpp ports/arduino/r2s_arduino_port.h "$stage/src/" || status=1
-cp cpp/include/r2s/runtime.hpp cpp/include/r2s/dispatch.hpp "$stage/src/r2s/" || status=1
+cp cpp/include/r2s/runtime.hpp cpp/include/r2s/dispatch.hpp cpp/include/r2s/registry.hpp \
+  "$stage/src/r2s/" || status=1
 cp cpp/src/runtime.cpp "$stage/src/" || status=1
 # The action registry joins the runtime library: without the actions flag
 # the source stays an empty translation unit, so the task sketches link
@@ -400,7 +401,7 @@ rm -rf "$ide_scratch"
 # their topics while they run, so the staged bundle above serves them all
 # with no new stage. Each firmware links the runtime topic table, which a
 # static sketch would not.
-for sketch in arduino_hello arduino_blink arduino_button arduino_button_led arduino_servo arduino_range; do
+for sketch in arduino_hello arduino_blink arduino_button arduino_button_led arduino_servo arduino_range arduino_tutorial; do
   skip_example "$sketch" && continue
   for board in uno mega; do
     out="$build/$sketch/$board"
@@ -620,7 +621,7 @@ if ! skip_example arduino_xmacro_custom; then
     arduino-cli compile --fqbn "arduino:avr:$board" --build-property "compiler.c.extra_flags=$custextras" \
       --build-property "compiler.cpp.extra_flags=$custextras" \
       --library "$custstage" --build-path "$out/build" --output-dir "$out" examples/arduino_xmacro_custom || status=1
-    if ! elf_has_symbol "$out/arduino_xmacro_custom.ino.elf" r2s_bundled_entries_r2s_examples_SensorReading; then
+    if ! elf_has_symbol "$out/arduino_xmacro_custom.ino.elf" r2s_bundled_entries_r2s_examples_msg_SensorReading; then
       echo "arduino_xmacro_custom ($board): the firmware links no descriptor for the custom type" >&2
       status=1
     fi
@@ -637,7 +638,7 @@ fi
 # differs, and the deeper non-LTO paths overestimate rather than hide.
 if [ -n "${R2S_STACK_BUILD:-}" ]; then
   for sketch in arduino_minimal arduino_action arduino_service arduino_hello arduino_blink arduino_button \
-    arduino_button_led arduino_servo arduino_range arduino_xmacro arduino_static arduino_xmacro_c \
+    arduino_button_led arduino_servo arduino_range arduino_tutorial arduino_xmacro arduino_static arduino_xmacro_c \
     arduino_xmacro_custom; do
     skip_example "$sketch" && continue
     # The runtime sketches share the minimal stage; the static C++ and C

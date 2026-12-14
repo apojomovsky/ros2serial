@@ -16,7 +16,7 @@
 # iselcore. The unmodified framer fails the same way behind a port that
 # returns bytes, so the gap predates the staging and only its exposure is
 # new. Tracked for #148.
-p16f1938 | core C sources | iselcore: gep offset overflow in r2s_spin_some::68
-p16f1938 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::68
-p18f4550 | core C sources | iselcore: gep offset overflow in r2s_spin_some::82
-p18f4550 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::82
+p16f1938 | core C sources | iselcore: gep offset overflow in r2s_spin_some::71
+p16f1938 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::71
+p18f4550 | core C sources | iselcore: gep offset overflow in r2s_spin_some::85
+p18f4550 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::85

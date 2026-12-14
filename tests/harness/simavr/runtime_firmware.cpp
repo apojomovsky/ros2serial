@@ -84,7 +84,8 @@ int main(void)
     if (s_received) {
       s_received = false;
       battery.data = s_linear;
-      (void)battery_pub.publish(battery);
+      r2s_status_t pub_rc = battery_pub.publish(battery);
+      (void)pub_rc;
     }
   }
 }

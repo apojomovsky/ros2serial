@@ -257,6 +257,17 @@ jobs:
           COMMIT_RANGE="$range" make test COVERAGE=1
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
+          # Only master publishes: the gate draws the badges from this run's
+          # head reports when the directory is set, and PRs leave it unset.
+          R2S_COVERAGE_BADGES_DIR: ${{ github.ref == 'refs/heads/master' && 'build/coverage-badges' || '' }}
+      # The pages workflow overlays these files onto the last-good badges it
+      # builds in from the checkout, so a missing artifact keeps the old ones.
+      - if: github.ref == 'refs/heads/master'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-badges
+          path: build/coverage-badges/
+          if-no-files-found: error
 
   e2e-avr:
     needs: plan
@@ -279,6 +290,14 @@ jobs:
         with:
           name: e2e-flakes-avr
           path: /tmp/r2s-build/e2e/avr/flakes.txt
+          if-no-files-found: warn
+      # The per-scenario logs upload only on failure, so a red job keeps
+      # every scenario file instead of the 30-line tail the log shows.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-scenario-logs-avr
+          path: /tmp/r2s-build/e2e/avr/scenario-logs/
           if-no-files-found: warn
 
   # The bridge job's distro images, resolved from ci/versions.env before it
@@ -378,6 +397,15 @@ jobs:
           name: e2e-flakes-posix-${{ matrix.distro }}-${{ matrix.rmw }}
           path: /tmp/r2s-build/e2e/posix/flakes.txt
           if-no-files-found: warn
+      # The per-scenario logs upload only on failure, named per distro
+      # and RMW leg, so a red job keeps every scenario file instead of
+      # the 30-line tail the log shows.
+      - if: failure() && env.R2S_SELECTED == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-scenario-logs-posix-${{ matrix.distro }}-${{ matrix.rmw }}
+          path: /tmp/r2s-build/e2e/posix/scenario-logs/
+          if-no-files-found: warn
 
   # Placeholders. Each becomes a real job in the ticket it names, and stays
   # out of the required checks until then.
@@ -436,6 +464,26 @@ jobs:
           path: isolation-logs/
           if-no-files-found: warn
 
+  # The threaded bridge tests under ThreadSanitizer, required since #942:
+  # the helper threads beside the executor share state behind mutexes, and
+  # only this leg runs them under TSan (#800). A direct job, not a
+  # reusable-workflow call, so the pull request shows bridge-tsan instead
+  # of a nightly caller (#586). The dev image is the jazzy one, so this is
+  # the jazzy leg. A pull request runs it when the plan selects the bridge
+  # scope, while master pushes and manual runs keep it.
+  bridge-tsan:
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.bridge == '1'
+    runs-on: ubuntu-24.04
+    # The five threaded tests under TSan, plus the image floor.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: ./.github/actions/dev-image
+      - run: make test BRIDGE=1
+        env:
+          R2S_SANITIZE: thread
+
   # The reusable nightly jobs left on a pull request: only the long
   # fuzzing, and only when the fuzz-long label opts in. The isolation
   # pairs run as the e2e-isolation job above, so no pull request runs a
@@ -466,9 +514,6 @@ jobs:
       # runs it: the schedule and the tag keep it, while only the long
       # fuzzing runs here.
       pic_sim: false
-      # The TSan leg is advisory and nightly-only: a pull request never
-      # runs it, and the scheduled run keeps it.
-      tsan: false
       # The scaled session model is schedule-only too: pull requests run
       # the 30-example PR run through the gen scope instead.
       model: false

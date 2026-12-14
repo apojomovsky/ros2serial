@@ -27,8 +27,32 @@ typedef int8_t r2s_status_t;
 #define R2S_ERR_BOUNDS (-2)
 /// Not enough TX space; nothing was written.
 #define R2S_ERR_TX_BUSY (-3)
-/// The topic the call names is refused.
+/// The host refused the topic the call names.
 #define R2S_ERR_TOPIC_REJECTED (-4)
+/// The firmware never registered what the call names.
+#define R2S_ERR_NOT_REGISTERED (-5)
+
+/// Marks a result the caller must use.
+/**
+ * [[nodiscard]] where the language has it, the GNU warn_unused_result
+ * attribute elsewhere, so an unchecked send fails the -Werror build on
+ * every toolchain, including the C++11 board compiler. A caller that
+ * ignores a result names it, since the GNU attribute reads a (void)
+ * cast as another discard.
+ */
+#if defined(__cplusplus) && __cplusplus >= 201703L
+#define R2S_NODISCARD [[nodiscard]]
+#elif defined(__GNUC__)
+#define R2S_NODISCARD __attribute__((warn_unused_result))
+#else
+#define R2S_NODISCARD
+#endif
+
+/* Interrupt contract: r2s_rx_push() is the only call that runs in an
+ * interrupt, and only with R2S_WITH_RX_RING, fed from the UART receive
+ * interrupt. Every other call runs in thread context, next to
+ * r2s_spin_some(): never call one from an interrupt, since it can
+ * interleave with the thread-context call it preempts. */
 
 #ifdef __cplusplus
 extern "C" {
@@ -46,9 +70,10 @@ void r2s_init(void);
 
 /// Pulls bytes, answers the host, sends heartbeats and watches the link.
 /**
- * Up to R2S_SPIN_MAX_FRAMES frames per call, then the timers. Returns
- * at once while a user callback runs: the framer still holds the frame
- * being dispatched, so a nested poll would redeliver it.
+ * Up to R2S_SPIN_MAX_FRAMES frames per call and R2S_SPIN_MAX_TX frames sent,
+ * then the timers. Frames past the transmit budget stay queued for later
+ * spins. Returns at once while a user callback runs: the framer still holds
+ * the frame being dispatched, so a nested poll would redeliver it.
  */
 void r2s_spin_some(void);
 

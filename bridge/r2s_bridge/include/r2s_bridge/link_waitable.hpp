@@ -90,6 +90,10 @@ public:
 
   /// Adds this waitable's guard condition to the wait set.
   /**
+   * Re-fires the condition while an edge is latched but not yet executed,
+   * so a pass that runs another entity instead of this waitable never
+   * drops the edge the helper already parked on.
+   *
    * \param[in] wait_set the wait set to add to.
    */
   void add_to_wait_set(rcl_wait_set_t & wait_set) override;

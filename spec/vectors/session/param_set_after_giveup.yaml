@@ -3,6 +3,7 @@
 
 name: param_set_after_giveup
 covers: [REL-2, REL-8, PAR-8]
+features: [params, reliable]
 steps:
   - from: host
     frame: "03 00 03 00 00 00 c0 21"
@@ -27,21 +28,23 @@ steps:
     at_ms: 15
   - from: host
     frame: "03 02 03 02 00 00 f0 82"
-    at_ms: 20
+    at_ms: 600
     note: "SET rel 2, index 0, false"
   - from: mcu
     frame: "06 02 03 02 79 f4"
-    at_ms: 25
+    at_ms: 605
   - from: mcu
     frame: "04 00 00 00 00 00 00 00 00 00 1b 2c"
-    at_ms: 700
-    note: "heartbeats keep the link alive"
+    at_ms: 1100
+    note: "heartbeat. Only host frames reset the link timer."
   - from: mcu
     frame: "04 01 00 00 00 00 00 00 00 00 e6 61"
-    at_ms: 1200
+    at_ms: 1600
+    note: "heartbeat. Only host frames reset the link timer."
   - from: mcu
     frame: "04 02 00 00 00 00 00 00 00 00 e1 b7"
-    at_ms: 1700
+    at_ms: 2005
+    note: "heartbeat. Only host frames reset the link timer."
   - from: mcu
     frame: "03 01 04 02 00 00 1d c8"
     at_ms: 2030

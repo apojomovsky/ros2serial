@@ -119,6 +119,14 @@ firmware:
   arduino_range/esp32/arduino_range.ino.elf:
     flash: 330400
     ram: 90700
+  arduino_tutorial/uno/arduino_tutorial.ino.elf:
+    flash: 14200
+    ram: 1460
+    stack: 208
+  arduino_tutorial/mega/arduino_tutorial.ino.elf:
+    flash: 15100
+    ram: 1460
+    stack: 216
   arduino_xmacro_c/uno/arduino_xmacro_c.ino.elf:
     flash: 12000
     ram: 1250

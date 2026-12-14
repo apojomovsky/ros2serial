@@ -21,8 +21,6 @@ JOBS = ROOT / '.github' / 'workflows' / 'nightly-jobs.yml'
 NIGHTLY = ROOT / '.github' / 'workflows' / 'nightly.yml'
 RELEASE = ROOT / '.github' / 'workflows' / 'release.yml'
 
-FAILURE_TITLE = 'Nightly run failed'
-
 
 def workflow(path):
     assert path.is_file(), f'{path.name} is missing'
@@ -54,52 +52,60 @@ def test_the_scheduled_nightly_keeps_the_long_fuzzing():
             assert (job.get('with') or {}).get('fuzz', True) is True
 
 
-def test_the_reusable_workflow_holds_fuzzing_soak_mutation_big_endian_pic_sim_tsan_and_model():
+def test_the_reusable_workflow_holds_fuzzing_soak_mutation_big_endian_pic_sim_and_model():
     assert set(workflow(JOBS)['jobs']) == {
         'fuzz-long',
         'soak',
         'mutation',
         'big-endian',
         'pic-sim',
-        'bridge-tsan',
         'model',
     }
 
 
-def tsan_job():
-    return workflow(JOBS)['jobs']['bridge-tsan']
-
-
-def test_the_tsan_leg_runs_unless_the_caller_turns_it_off():
+def test_the_reusable_workflow_has_no_tsan_input_or_leg():
+    """The TSan leg is a required ci.yml job, not a reusable leg (#942)."""
     doc = workflow(JOBS)
-    tsan = triggers(doc)['workflow_call']['inputs']['tsan']
-    assert (tsan['type'], tsan['default']) == ('boolean', True)
-    assert doc['jobs']['bridge-tsan'].get('if') == '${{ inputs.tsan }}'
+    assert 'tsan' not in triggers(doc)['workflow_call']['inputs']
+    assert 'bridge-tsan' not in doc['jobs']
 
 
-def test_the_scheduled_nightly_keeps_the_tsan_leg():
+def tsan_job():
+    return workflow(CI)['jobs']['bridge-tsan']
+
+
+def test_the_scheduled_nightly_passes_no_tsan_input():
     for job in workflow(NIGHTLY)['jobs'].values():
         if 'nightly-jobs.yml' in str(job.get('uses', '')):
-            assert (job.get('with') or {}).get('tsan', True) is True
+            assert 'tsan' not in (job.get('with') or {})
 
 
-def test_pr_ci_turns_the_tsan_leg_off():
+def test_pr_ci_passes_no_tsan_input():
     job = ci_nightly_call()
-    assert (job.get('with') or {}).get('tsan') is False
+    assert 'tsan' not in (job.get('with') or {})
 
 
-def test_the_release_call_skips_the_tsan_leg():
+def test_the_release_call_passes_no_tsan_input():
     calls = [
         job
         for job in workflow(RELEASE)['jobs'].values()
         if 'nightly-jobs.yml' in str(job.get('uses', ''))
     ]
     assert len(calls) == 1
-    assert (calls[0].get('with') or {}).get('tsan') is False
+    assert 'tsan' not in (calls[0].get('with') or {})
 
 
-def test_the_tsan_leg_is_advisory():
-    assert tsan_job().get('continue-on-error') is True
+def test_the_tsan_leg_is_required():
+    assert 'continue-on-error' not in tsan_job()
+
+
+def test_the_tsan_leg_needs_the_plan_and_runs_on_the_bridge_scope():
+    job = tsan_job()
+    needs = job.get('needs', [])
+    assert 'plan' in (needs if isinstance(needs, list) else [needs])
+    condition = str(job.get('if', ''))
+    assert 'needs.plan.outputs.full' in condition
+    assert 'needs.plan.outputs.bridge' in condition
 
 
 def test_the_tsan_leg_runs_the_threaded_bridge_tests_in_the_dev_image():
@@ -385,12 +391,43 @@ def test_the_push_e2e_jobs_run_once_and_upload_their_flakes():
         uploads = [
             step for step in job.get('steps', []) if 'upload-artifact' in str(step.get('uses', ''))
         ]
-        assert len(uploads) == 1, f'{name} should upload one flakes record: {uploads!r}'
-        assert 'flakes.txt' in str(uploads[0].get('with', {}).get('path', ''))
-        condition = str(uploads[0].get('if', ''))
+        flakes = [
+            step for step in uploads if 'flakes.txt' in str(step.get('with', {}).get('path', ''))
+        ]
+        assert len(flakes) == 1, f'{name} should upload one flakes record: {uploads!r}'
+        condition = str(flakes[0].get('if', ''))
         assert 'always()' in condition, f'{name} loses its flakes record on a red job'
         if 'R2S_SELECTED' in str(job.get('env', '')):
             assert 'R2S_SELECTED' in condition, f'{name} uploads flakes for unselected legs'
+
+
+def scenario_log_uploads(doc, name):
+    """The scenario-log uploads of a push e2e job, if any."""
+    return [
+        step
+        for step in doc['jobs'][name].get('steps', [])
+        if 'upload-artifact' in str(step.get('uses', ''))
+        and 'scenario-logs' in str(step.get('with', {}).get('path', ''))
+    ]
+
+
+def test_the_push_e2e_jobs_upload_scenario_logs_on_failure_named_per_leg():
+    """A red e2e job keeps its per-scenario logs, so the 30-line tail is
+    not the only record: each leg uploads its own scenario-logs dir."""
+    doc = workflow(CI)
+    posix = scenario_log_uploads(doc, 'e2e-posix')
+    assert len(posix) == 1, f'e2e-posix should upload one scenario-logs dir: {posix!r}'
+    name = str(posix[0].get('with', {}).get('name', ''))
+    assert 'distro' in name and 'rmw' in name, f'scenario logs must name the leg: {name!r}'
+    assert 'scenario-logs' in str(posix[0].get('with', {}).get('path', ''))
+    condition = str(posix[0].get('if', ''))
+    assert 'failure()' in condition, 'scenario logs upload only on a red job'
+    assert 'always()' not in condition, 'scenario logs must not upload on a green job'
+    assert 'R2S_SELECTED' in condition, 'unselected legs must not upload scenario logs'
+    avr = scenario_log_uploads(doc, 'e2e-avr')
+    assert len(avr) == 1, f'e2e-avr should upload one scenario-logs dir: {avr!r}'
+    assert 'scenario-logs' in str(avr[0].get('with', {}).get('path', ''))
+    assert 'failure()' in str(avr[0].get('if', ''))
 
 
 def pass_vars():
@@ -424,16 +461,20 @@ def test_nightly_calls_the_reusable_workflow_on_schedule():
     assert any('nightly-jobs.yml' in str(job.get('uses', '')) for job in doc['jobs'].values())
 
 
-def test_a_failed_scheduled_nightly_files_or_comments_one_issue():
+def nightly_reporter():
+    """The single job that files an issue when the scheduled nightly fails."""
     doc = workflow(NIGHTLY)
-    reporters = [
-        job
-        for job in doc['jobs'].values()
-        if 'gh issue create'
-        in '\n'.join(str(step.get('run', '')) for step in job.get('steps', []))
-    ]
-    assert len(reporters) == 1
-    reporter = reporters[0]
+    reporters = []
+    for job in doc['jobs'].values():
+        runs = '\n'.join(str(step.get('run', '')) for step in job.get('steps', []))
+        if 'report-nightly-failure' in runs:
+            reporters.append(job)
+    assert len(reporters) == 1, f'nightly.yml should hold one failure reporter: {reporters!r}'
+    return doc, reporters[0]
+
+
+def test_a_failed_scheduled_nightly_files_one_issue_per_failing_job():
+    doc, reporter = nightly_reporter()
     assert reporter['permissions'].get('issues') == 'write'
     condition = str(reporter.get('if', ''))
     assert 'failure()' in condition and 'schedule' in condition
@@ -445,12 +486,25 @@ def test_a_failed_scheduled_nightly_files_or_comments_one_issue():
         f'a strict suite that fails both attempts must still file an issue, needs: {needs}'
     )
     runs = '\n'.join(str(step.get('run', '')) for step in reporter['steps'])
-    assert FAILURE_TITLE in runs
-    assert 'needs-triage' in runs
-    assert 'gh issue comment' in runs
     assert 'GITHUB_RUN_ID' in runs
     envs = [step.get('env', {}) or {} for step in reporter['steps']]
     assert any(str(env.get('GH_REPO')) == '${{ github.repository }}' for env in envs)
+
+
+def test_the_nightly_reporter_names_each_failed_job_and_quotes_its_failure_lines():
+    """Distinct failures stay apart: each failed job gets its own titled
+    issue, naming the job and quoting the lines the run failed on."""
+    script = (ROOT / 'scripts' / 'report-nightly-failure.sh').read_text(encoding='utf-8')
+    assert 'gh run view' in script
+    assert '--log-failed' in script
+    assert 'e2e-failure' in script
+    assert 'Nightly' in script and 'failed' in script
+    assert 'Nightly $name failed' in script
+    assert '.title == $title' in script
+    assert 'Failure lines:' in script
+    assert 'needs-triage' in script
+    assert 'gh issue comment' in script
+    assert 'gh issue create' in script
 
 
 def mutation_job():
@@ -602,6 +656,36 @@ def test_the_mutation_run_measures_the_bridge_and_scores_it():
     runner = (ROOT / 'scripts' / 'run-mutation.sh').read_text(encoding='utf-8')
     assert 'mutation/bridge' in runner
     assert '--bridge' in runner
+
+
+def test_the_mutation_run_measures_the_cpp_and_scores_it():
+    runner = (ROOT / 'scripts' / 'run-mutation.sh').read_text(encoding='utf-8')
+    assert 'mutation/cpp' in runner
+    assert '--cpp' in runner
+
+
+WIDENED_MUTATORS = [
+    'cxx_and_to_or',
+    'cxx_or_to_and',
+    'cxx_xor_to_or',
+    'cxx_bitwise_not_to_noop',
+    'cxx_lshift_to_rshift',
+    'cxx_rshift_to_lshift',
+    'cxx_remove_negation',
+    'cxx_minus_to_noop',
+]
+
+
+def test_the_mull_configs_name_the_widened_operators():
+    for config in ('mull.yml', 'mutation/bridge/mull.yml', 'mutation/cpp/mull.yml'):
+        text = (ROOT / config).read_text(encoding='utf-8')
+        for mutator in WIDENED_MUTATORS:
+            assert mutator in text, f'{config} names no {mutator}'
+
+
+def test_the_bridge_harness_mutates_the_session():
+    harness = (ROOT / 'mutation' / 'bridge' / 'CMakeLists.txt').read_text(encoding='utf-8')
+    assert 'src/session.cpp' in harness
 
 
 def test_the_mutation_reporter_tolerates_surviving_mutants():

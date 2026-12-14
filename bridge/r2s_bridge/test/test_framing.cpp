@@ -20,6 +20,7 @@
 
 #include "fake_transport.hpp"
 #include "manual_clock.hpp"
+#include "slot_guard.hpp"
 #include "r2s_bridge/framing.hpp"
 
 extern "C" {
@@ -119,6 +120,8 @@ INSTANTIATE_TEST_SUITE_P(Frames, FrameVector, ::testing::ValuesIn(frame_vectors(
 
 TEST(FrameReader, ReadsTheTickWhenTheDelimiterArrives)
 {
+    // First, so it is destroyed last: the reader below holds the only slot.
+    SlotLeakGuard leak_guard;
     const std::vector<std::uint8_t> wire = wire_of(6u);
     ASSERT_GT(wire.size(), 2u);
 
@@ -137,6 +140,8 @@ TEST(FrameReader, ReadsTheTickWhenTheDelimiterArrives)
 
 TEST(FrameReader, AcceptsADecodedFrameAtTheHostMaximum)
 {
+    // First, so it is destroyed last: the reader below holds the only slot.
+    SlotLeakGuard leak_guard;
     const std::vector<std::uint8_t> wire = wire_of(kHostMaxFrame);
     EXPECT_LE(wire.size(), 65535u);
 
@@ -155,6 +160,8 @@ TEST(FrameReader, AcceptsADecodedFrameAtTheHostMaximum)
 
 TEST(FrameReader, DropsADecodedFrameOneByteOverTheHostMaximum)
 {
+    // First, so it is destroyed last: the reader below holds the only slot.
+    SlotLeakGuard leak_guard;
   // Zero fill keeps the encoding inside the buffer bound, so the decoded
   // limit is the rule that drops this frame, not the overflow below it.
     const std::vector<std::uint8_t> wire = wire_of(kHostMaxFrame + 1u, 0x00u);
@@ -171,6 +178,8 @@ TEST(FrameReader, DropsADecodedFrameOneByteOverTheHostMaximum)
 
 TEST(FrameReader, TwoLiveReadersFrameOnSeparateLinks)
 {
+    // First, so it is destroyed last: the readers below hold the only slots.
+    SlotLeakGuard leak_guard;
     const std::vector<std::uint8_t> wire_a = wire_of(6u, 0xAAu);
     const std::vector<std::uint8_t> wire_b = wire_of(7u, 0xBBu);
 
@@ -205,6 +214,8 @@ TEST(FrameReader, TwoLiveReadersFrameOnSeparateLinks)
 
 TEST(FrameReader, AClosedLinkFaultsOnlyItsOwnReader)
 {
+    // First, so it is destroyed last: the readers below hold the only slots.
+    SlotLeakGuard leak_guard;
     FakeTransport transport_a;
     FakeTransport transport_b;
     ManualClock clock_a;
@@ -231,6 +242,8 @@ TEST(FrameReader, AClosedLinkFaultsOnlyItsOwnReader)
 // leave room for one more link, so the table never fills with dead readers.
 TEST(FrameReader, ReattachesAfterSixteenLifetimes)
 {
+    // First, so it is destroyed last: the readers below hold the only slots.
+    SlotLeakGuard leak_guard;
     for (int i = 0; i < R2S_MAX_LINKS; ++i) {
     FakeTransport transport;
     ManualClock clock;
@@ -249,6 +262,8 @@ TEST(FrameReader, ReattachesAfterSixteenLifetimes)
 
 TEST(FrameReader, ADelimiterBeforeAFrameIsIgnoredAndNotDelivered)
 {
+    // First, so it is destroyed last: the reader below holds the only slot.
+    SlotLeakGuard leak_guard;
   // [FRM-14]: a sender may flush the line with a 0x00 before a frame, so the
   // host reads the frame behind it and never sees the empty unit as one.
   // The counters that show it uncounted are pinned in core/tests/test_framer.c,

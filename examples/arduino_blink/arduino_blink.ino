@@ -24,4 +24,11 @@ void setup()
     pinMode(LED_BUILTIN, OUTPUT);
     node.begin(Serial, 115200);
 }
-void loop() { node.spin_some(); }
+void loop()
+{
+    // A refused registration left the node unconnected, so there is nothing to send.
+    if (node.registration_error()) {
+        return;
+    }
+    node.spin_some();
+}

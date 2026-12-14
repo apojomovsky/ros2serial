@@ -3,24 +3,25 @@
 
 name: service_not_connected
 covers: [SVR-9]
+features: [time, params, reliable, services, actions]
 steps:
   - from: mcu
     frame: "00 00 02 05 00 00 00 00 00 00 04 80 00 e8 03 00 00 cd 00 ff ff ff 04 6e 6f 64 65 05 fd"
-    at_ms: 0
-    note: "HELLO, protocol 4, params plus reliable plus services, no topics"
+    at_ms: 2300
+    note: "HELLO, protocol 4, params plus reliable plus services, no topics; the host stays silent during the wait"
   - from: host
     frame: "03 00 01 00 34 3f"
-    at_ms: 50
+    at_ms: 2500
     note: "the walk starts"
   - from: mcu
     frame: "07 00 04 00 01 00 00 5b c3"
-    at_ms: 100
+    at_ms: 2550
     note: "REQUEST while announcing: ignored, not even acked"
   - from: mcu
     frame: "03 00 04 00 00 01 68 67"
-    at_ms: 150
+    at_ms: 2600
     note: "STATUS 1 ends the parameter walk"
   - from: host
     frame: "07 00 01 00 d8 4d"
-    at_ms: 150
+    at_ms: 2600
     note: "the service walk starts; the stray call changed nothing"

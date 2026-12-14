@@ -1,0 +1,8 @@
+# Framer dictionary: the delimiter and whole valid units, so mutations start
+# from accepted frames instead of drops (spec/protocol.md, section 4). The
+# heartbeat and the control frames below are the wire bytes the session
+# vectors carry, rCOBS-encoded with their delimiter.
+"\x00"
+"\x04\x02\xd8\x97\x03\x00"
+"\x01\x01\x06\x01\x03\x01\x01\xac\x02\x00"
+"\x01\x01\x03\x02\x49\x29\x03\x00"

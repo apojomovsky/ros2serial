@@ -26,16 +26,21 @@ void setup()
 void loop()
 {
     uint8_t reading = (uint8_t)digitalRead(2);
-    std_msgs::msg::Bool msg;
+    std_msgs::msg::Bool msg = std_msgs::msg::Bool::zeroed();
 
+    // A refused registration left the node unconnected, so there is nothing to send.
+    if (node.registration_error()) {
+        return;
+    }
     if (reading != s_last) {
         s_since = millis();
     }
     s_last = reading;
     if (reading != s_stable && (millis() - s_since) > 20u) {
-        s_stable = reading;
         msg.data = (uint8_t)(reading == LOW ? 1u : 0u);
-        button_pub.publish(msg);
+        if (button_pub.publish(msg) == R2S_OK) {
+            s_stable = reading;
+        }
     }
     node.spin_some();
 }

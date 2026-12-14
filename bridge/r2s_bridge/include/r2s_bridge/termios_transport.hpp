@@ -13,11 +13,22 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "r2s_bridge/transport.hpp"
 
 namespace r2s_bridge
 {
+
+/// Every baud the transport can open, ascending.
+ /**
+  * Only rates with a termios constant are accepted; the bridge checks its
+  * baud against this list at construction, so an unsupported rate fails
+  * before the port ever opens.
+  *
+  * \return The supported rates, ascending.
+  */
+std::vector<int> supported_bauds();
 
 /// The options opening the port reads.
 /**
@@ -120,6 +131,16 @@ public:
    * \return 0 on success, -1 on failure.
    */
   virtual int set_attributes(int fd, int action, const termios *attributes) const noexcept;
+
+  /// Discards pending input on the port.
+  /**
+   * Drops bytes the peer sent before the open, such as HELLOs from the
+   * boot the open reset, so the session never greets stale input.
+   *
+   * \param[in] fd the open port.
+   * \return 0 on success, -1 on failure.
+   */
+  virtual int flush_input(int fd) const noexcept;
 
   /// Reads bytes from the port.
   /**

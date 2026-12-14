@@ -28,6 +28,7 @@ ZIP. Nothing else needs configuring: the library carries its own
 | `servo` | | `servo` (Float32) | Command an actuator |
 | `range` | `range` (Range) | | Fill a sensor message; reading is a placeholder |
 | `minimal` | `battery` (Float32) | `cmd_vel` (Twist) | Typical robot interface |
+| `tutorial` | `count` (UInt32) | `led` (Bool) | First connection: counter and LED |
 | `service` | | serves `reset`, calls `trigger` (Trigger) | Serve a service; the MCU also calls `trigger` |
 | `static`, `xmacro`, `xmacro_c` | See sketch | See sketch | Static topic declarations; [choosing a route](../docs/declaring-topics.md) |
 | `xmacro_custom` | `reading` (custom message) | | A custom type from a library `r2s-gen types` emits |

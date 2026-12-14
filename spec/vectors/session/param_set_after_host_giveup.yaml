@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+name: param_set_after_host_giveup
+covers: [REL-2, REL-8, PAR-8]
+# Exchange only, like param_set_reliable: the harness handshakes first, then
+# drives the host SETs. This vector pins the MCU receiver over a host-side
+# give-up: the host gives up SET rel 1 after 3 retries, and the MCU applies
+# SET rel 2 past the gap. Its mirror param_set_after_giveup pins the host
+# receiver over an MCU-side give-up.
+steps:
+  - from: host
+    frame: "03 00 03 00 00 00 c0 21"
+    at_ms: 2500
+    note: "SET rel 0, index 0, false"
+  - from: mcu
+    frame: "06 00 03 00 d3 62"
+    at_ms: 2505
+  - from: mcu
+    frame: "03 00 04 00 00 00 e1 76"
+    at_ms: 2506
+    note: "STATUS rel 0 answers the first applied SET"
+  - from: host
+    frame: "06 00 03 00 d3 62"
+    at_ms: 2506
+  - from: host
+    frame: "03 01 03 01 00 01 d1 61"
+    at_ms: 2510
+    note: "SET rel 1, index 0, true; lost on the wire"
+  - from: mcu
+    frame: "04 00 03 00 00 00 00 00 00 00 cb a6"
+    at_ms: 3000
+  - from: host
+    frame: "04 00 d8 97"
+    at_ms: 3000
+  - from: host
+    frame: "03 02 03 01 00 01 1d 7c"
+    at_ms: 3010
+    note: "first retry; lost on the wire"
+  - from: mcu
+    frame: "04 01 04 00 00 00 00 00 00 00 38 77"
+    at_ms: 3500
+  - from: host
+    frame: "04 01 51 86"
+    at_ms: 3500
+  - from: host
+    frame: "03 03 03 01 00 01 59 77"
+    at_ms: 3510
+    note: "second retry; lost on the wire"
+  - from: mcu
+    frame: "04 02 05 00 00 00 00 00 00 00 80 20"
+    at_ms: 4000
+  - from: host
+    frame: "04 02 ca b4"
+    at_ms: 4000
+  - from: host
+    frame: "03 04 03 01 00 01 85 47"
+    at_ms: 4010
+    note: "third retry; the sender drops it after this"
+  - from: mcu
+    frame: "04 03 06 00 00 00 00 00 00 00 ad e7"
+    at_ms: 4500
+  - from: host
+    frame: "04 03 43 a5"
+    at_ms: 4500
+    note: "the link is alive; the give-up wait ends next"
+  - from: host
+    frame: "03 05 03 02 00 00 2c b2"
+    at_ms: 4520
+    note: "SET rel 2, index 0, false: SET rel 1 and its 3 retries never arrived, so the host gave it up and this one applies on the MCU"
+  - from: mcu
+    frame: "06 01 03 02 1d 1b"
+    at_ms: 4525
+  - from: mcu
+    frame: "03 01 04 01 00 00 79 27"
+    at_ms: 4530
+    note: "STATUS rel 1 answers the applied SET: the MCU numbers its own stream"
+  - from: host
+    frame: "06 01 03 01 86 29"
+    at_ms: 4530
+    note: "the ack is lost, so the MCU repeats STATUS rel 1"
+  - from: mcu
+    frame: "04 04 08 00 00 00 00 00 00 00 42 3e"
+    at_ms: 5000
+  - from: host
+    frame: "04 04 fc d1"
+    at_ms: 5000
+  - from: mcu
+    frame: "03 02 04 01 00 00 b5 3a"
+    at_ms: 5030
+    note: "the ack was lost, so the MCU repeats STATUS rel 1"
+  - from: host
+    frame: "06 02 03 01 e2 c6"
+    at_ms: 5030
+    note: "the duplicate is acked again, not applied"

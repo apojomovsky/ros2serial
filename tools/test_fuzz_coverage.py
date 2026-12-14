@@ -141,3 +141,105 @@ def test_an_unpaired_target_fails_with_a_precise_message(tmp_path):
     )
     assert result.returncode != 0
     assert 'framer' in result.stderr
+
+
+# The #808 floors: the structure-aware session harness (framed records plus
+# the application control stream) must reach past the #783 baseline, where
+# the session seeds left services.c at 31% with the application calls never
+# running. Each floor is an integer percent over gcovr line counts.
+SESSION_COVERAGE_FLOORS = {
+    'core/src/session.c': 70,
+    'core/src/services.c': 40,
+    'core/src/actions.c': 60,
+}
+
+
+def floored_summary(picked):
+    # One session-shaped summary: every floor file present at its picked
+    # percentage. A file the floor does not name stays fully covered, so a
+    # breach names only the file under test.
+    files = []
+    for name, total in [
+        ('core/src/session.c', 100),
+        ('core/src/services.c', 100),
+        ('core/src/actions.c', 100),
+        ('core/src/crc.c', 50),
+    ]:
+        covered = picked.get(name, total)
+        files.append(
+            {
+                'file': name,
+                'lines': [
+                    {'line_number': n, 'count': 1 if n <= covered else 0}
+                    for n in range(1, total + 1)
+                ],
+            }
+        )
+    return {'gcovr/format_version': '0.9', 'files': files}
+
+
+def run_floored(directory, summary):
+    path = directory / 'session.json'
+    path.write_text(json.dumps(summary), encoding='utf-8')
+    out = directory / 'report.md'
+    args = [sys.executable, str(COVERAGE), '--target', 'session', '--summary', str(path)]
+    for name, floor in SESSION_COVERAGE_FLOORS.items():
+        args += ['--floor', f'{name}={floor}']
+    args += ['--out', str(out)]
+    return subprocess.run(args, capture_output=True, text=True, check=False)
+
+
+def test_the_session_floors_pass_at_the_floor(tmp_path):
+    summary = floored_summary({name: floor for name, floor in SESSION_COVERAGE_FLOORS.items()})
+    assert run_floored(tmp_path, summary).returncode == 0
+
+
+def test_services_below_the_floor_fails_naming_the_file_and_both_numbers(tmp_path):
+    summary = floored_summary(
+        {
+            'core/src/session.c': 70,
+            'core/src/services.c': 39,
+            'core/src/actions.c': 60,
+        }
+    )
+    result = run_floored(tmp_path, summary)
+    assert result.returncode != 0
+    assert 'core/src/services.c' in result.stderr
+    assert '39' in result.stderr
+    assert '40' in result.stderr
+
+
+def test_a_floor_on_an_unmeasured_file_fails_naming_it(tmp_path):
+    summary = floored_summary({name: floor for name, floor in SESSION_COVERAGE_FLOORS.items()})
+    path = tmp_path / 'session.json'
+    path.write_text(json.dumps(summary), encoding='utf-8')
+    out = tmp_path / 'report.md'
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(COVERAGE),
+            '--target',
+            'session',
+            '--summary',
+            str(path),
+            '--floor',
+            'core/src/missing.c=50',
+            '--out',
+            str(out),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert 'core/src/missing.c' in result.stderr
+    assert 'not measured' in result.stderr
+
+
+def test_the_report_names_each_floor_files_coverage(tmp_path):
+    summary = floored_summary({name: floor for name, floor in SESSION_COVERAGE_FLOORS.items()})
+    result = run_floored(tmp_path, summary)
+    assert result.returncode == 0, result.stderr
+    report = (tmp_path / 'report.md').read_text(encoding='utf-8')
+    for name in SESSION_COVERAGE_FLOORS:
+        assert name in report

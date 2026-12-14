@@ -31,6 +31,7 @@
 #include "r2s_bridge/session.hpp"
 #include "r2s_bridge/termios_transport.hpp"
 #include "manual_clock.hpp"
+#include "slot_guard.hpp"
 
 namespace r2s_bridge
 {
@@ -109,6 +110,10 @@ protected:
   {
     rclcpp::shutdown();
   }
+
+  // The table is process-global: the guard fails the test that leaks a
+  // slot instead of a later one.
+  SlotLeakGuard leak_guard_;
 };
 
 // One bounded wait on a wait set holding the waitable's guard condition. The
@@ -198,6 +203,36 @@ TEST_F(LinkWaitableTest, WakesAgainAfterTheExecuteAcknowledges)
 
   waitable.execute(waitable.take_data());
   EXPECT_EQ(ready, 2);
+  EXPECT_EQ(rcl_wait_set_fini(&wait_set), RCL_RET_OK);
+}
+
+// An edge the executor spends elsewhere must survive to the next wait: the
+// first wait below consumes the guard trigger the way rcl_wait does, and no
+// execute() follows, standing in for an executor pass that runs another
+// entity while this edge waits its turn. The helper parks on the pending
+// latch meanwhile, so a dropped edge never fires again.
+TEST_F(LinkWaitableTest, AnUnexecutedEdgeSurvivesTheNextWait)
+{
+  Pty pty;
+  TermiosTransport transport(TermiosOptions{pty.name()});
+  int ready = 0;
+  LinkWaitable waitable(
+    rclcpp::contexts::get_global_default_context(), [&ready]() {++ready;});
+  waitable.watch(transport.native_handle());
+  rcl_wait_set_t wait_set = rcl_get_zero_initialized_wait_set();
+  ASSERT_EQ(
+    rcl_wait_set_init(&wait_set, 0, 1, 0, 0, 0, 0,
+    rclcpp::contexts::get_global_default_context()->get_rcl_context().get(),
+    rcl_get_default_allocator()), RCL_RET_OK);
+
+  pty.write_byte();
+  ASSERT_EQ(wait_once(wait_set, waitable, std::chrono::seconds(5)), RCL_RET_OK);
+  // No execute() here: the pass above ran something else instead.
+  ASSERT_EQ(wait_once(wait_set, waitable, std::chrono::seconds(5)), RCL_RET_OK)
+    << "an edge the executor has not run yet must fire again";
+  EXPECT_TRUE(waitable.is_ready(wait_set));
+  waitable.execute(waitable.take_data());
+  EXPECT_EQ(ready, 1);
   EXPECT_EQ(rcl_wait_set_fini(&wait_set), RCL_RET_OK);
 }
 

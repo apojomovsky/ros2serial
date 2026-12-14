@@ -48,6 +48,30 @@ static void on_reset(
   res.message[2] = '\0';
 }
 
+static uint8_t s_float_calls;
+
+static void on_float(const std_msgs::msg::Float32 & msg)
+{
+  (void)msg;
+  s_float_calls++;
+}
+
+/* Null dispatch ends for the seam refusal tests: they never run. */
+static void service_null_request(
+  void *server, uint8_t index, uint8_t req_id, const uint8_t *payload, uint16_t len)
+{
+  (void)server;
+  (void)index;
+  (void)req_id;
+  (void)payload;
+  (void)len;
+}
+
+static void service_null_flush(void *server)
+{
+  (void)server;
+}
+
 static void on_reset2(
   const std_srvs::srv::Trigger::Request & req, std_srvs::srv::Trigger::Response & res)
 {
@@ -57,6 +81,17 @@ static void on_reset2(
   res.message[0] = 'o';
   res.message[1] = 'k';
   res.message[2] = '\0';
+}
+
+/* Drops the link instead of answering: the waiting client must see the
+ * disconnect, not hang for an answer that never comes. */
+static void on_reset_link_timeout(
+  const std_srvs::srv::Trigger::Request & req, std_srvs::srv::Trigger::Response & res)
+{
+  (void)req;
+  (void)res;
+  s_reset_calls++;
+  r2s_session_test_link_timeout();
 }
 
 /* Queues bytes one at a time, spinning after each, as a slow link
@@ -131,12 +166,30 @@ void test_service_server_registers_the_table_entry(void)
 
   (void)battery;
   r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
-  TEST_ASSERT_EQUAL_UINT8(0, reset.index());
+  TEST_ASSERT_TRUE(reset.ok());
   TEST_ASSERT_EQUAL_UINT8(1, r2s_services_count());
   TEST_ASSERT_EQUAL_STRING("std_srvs/srv/Trigger", r2s_services_get(0)->type_name);
   TEST_ASSERT_EQUAL_STRING("reset", r2s_services_get(0)->service_name);
   TEST_ASSERT_EQUAL_UINT8(R2S_SVC_SERVER, r2s_services_get(0)->role);
   TEST_ASSERT_EQUAL_MEMORY(s_trigger_hash, r2s_services_get(0)->type_hash, 8u);
+}
+
+/* covers: SVR-2 */
+void test_service_static_arrays_and_names_register(void)
+{
+  static const char node_name[] = "svc";
+  static const char server_name[] = "reset";
+  static const char * computed_name = "trigger";
+  r2s::Node node(node_name);
+  r2s::Service<std_srvs::srv::Trigger> reset(node, server_name, &on_reset);
+  r2s::Client<std_srvs::srv::Trigger> trigger(node, r2s::static_name(computed_name));
+
+  TEST_ASSERT_FALSE(node.registration_error());
+  TEST_ASSERT_TRUE(reset.ok());
+  TEST_ASSERT_TRUE(trigger.ok());
+  TEST_ASSERT_EQUAL_UINT8(2, r2s_services_count());
+  TEST_ASSERT_EQUAL_STRING("reset", r2s_services_get(0)->service_name);
+  TEST_ASSERT_EQUAL_STRING("trigger", r2s_services_get(1)->service_name);
 }
 
 /* covers: SVR-4, SVR-5, SVR-6 */
@@ -256,7 +309,7 @@ void test_service_register_after_the_first_spin_is_refused(void)
   (void)battery;
   node.spin_some();
   r2s::Service<std_srvs::srv::Trigger> late(node, "late", &on_reset);
-  TEST_ASSERT_EQUAL_UINT8(0xFFu, late.index());
+  TEST_ASSERT_FALSE(late.ok());
   TEST_ASSERT_TRUE(r2s::service::registration_error());
   TEST_ASSERT_EQUAL_UINT8(1, r2s_services_count());
 }
@@ -270,7 +323,7 @@ void test_service_client_registers_the_call_entry(void)
 
   (void)battery;
   r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
-  TEST_ASSERT_EQUAL_UINT8(0, trigger.index());
+  TEST_ASSERT_TRUE(trigger.ok());
   TEST_ASSERT_EQUAL_UINT8(1, r2s_services_count());
   TEST_ASSERT_EQUAL_STRING("std_srvs/srv/Trigger", r2s_services_get(0)->type_name);
   TEST_ASSERT_EQUAL_STRING("trigger", r2s_services_get(0)->service_name);
@@ -479,6 +532,86 @@ void test_service_client_call_serves_a_server_request_while_waiting(void)
   assert_tx(1, 6u, 0u, ack, sizeof ack);
   assert_tx(2, 6u, 1u, ack1, sizeof ack1);
   assert_tx(3, 7u, 1u, answer, sizeof answer);
+}
+
+/* covers: SVR-5, SVR-6 */
+void test_service_client_call_skips_a_stale_response(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  const uint8_t ack1[] = {0x07u, 0x01u};
+  /* The ack of the queued stale RESPONSE, rel 2. */
+  const uint8_t ack2[] = {0x07u, 0x02u};
+  /* RESPONSE rel 2, req 8, ok: stale, from a call that never ran. */
+  const uint8_t stale[] = {0x05u, 0x02u, 0x08u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
+  /* RESPONSE rel 1, req 0, ok, success true and "ok". */
+  const uint8_t response[] = {0x05u, 0x01u, 0x00u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
+  /* The client's own REQUEST, rel 0, req 0, index 1. */
+  const uint8_t want[] = {0x04u, 0x00u, 0x00u, 0x01u};
+  /* The server's answer, rel 1, req 9, ok, success true and "ok". */
+  const uint8_t answer[] = {0x05u, 0x01u, 0x09u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
+  std_srvs::srv::Trigger::Request req;
+  std_srvs::srv::Trigger::Response res;
+
+  (void)battery;
+  s_reset_calls = 0u;
+  memset(&req, 0, sizeof req);
+  memset(&res, 0, sizeof res);
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  /* The stale RESPONSE waits ahead of the server REQUEST: the call takes
+   * it first, sees another call's req id, and keeps waiting. */
+  queue_host(7u, 0u, stale, sizeof stale);
+  queue_host(7u, 0u, request, sizeof request);
+  queue_host(6u, 0u, ack, sizeof ack);
+  queue_host(7u, 0u, response, sizeof response);
+  TEST_ASSERT_TRUE(trigger.call(req, res));
+  TEST_ASSERT_EQUAL_UINT8(1u, res.success);
+  TEST_ASSERT_EQUAL_STRING("ok", res.message);
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+  /* Five frames: the call's REQUEST, the three acks, and the answer. */
+  TEST_ASSERT_EQUAL_UINT16(5, fake_port_tx_frame_count());
+  assert_tx(0, 7u, 0u, want, sizeof want);
+  assert_tx(1, 6u, 0u, ack2, sizeof ack2);
+  assert_tx(2, 6u, 1u, ack, sizeof ack);
+  assert_tx(3, 6u, 2u, ack1, sizeof ack1);
+  assert_tx(4, 7u, 1u, answer, sizeof answer);
+}
+
+/* covers: SVR-6 */
+void test_service_client_call_refuses_an_error_status(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
+  /* RESPONSE rel 0, req 0, bad payload: the host answers the call's own
+   * request with an error status and no payload. */
+  const uint8_t bad[] = {0x05u, 0x00u, 0x00u, 0x02u};
+  /* The client's own REQUEST, rel 0, req 0, index 0. */
+  const uint8_t want[] = {0x04u, 0x00u, 0x00u, 0x00u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  std_srvs::srv::Trigger::Request req;
+  std_srvs::srv::Trigger::Response res;
+
+  (void)battery;
+  memset(&req, 0, sizeof req);
+  memset(&res, 0, sizeof res);
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  queue_host(7u, 0u, bad, sizeof bad);
+  TEST_ASSERT_FALSE(trigger.call(req, res));
+  /* Two frames: the call's REQUEST and the ack of the error RESPONSE. */
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 7u, 0u, want, sizeof want);
+  assert_tx(1, 6u, 0u, ack, sizeof ack);
 }
 
 /* covers: SVR-9 */
@@ -752,6 +885,665 @@ void test_service_destroyed_server_after_spin_sets_the_error(void)
     r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
 
     node.spin_some();
+  }
+  TEST_ASSERT_TRUE(r2s::service::registration_error());
+}
+
+/* covers: SVR-6 */
+void test_service_second_request_answers_busy_while_answer_pending(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
+  /* REQUEST rel 1, req 10, index 0, empty Trigger request. */
+  const uint8_t request2[] = {0x04u, 0x01u, 0x0Au, 0x00u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  const uint8_t ack1[] = {0x07u, 0x01u};
+  /* RESPONSE rel 0, req 10, busy: the first answer still waits. */
+  const uint8_t busy[] = {0x05u, 0x00u, 0x0Au, 0x03u};
+  /* RESPONSE rel 1, req 9, ok, success true and "ok". */
+  const uint8_t response[] = {0x05u, 0x01u, 0x09u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
+  /* code 6, services, three occurrences, server 0. */
+  const uint8_t report[] = {0x06u, 0x07u, 0x03u, 0x00u, 0x00u};
+
+  (void)battery;
+  s_reset_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  /* A tx_free that takes acks and busy answers but not a full answer
+   * wedges the first answer while the second request arrives. The port
+   * reports the same small space again after each frame it took. */
+  fake_port_set_tx_free(12u);
+  feed_host(7u, 0u, request, sizeof request);
+  fake_port_set_tx_free(12u);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_tx(0, 6u, 0u, ack, sizeof ack);
+  fake_port_set_tx_free(12u);
+  feed_host(7u, 1u, request2, sizeof request2);
+  fake_port_set_tx_free(12u);
+  node.spin_some();
+  /* The second request never reaches the callback: it answers busy while
+   * the first answer stays pending. */
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(1, 6u, 1u, ack1, sizeof ack1);
+  assert_tx(2, 7u, 0u, busy, sizeof busy);
+  fake_port_set_tx_free(0xFFFFu);
+  node.spin_some();
+  feed_host(6u, 0u, ack, sizeof ack);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(3, 7u, 1u, response, sizeof response);
+  feed_host(6u, 1u, ack1, sizeof ack1);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  /* The wedged flushes report once per second. */
+  fake_port_tx_clear();
+  fake_port_advance(1000u);
+  node.spin_some();
+  assert_tx(0, 5u, 0u, report, sizeof report);
+}
+
+/* covers: SVR-6 */
+void test_service_wedged_link_keeps_the_first_answer_and_counts(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
+  /* REQUEST rel 1, req 10, index 0, empty Trigger request. */
+  const uint8_t request2[] = {0x04u, 0x01u, 0x0Au, 0x00u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  /* RESPONSE rel 0, req 9, ok, success true and "ok". */
+  const uint8_t response[] = {0x05u, 0x00u, 0x09u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
+  /* code 6, services, five occurrences, server 0. */
+  const uint8_t report[] = {0x06u, 0x07u, 0x05u, 0x00u, 0x00u};
+
+  (void)battery;
+  s_reset_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  /* A tx_free that takes nothing wedges acks and the busy answer too:
+   * the second request stays unanswered, the first answer stays, and
+   * the busy transmitter is counted. */
+  fake_port_set_tx_free(2u);
+  feed_host(7u, 0u, request, sizeof request);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+  feed_host(7u, 1u, request2, sizeof request2);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+  fake_port_set_tx_free(0xFFFFu);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_tx(0, 7u, 0u, response, sizeof response);
+  feed_host(6u, 0u, ack, sizeof ack);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  /* The wedged link reports once per second. */
+  fake_port_tx_clear();
+  fake_port_advance(1000u);
+  node.spin_some();
+  assert_tx(0, 5u, 0u, report, sizeof report);
+}
+
+/* covers: SVR-6 */
+void test_service_second_setbool_request_answers_busy_while_answer_pending(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::SetBool> latch(node, "latch", &on_setbool);
+  /* REQUEST rel 0, req 9, index 0, SetBool data true. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u, 0x01u};
+  /* REQUEST rel 1, req 10, index 0, SetBool data true. */
+  const uint8_t request2[] = {0x04u, 0x01u, 0x0Au, 0x00u, 0x01u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  const uint8_t ack1[] = {0x07u, 0x01u};
+  /* RESPONSE rel 0, req 10, busy: the first answer still waits. */
+  const uint8_t busy[] = {0x05u, 0x00u, 0x0Au, 0x03u};
+  /* RESPONSE rel 1, req 9, ok, success false and "no". */
+  const uint8_t response[] = {0x05u, 0x01u, 0x09u, 0x00u, 0x00u, 0x02u, 'n', 'o'};
+
+  (void)battery;
+  s_setbool_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  /* A tx_free that takes acks and busy answers but not a full answer
+   * wedges the first answer while the second request arrives. */
+  fake_port_set_tx_free(12u);
+  feed_host(7u, 0u, request, sizeof request);
+  fake_port_set_tx_free(12u);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_setbool_calls);
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_tx(0, 6u, 0u, ack, sizeof ack);
+  fake_port_set_tx_free(12u);
+  feed_host(7u, 1u, request2, sizeof request2);
+  fake_port_set_tx_free(12u);
+  node.spin_some();
+  /* The second request never reaches the callback: it answers busy while
+   * the first answer stays pending. */
+  TEST_ASSERT_EQUAL_UINT8(1, s_setbool_calls);
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(1, 6u, 1u, ack1, sizeof ack1);
+  assert_tx(2, 7u, 0u, busy, sizeof busy);
+  fake_port_set_tx_free(0xFFFFu);
+  node.spin_some();
+  /* The host acks the busy answer, freeing the slot for the pending one. */
+  feed_host(6u, 0u, ack, sizeof ack);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
+  assert_tx(3, 7u, 1u, response, sizeof response);
+}
+
+/* covers: SVR-6 */
+void test_service_busy_answer_fails_silently_while_the_port_is_wedged(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::SetBool> latch(node, "latch", &on_setbool);
+  /* REQUEST rel 0, req 9, index 0, SetBool data true. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u, 0x01u};
+  /* REQUEST rel 1, req 10, index 0, SetBool data true. */
+  const uint8_t request2[] = {0x04u, 0x01u, 0x0Au, 0x00u, 0x01u};
+  /* RESPONSE rel 0, req 9, ok, success false and "no". */
+  const uint8_t response[] = {0x05u, 0x00u, 0x09u, 0x00u, 0x00u, 0x02u, 'n', 'o'};
+
+  (void)battery;
+  s_setbool_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  /* No room for even an ack: the first answer cannot leave, and neither
+   * can the busy answer for the request behind it. */
+  fake_port_set_tx_free(0u);
+  feed_host(7u, 0u, request, sizeof request);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_setbool_calls);
+  feed_host(7u, 1u, request2, sizeof request2);
+  node.spin_some();
+  /* The second request never reaches the callback: its busy answer finds
+   * the same wedged port and is counted instead of sent. */
+  TEST_ASSERT_EQUAL_UINT8(1, s_setbool_calls);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+  fake_port_set_tx_free(0xFFFFu);
+  node.spin_some();
+  /* The freed port carries the pending first answer. */
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_tx(0, 7u, 0u, response, sizeof response);
+}
+
+/* covers: SVR-4, SVR-6 */
+void test_service_decode_error_answers_bad_payload(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  /* REQUEST rel 0, req 9, index 0, with a trailing byte no empty Trigger
+   * request carries: the payload breaks an encoding rule. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u, 0xFFu};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  /* RESPONSE rel 0, req 9, bad payload: the callback never runs. */
+  const uint8_t bad_payload[] = {0x05u, 0x00u, 0x09u, 0x02u};
+
+  (void)battery;
+  s_reset_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  feed_host(7u, 0u, request, sizeof request);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(0, s_reset_calls);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 6u, 0u, ack, sizeof ack);
+  assert_tx(1, 7u, 0u, bad_payload, sizeof bad_payload);
+}
+
+/* covers: SVR-4, SVR-6 */
+void test_service_setbool_decode_error_answers_bad_payload(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::SetBool> latch(node, "latch", &on_setbool);
+  /* REQUEST rel 0, req 9, index 0, SetBool data true with a trailing byte:
+   * the payload breaks an encoding rule. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u, 0x01u, 0xFFu};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  /* RESPONSE rel 0, req 9, bad payload: the callback never runs. */
+  const uint8_t bad_payload[] = {0x05u, 0x00u, 0x09u, 0x02u};
+
+  (void)battery;
+  s_setbool_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  feed_host(7u, 0u, request, sizeof request);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(0, s_setbool_calls);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 6u, 0u, ack, sizeof ack);
+  assert_tx(1, 7u, 0u, bad_payload, sizeof bad_payload);
+}
+
+/* covers: SVR-6 */
+void test_service_pending_answers_drop_when_the_link_goes_down(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  r2s::Service<std_srvs::srv::SetBool> latch(node, "latch", &on_setbool);
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
+  /* REQUEST rel 1, req 10, index 1, SetBool data true. */
+  const uint8_t request2[] = {0x04u, 0x01u, 0x0Au, 0x01u, 0x01u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  const uint8_t ack1[] = {0x07u, 0x01u};
+
+  (void)battery;
+  s_reset_calls = 0u;
+  s_setbool_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  /* Wedge both answers, so each server holds a pending one. */
+  fake_port_set_tx_free(12u);
+  feed_host(7u, 0u, request, sizeof request);
+  fake_port_set_tx_free(12u);
+  node.spin_some();
+  fake_port_set_tx_free(12u);
+  feed_host(7u, 1u, request2, sizeof request2);
+  fake_port_set_tx_free(12u);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+  TEST_ASSERT_EQUAL_UINT8(1, s_setbool_calls);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 6u, 0u, ack, sizeof ack);
+  assert_tx(1, 6u, 1u, ack1, sizeof ack1);
+  /* The core resets under the pending answers: the flush finds no link
+   * and drops both instead of sending them. */
+  fake_port_tx_clear();
+  fake_port_set_tx_free(0xFFFFu);
+  r2s_test_reset();
+  node.spin_some();
+  TEST_ASSERT_FALSE(node.connected());
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+static void on_reset_overlong(
+  const std_srvs::srv::Trigger::Request & req, std_srvs::srv::Trigger::Response & res)
+{
+  (void)req;
+  res.success = 1u;
+  (void)memcpy(res.message, "0123456789abcdefg", 17u);
+}
+
+static void on_setbool_overlong(
+  const std_srvs::srv::SetBool::Request & req, std_srvs::srv::SetBool::Response & res)
+{
+  (void)req;
+  res.success = 1u;
+  (void)memcpy(res.message, "0123456789abcdefg", 17u);
+}
+
+/* covers: SVR-6 */
+void test_service_overlong_response_answers_bad_payload(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset_overlong);
+  r2s::Service<std_srvs::srv::SetBool> latch(node, "latch", &on_setbool_overlong);
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
+  /* REQUEST rel 1, req 10, index 1, SetBool data true. */
+  const uint8_t request2[] = {0x04u, 0x01u, 0x0Au, 0x01u, 0x01u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  const uint8_t ack1[] = {0x07u, 0x01u};
+  /* RESPONSE rel 0, req 9, bad payload: seventeen characters against the
+   * bound of sixteen never encode. */
+  const uint8_t bad0[] = {0x05u, 0x00u, 0x09u, 0x02u};
+  /* RESPONSE rel 1, req 10, bad payload. */
+  const uint8_t bad1[] = {0x05u, 0x01u, 0x0Au, 0x02u};
+  /* BOUND, channel 7, one occurrence, field server 0 and server 1. */
+  const uint8_t report0[] = {0x01u, 0x07u, 0x01u, 0x00u, 0x00u};
+  const uint8_t report1[] = {0x01u, 0x07u, 0x01u, 0x00u, 0x01u};
+
+  (void)battery;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  feed_host(7u, 0u, request, sizeof request);
+  node.spin_some();
+  /* The host acks the first bad answer, freeing the reliable slot for the
+   * second one. */
+  feed_host(6u, 0u, ack, sizeof ack);
+  node.spin_some();
+  feed_host(7u, 1u, request2, sizeof request2);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(6, fake_port_tx_frame_count());
+  assert_tx(0, 6u, 0u, ack, sizeof ack);
+  assert_tx(1, 5u, 0u, report0, sizeof report0);
+  assert_tx(2, 7u, 0u, bad0, sizeof bad0);
+  assert_tx(3, 6u, 1u, ack1, sizeof ack1);
+  assert_tx(4, 5u, 1u, report1, sizeof report1);
+  assert_tx(5, 7u, 1u, bad1, sizeof bad1);
+}
+
+/* covers: SVR-7 */
+void test_service_client_call_returns_false_when_the_link_drops(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset_link_timeout);
+  r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
+  std_srvs::srv::Trigger::Request req;
+  std_srvs::srv::Trigger::Response res;
+
+  (void)battery;
+  s_reset_calls = 0u;
+  memset(&req, 0, sizeof req);
+  memset(&res, 0, sizeof res);
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  /* The server REQUEST waits beside the call: the callback drops the
+   * link instead of answering, so the call finds no answer and then
+   * no link. */
+  queue_host(7u, 0u, request, sizeof request);
+  TEST_ASSERT_FALSE(trigger.call(req, res));
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+  TEST_ASSERT_FALSE(node.connected());
+}
+
+/* covers: SVR-7 */
+void test_service_client_call_refuses_while_the_stream_is_busy(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
+  std_srvs::srv::Trigger::Request req;
+  std_srvs::srv::Trigger::Response res;
+
+  (void)battery;
+  memset(&req, 0, sizeof req);
+  memset(&res, 0, sizeof res);
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  fake_port_set_tx_free(0u);
+  TEST_ASSERT_FALSE(trigger.call(req, res));
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+  fake_port_set_tx_free(0xFFFFu);
+}
+
+/* covers: SVR-1 */
+void test_service_register_setbool_after_the_first_spin_is_refused(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  r2s::Service<std_srvs::srv::SetBool> latch(node, "latch", &on_setbool);
+
+  (void)battery;
+  node.spin_some();
+  TEST_ASSERT_FALSE(r2s::service::registration_error());
+  {
+    r2s::Service<std_srvs::srv::SetBool> late(node, "late", &on_setbool);
+
+    TEST_ASSERT_FALSE(late.ok());
+  }
+  TEST_ASSERT_TRUE(r2s::service::registration_error());
+}
+
+/* covers: SVR-2 */
+void test_service_full_table_refuses_one_more(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Service<std_srvs::srv::Trigger> s0(node, "s00", &on_reset);
+  r2s::Service<std_srvs::srv::Trigger> s1(node, "s01", &on_reset);
+  r2s::Service<std_srvs::srv::Trigger> s2(node, "s02", &on_reset);
+  r2s::Service<std_srvs::srv::Trigger> s3(node, "s03", &on_reset);
+  r2s::Service<std_srvs::srv::Trigger> s4(node, "s04", &on_reset);
+  r2s::Service<std_srvs::srv::Trigger> s5(node, "s05", &on_reset);
+  r2s::Service<std_srvs::srv::Trigger> s6(node, "s06", &on_reset);
+  r2s::Service<std_srvs::srv::Trigger> s7(node, "s07", &on_reset);
+
+  (void)battery;
+  TEST_ASSERT_FALSE(r2s::service::registration_error());
+  TEST_ASSERT_EQUAL_UINT8(R2S_SERVICE_MAX_COUNT, r2s_services_count());
+  {
+    r2s::Service<std_srvs::srv::Trigger> overflow(node, "overflow", &on_reset);
+
+    TEST_ASSERT_FALSE(overflow.ok());
+  }
+  /* The open table refuses a client too while still full. */
+  {
+    r2s::Client<std_srvs::srv::Trigger> overflow_client(node, "overflow_client");
+
+    TEST_ASSERT_FALSE(overflow_client.ok());
+  }
+  TEST_ASSERT_TRUE(r2s::service::registration_error());
+}
+
+/* covers: SVR-2 */
+void test_service_register_with_a_null_name_is_refused(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+
+  (void)battery;
+  /* The escape hatch carries the null past the deleted plain-pointer
+   * overload, so the refusal still happens at run time. */
+  r2s::Service<std_srvs::srv::Trigger> nameless(node, r2s::static_name(NULL), &on_reset);
+
+  TEST_ASSERT_FALSE(nameless.ok());
+  TEST_ASSERT_TRUE(r2s::service::registration_error());
+}
+
+/* covers: SVR-2 */
+void test_service_register_with_an_oversize_name_is_refused(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+  static char long_name[R2S_MAX_FRAME];
+
+  (void)battery;
+  (void)memset(long_name, 's', sizeof long_name - 1u);
+  long_name[sizeof long_name - 1u] = '\0';
+  r2s::Service<std_srvs::srv::Trigger> oversize(node, long_name, &on_reset);
+
+  TEST_ASSERT_FALSE(oversize.ok());
+  TEST_ASSERT_TRUE(r2s::service::registration_error());
+}
+
+/* covers: SVR-2 */
+void test_service_register_with_a_null_field_is_refused(void)
+{
+  static uint8_t hash[8] = {0x00u, 0x01u, 0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u};
+  static uint8_t record;
+  const uint8_t *const type_hash = hash;
+
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_server(NULL, NULL, "test", type_hash, &record,
+    &service_null_request,
+      &service_null_flush));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_server(NULL, "svc", NULL, type_hash, &record,
+    &service_null_request,
+      &service_null_flush));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_server(NULL, "svc", "test", NULL, &record, &service_null_request,
+      &service_null_flush));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_server(NULL, "svc", "test", type_hash, NULL,
+    &service_null_request,
+      &service_null_flush));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_server(NULL, "svc", "test", type_hash, &record, NULL,
+      &service_null_flush));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_server(NULL, "svc", "test", type_hash, &record,
+    &service_null_request,
+      NULL));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_client(NULL, NULL, "test", type_hash));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_client(NULL, "svc", NULL, type_hash));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, r2s::service::detail::register_client(NULL, "svc", "test", NULL));
+  r2s::service::detail::unregister_server(0xFFu);
+  TEST_ASSERT_TRUE(r2s::service::registration_error());
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_services_count());
+}
+
+/* covers: SVR-2 */
+void test_service_client_after_the_first_spin_is_refused(void)
+{
+  r2s::Node node("svc");
+
+  node.spin_some();
+  {
+    r2s::Client<std_srvs::srv::Trigger> late(node, "late");
+
+    TEST_ASSERT_FALSE(late.ok());
+  }
+  TEST_ASSERT_TRUE(r2s::service::registration_error());
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_services_count());
+}
+
+void test_service_node_reports_a_service_refusal(void)
+{
+  r2s::Node node("svc");
+  r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
+
+  node.spin_some();
+  TEST_ASSERT_FALSE(node.registration_error());
+  {
+    r2s::Service<std_srvs::srv::Trigger> late(node, "late", &on_reset);
+
+    TEST_ASSERT_FALSE(late.ok());
+  }
+  /* The topics registered cleanly, so only the service refusal shows, and
+   * the node carries it while the topic flag stays clear. */
+  TEST_ASSERT_TRUE(node.registration_error());
+  TEST_ASSERT_FALSE(r2s::detail::registration_error());
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_topic_count());
+}
+
+void test_service_second_node_service_is_refused(void)
+{
+  r2s::Node node("svc");
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  r2s::Node other("other");
+  r2s::Service<std_srvs::srv::Trigger> late(other, "late", &on_reset);
+
+  TEST_ASSERT_TRUE(reset.ok());
+  TEST_ASSERT_FALSE(late.ok());
+  TEST_ASSERT_TRUE(other.registration_error());
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_services_count());
+}
+
+void test_service_second_node_client_is_refused(void)
+{
+  r2s::Node node("svc");
+  r2s::Client<std_srvs::srv::Trigger> trigger(node, "trigger");
+  r2s::Node other("other");
+  r2s::Client<std_srvs::srv::Trigger> late(other, "late");
+
+  TEST_ASSERT_TRUE(trigger.ok());
+  TEST_ASSERT_FALSE(late.ok());
+  TEST_ASSERT_TRUE(other.registration_error());
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_services_count());
+}
+
+/* covers: SVR-2 */
+void test_service_refused_float_leaves_no_registration(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+
+  battery.data = 1.5f;
+  node.spin_some();
+  handshake(1u);
+  {
+    r2s::Publisher<std_msgs::msg::Float32> late_pub(node, "late_pub");
+
+    TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, late_pub.publish(battery));
+  }
+  {
+    r2s::Subscription<std_msgs::msg::Float32> late_sub(node, "late_sub", &on_float);
+  }
+  TEST_ASSERT_TRUE(node.registration_error());
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_topic_count());
+}
+
+/* covers: ENC-18, DSC-36 */
+void test_service_float_subscription_refuses_trailing_bytes(void)
+{
+  r2s::Node node("svc");
+  r2s::Subscription<std_msgs::msg::Float32> float_sub(node, "float", &on_float);
+  std_msgs::msg::Float32 sent;
+  static uint8_t payload[R2S_MAX_FRAME];
+  r2s_codec_out_t sink = {payload, (uint16_t)sizeof payload, 0u, 0u};
+  uint8_t field = 0xFFu;
+  uint16_t len;
+  const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
+
+  sent.data = 1.5f;
+  s_float_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(r2s::msg_traits<std_msgs::msg::Float32>::table(),
+                                                     r2s::msg_traits<std_msgs::msg::Float32>::
+    type_index(),
+                                                     &sent, 0u, &sink, &field));
+  len = sink.len;
+  feed_host(16u, 0u, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(1, s_float_calls);
+  /* A trailing byte past the Float32 breaks an encoding rule. */
+  payload[len] = 0x00u;
+  feed_host(16u, 1u, payload, (uint16_t)(len + 1u));
+  TEST_ASSERT_EQUAL_UINT8(1, s_float_calls);
+  TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+/* covers: SVR-2 */
+void test_service_client_with_an_oversize_name_is_refused(void)
+{
+  r2s::Node node("svc");
+  static char long_name[R2S_MAX_FRAME];
+
+  (void)memset(long_name, 's', sizeof long_name - 1u);
+  long_name[sizeof long_name - 1u] = '\0';
+  {
+    r2s::Client<std_srvs::srv::Trigger> oversize(node, long_name);
+
+    TEST_ASSERT_FALSE(oversize.ok());
   }
   TEST_ASSERT_TRUE(r2s::service::registration_error());
 }

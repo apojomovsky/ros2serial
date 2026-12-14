@@ -31,13 +31,19 @@ void pinMode(int pin, int mode) {
     (void)mode;
     if (mode_count < 4) { modes[mode_count++] = pin; }
 }
-namespace std_msgs { namespace msg { struct Bool { uint8_t data; }; } }
+namespace std_msgs { namespace msg {
+struct Bool {
+    uint8_t data;
+    static Bool zeroed() { Bool out{}; return out; }
+};
+} }
 namespace r2s {
 class Node {
 public:
     Node(const char *) {}
     void begin(int, unsigned long) {}
     bool connected() { return online; }
+    bool registration_error() { return false; }
     void spin_some() { ++spins; }
 };
 template<class T> class Publisher {

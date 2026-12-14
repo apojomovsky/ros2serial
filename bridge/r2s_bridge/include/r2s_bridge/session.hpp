@@ -29,7 +29,7 @@ namespace r2s_bridge
 enum class SessionState : std::uint8_t
 {
   kDisconnected,  ///< Opening the port.
-  kBootWait,  ///< Waiting for an unsolicited HELLO after the open.
+  kBootWait,  ///< Recording HELLOs without sending, until the wait expires.
   kHandshaking,  ///< Exchanging handshake frames.
   kConnected,  ///< Routing traffic.
 };
@@ -172,7 +172,7 @@ struct McuCounters
 struct SessionConfig
 {
   int reconnect_period_ms = 1000;  ///< Delay before reopening the port.
-  int boot_wait_ms = 2500;  ///< Wait for an unsolicited HELLO after open.
+  int boot_wait_ms = 2500;  ///< Transmit-silent wait after open; the walk starts at its expiry.
   int heartbeat_period_ms = 500;  ///< Delay between heartbeats.
   int link_timeout_ms = 2000;  ///< Silence that drops a connected link.
   /// Resets per rolling minute before the handshake holds [SES-37].
@@ -189,6 +189,12 @@ struct SessionConfig
   int max_params = 255;
   int max_services = 255;
   int max_actions = 255;
+  /// The MCU node name this bridge serves; empty allows any.
+  /**
+   * When set, a HELLO carrying another node name is refused with an
+   * error and reported in /diagnostics ([SES-47]).
+   */
+  std::string expected_node_name;
   /// Time sync (spec/protocol.md, section 8.3).
   /**
    * PINGs after READY and the estimator behind the CORRECTIONs. A period
@@ -505,9 +511,13 @@ public:
    */
   std::string handshake_refused() const;
 
-  /// The recorded session token, 0 before any READY and after every reboot.
+  /// The recorded session token, 0 when no HELLO is recorded.
   /**
-   * \return The token ([SES-19]).
+   * The MCU's announced token until READY assigns one ([SES-19]). A
+   * reopen clears the recording, so the previous link's token never
+   * leaks into the new boot wait.
+   *
+   * \return The token, or 0 when no usable HELLO is recorded.
    */
   std::uint32_t token() const;
 
@@ -552,6 +562,41 @@ public:
    * \return The announced actions.
    */
   const std::vector<ActionInfo> & actions() const;
+
+  /// The in-progress size of each walk in the handshake in progress.
+  /**
+   * The completed handshakes report through topics(), params(), services()
+   * and actions(); this reports the walks as they collect, so a test or a
+   * fuzz oracle can bound a faulty device mid-handshake ([SES-44]).
+   */
+  struct WalkCollected
+  {
+    std::size_t topics = 0;  ///< TOPICs collected past the HELLO.
+    std::size_t params = 0;  ///< PARAM DECLAREs collected.
+    std::size_t services = 0;  ///< SVC DECLAREs collected.
+    std::size_t actions = 0;  ///< ACT DECLAREs collected.
+  };
+
+  /// How many entries each walk holds in the handshake in progress.
+  /**
+   * The completed handshake's vectors stay empty until READY commits them,
+   * so only this reports a walk a faulty device never ends. Every count is
+   * at most the walk's announced count and its configured cap ([SES-44]).
+   *
+   * \return The in-progress walk sizes.
+   */
+  WalkCollected walk_collected() const;
+
+  /// How many HELLO refusal reasons the open has seen.
+  /**
+   * One entry per reason (payload, version, mode, features, tick_hz,
+   * max_frame, name), cleared on every open and close, so a storm of
+   * distinct invalid HELLOs stays bounded while the reasons still reach
+   * /diagnostics through handshake_refused().
+   *
+   * \return The refusal reason count.
+   */
+  std::size_t hello_refusal_reasons() const;
 
   /// The latest MCU heartbeat counters.
   /**
@@ -621,15 +666,15 @@ public:
    */
   std::int64_t reset_hold_remaining_ms() const;
 
-  /// Whether the boot wait ran out with no HELLO on this open.
+  /// Whether the boot wait ran out with no usable HELLO on this open.
   /**
-   * Set when the boot wait deadline passes ([SES-13], [SES-14]) and
-   * cleared on every open, so it reports whether the completed handshake
-   * started through the wait's expiry. The flag is per open: a later
-   * HELLO on the same open starts a new handshake but keeps the open's
-   * history.
+   * Set when the wait's deadline passes with no recorded HELLO
+   * ([SES-13]), and cleared on every open. A handshake that starts at
+   * the expiry from a recorded HELLO leaves it false. The flag is per
+   * open: a later HELLO on the same open starts a new handshake but
+   * keeps the open's history.
    *
-   * \return True when the boot wait expired on this open.
+   * \return True when the boot wait expired with no HELLO on this open.
    */
   bool boot_wait_expired() const;
 

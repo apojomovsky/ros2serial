@@ -278,12 +278,16 @@ uint16_t r2s_session_rx_lost(uint8_t index)
 #ifdef R2S_WITH_PARAMS
 /* A re-handshake drops the parameter stream's reliable state (REL-5). The
  * ack channel's frame seq is shared by every reliable channel, so the link
- * reset below owns it instead of this stream. */
+ * reset below owns it instead of this stream. The retry test library keeps
+ * the last applied rel_seq past the handshake, so a retried SET past it is
+ * acked but never applied and no verdict goes out. */
 static void drop_reliable(void)
 {
   session.tx_seq_param = 0u;
+#ifndef R2S_TEST_INJECT_KEEP_RXREL
   session.rx_rel_last = 0u;
   session.rx_rel_valid = 0u;
+#endif
   session.tx_rel_next = 0u;
   session.rel_out_active = 0u;
   session.rel_out_retries = 0u;
@@ -1035,7 +1039,9 @@ static void on_time(uint32_t delimiter_tick, const uint8_t *payload, uint16_t le
 #endif
 
 /* Answers a non-handshake host frame with HELLO, at most once per 100 ms
- * (SES-3). Solicited answers do not go through here and are never limited. */
+ * (SES-3). Solicited answers do not go through here and are never limited.
+ * The receive loop stops polling once the budget is spent, so an answer
+ * here always finds budget left. */
 static void answer_with_hello(uint32_t now)
 {
   if ((uint32_t)(now - session.last_nack_tick) >= ms_to_ticks(HELLO_NACK_MS)) {
@@ -1239,7 +1245,13 @@ void r2s_spin_some(void)
   if (r2s_in_dispatch() != 0u) {
     return;
   }
-  while (n < R2S_SPIN_MAX_FRAMES && r2s_framer_poll(&frame) != 0u) {
+  /* The spin shares one transmit budget across its answers, so a host in a
+   * retry loop cannot keep a blocking port writing. Frames past the budget
+   * stay queued for later spins, and the host retry rules cover the wait. */
+  r2s_tx_note_spin_start();
+  while (n < R2S_SPIN_MAX_FRAMES && r2s_tx_spin_used() < R2S_SPIN_MAX_TX &&
+    r2s_framer_poll(&frame) != 0u)
+  {
     on_frame(&frame);
     r2s_framer_release();
     n++;
@@ -1283,6 +1295,10 @@ void r2s_spin_some(void)
     r2s_actions_poll(now);
   }
 #endif
+  /* The heartbeat stamp moves only when the budget holds the frame, so a
+   * spent budget delays the beat instead of losing it. A flooding host
+   * always sets heard first, so the announce repeat below never meets a
+   * spent budget: the loop already stopped polling by then. */
   if (session.state == ANNOUNCING) {
     if (session.heard == 0u &&
       (uint32_t)(now - session.last_hello_tick) >= ms_to_ticks(HELLO_REPEAT_MS))
@@ -1290,10 +1306,14 @@ void r2s_spin_some(void)
       session.last_hello_tick = now;
       send_hello();
     }
-  } else if ((uint32_t)(now - session.last_hb_tick) >= ms_to_ticks(R2S_HEARTBEAT_MS)) {
+  } else if ((uint32_t)(now - session.last_hb_tick) >= ms_to_ticks(R2S_HEARTBEAT_MS) &&
+    r2s_tx_spin_used() < R2S_SPIN_MAX_TX)
+  {
     session.last_hb_tick = now;
     send_heartbeat();
   }
+  /* Publishes and logs outside the spin stand alone again. */
+  r2s_tx_note_spin_end();
 }
 
 uint8_t r2s_connected(void)

@@ -69,6 +69,24 @@ void on_cmd_vel(const geometry_msgs::msg::Twist &msg)
 }
 EOF
 sources+=("$build/check_static_sketch.cpp")
+# The generated zeroed factory and both aggregate spellings, so the
+# lifetime pattern the firmware docs describe compiles for the board.
+cat >"$build/check_zeroed.cpp" <<'EOF'
+#include <std_msgs/msg/float32.hpp>
+#include <std_msgs/msg/string.hpp>
+void use_zeroed()
+{
+    std_msgs::msg::Float32 empty = {};
+    std_msgs::msg::Float32 valued = {1.5f};
+    std_msgs::msg::Float32 battery = std_msgs::msg::Float32::zeroed();
+    std_msgs::msg::String text = std_msgs::msg::String::zeroed();
+    (void)empty;
+    (void)valued;
+    (void)battery;
+    (void)text;
+}
+EOF
+sources+=("$build/check_zeroed.cpp")
 # An action server sketch, runtime and static: the Fibonacci-like action
 # rides on the bundled Float32 descriptors for its goal, result and
 # feedback, proving both declaration paths compile for the board. The
@@ -121,9 +139,11 @@ void on_spin_accepted(r2s::action::ServerGoalHandle<Spin> &handle)
 {
     std_msgs::msg::Float32 feedback;
     feedback.data = 1.0f;
-    (void)handle.publish_feedback(feedback);
+    r2s_status_t fb_rc = handle.publish_feedback(feedback);
+    (void)fb_rc;
 }
-r2s::action::Server<Spin> fib("spin", on_spin_goal, on_spin_cancel, on_spin_accepted);
+r2s::Node node("spin");
+r2s::action::Server<Spin> fib(node, "spin", on_spin_goal, on_spin_cancel, on_spin_accepted);
 EOF
 cat >"$build/check_action_static.cpp" <<'EOF'
 #include <std_msgs/msg/float32.hpp>
@@ -172,7 +192,8 @@ void on_static_accepted(r2s::action::ServerGoalHandle<StaticSpin> &handle)
 {
     (void)handle;
 }
-#define R2S_ACTIONS(X) X(StaticSpin, static_fib, "spin", on_static_goal, on_static_cancel, on_static_accepted)
+r2s::Node node("spin");
+#define R2S_ACTIONS(X) X(StaticSpin, static_fib, node, "spin", on_static_goal, on_static_cancel, on_static_accepted)
 R2S_ACTIONS(R2S_ACTION_X_SERVER)
 EOF
 action_sources=("$build/check_action_sketch.cpp" "$build/check_action_static.cpp")
@@ -233,13 +254,15 @@ void loop()
     tf2_msgs::msg::TFMessage tf;
 
     battery.data = 1.0f;
-    battery_pub.publish(battery);
+    r2s_status_t pub_rc = battery_pub.publish(battery);
+    (void)pub_rc;
     (void)snprintf(text.data, sizeof(text.data), "%s", "hello");
     frame.stamp.sec = 1;
     (void)snprintf(frame.frame_id, sizeof(frame.frame_id), "%s", "base_link");
     tf.transforms.size = 1u;
     tf.transforms.data[0].child_frame_id[0] = '\0';
-    tf_pub.publish(tf);
+    r2s_status_t tf_rc = tf_pub.publish(tf);
+    (void)tf_rc;
     node.spin_some();
 }
 EOF
@@ -421,6 +444,9 @@ if avr-g++ "${flags[@]}" -fsyntax-only "$root/cpp/tests/stamp_noflag.cpp" \
 elif ! grep -q "r2s::Node::stamp() needs R2S_WITH_TIME" "$build/stamp_noflag.log"; then
   echo "avr-syntax: the noflag stamp case fails without the pinned message"
   status=1
+elif ! grep -q "r2s::Node::time_synced() needs R2S_WITH_TIME" "$build/stamp_noflag.log"; then
+  echo "avr-syntax: the noflag time_synced case fails without the pinned message"
+  status=1
 fi
 # The declarations are neither copyable nor movable: copying or moving one
 # fails to compile naming the deleted function, so a sketch that copies a
@@ -434,6 +460,33 @@ if avr-g++ "${copy_flags[@]}" -fsyntax-only "$root/cpp/tests/copy_deleted.cpp" \
   status=1
 elif ! grep -q "deleted function" "$build/copy_deleted.log"; then
   echo "avr-syntax: the copy case fails without naming the deleted function"
+  status=1
+fi
+# A send nobody checks is a lost message: an unchecked publish fails to
+# compile with -Werror, so a sketch that ignores a send is refused on the
+# board toolchain too. The check pins the nodiscard failure, so a publish
+# that becomes discardable again fails here. The file compiles to an object
+# rather than syntax-only: the GNU attribute the C++11 board compiler reads
+# only reports a discarded result while generating code.
+if avr-g++ "${flags[@]}" -c "$root/cpp/tests/nodiscard_publish.cpp" -o "$build/nodiscard_publish.o" \
+  2>"$build/nodiscard_publish.log"; then
+  echo "avr-syntax: cpp/tests/nodiscard_publish.cpp compiled although publish is nodiscard"
+  status=1
+elif ! grep -E -q "warn_unused_result|nodiscard" "$build/nodiscard_publish.log"; then
+  echo "avr-syntax: the nodiscard case fails without naming the nodiscard attribute"
+  status=1
+fi
+# Declaration names are kept by reference, so passing a plain pointer is
+# refused at compile time: a sketch that builds a name in a stack buffer
+# never announces a dangling one. The check names every declaration kind,
+# so it compiles with the services and actions channels on and the frame
+# the service cap allows.
+if avr-g++ "${copy_flags[@]}" -fsyntax-only "$root/cpp/tests/names_must_fail.cpp" \
+  2>"$build/names_must_fail.log"; then
+  echo "avr-syntax: cpp/tests/names_must_fail.cpp compiled although names need static storage"
+  status=1
+elif ! grep -q "deleted function" "$build/names_must_fail.log"; then
+  echo "avr-syntax: the pointer-name case fails without naming the deleted function"
   status=1
 fi
 # The Arduino build of the migration guide's after sketch, so the native
