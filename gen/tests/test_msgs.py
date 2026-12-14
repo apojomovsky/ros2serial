@@ -508,6 +508,11 @@ def test_a_rejected_type_name_names_the_type(tmp_path, type_name, problem, fix):
             'write the elements in [a, b] form',
         ),
         (
+            'string[1] tags ["a" "b"]',
+            '\'["a" "b"]\' is not a valid string[1] value',
+            'write exactly 1 elements',
+        ),
+        (
             'string[1] tags ["a\\]',
             "'[\"a\\]' is not a valid string[1] value",
             'write the elements in [a, b] form',
@@ -602,7 +607,9 @@ def test_a_rejected_constant_names_the_file_and_line(tmp_path, declaration, prob
         'string[2] tags ["a", "b" ]\n',
         'string[1] tags ["a\\\\"]\n',
         'string[1] tags ["a\\"b"]\n',
+        'string[1] tags ["a\\\\"b"]\n',
         'string s "a\\\\"\n',
+        'string s "a\\\\"b"\n',
     ],
 )
 def test_checked_values_still_load(tmp_path, declaration):
@@ -659,6 +666,9 @@ def _parse_seed() -> int:
     return int(raw)
 
 
+print(f'parse fuzz: seed {_parse_seed()}')
+
+
 @seed(_parse_seed())
 @settings(
     max_examples=_parse_examples(),
@@ -668,7 +678,6 @@ def _parse_seed() -> int:
 )
 @given(text=st.text(max_size=300), name=st.text(max_size=60))
 def test_parse_message_returns_or_raises_message_error(text, name):
-    print(f'parse fuzz: seed {_parse_seed()}')
     try:
         message = msgs.parse_message(text, name, Path('probe.msg'))
     except msgs.MessageError:

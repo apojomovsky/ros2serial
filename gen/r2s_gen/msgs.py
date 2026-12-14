@@ -536,15 +536,21 @@ def _check_string(base: str, value: str, where: str, string_bound: int | None) -
         )
 
 
+def _ends_element(tail: str) -> bool:
+    """Tell whether the text after a quote can end an array element."""
+    tail = tail.lstrip(' ')
+    return not tail or tail[0] in {',', '"', "'"}
+
+
 def _matching_quote(text: str, quote: str) -> int:
-    """Return the index of the closing unescaped quote of an element, or -1."""
+    """Return the index of the closing quote of an element, or -1."""
     index = 1
     while index < len(text):
         char = text[index]
         if char == '\\':
             index += 2
             continue
-        if char == quote:
+        if char == quote and _ends_element(text[index + 1 :]):
             return index
         index += 1
     return -1
