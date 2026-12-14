@@ -140,10 +140,13 @@ void r2s_names_must_fail_pins_the_error(const char * name)
   r2s::Client<PingSvc> cli(node, name);
   r2s::action::Server<PingAction> act(
     name, &on_ping_goal, &on_ping_cancel, &on_ping_accepted);
+  r2s::action::Server<PingAction> act2(
+    node, name, &on_ping_goal, &on_ping_cancel, &on_ping_accepted);
 
   (void)pub;
   (void)sub;
   (void)svc;
   (void)cli;
   (void)act;
+  (void)act2;
 }
