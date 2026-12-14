@@ -34,7 +34,7 @@ on:
         type: boolean
         default: true
       model:
-        description: Run the session model at 100 times the PR example count with a fresh seed
+        description: Run the model-based and differential suites at 100 times the PR example count
         type: boolean
         default: true
 
@@ -242,8 +242,9 @@ jobs:
   model:
     if: ${{ inputs.model }}
     runs-on: ubuntu-24.04
-    # About four minutes for both 3000-example runs, plus the image floor.
-    timeout-minutes: 30
+    # About four minutes for the two 3000-example model runs, plus the
+    # differential's per-example host compile, plus the image floor.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4.2.2
       - uses: ./.github/actions/dev-image
@@ -261,3 +262,10 @@ jobs:
       - run: make pytest ARGS=gen/tests/test_payload_sizes.py
         env:
           R2S_PAYLOAD_EXAMPLES: 3000
+      - run: |
+          seed=${R2S_CODEC_DIFF_SEED:-$(date +%s)}
+          echo "R2S_CODEC_DIFF_SEED=$seed" >> "$GITHUB_ENV"
+          echo "codec differential seed: $seed (replay: R2S_CODEC_DIFF_SEED=$seed)" >> "$GITHUB_STEP_SUMMARY"
+      - run: make pytest ARGS=gen/tests/test_codec_differential.py
+        env:
+          R2S_CODEC_DIFF_EXAMPLES: 3000
