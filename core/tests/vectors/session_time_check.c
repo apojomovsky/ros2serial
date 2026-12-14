@@ -172,7 +172,7 @@ void r2s_vec_check_session(const r2s_vec_session_t *v)
   TEST_ASSERT_EQUAL_STRING_MESSAGE("time_sync", v->name, v->where);
   TEST_ASSERT_TRUE_MESSAGE(v->nsteps < 64u, v->where);
   memset(done, 0, sizeof done);
-  TEST_ASSERT_EQUAL_UINT32_MESSAGE(100u, v->steps[0].at_ms, v->where);
+  TEST_ASSERT_EQUAL_UINT32_MESSAGE(2300u, v->steps[0].at_ms, v->where);
   r2s_session_configure_ram("node", NULL, 0u);
   s_now = v->steps[0].at_ms;
   fake_port_set_tick(s_now * (uint32_t)(R2S_TICK_HZ / 1000u));

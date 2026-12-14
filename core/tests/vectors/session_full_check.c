@@ -1167,7 +1167,9 @@ static void setup_walk(r2s_replay_t *r)
 }
 
 /* Configures one boolean parameter and connects, the way the exchange-only
- * parameter transcripts open mid-connection. */
+ * parameter transcripts open mid-connection. The transcripts moved behind
+ * the boot wait, so the synthesis clock starts at the first step:
+ * connecting at 0 would trip the link before the window opens (SES-8). */
 static void setup_param_session(r2s_replay_t *r)
 {
   r2s_table_counts_t counts = {0u, 1u, 0u, 0u};
@@ -1181,8 +1183,8 @@ static void setup_param_session(r2s_replay_t *r)
   replay_params[0].value.b = 0u;
   configure_tables(&counts, "node", r->v->where);
   r->counts = counts;
-  r->now = 0u;
-  fake_port_set_tick(0u);
+  r->now = r->v->steps[0].at_ms;
+  fake_port_set_tick(r->now * (uint32_t)(R2S_TICK_HZ / 1000u));
   r2s_init();
   fake_port_tx_clear();
   r->matched = 0u;
@@ -1191,7 +1193,6 @@ static void setup_param_session(r2s_replay_t *r)
   fake_port_tx_clear();
   r->matched = 0u;
   r->produced = 0u;
-  r->now = 0u;
 }
 
 /* Starts an in-window phantom client call with an empty body, the way the
