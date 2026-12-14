@@ -331,6 +331,21 @@ def test_marker_above_tolerated_fence_skips_by_tag(tmp_path, capsys):
     assert '0 skipped, 1 skipped by tag' in out
 
 
+@needs_gxx
+def test_snippet_sees_arduino_stub_header(tmp_path):
+    # Docs sketches name the board's Serial behind <Arduino.h>, which the
+    # check does not have; the staged stub declares that shape instead. The
+    # firmware entry point takes the stream through a template, so the test
+    # passes Serial into one instead of calling begin directly.
+    text = (
+        '# T\n\n```cpp\n#include <Arduino.h>\n'
+        'template <typename S> void start(S &s) { s.begin(115200); }\n'
+        'void f() { start(Serial); }\n```\n'
+    )
+    root = write_tree(tmp_path, {'README.md': text})
+    assert snippets_check.check_tree(root) == []
+
+
 @needs_gcc
 def test_snippet_sees_generated_header_fixture(tmp_path):
     root = write_tree(
