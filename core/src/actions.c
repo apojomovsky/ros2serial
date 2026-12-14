@@ -243,6 +243,24 @@ static uint8_t response_slot_free(void)
   return act.rel_out_active == 0u || act.rel_pending_active == 0u;
 }
 
+/* Whether a terminal RESULT for this goal is still in the retry stream:
+ * queued or outstanding, it holds the goal past the application's last
+ * call until the stream lets it go (ACT-8). */
+static uint8_t result_in_flight(uint8_t goal_seq)
+{
+  if (act.rel_out_active != 0u && act.rel_out_payload[0] == R2S_ACT_OP_RESULT &&
+    act.rel_out_payload[2] == goal_seq)
+  {
+    return 1u;
+  }
+  if (act.rel_pending_active != 0u && act.rel_pending_payload[0] == R2S_ACT_OP_RESULT &&
+    act.rel_pending_payload[2] == goal_seq)
+  {
+    return 1u;
+  }
+  return 0u;
+}
+
 /* Holds one reliable response for the retransmit timer: opcode, rel_seq,
  * goal seq, verdict and the optional body. The response carries the next
  * rel_seq of this direction's own stream (REL-8), stamped here instead of
@@ -315,6 +333,11 @@ r2s_status_t r2s_actions_answer_cancel(uint8_t index, uint8_t goal_seq, uint8_t 
   if (index >= act.count || act.state[index] == R2S_ACT_IDLE || act.goal_seq[index] != goal_seq) {
     return R2S_ERR_BOUNDS;
   }
+  /* A terminal RESULT already holds this goal: the application decided,
+   * and a cancel past that decides nothing (ACT-8). */
+  if (result_in_flight(goal_seq) != 0u) {
+    return R2S_ERR_BOUNDS;
+  }
   if (response_slot_free() == 0u) {
     return R2S_ERR_TX_BUSY;
   }
@@ -340,6 +363,10 @@ r2s_status_t r2s_actions_feedback(
   if (index >= act.count || act.goal_seq[index] != goal_seq ||
     (act.state[index] != R2S_ACT_EXECUTING && act.state[index] != R2S_ACT_CANCELING))
   {
+    return R2S_ERR_BOUNDS;
+  }
+  /* Feedback past the terminal RESULT reports on a goal that is over. */
+  if (result_in_flight(goal_seq) != 0u) {
     return R2S_ERR_BOUNDS;
   }
   if (payload == NULL && len != 0u) {
@@ -378,6 +405,10 @@ r2s_status_t r2s_actions_result(
   if (index >= act.count || act.state[index] == R2S_ACT_IDLE || act.goal_seq[index] != goal_seq) {
     return R2S_ERR_BOUNDS;
   }
+  /* One terminal verdict per goal: a second RESULT decides nothing. */
+  if (result_in_flight(goal_seq) != 0u) {
+    return R2S_ERR_BOUNDS;
+  }
   if (payload == NULL && len != 0u) {
     return R2S_ERR_BOUNDS;
   }
@@ -389,9 +420,9 @@ r2s_status_t r2s_actions_result(
   if (response_slot_free() == 0u) {
     return R2S_ERR_TX_BUSY;
   }
+  /* The goal stays busy past the queueing: a terminal RESULT returns it
+   * to IDLE once the retry stream lets it go, acked or dropped (ACT-8). */
   queue_response(R2S_ACT_OP_RESULT, goal_seq, outcome, payload, len, r2s_port_tick());
-  act.state[index] = R2S_ACT_IDLE;
-  act.goal_seq[index] = 0u;
   return R2S_OK;
 }
 
@@ -615,9 +646,24 @@ void r2s_actions_on_frame(const uint8_t *payload, uint16_t len, uint32_t now, ui
   on_exchange(payload, len, now);
 }
 
+/* A terminal RESULT leaves its goal when the retry stream lets it go:
+ * acked here, or dropped in the poll below (ACT-8). */
+static void retire_result_goal(void)
+{
+  if (act.rel_out_payload[0] == R2S_ACT_OP_RESULT) {
+    uint8_t index = find_goal(act.rel_out_payload[2]);
+
+    if (index != 0xFFu) {
+      act.state[index] = R2S_ACT_IDLE;
+      act.goal_seq[index] = 0u;
+    }
+  }
+}
+
 void r2s_actions_on_ack(uint8_t rel_seq, uint32_t now)
 {
   if (act.rel_out_active != 0u && rel_seq == act.rel_out_rel) {
+    retire_result_goal();
     act.rel_out_active = 0u;
     promote_pending(now);
   }
@@ -635,6 +681,7 @@ void r2s_actions_poll(uint32_t now)
     return;
   }
   if (act.rel_out_retries >= REL_RETRIES) {
+    retire_result_goal();
     act.rel_out_active = 0u;
     r2s_framer_count_refused();
     promote_pending(now);
