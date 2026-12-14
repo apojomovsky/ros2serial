@@ -488,7 +488,7 @@ Destroying a declaration clears its record: the dispatch slot for a subscription
 
 The node carries one registration flag across every channel: a refused topic, service or action each sets the same `registration_error()`, including a static bind the session would not take. A local refusal and a host rejection carry distinct codes: `R2S_ERR_NOT_REGISTERED` means the sketch never registered what the call names, while `R2S_ERR_TOPIC_REJECTED` means the host refused an announced topic. Sends that must not be silently lost are nodiscard: `publish`, `call`, `succeed`, `abort`, `canceled` and `publish_feedback` fail the `-Werror` build when their result is unchecked.
 
-The message types carry their ROS 2 names only (`std_msgs::msg::Float32`); the rosserial spellings went with the compatibility layer, and the [migration guide](03-port-rosserial-sketch.md) maps each one.
+The message types carry their ROS 2 names only (`std_msgs::msg::Float32`); the rosserial spellings went with the compatibility layer, and the [migration guide](03-port-rosserial-sketch.md) ports sketches onto them.
 
 ### Services and actions (P1)
 
@@ -1430,7 +1430,7 @@ Tickets T1 to T8 are specified in `docs/01-testing.md`, section 11, with their d
 | P12 | Link saturation and TX_BUSY | C6, V1 | Scenario 12 |
 | P13 | Baud-rate matrix: 115200, 250000, 500000, 1000000 in simavr and on hardware | V4 | Results documented; default confirmed or changed |
 | P14 | PIC canary job with epic-cc (advisory) | C9, V5 | Core and static C++ compile for PIC16F1938 and PIC18F4550 |
-| P15 | The rosserial migration guide: an exhaustive mapping table, the non-mechanical rules, and a sketch before and after | P11 | Reviewed by the maintainer; the after sketch compiles in the docs snippet check |
+| P15 | The rosserial migration guide: the common renames, the non-mechanical rules, and a sketch before and after | P11 | Reviewed by the maintainer; the after sketch compiles in the docs snippet check |
 | P16 | Protocol spec v1.0 freeze | P1 to P5, P12, S8 | Tagged; vectors frozen |
 
 ### E7: 32-bit ports and P1 (Phase 3)
