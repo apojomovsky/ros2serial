@@ -33,10 +33,6 @@ on:
         description: Run the PIC18F4550 firmware in MPLAB SIM
         type: boolean
         default: true
-      tsan:
-        description: Run the threaded bridge tests under ThreadSanitizer
-        type: boolean
-        default: true
       model:
         description: Run the session model at 100 times the PR example count with a fresh seed
         type: boolean
@@ -58,14 +54,39 @@ jobs:
     steps:
       - uses: actions/checkout@v4.2.2
       - uses: ./.github/actions/dev-image
+      # The per-target corpus cache: each night folds the last one's
+      # findings back in with -merge=1 and keeps its own, so discoveries
+      # persist instead of restarting from the committed seeds.
+      - uses: actions/cache@v4.2.2
+        with:
+          path: fuzz-nightly-corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
       - run: make test FUZZ=1
         env:
           R2S_FUZZ_SECONDS: 1800
           R2S_FUZZ_ARTIFACTS_DIR: fuzz-artifacts
+          R2S_FUZZ_CORPUS_CACHE: fuzz-nightly-corpus
+      # The cache keeps the newest findings per target, bounded so it stays
+      # small: libFuzzer writes thousands of near-duplicate inputs.
+      - if: always()
+        run: |
+          for inputs in fuzz-artifacts/new-inputs/*/; do
+            # Without nullglob an empty new-inputs dir leaves the literal
+            # pattern, so skip anything the glob did not resolve to.
+            [ -d "$inputs" ] || continue
+            target=$(basename "$inputs")
+            mkdir -p "fuzz-nightly-corpus/$target"
+            cp "$inputs"* "fuzz-nightly-corpus/$target"/ 2>/dev/null || true
+            ls -t "fuzz-nightly-corpus/$target" | tail -n +201 | (
+              cd "fuzz-nightly-corpus/$target" && xargs -r rm --
+            )
+          done
       # Seed-corpus coverage, deterministic and quick: which lines each
-      # target's seeds reach, as a report and never a gate. The same run
-      # keeps whatever the seeds add, so the uploads below hold all three.
-      # No seed is set here: each run prints a fresh one for the log.
+      # target's seeds reach. The session floors gate the report, the rest
+      # never gates. The same run keeps whatever the seeds add, so the
+      # uploads below hold all three. No seed is set here: each run prints
+      # a fresh one for the log.
       - run: make test FUZZ=1
         env:
           R2S_FUZZ_SECONDS: 0
@@ -213,27 +234,6 @@ jobs:
       - name: Install Task
         run: sudo python3 scripts/install-task.py
       - run: task --concurrency 1 bigendian
-
-  # The threaded bridge tests under ThreadSanitizer (#800): the helpers
-  # beside the executor share state behind mutexes, and only ASan and UBSan
-  # ran before. Advisory, never required: TSan disables ASLR for itself
-  # through personality(ADDR_NO_RANDOMIZE), which Docker's default seccomp
-  # profile denies, so the leg cannot start reliably in our containers
-  # (docs/01-testing.md records this). The dev image is the jazzy one, so
-  # this is the jazzy leg. Nightly only: pull requests and releases never
-  # run it, and the pre-PR ritual never runs it either.
-  bridge-tsan:
-    if: ${{ inputs.tsan }}
-    runs-on: ubuntu-24.04
-    # The five threaded tests under TSan, plus the image floor.
-    timeout-minutes: 30
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4.2.2
-      - uses: ./.github/actions/dev-image
-      - run: make test BRIDGE=1
-        env:
-          R2S_SANITIZE: thread
 
   # The session model at 100 times the PR example count with a fresh seed:
   # the PR suite runs 30 examples from the fixed seed, so the nightly runs

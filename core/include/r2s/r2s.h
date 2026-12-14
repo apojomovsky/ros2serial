@@ -27,8 +27,26 @@ typedef int8_t r2s_status_t;
 #define R2S_ERR_BOUNDS (-2)
 /// Not enough TX space; nothing was written.
 #define R2S_ERR_TX_BUSY (-3)
-/// The topic the call names is refused.
+/// The host refused the topic the call names.
 #define R2S_ERR_TOPIC_REJECTED (-4)
+/// The firmware never registered what the call names.
+#define R2S_ERR_NOT_REGISTERED (-5)
+
+/// Marks a result the caller must use.
+/**
+ * [[nodiscard]] where the language has it, the GNU warn_unused_result
+ * attribute elsewhere, so an unchecked send fails the -Werror build on
+ * every toolchain, including the C++11 board compiler. A caller that
+ * ignores a result names it, since the GNU attribute reads a (void)
+ * cast as another discard.
+ */
+#if defined(__cplusplus) && __cplusplus >= 201703L
+#define R2S_NODISCARD [[nodiscard]]
+#elif defined(__GNUC__)
+#define R2S_NODISCARD __attribute__((warn_unused_result))
+#else
+#define R2S_NODISCARD
+#endif
 
 /* Interrupt contract: r2s_rx_push() is the only call that runs in an
  * interrupt, and only with R2S_WITH_RX_RING, fed from the UART receive

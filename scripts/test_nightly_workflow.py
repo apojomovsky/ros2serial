@@ -52,52 +52,60 @@ def test_the_scheduled_nightly_keeps_the_long_fuzzing():
             assert (job.get('with') or {}).get('fuzz', True) is True
 
 
-def test_the_reusable_workflow_holds_fuzzing_soak_mutation_big_endian_pic_sim_tsan_and_model():
+def test_the_reusable_workflow_holds_fuzzing_soak_mutation_big_endian_pic_sim_and_model():
     assert set(workflow(JOBS)['jobs']) == {
         'fuzz-long',
         'soak',
         'mutation',
         'big-endian',
         'pic-sim',
-        'bridge-tsan',
         'model',
     }
 
 
-def tsan_job():
-    return workflow(JOBS)['jobs']['bridge-tsan']
-
-
-def test_the_tsan_leg_runs_unless_the_caller_turns_it_off():
+def test_the_reusable_workflow_has_no_tsan_input_or_leg():
+    """The TSan leg is a required ci.yml job, not a reusable leg (#942)."""
     doc = workflow(JOBS)
-    tsan = triggers(doc)['workflow_call']['inputs']['tsan']
-    assert (tsan['type'], tsan['default']) == ('boolean', True)
-    assert doc['jobs']['bridge-tsan'].get('if') == '${{ inputs.tsan }}'
+    assert 'tsan' not in triggers(doc)['workflow_call']['inputs']
+    assert 'bridge-tsan' not in doc['jobs']
 
 
-def test_the_scheduled_nightly_keeps_the_tsan_leg():
+def tsan_job():
+    return workflow(CI)['jobs']['bridge-tsan']
+
+
+def test_the_scheduled_nightly_passes_no_tsan_input():
     for job in workflow(NIGHTLY)['jobs'].values():
         if 'nightly-jobs.yml' in str(job.get('uses', '')):
-            assert (job.get('with') or {}).get('tsan', True) is True
+            assert 'tsan' not in (job.get('with') or {})
 
 
-def test_pr_ci_turns_the_tsan_leg_off():
+def test_pr_ci_passes_no_tsan_input():
     job = ci_nightly_call()
-    assert (job.get('with') or {}).get('tsan') is False
+    assert 'tsan' not in (job.get('with') or {})
 
 
-def test_the_release_call_skips_the_tsan_leg():
+def test_the_release_call_passes_no_tsan_input():
     calls = [
         job
         for job in workflow(RELEASE)['jobs'].values()
         if 'nightly-jobs.yml' in str(job.get('uses', ''))
     ]
     assert len(calls) == 1
-    assert (calls[0].get('with') or {}).get('tsan') is False
+    assert 'tsan' not in (calls[0].get('with') or {})
 
 
-def test_the_tsan_leg_is_advisory():
-    assert tsan_job().get('continue-on-error') is True
+def test_the_tsan_leg_is_required():
+    assert 'continue-on-error' not in tsan_job()
+
+
+def test_the_tsan_leg_needs_the_plan_and_runs_on_the_bridge_scope():
+    job = tsan_job()
+    needs = job.get('needs', [])
+    assert 'plan' in (needs if isinstance(needs, list) else [needs])
+    condition = str(job.get('if', ''))
+    assert 'needs.plan.outputs.full' in condition
+    assert 'needs.plan.outputs.bridge' in condition
 
 
 def test_the_tsan_leg_runs_the_threaded_bridge_tests_in_the_dev_image():

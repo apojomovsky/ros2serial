@@ -116,7 +116,7 @@ capture-tutorial-shots: cache-dir ## Capture the tutorial screenshots headless: 
 	@bash scripts/capture-tutorial-shots.sh '$(PORT)'
 
 fuzz: guard-main-clone cache-dir ## Fuzz each target for 60 s (TARGET=name and R2S_FUZZ_SECONDS=n narrow it)
-	@$(call in_image,env TARGET='$(TARGET)' R2S_FUZZ_SECONDS='$(R2S_FUZZ_SECONDS)' R2S_FUZZ_SEED='$(R2S_FUZZ_SEED)' R2S_FUZZ_ARTIFACTS_DIR='$(R2S_FUZZ_ARTIFACTS_DIR)' bash scripts/fuzz.sh)
+	@$(call in_image,env TARGET='$(TARGET)' R2S_FUZZ_SECONDS='$(R2S_FUZZ_SECONDS)' R2S_FUZZ_SEED='$(R2S_FUZZ_SEED)' R2S_FUZZ_ARTIFACTS_DIR='$(R2S_FUZZ_ARTIFACTS_DIR)' R2S_FUZZ_CORPUS_CACHE='$(R2S_FUZZ_CORPUS_CACHE)' bash scripts/fuzz.sh)
 
 size-report: guard-main-clone cache-dir ## Regenerate the flash, RAM and stack report
 	@$(call in_image,bash scripts/budgets-check.sh --report)

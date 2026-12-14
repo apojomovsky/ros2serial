@@ -506,7 +506,7 @@ public:
    * \return True with the host's ok answer, false on refusal, timeout,
    * disconnect, or a call from inside a callback.
    */
-  bool call(const Request & req, Response & res)
+  R2S_NODISCARD bool call(const Request & req, Response & res)
   {
     uint8_t payload[R2S_MAX_FRAME];
     r2s_codec_out_t out = {payload, R2S_MAX_FRAME, 0u, 0u};
