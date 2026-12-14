@@ -6,8 +6,9 @@
 Each target in core/fuzz/corpus/ holds whole inputs: rCOBS encodings for the
 decoder, wire units for the framer, wire units and transcripts for the
 session, and headed payloads for the codec interpreter. The bridge targets
-in bridge/r2s_bridge/fuzz/corpus/ hold decoded-frame records for the session
-and headed payloads for the converter. The generator keeps the committed
+in bridge/r2s_bridge/fuzz/corpus/ hold decoded-frame records for the
+session, headed payloads for the converter, and the connecting transcripts
+again for the router. The generator keeps the committed
 seeds byte-identical to the vectors; `make vectors` reruns it.
 """
 
@@ -160,6 +161,16 @@ def _bridge_session():
     return seeds
 
 
+def _bridge_router():
+    seeds = {}
+    for name, seed in _bridge_session().items():
+        # The router target replays the connecting transcripts through a
+        # real node: the same HELLO-first records the session target drives.
+        if name.startswith('transcript_'):
+            seeds[name] = seed
+    return seeds
+
+
 def _bridge_converter():
     seeds = {}
     counts: dict[str, int] = {}
@@ -192,6 +203,7 @@ def generate():
         'codec': _codec(),
         'bridge_session': _bridge_session(),
         'bridge_converter': _bridge_converter(),
+        'bridge_router': _bridge_router(),
     }
 
 

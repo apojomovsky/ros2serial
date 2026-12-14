@@ -75,7 +75,7 @@ if [ -n "$build" ]; then
     mkdir -p "$build"
     printf '#!/bin/sh\\nexit 0\\n' >"$build/bridge_seed_probe"
     chmod +x "$build/bridge_seed_probe"
-    for target in fuzz_bridge_session fuzz_bridge_converter; do
+    for target in fuzz_bridge_session fuzz_bridge_converter fuzz_bridge_router; do
         cat >"$build/$target" <<'STUB'
 #!/bin/sh
 # A stub libFuzzer target: records argv, drops a crasher, fails.
