@@ -33,4 +33,16 @@ r2s::Subscription<geometry_msgs::msg::Twist> cmd_vel_sub(node, "cmd_vel", on_cmd
 std_msgs::msg::Float32 battery;
 
 void setup() { node.begin(Serial, 115200); }
-void loop()  { battery.data = read_battery(); battery_pub.publish(battery); node.spin_some(); }
+void loop()
+{
+    // A refused registration left the node unconnected, so there is nothing to send.
+    if (node.registration_error()) {
+        return;
+    }
+    battery.data = read_battery();
+    // A fresh reading supersedes the last every loop, so a dropped frame
+    // needs no retry: the next loop publishes again.
+    r2s_status_t pub_rc = battery_pub.publish(battery);
+    (void)pub_rc;
+    node.spin_some();
+}

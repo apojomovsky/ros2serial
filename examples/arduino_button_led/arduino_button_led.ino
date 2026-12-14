@@ -49,6 +49,10 @@ void setup()
 
 void loop()
 {
+    // A refused registration left the node unconnected, so there is nothing to send.
+    if (node.registration_error()) {
+        return;
+    }
     node.spin_some();
     const unsigned long now = millis();
     const uint8_t reading = (uint8_t)digitalRead(BUTTON_PIN);

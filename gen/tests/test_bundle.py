@@ -1603,3 +1603,18 @@ def test_a_bundled_header_without_the_closing_is_an_error(monkeypatch):
         "src/r2s_bundled.h: the emitted types do not end with the '#endif' closing;"
         ' regenerate the sources'
     )
+
+
+def test_bundled_publish_reports_an_unregistered_index_as_not_registered():
+    published = []
+    for name, text in files().items():
+        for match in re.finditer(r'static .*?r2s_publish_one\(', text):
+            end = text.find('\n}\n', match.start())
+            assert end != -1, name
+            published.append((name, text[match.start() : end]))
+
+    assert published
+    for name, body in published:
+        assert 'if (index == 0xFFu ||' not in body.replace(' \\\n', ''), name
+        assert 'return R2S_ERR_NOT_REGISTERED;' in body, name
+        assert 'return R2S_ERR_TOPIC_REJECTED;' in body, name

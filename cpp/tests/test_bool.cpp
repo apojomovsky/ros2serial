@@ -103,7 +103,7 @@ void test_bool_dispatch_refuses_a_frame_with_trailing_bytes(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
-void test_bool_publish_on_a_refused_topic_is_rejected(void)
+void test_bool_publish_on_a_locally_refused_topic_is_not_registered(void)
 {
   r2s::Node node("base_controller");
   std_msgs::msg::Bool toggle = {1u};
@@ -113,7 +113,7 @@ void test_bool_publish_on_a_refused_topic_is_rejected(void)
   {
     r2s::Publisher<std_msgs::msg::Bool> late_toggle(node, "late_toggle");
 
-    TEST_ASSERT_EQUAL_INT8(R2S_ERR_TOPIC_REJECTED, late_toggle.publish(toggle));
+    TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, late_toggle.publish(toggle));
     TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
   }
   TEST_ASSERT_TRUE(r2s::detail::registration_error());
