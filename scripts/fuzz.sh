@@ -92,7 +92,8 @@ target_sources() {
 }
 # The codec decodes with R2S_MAX_NEST=2 from core/features.env; the nest-4
 # build compiles the same target past it, so the deeper interpreter paths
-# fuzz too. Extra defines come after the shared ones, so they win.
+# fuzz too. The -U drops the shared define first, because a second -D is a
+# -Werror failure rather than a win under the warnings gate.
 build_core_target() {
   # $1: fuzz source, $2: output binary, $3: extra clang defines or empty.
   # shellcheck disable=SC2086 # sources and extra hold several files.
@@ -201,7 +202,7 @@ for target in "${core_targets[@]}"; do
   run_core_target "$target" "$binary" "$target" || continue
   if [ "$target" = codec ]; then
     nest4="$build/fuzz_codec_nest4"
-    build_core_target "$source" "$nest4" "-DR2S_MAX_NEST=4" || {
+    build_core_target "$source" "$nest4" "-UR2S_MAX_NEST -DR2S_MAX_NEST=4" || {
       echo "-- fuzz: codec_nest4 build FAILED"
       failed+=("codec_nest4")
       continue
