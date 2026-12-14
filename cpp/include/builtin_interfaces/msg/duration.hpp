@@ -58,7 +58,7 @@ namespace r2s
 /* The table the C bundle holds for this type's closure: the bytes the
  * codec reads are the ones the C bundle emits. */
 extern "C" {
-extern const r2s_codec_table_t r2s_bundled_table_builtin_interfaces_Duration;
+extern const r2s_codec_table_t r2s_bundled_table_builtin_interfaces_msg_Duration;
 }
 
 /* The primary template the runtime layer declares; a message header
@@ -71,7 +71,7 @@ struct msg_traits<builtin_interfaces::msg::Duration>
 {
   static const r2s_codec_table_t * table()
   {
-    return &r2s_bundled_table_builtin_interfaces_Duration;
+    return &r2s_bundled_table_builtin_interfaces_msg_Duration;
   }
 
   static uint16_t type_index()

@@ -18,11 +18,11 @@
 
 /* The tables live in r2s_bundled.c; their externs belong to the sketch
  * header's topic-list expansion, which this firmware does not use. */
-extern const r2s_codec_table_t r2s_bundled_table_std_msgs_Float32;
-extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_Twist;
-extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_Range;
-extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_Imu;
-extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_JointState;
+extern const r2s_codec_table_t r2s_bundled_table_std_msgs_msg_Float32;
+extern const r2s_codec_table_t r2s_bundled_table_geometry_msgs_msg_Twist;
+extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_msg_Range;
+extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_msg_Imu;
+extern const r2s_codec_table_t r2s_bundled_table_sensor_msgs_msg_JointState;
 
 uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
 {
@@ -151,13 +151,15 @@ static void bench_float32(void)
   uint16_t dec;
 
   msg.data = 1.5f;
-  enc = timed_encode(&R2S_BUNDLED_TABLE_std_msgs_Float32, R2S_BUNDLED_INDEX_std_msgs_Float32, &msg,
+  enc = timed_encode(&R2S_BUNDLED_TABLE_std_msgs_msg_Float32,
+    R2S_BUNDLED_INDEX_std_msgs_msg_Float32, &msg,
     &out);
   if (!out.len) {
     fail("float32", last_rc);
     return;
   }
-  dec = timed_decode(&R2S_BUNDLED_TABLE_std_msgs_Float32, R2S_BUNDLED_INDEX_std_msgs_Float32,
+  dec = timed_decode(&R2S_BUNDLED_TABLE_std_msgs_msg_Float32,
+    R2S_BUNDLED_INDEX_std_msgs_msg_Float32,
     payload,
                        out.len, &back);
   report("float32", enc, dec, out.len);
@@ -177,14 +179,16 @@ static void bench_twist(void)
   msg.angular.x = 1.0;
   msg.angular.y = -0.0;
   msg.angular.z = 3.0;
-  enc = timed_encode(&R2S_BUNDLED_TABLE_geometry_msgs_Twist, R2S_BUNDLED_INDEX_geometry_msgs_Twist,
+  enc = timed_encode(&R2S_BUNDLED_TABLE_geometry_msgs_msg_Twist,
+    R2S_BUNDLED_INDEX_geometry_msgs_msg_Twist,
     &msg,
                        &out);
   if (!out.len) {
     fail("twist", last_rc);
     return;
   }
-  dec = timed_decode(&R2S_BUNDLED_TABLE_geometry_msgs_Twist, R2S_BUNDLED_INDEX_geometry_msgs_Twist,
+  dec = timed_decode(&R2S_BUNDLED_TABLE_geometry_msgs_msg_Twist,
+    R2S_BUNDLED_INDEX_geometry_msgs_msg_Twist,
     payload,
                        out.len, &back);
   report("twist", enc, dec, out.len);
@@ -210,13 +214,15 @@ static void bench_range(void)
   bits = 0x7f800000ul;
   memcpy(&msg.range, &bits, sizeof(bits));
   msg.variance = 0.0f;
-  enc = timed_encode(&R2S_BUNDLED_TABLE_sensor_msgs_Range, R2S_BUNDLED_INDEX_sensor_msgs_Range,
+  enc = timed_encode(&R2S_BUNDLED_TABLE_sensor_msgs_msg_Range,
+    R2S_BUNDLED_INDEX_sensor_msgs_msg_Range,
     &msg, &out);
   if (!out.len) {
     fail("range", last_rc);
     return;
   }
-  dec = timed_decode(&R2S_BUNDLED_TABLE_sensor_msgs_Range, R2S_BUNDLED_INDEX_sensor_msgs_Range,
+  dec = timed_decode(&R2S_BUNDLED_TABLE_sensor_msgs_msg_Range,
+    R2S_BUNDLED_INDEX_sensor_msgs_msg_Range,
     payload,
                        out.len, &back);
   report("range", enc, dec, out.len);
@@ -252,13 +258,15 @@ static void bench_imu(void)
   }
   msg.angular_velocity_covariance[0] = 0.0;
   msg.linear_acceleration_covariance[0] = 0.0;
-  enc = timed_encode(&R2S_BUNDLED_TABLE_sensor_msgs_Imu, R2S_BUNDLED_INDEX_sensor_msgs_Imu, &msg,
+  enc = timed_encode(&R2S_BUNDLED_TABLE_sensor_msgs_msg_Imu, R2S_BUNDLED_INDEX_sensor_msgs_msg_Imu,
+    &msg,
     &out);
   if (!out.len) {
     fail("imu", last_rc);
     return;
   }
-  dec = timed_decode(&R2S_BUNDLED_TABLE_sensor_msgs_Imu, R2S_BUNDLED_INDEX_sensor_msgs_Imu, payload,
+  dec = timed_decode(&R2S_BUNDLED_TABLE_sensor_msgs_msg_Imu, R2S_BUNDLED_INDEX_sensor_msgs_msg_Imu,
+    payload,
                        out.len, &back);
   report("imu", enc, dec, out.len);
 }
@@ -284,15 +292,15 @@ static void bench_joint_state(void)
   msg.velocity.data[0] = 0.0;
   msg.velocity.data[1] = 0.1;
   msg.effort.size = 0;
-  enc = timed_encode(&R2S_BUNDLED_TABLE_sensor_msgs_JointState,
-    R2S_BUNDLED_INDEX_sensor_msgs_JointState,
+  enc = timed_encode(&R2S_BUNDLED_TABLE_sensor_msgs_msg_JointState,
+    R2S_BUNDLED_INDEX_sensor_msgs_msg_JointState,
                        &msg, &out);
   if (!out.len) {
     fail("joint_state", last_rc);
     return;
   }
-  dec = timed_decode(&R2S_BUNDLED_TABLE_sensor_msgs_JointState,
-    R2S_BUNDLED_INDEX_sensor_msgs_JointState,
+  dec = timed_decode(&R2S_BUNDLED_TABLE_sensor_msgs_msg_JointState,
+    R2S_BUNDLED_INDEX_sensor_msgs_msg_JointState,
                        payload, out.len, &back);
   report("joint_state", enc, dec, out.len);
 }
