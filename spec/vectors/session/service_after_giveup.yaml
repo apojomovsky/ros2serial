@@ -3,6 +3,7 @@
 
 name: service_after_giveup
 covers: [REL-2, REL-8, SVR-4, SVR-5, SVR-6]
+features: [reliable, services]
 steps:
   - from: host
     frame: "07 00 04 00 00 00 4d 66"

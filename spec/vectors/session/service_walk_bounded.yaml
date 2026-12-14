@@ -3,6 +3,7 @@
 
 name: service_walk_bounded
 covers: [CTL-18, SVR-11]
+features: [reliable, services]
 steps:
   - from: mcu
     frame: "00 00 02 05 00 00 00 00 00 00 04 80 00 e8 03 00 00 48 00 00 01 00 04 6e 6f 64 65 3b dd"

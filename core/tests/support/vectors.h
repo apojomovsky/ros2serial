@@ -95,7 +95,9 @@ typedef struct
   const char *frame_hex;   /* NULL when the step gives no hex text */
 } r2s_vec_session_step_t;
 
-/* A whole transcript: the file's name and its ordered steps. */
+/* A whole transcript: the file's name and its ordered steps. The features
+ * byte is the CTL-2 set the transcript claims, meaningful only when
+ * has_features is set; vectors that predate the key carry none. */
 typedef struct
 {
   const char *where;
@@ -103,6 +105,8 @@ typedef struct
   const char *name;
   const r2s_vec_session_step_t *steps;
   uint16_t nsteps;
+  uint8_t features;
+  uint8_t has_features;
 } r2s_vec_session_t;
 
 /* One time vector case: the tick rate, the correction, the tick to read and

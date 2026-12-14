@@ -3,6 +3,7 @@
 
 name: param_set_reliable
 covers: [REL-2, REL-8, REL-4, PAR-8]
+features: [params, reliable]
 steps:
   - from: host
     frame: "03 00 03 00 00 00 c0 21"
