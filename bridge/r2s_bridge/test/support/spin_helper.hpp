@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-// One spin of one test node. rclcpp::spin_some(node) is deprecated on
+// One spin of one test node. The free spin function is deprecated on
 // Rolling in favour of an executor the caller owns, so the tests spin
 // through this helper instead: a fresh single-threaded executor per call
 // matches what the free function did, keeping each call independent.
