@@ -14,3 +14,11 @@ leak:rmw_create_publisher
 leak:*GenericClient*
 # rcutils keeps the path string of each library it loads.
 leak:rcutils_load_shared_library
+# The fuzz image ships no symbolizer, so function names never resolve
+# while a fuzz target runs: the two module entries below stand in for
+# the rmw entries above there. They match any stack passing through
+# those modules, including a leak our own code allocates through an rmw
+# call; the harness bound oracles still catch unbounded growth, and the
+# one-time caches they silence never repeat past the first input.
+leak:*librosidl_typesupport_cpp*
+leak:*librmw_fastrtps*

@@ -91,6 +91,7 @@ def repo_with(tmp_path: Path, tag: str, subjects: list[str]) -> Path:
     (repo / 'gen').mkdir(parents=True)
     (repo / 'bridge' / 'r2s_bridge').mkdir(parents=True)
     (repo / 'bridge' / 'r2s_bridge_tests').mkdir(parents=True)
+    (repo / 'ros2serial').mkdir(parents=True)
     for name, directory in (
         ('r2s_core', repo / 'core'),
         ('r2s_cpp', repo / 'cpp'),
@@ -115,6 +116,10 @@ def repo_with(tmp_path: Path, tag: str, subjects: list[str]) -> Path:
     )
     (repo / 'bridge' / 'r2s_bridge_tests' / 'package.xml').write_text(
         f'<package format="3">\n  <name>r2s_bridge_tests</name>\n  '
+        f'<version>{version}</version>\n</package>\n'
+    )
+    (repo / 'ros2serial' / 'package.xml').write_text(
+        f'<package format="3">\n  <name>ros2serial</name>\n  '
         f'<version>{version}</version>\n</package>\n'
     )
     for directory in (
@@ -306,6 +311,7 @@ def test_a_real_run_writes_the_version_into_the_generator_package(tmp_path):
         '<version>0.4.0</version>'
         in (repo / 'bridge' / 'r2s_bridge_tests' / 'package.xml').read_text()
     )
+    assert '<version>0.4.0</version>' in (repo / 'ros2serial' / 'package.xml').read_text()
     for rel in STAMPED:
         assert '0.4.0' in (repo / rel).read_text(encoding='utf-8'), rel
 
@@ -521,6 +527,7 @@ def test_a_simulated_cut_leaves_the_versioned_tests_green(tmp_path):
         'bridge/r2s_bridge/package.xml',
         'bridge/r2s_bridge_tests/package.xml',
         'examples/r2s_examples/package.xml',
+        'ros2serial/package.xml',
         *STAMPED,
     ):
         assert rel in committed, rel
