@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 IGNORED_TREES = {
     'examples/cmake_minimal': 'scripts/build-examples.sh',
     'mutation/bridge': 'scripts/run-mutation.sh',
+    'mutation/cpp': 'scripts/run-mutation.sh',
     'ports/posix': 'ports/posix/run.sh',
 }
 

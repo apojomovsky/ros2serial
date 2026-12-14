@@ -104,15 +104,11 @@ def test_the_shot_list_names_every_captured_file(tmp_path):
 
 
 def test_the_page_references_every_captured_file():
-    # Shots 07-08 return with #1002; the page names them only in the
-    # pending note until then, and references the six landed images.
+    # All eight shots landed from real captures, so the page embeds every
+    # captured image and carries no pending-capture note.
     page = (ROOT / 'docs' / 'tutorial.md').read_text(encoding='utf-8')
-    for number in ('01', '02', '03', '04', '05', '06'):
+    for number in ('01', '02', '03', '04', '05', '06', '07', '08'):
         assert f'images/tutorial/{number}' in page, (
             f'shot {number} is captured but the page never references it'
         )
-    assert '#1002' in page, 'the page never says shots 07-08 wait for #1002'
-    for name in ('07', '08'):
-        assert f'images/tutorial/{name}' not in page, (
-            f'shot {name} waits for #1002 but the page embeds its image'
-        )
+    assert '#1002' not in page, 'the page still waits for landed shots'

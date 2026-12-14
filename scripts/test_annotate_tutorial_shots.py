@@ -21,8 +21,8 @@ SCRIPT = ROOT / 'scripts' / 'annotate-tutorial-shots.sh'
 SPEC = ROOT / 'docs' / 'images' / 'tutorial' / 'annotations.txt'
 SECTION = re.compile(r'^\[(.+\.png)\]$')
 
-# Shots 07-08 return with #1002, which tracks the bridge capture on real
-# hardware; until then the spec, the raws, and the page cover 01-06.
+# All eight shots landed from real captures; the spec, the raws, and the
+# page cover every one.
 SHOTS = (
     '01-zip-menu.png',
     '02-library-listed.png',
@@ -30,6 +30,8 @@ SHOTS = (
     '04-board-menu.png',
     '05-port-menu.png',
     '06-upload-done.png',
+    '07-topic-list.png',
+    '08-host-node-led.png',
 )
 
 needs_convert = pytest.mark.skipif(
@@ -152,8 +154,9 @@ def test_a_crop_outside_the_raw_stops_the_render(tmp_path):
 # image without covering a rectangle or another plate.
 STYLE_NAMES = ('FONT', 'TEXT_SIZE', 'NUM_SIZE', 'DISC_R', 'PLATE_GAP', 'PAD_X', 'PAD_Y')
 
-# Element bounds read from the raw captures (stored pixels, 1280x860) with
-# PIL: (x, y, w, h) per rectangle, in spec order per shot.
+# Element bounds read from the raw captures (stored pixels, 1280x860 for
+# the IDE shots and 1114x689 for the terminal shots) with PIL: (x, y, w,
+# h) per rectangle, in spec order per shot.
 EXPECTED_RECTS = {
     '01-zip-menu.png': [(340, 325, 294, 30)],
     '02-library-listed.png': [(340, 410, 305, 24), (65, 673, 149, 23)],
@@ -161,9 +164,48 @@ EXPECTED_RECTS = {
     '04-board-menu.png': [(121, 30, 237, 37)],
     '05-port-menu.png': [(475, 363, 400, 24)],
     '06-upload-done.png': [(983, 839, 257, 20)],
+    '07-topic-list.png': [(0, 55, 62, 15), (0, 99, 42, 15)],
+    '08-host-node-led.png': [(0, 183, 113, 19)],
 }
 
 RECT_TOLERANCE_PX = 8
+
+
+# Text lines a plate must not cover, read once from the raw captures in
+# stored pixels, the same space the rects use: (x, y, w, h) per line.
+# Terminal lines are tight glyph bounds, so a plate may still sit to the
+# right of a short line. The 03 code box starts where the code glyphs in
+# the plate's reach begin, past a gutter mark left of the plate.
+EXPECTED_TEXTS = {
+    '01-zip-menu.png': [(396, 335, 118, 15), (397, 288, 183, 13)],
+    '02-library-listed.png': [(397, 384, 139, 11), (397, 416, 64, 11), (60, 674, 160, 18)],
+    '03-sketch-open.png': [(44, 64, 96, 38), (118, 102, 402, 28)],
+    '04-board-menu.png': [(124, 33, 232, 30), (119, 103, 441, 27)],
+    '05-port-menu.png': [(529, 367, 320, 15), (555, 399, 89, 13)],
+    '06-upload-done.png': [(983, 839, 258, 21)],
+    '07-topic-list.png': [
+        (9, 8, 274, 11),
+        (2, 31, 168, 16),
+        (3, 55, 57, 12),
+        (2, 76, 118, 16),
+        (3, 97, 36, 14),
+        (2, 121, 168, 15),
+        (3, 143, 67, 12),
+    ],
+    '08-host-node-led.png': [
+        (9, 8, 274, 11),
+        (2, 31, 168, 16),
+        (3, 55, 57, 12),
+        (2, 76, 118, 16),
+        (3, 97, 36, 14),
+        (2, 121, 168, 15),
+        (3, 143, 67, 12),
+        (2, 163, 468, 17),
+        (2, 185, 108, 14),
+        (4, 215, 24, 2),
+        (1, 226, 10, 22),
+    ],
+}
 
 
 def read_style():
@@ -308,6 +350,15 @@ def test_callout_layout_matches_the_measured_geometry():
             for x, y, w, h in ops['rects']:
                 assert not boxes_overlap(plate, (x, y, x + w, y + h)), (
                     f'{name} plate {plate} covers rect {(x, y, w, h)}'
+                )
+        for x, y, w, h in EXPECTED_TEXTS[name]:
+            assert 0 <= x and 0 <= y and x + w <= width and y + h <= height, (
+                f'{name} text {(x, y, w, h)} leaves the raw capture'
+            )
+        for plate in plates:
+            for x, y, w, h in EXPECTED_TEXTS[name]:
+                assert not boxes_overlap(plate, (x, y, x + w, y + h)), (
+                    f'{name} plate {plate} covers text {(x, y, w, h)}'
                 )
 
 

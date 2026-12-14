@@ -141,7 +141,8 @@ void on_spin_accepted(r2s::action::ServerGoalHandle<Spin> &handle)
     feedback.data = 1.0f;
     (void)handle.publish_feedback(feedback);
 }
-r2s::action::Server<Spin> fib("spin", on_spin_goal, on_spin_cancel, on_spin_accepted);
+r2s::Node node("spin");
+r2s::action::Server<Spin> fib(node, "spin", on_spin_goal, on_spin_cancel, on_spin_accepted);
 EOF
 cat >"$build/check_action_static.cpp" <<'EOF'
 #include <std_msgs/msg/float32.hpp>
@@ -190,7 +191,8 @@ void on_static_accepted(r2s::action::ServerGoalHandle<StaticSpin> &handle)
 {
     (void)handle;
 }
-#define R2S_ACTIONS(X) X(StaticSpin, static_fib, "spin", on_static_goal, on_static_cancel, on_static_accepted)
+r2s::Node node("spin");
+#define R2S_ACTIONS(X) X(StaticSpin, static_fib, node, "spin", on_static_goal, on_static_cancel, on_static_accepted)
 R2S_ACTIONS(R2S_ACTION_X_SERVER)
 EOF
 action_sources=("$build/check_action_sketch.cpp" "$build/check_action_static.cpp")
@@ -452,6 +454,19 @@ if avr-g++ "${copy_flags[@]}" -fsyntax-only "$root/cpp/tests/copy_deleted.cpp" \
   status=1
 elif ! grep -q "deleted function" "$build/copy_deleted.log"; then
   echo "avr-syntax: the copy case fails without naming the deleted function"
+  status=1
+fi
+# Declaration names are kept by reference, so passing a plain pointer is
+# refused at compile time: a sketch that builds a name in a stack buffer
+# never announces a dangling one. The check names every declaration kind,
+# so it compiles with the services and actions channels on and the frame
+# the service cap allows.
+if avr-g++ "${copy_flags[@]}" -fsyntax-only "$root/cpp/tests/names_must_fail.cpp" \
+  2>"$build/names_must_fail.log"; then
+  echo "avr-syntax: cpp/tests/names_must_fail.cpp compiled although names need static storage"
+  status=1
+elif ! grep -q "deleted function" "$build/names_must_fail.log"; then
+  echo "avr-syntax: the pointer-name case fails without naming the deleted function"
   status=1
 fi
 # The Arduino build of the migration guide's after sketch, so the native
