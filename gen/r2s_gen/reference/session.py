@@ -852,7 +852,12 @@ class McuSession:
 
     def _send_act_response(self) -> None:
         """Send the outstanding action response with the next frame seq (REL-4)."""
-        assert self.act_outstanding is not None
+        if self.act_outstanding is None:
+            raise MessageError(
+                'McuSession._send_act_response',
+                'no outstanding action response to send',
+                'report the transcript that reached this state',
+            )
         self.tx.append(encode_frame(ACT_CHANNEL, self.act_seq, self.act_outstanding))
         self.act_seq = (self.act_seq + 1) & MASK_8
         self.act_deadline = self.tick
@@ -1097,7 +1102,12 @@ class McuSession:
         """
         if (self.tick - self.act_deadline) & MASK_32 < REL_RETRY_MS:
             return
-        assert self.act_outstanding is not None
+        if self.act_outstanding is None:
+            raise MessageError(
+                'McuSession._retransmit_act_response',
+                'the retry timer ran with no outstanding action response',
+                'report the transcript that reached this state',
+            )
         if self.act_retries >= REL_RETRIES:
             self.act_outstanding = None
             self.counters['dropped'] += 1
