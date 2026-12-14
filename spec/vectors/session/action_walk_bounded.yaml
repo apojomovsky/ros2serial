@@ -3,6 +3,7 @@
 
 name: action_walk_bounded
 covers: [CTL-18, ACT-10]
+features: [reliable, actions]
 steps:
   - from: mcu
     frame: "00 00 02 05 00 00 00 00 00 00 04 80 00 e8 03 00 00 88 00 00 00 01 04 6e 6f 64 65 48 b5"

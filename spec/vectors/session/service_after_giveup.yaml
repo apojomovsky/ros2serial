@@ -3,6 +3,7 @@
 
 name: service_after_giveup
 covers: [REL-2, REL-8, SVR-4, SVR-5, SVR-6]
+features: [reliable, services]
 steps:
   - from: host
     frame: "07 00 04 00 00 00 4d 66"
@@ -33,34 +34,50 @@ steps:
     frame: "06 01 07 01 e6 4e"
     at_ms: 30
   - from: mcu
+    frame: "07 02 04 02 06 00 ad 91"
+    at_ms: 30
+    note: "MCU call: REQUEST rel 2, req 6, index 0"
+  - from: host
+    frame: "06 02 07 02 19 93"
+    at_ms: 30
+  - from: mcu
     frame: "04 00 00 00 00 00 00 00 00 00 1b 2c"
     at_ms: 700
-    note: "heartbeats keep the link alive"
+    note: "heartbeat. Only host frames reset the link timer."
   - from: mcu
     frame: "04 01 00 00 00 00 00 00 00 00 e6 61"
     at_ms: 1200
+    note: "heartbeat. Only host frames reset the link timer."
   - from: mcu
     frame: "04 02 00 00 00 00 00 00 00 00 e1 b7"
     at_ms: 1700
-  - from: mcu
-    frame: "07 02 04 03 07 00 a9 d2"
-    at_ms: 2040
-    note: "MCU call: REQUEST rel 3, req 7; REQUEST rel 2 and its 3 retries never arrived, so the MCU gave it up and this one applies"
+    note: "heartbeat. Only host frames reset the link timer."
   - from: host
-    frame: "06 02 07 03 90 82"
-    at_ms: 2040
-  - from: host
-    frame: "07 02 05 02 07 00 01 02 6f 6b c8 ed"
-    at_ms: 2045
-    note: "ROS answer: RESPONSE rel 2, req 7, ok"
+    frame: "07 02 05 02 06 00 01 02 6f 6b e3 e9"
+    at_ms: 2010
+    note: "ROS answer: RESPONSE rel 2, req 6, ok; the first try arrived, so the host answers while the MCU still retries"
   - from: mcu
     frame: "06 02 07 02 19 93"
-    at_ms: 2050
+    at_ms: 2010
   - from: mcu
     frame: "07 03 04 03 07 00 ed d9"
+    at_ms: 2050
+    note: "MCU call: REQUEST rel 3, req 7; REQUEST rel 2 arrived once but its acks never came back, so the MCU gave the frame up and this one applies"
+  - from: host
+    frame: "06 03 07 03 4c d8"
+    at_ms: 2050
+  - from: host
+    frame: "07 03 05 03 07 00 01 02 6f 6b e0 3f"
+    at_ms: 2055
+    note: "ROS answer: RESPONSE rel 3, req 7, ok"
+  - from: mcu
+    frame: "06 03 07 03 4c d8"
+    at_ms: 2055
+  - from: mcu
+    frame: "07 04 04 03 07 00 31 e9"
     at_ms: 2550
     note: "the ack was lost, so the MCU repeats REQUEST rel 3"
   - from: host
-    frame: "06 03 07 03 4c d8"
+    frame: "06 04 07 03 49 54"
     at_ms: 2550
     note: "the duplicate is acked again, not applied"
