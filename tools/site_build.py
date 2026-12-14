@@ -136,7 +136,7 @@ PAGES = (
         'docs/03-port-rosserial-sketch.md',
         'port-guide.html',
         'Port a rosserial sketch',
-        'Map every call onto the native API, rule by rule.',
+        'Port a rosserial sketch onto the native API.',
     ),
     Page(
         'docs/04-porting.md',
