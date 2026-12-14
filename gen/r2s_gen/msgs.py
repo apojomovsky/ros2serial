@@ -536,24 +536,20 @@ def _check_string(base: str, value: str, where: str, string_bound: int | None) -
         )
 
 
-def _ends_element(tail: str) -> bool:
-    """Tell whether the text after a quote can end an array element."""
-    tail = tail.lstrip(' ')
-    return not tail or tail[0] in {',', '"', "'"}
-
-
 def _matching_quote(text: str, quote: str) -> int:
     """Return the index of the closing quote of an element, or -1."""
-    index = 1
-    while index < len(text):
-        char = text[index]
-        if char == '\\':
-            index += 2
-            continue
-        if char == quote and _ends_element(text[index + 1 :]):
-            return index
-        index += 1
-    return -1
+    # A backslash escapes the quote after it, the way rosidl reads it,
+    # so the scan skips the pair and keeps looking for the closing quote.
+    offset = 0
+    rest = text
+    while True:
+        end = rest[1:].find(quote)
+        if end == -1:
+            return -1
+        if rest[end : end + 2] != '\\' + quote:
+            return offset + end + 1
+        rest = rest[end + 2 :]
+        offset += end + 2
 
 
 def _split_strings(inner: str, default: str, label: str, where: str) -> list[str]:

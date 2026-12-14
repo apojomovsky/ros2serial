@@ -513,6 +513,16 @@ def test_a_rejected_type_name_names_the_type(tmp_path, type_name, problem, fix):
             'write exactly 1 elements',
         ),
         (
+            'string[1] tags ["a"b"]',
+            '\'["a"b"]\' is not a valid string[1] value',
+            'write exactly 1 elements',
+        ),
+        (
+            'string[1] tags ["a\\\\"]',
+            '\'["a\\\\"]\' is not a valid string[1] value',
+            'write the elements in [a, b] form',
+        ),
+        (
             'string[1] tags ["a\\]',
             "'[\"a\\]' is not a valid string[1] value",
             'write the elements in [a, b] form',
@@ -605,7 +615,6 @@ def test_a_rejected_constant_names_the_file_and_line(tmp_path, declaration, prob
         'string[2] tags ["a", "b"]\n',
         'string[<=2] tags [a, b]\n',
         'string[2] tags ["a", "b" ]\n',
-        'string[1] tags ["a\\\\"]\n',
         'string[1] tags ["a\\"b"]\n',
         'string[1] tags ["a\\\\"b"]\n',
         'string s "a\\\\"\n',
