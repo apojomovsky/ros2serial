@@ -79,7 +79,14 @@ def test_the_script_builds_the_blue_pill_only():
 def test_the_script_stages_the_shared_config_and_the_blue_pill_glue():
     text = SCRIPT.read_text(encoding='utf-8')
     assert 'ports/common' in text
-    for name in ('firmware.c', 'r2s_board.h', 'r2s.yaml', 'r2s_bluepill.c', 'stm32f103.ld'):
+    for name in (
+        'firmware.c',
+        'r2s_board.h',
+        'r2s.yaml',
+        'r2s_bluepill.c',
+        'r2s_stm32_regs.h',
+        'stm32f103.ld',
+    ):
         assert name in text, name
 
 
@@ -153,6 +160,7 @@ def test_stage_only_stages_the_firmware_sources_and_reports_the_flags(tmp_path):
         'firmware.c',
         'r2s_board.h',
         'r2s_bluepill.c',
+        'r2s_stm32_regs.h',
         'stm32f103.ld',
         'r2s_generated.h',
         'r2s_generated.c',
