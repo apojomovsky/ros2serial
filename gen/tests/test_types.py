@@ -830,8 +830,9 @@ def test_a_runtime_action_that_does_not_fit_fails_the_build_naming_the_type(tmp_
         '{\n'
         '    (void)handle;\n'
         '}\n'
+        'r2s::Node node("action_check");\n'
         'r2s::action::Server<tf2_msgs::action::LookupTransform> fib(\n'
-        '  "spin", on_goal, on_cancel, on_accepted);\n'
+        '  node, "spin", on_goal, on_cancel, on_accepted);\n'
         'int main() { return 0; }\n',
         encoding='utf-8',
     )
@@ -886,7 +887,7 @@ def test_every_bundled_type_fits_the_bundle_frame(tmp_path):
         )
         lines.append(
             f'r2s::action::Server<{cxx}> act_{short}('
-            f'"act_{short}", on_goal_{short}, on_cancel_{short}, on_accepted_{short});'
+            f'node, "act_{short}", on_goal_{short}, on_cancel_{short}, on_accepted_{short});'
         )
     lines.append('int main() { return 0; }')
     sketch = tmp_path / 'bundle.cpp'
@@ -1419,8 +1420,9 @@ def test_the_runtime_action_entity_comes_from_the_type_library(tmp_path):
         'static void on_accepted(\n'
         '    r2s::action::ServerGoalHandle<r2s_examples::action::Run> &handle)\n'
         '{\n    (void)handle;\n}\n'
-        'r2s::action::Server<r2s_examples::action::Run> run("run", on_goal, on_cancel,\n'
-        '                                                       on_accepted);\n',
+        'r2s::Node node("run_check");\n'
+        'r2s::action::Server<r2s_examples::action::Run> run(node, "run", on_goal, on_cancel,\n'
+        '                                                          on_accepted);\n',
         encoding='utf-8',
     )
 
