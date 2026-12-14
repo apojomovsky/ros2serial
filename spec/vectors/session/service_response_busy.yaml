@@ -3,6 +3,7 @@
 
 name: service_response_busy
 covers: [SVR-4, SVR-5, SVR-6, REL-2, REL-8, REL-9]
+features: [reliable, services]
 # Exchange only, like service_call: the harness handshakes first, then
 # drives the host calls.
 steps:

@@ -3,6 +3,7 @@
 
 name: param_set_giveup
 covers: [REL-2]
+features: [params, reliable]
 steps:
   - from: host
     frame: "03 00 03 00 00 00 c0 21"
