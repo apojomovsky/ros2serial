@@ -25,8 +25,10 @@ from r2s_gen import bundle
 from r2s_gen import cli
 from r2s_gen import cpp
 from r2s_gen import descriptors
+from r2s_gen import emit
 from r2s_gen import msgs
 from r2s_gen import typehash
+from r2s_gen import typelib
 from r2s_gen.docs import BOUNDS_URL
 from r2s_gen.reference import messages
 from r2s_gen.version import __version__
@@ -702,8 +704,8 @@ int main(void)
     field = 0xFFu;
     CHECK(
         r2s_codec_encode(
-            &R2S_BUNDLED_TABLE_sensor_msgs_JointState,
-            R2S_BUNDLED_INDEX_sensor_msgs_JointState,
+            &R2S_BUNDLED_TABLE_sensor_msgs_msg_JointState,
+            R2S_BUNDLED_INDEX_sensor_msgs_msg_JointState,
             &joints,
             narrow,
             &out,
@@ -728,8 +730,8 @@ int main(void)
         narrow_twist.angular.z = 6.0;
         CHECK(
             r2s_codec_encode(
-                &R2S_BUNDLED_TABLE_geometry_msgs_Twist,
-                R2S_BUNDLED_INDEX_geometry_msgs_Twist,
+                &R2S_BUNDLED_TABLE_geometry_msgs_msg_Twist,
+                R2S_BUNDLED_INDEX_geometry_msgs_msg_Twist,
                 &narrow_twist,
                 narrow,
                 &out,
@@ -1008,8 +1010,8 @@ int main(void)
     field = 0xFFu;
     CHECK(
         r2s_codec_encode(
-            &R2S_BUNDLED_TABLE_sensor_msgs_JointState,
-            R2S_BUNDLED_INDEX_sensor_msgs_JointState,
+            &R2S_BUNDLED_TABLE_sensor_msgs_msg_JointState,
+            R2S_BUNDLED_INDEX_sensor_msgs_msg_JointState,
             &joints,
             narrow,
             &out,
@@ -1034,8 +1036,8 @@ int main(void)
         narrow_twist.angular.z = 6.0;
         CHECK(
             r2s_codec_encode(
-                &R2S_BUNDLED_TABLE_geometry_msgs_Twist,
-                R2S_BUNDLED_INDEX_geometry_msgs_Twist,
+                &R2S_BUNDLED_TABLE_geometry_msgs_msg_Twist,
+                R2S_BUNDLED_INDEX_geometry_msgs_msg_Twist,
                 &narrow_twist,
                 narrow,
                 &out,
@@ -1397,7 +1399,7 @@ def test_a_bundled_type_without_entries_keeps_its_table_defined(tmp_path, monkey
     text = bundle._bundled_c(library, {'test_msgs/msg/Empty': table})
 
     assert (
-        'const uint8_t R2S_FLASH r2s_bundled_entries_test_msgs_Empty[1] = {0x00};'
+        'const uint8_t R2S_FLASH r2s_bundled_entries_test_msgs_msg_Empty[1] = {0x00};'
         in text.splitlines()
     )
 
@@ -1544,6 +1546,37 @@ def test_the_bundle_ships_every_frozen_action_nested_header():
         assert path in files(), path
         frozen = root / 'include' / Path(path).relative_to('src')
         assert files()[path] == frozen.read_text(encoding='utf-8'), path
+
+
+def write_action(root: Path, type_name: str, text: str) -> Path:
+    """Write `text` as the action definition of `type_name` under a message root."""
+    package, _, name = type_name.partition('/action/')
+    path = root / package / 'action' / f'{name}.action'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding='utf-8')
+    return path
+
+
+def test_a_message_and_an_action_part_keep_distinct_c_names(tmp_path):
+    root = tmp_path / 'messages'
+    write_message(root, 'demo_msgs/msg/X_Goal', 'int32 goal_count\n')
+    write_action(
+        root,
+        'demo_msgs/action/X',
+        'int32 order\n---\nint32 outcome\n---\nint32 progress\n',
+    )
+    library = typelib.plan(
+        [typelib.Entry('demo_msgs/msg/X_Goal'), typelib.Entry('demo_msgs/action/X')],
+        msg_paths=[str(root)],
+    )
+
+    cnames = [bundle._cname(name) for name in sorted(library.resolved)]
+    suffixes = [cpp.suffix(name) for name in sorted(library.resolved)]
+    structs = [emit._c_name(name) for name in sorted(library.resolved)]
+
+    assert len(set(cnames)) == len(cnames), cnames
+    assert len(set(suffixes)) == len(suffixes), suffixes
+    assert len(set(structs)) == len(structs), structs
 
 
 def test_a_bundled_header_with_a_missing_guard_marker_is_an_error(monkeypatch):

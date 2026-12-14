@@ -299,6 +299,56 @@ def test_a_below_floor_score_fails_the_run_after_printing_the_report(tmp_path):
     assert f'report: {report_dir}/report.md' in result.stdout, result.stdout
 
 
+# A ctest listing with a script test beside the binaries: the core build
+# registers params_const_rejected with no executable behind it, while every
+# binary group the cmake stub builds keeps its test_foo stand-in. Every
+# enumerated tree (core, bridge, cpp) lists the extra entry, so the run
+# proves the shared script-test list filters it in all three loops.
+SCRIPT_CTEST = """#!/bin/bash
+echo 'Test project /tmp/build'
+echo '  Test   #1: test_foo.test_bar'
+echo '  Test   #2: __EXTRA__'
+"""
+
+
+def write_ctest_with_extra(bindir, extra):
+    (bindir / 'ctest').write_text(SCRIPT_CTEST.replace('__EXTRA__', extra))
+    (bindir / 'ctest').chmod(0o755)
+
+
+def test_the_mutation_run_accepts_a_script_test_without_a_binary(tmp_path):
+    """params_const_rejected is a script test with no built binary on
+    purpose: every enumeration must skip it instead of failing the
+    nightly on `binary not built`."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    write_ctest_with_extra(bindir, 'params_const_rejected')
+    pkg = tmp_path / 'pypkg'
+    pkg.mkdir()
+    write_mutmut_pkg(pkg)
+    pythonpath = str(pkg) + os.pathsep + os.environ.get('PYTHONPATH', '')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert 'binary not built' not in result.stderr
+
+
+def test_the_mutation_run_still_fails_on_a_missing_binary(tmp_path):
+    """A test that should have a binary and has none fails loudly: the
+    script-test list must not swallow a genuinely missing executable."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    write_ctest_with_extra(bindir, 'test_ghost.test_probe')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls)
+    assert result.returncode != 0
+    assert 'binary not built: test_ghost' in result.stderr, result.stderr
+
+
 def test_the_mutation_run_refuses_a_report_dir_that_is_a_file(tmp_path):
     """A path that cannot hold the reports fails before any tool is called.
 

@@ -91,8 +91,8 @@ static uint16_t twist_payload(uint8_t *out, const geometry_msgs::msg::Twist & ms
   r2s_codec_out_t sink = {out, R2S_MAX_FRAME, 0u, 0u};
   uint8_t field = 0xFFu;
 
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&r2s_bundled_table_geometry_msgs_Twist,
-    (uint16_t)R2S_BUNDLED_INDEX_geometry_msgs_Twist, &msg,
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&r2s_bundled_table_geometry_msgs_msg_Twist,
+    (uint16_t)R2S_BUNDLED_INDEX_geometry_msgs_msg_Twist, &msg,
                                                     narrow, &sink, &field));
   return sink.len;
 }
@@ -219,8 +219,8 @@ void test_static_publish_sends_the_frame_with_the_topic_sequence(void)
     r2s_codec_out_t sink = {payload, (uint16_t)sizeof payload, 0u, 0u};
     uint8_t field = 0xFFu;
 
-    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&r2s_bundled_table_std_msgs_Float32,
-      (uint16_t)R2S_BUNDLED_INDEX_std_msgs_Float32,
+    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&r2s_bundled_table_std_msgs_msg_Float32,
+      (uint16_t)R2S_BUNDLED_INDEX_std_msgs_msg_Float32,
                                                         &battery, 0u, &sink, &field));
     len = sink.len;
   }
@@ -318,8 +318,8 @@ void test_static_dispatch_on_a_publish_only_topic_is_refused(void)
     r2s_codec_out_t sink = {payload, (uint16_t)sizeof payload, 0u, 0u};
     uint8_t field = 0xFFu;
 
-    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&r2s_bundled_table_std_msgs_Float32,
-      (uint16_t)R2S_BUNDLED_INDEX_std_msgs_Float32,
+    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&r2s_bundled_table_std_msgs_msg_Float32,
+      (uint16_t)R2S_BUNDLED_INDEX_std_msgs_msg_Float32,
                                                         &battery, 0u, &sink, &field));
     len = sink.len;
   }
@@ -445,8 +445,8 @@ void test_static_c_publish_sends_the_frame_with_the_topic_sequence(void)
     r2s_codec_out_t sink = {payload, (uint16_t)sizeof payload, 0u, 0u};
     uint8_t field = 0xFFu;
 
-    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&r2s_bundled_table_std_msgs_Float32,
-      (uint16_t)R2S_BUNDLED_INDEX_std_msgs_Float32,
+    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&r2s_bundled_table_std_msgs_msg_Float32,
+      (uint16_t)R2S_BUNDLED_INDEX_std_msgs_msg_Float32,
                                                         &battery, 0u, &sink, &field));
     len = sink.len;
   }
@@ -478,8 +478,8 @@ void test_static_c_publish_on_an_unregistered_index_fails_and_sends_nothing(void
   fake_port_tx_clear();
   /* Topic 99 never announces, so the lookup hands the helper 0xFF. */
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, r2s_publish_one(99u,
-      r2s_session_find_topic(99u), (uint16_t)R2S_BUNDLED_INDEX_std_msgs_Float32, &battery,
-      &r2s_bundled_table_std_msgs_Float32));
+      r2s_session_find_topic(99u), (uint16_t)R2S_BUNDLED_INDEX_std_msgs_msg_Float32, &battery,
+      &r2s_bundled_table_std_msgs_msg_Float32));
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
@@ -512,8 +512,8 @@ void test_static_dispatch_for_a_publisher_topic_is_refused_silently(void)
     r2s_codec_out_t sink = {payload, (uint16_t)sizeof payload, 0u, 0u};
     uint8_t field = 0xFFu;
 
-    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&r2s_bundled_table_std_msgs_Float32,
-      (uint16_t)R2S_BUNDLED_INDEX_std_msgs_Float32,
+    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_codec_encode(&r2s_bundled_table_std_msgs_msg_Float32,
+      (uint16_t)R2S_BUNDLED_INDEX_std_msgs_msg_Float32,
                                                         &battery, 0u, &sink, &field));
     len = sink.len;
   }
