@@ -6,13 +6,14 @@
  * decoder must accept or refuse every input without crashing, hanging or
  * touching memory past the message; the sanitizers are that oracle. Every
  * accepted payload must re-encode to its own bytes, so an asymmetric encoder
- * bug fails here instead of passing as wrong bytes on the wire. Two known
- * normalizations excuse a first-pass mismatch, both documented, neither a
- * skipped check. A narrow float64 NaN re-encodes to the canonical NaN: IEEE
+ * bug fails here instead of passing as wrong bytes on the wire. One known
+ * normalization excuses a first-pass mismatch, documented, not a skipped
+ * check. A narrow float64 NaN re-encodes to the canonical NaN: IEEE
  * 754 leaves a NaN payload to the implementation and [ENC-11] narrowing keeps
  * only that it stays a NaN, so the oracle requires the re-encoded form to be
- * a fixpoint instead. Struct padding never reaches the wire, so the oracle
- * compares payload bytes and never struct memory. */
+ * a fixpoint instead. Stability is all the oracle asserts; the differential
+ * matches check covers that a NaN stays a NaN. Struct padding never reaches
+ * the wire, so the oracle compares payload bytes and never struct memory. */
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
