@@ -30,6 +30,14 @@
 #include "r2s/r2s_framer.h"
 #include "r2s/dispatch.hpp"
 
+/* A static sketch stages this header without the runtime one, behind
+ * its own node header: the constructor below then binds the static
+ * node, and the runtime node elsewhere. Both node headers never mix,
+ * so exactly one Node is visible here. */
+#ifndef R2S_STATIC_HPP
+#include "r2s/runtime.hpp"
+#endif
+
 /* An AVR board cannot carry the bundle's frames beside the channel's own
  * buffers: the action sketch caps the frame at 128, and a bigger frame
  * fails here instead of leaving the Uno no room beside them. */
@@ -116,7 +124,10 @@ namespace detail
  * past the first spin, a full table, or a name, type or hash the
  * DECLARE frame cannot carry.
  *
- * \param[in] action_name what to announce.
+ * The name is kept by reference and re-read at every announce; the
+ * Server constructors enforce the lifetime.
+ *
+ * \param[in] action_name what to announce, kept by reference.
  * \param[in] type_name the announced type name.
  * \param[in] type_hash the first eight bytes of the type hash.
  * \param[in] record the typed server record the dispatches receive.
@@ -238,6 +249,9 @@ public:
     r2s_codec_out_t out = {scratch, R2S_MAX_FRAME, 0u, 0u};
     uint8_t field = 0xFFu;
 
+    /* GCOVR_EXCL_START: fixed-size feedback always encodes; only a counted
+     * overflow is BOUNDS, impossible without a counted field. A future
+     * variable-size feedback must cover this arm. */
     if (r2s_codec_encode(msg_traits<typename T::Feedback>::table(),
                              msg_traits<typename T::Feedback>::type_index(), &msg,
           R2S_ACTION_NARROW, &out,
@@ -245,6 +259,7 @@ public:
     {
       return R2S_ERR_BOUNDS;
     }
+    /* GCOVR_EXCL_STOP */
     return r2s_actions_feedback(m_index, m_seq, scratch, out.len);
   }
 
@@ -269,9 +284,13 @@ public:
    */
   bool is_active() const
   {
+    /* GCOVR_EXCL_START: handles reach user code only through the accepted
+     * callback, which implies a live registration. The check stays so a
+     * detached handle reads quiet. */
     if (m_index == 0xFFu) {
       return false;
     }
+    /* GCOVR_EXCL_STOP */
     if (r2s_actions_state(m_index) == R2S_ACT_IDLE) {
       return false;
     }
@@ -330,6 +349,8 @@ private:
     uint8_t field = 0xFFu;
     r2s_status_t rc;
 
+    /* GCOVR_EXCL_START: fixed-size results always encode, as above. A future
+     * variable-size result must cover this arm. */
     if (r2s_codec_encode(msg_traits<typename T::Result>::table(),
                              msg_traits<typename T::Result>::type_index(), &msg, R2S_ACTION_NARROW,
           &out,
@@ -337,6 +358,7 @@ private:
     {
       return R2S_ERR_BOUNDS;
     }
+    /* GCOVR_EXCL_STOP */
     rc = r2s_actions_result(m_index, m_seq, outcome, scratch, out.len);
     if (rc == R2S_OK) {
       detail::note_terminal(m_index, m_seq);
@@ -354,7 +376,7 @@ template<typename T>
 /// The MCU side of one action: a minimal action server with one active goal.
 /**
  * Mirrors rclcpp_action::Server. The constructor registers the action
- * against the core table; the handle_goal callback answers each new goal,
+ * against the node; the handle_goal callback answers each new goal,
  * handle_cancel answers each cancel, and handle_accepted receives the
  * running goal. The optional lost callback reports a goal the link
  * dropped, so the sketch stops the work the handle no longer tracks.
@@ -375,35 +397,152 @@ template<typename T>
 class Server
 {
 public:
-  /// Registers the action against the core table.
+  /// Registers the action against the node.
   /**
-   * \param[in] action_name what to announce.
+   * The registry is zero-initialized, so a server constructed before
+   * its node still announces: construction order across source files
+   * never matters. A registration past the first spin is refused, like
+   * a topic: the index reads 0xFF then. The node is the sketch's own:
+   * the static node in a static sketch, the runtime node elsewhere.
+   * The parameter is not named node, since a sketch names its own node
+   * that way and the warning would fire on every such sketch. A literal
+   * or a static array binds directly; any other pointer needs an
+   * r2s::static_name, so a name built in a shorter-lived buffer is
+   * refused instead of dangling across reconnects.
+   *
+   * \param[in,out] owner the node to announce against.
+   * \param[in] N the size of the name array, including its terminator.
+   * \param[in] action_name what to announce, kept by reference.
+   * \param[in] goal_cb the callback answering each new goal.
+   * \param[in] cancel_cb the callback answering each cancel.
+   * \param[in] accepted_cb the callback receiving the running goal.
+   * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
+   */
+  template<size_t N>
+  Server(
+    Node & owner, const char (& action_name)[N],
+    GoalResponse (*goal_cb)(const typename T::Goal & msg),
+    CancelResponse (*cancel_cb)(const typename T::Goal & msg),
+    void (*accepted_cb)(ServerGoalHandle<T> & handle),
+    void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr)
+  : Server(owner, static_name(action_name), goal_cb, cancel_cb, accepted_cb, lost_cb)
+  {
+  }
+  /// Registers the action against the node from a static pointer.
+  /**
+   * The escape hatch for a name the caller keeps alive another way,
+   * such as a static pointer: the wrapper records that promise at the
+   * call site.
+   *
+   * \param[in,out] owner the node to announce against.
+   * \param[in] action_name what to announce, kept by reference.
    * \param[in] goal_cb the callback answering each new goal.
    * \param[in] cancel_cb the callback answering each cancel.
    * \param[in] accepted_cb the callback receiving the running goal.
    * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
    */
   Server(
-    const char *action_name, GoalResponse (*goal_cb)(const typename T::Goal & msg),
+    Node & owner, static_name action_name,
+    GoalResponse (*goal_cb)(const typename T::Goal & msg),
     CancelResponse (*cancel_cb)(const typename T::Goal & msg),
     void (*accepted_cb)(ServerGoalHandle<T> & handle),
     void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr)
   : m_index(0xFFu), m_goal_cb(goal_cb), m_cancel_cb(cancel_cb), m_accepted_cb(accepted_cb),
     m_lost_cb(lost_cb)
   {
-    /* An exchange the frame cannot hold fails here instead of dropping
-     * every goal at run time. A goal or result frame is the payload with
-     * its four header bytes and four framing bytes; feedback carries
-     * three header bytes, so the worst part plus eight covers every
-     * exchange with one byte of margin on feedback (FRM-2). */
-    static_assert(traits<T>::max_payload() + 8u <= R2S_MAX_FRAME,
-      "r2s::action::Server payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
-    m_index = detail::register_server(action_name, traits<T>::type_name(), traits<T>::type_hash(),
-          this,
-                                          &dispatch_goal, &dispatch_cancel);
-    m_handle.m_goal = &m_goal;
-    m_handle.m_index = m_index;
-    detail::set_lost_callback(m_index, this, &dispatch_lost);
+    (void)owner;
+    init(action_name.value);
+  }
+  /// Any other name form serves no goal with a node: wrap it before announcing.
+  /**
+   * This overload refuses the call, so only a literal, a static array
+   * or an r2s::static_name reaches the constructors above. It is a
+   * template because a plain pointer overload would also catch literals.
+   *
+   * \tparam U the rejected name type.
+   * \param[in,out] owner the node to announce against.
+   * \param[in] action_name the rejected name.
+   * \param[in] goal_cb the callback answering each new goal.
+   * \param[in] cancel_cb the callback answering each cancel.
+   * \param[in] accepted_cb the callback receiving the running goal.
+   * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
+   */
+  template<typename U>
+  Server(
+    Node & owner, U action_name,
+    GoalResponse (*goal_cb)(const typename T::Goal & msg),
+    CancelResponse (*cancel_cb)(const typename T::Goal & msg),
+    void (*accepted_cb)(ServerGoalHandle<T> & handle),
+    void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr) = delete;
+  /// Any other name form serves no goal: wrap it before announcing.
+  /**
+   * This overload refuses the call, so only a literal, a static array
+   * or an r2s::static_name reaches the constructors above. It is a
+   * template because a plain pointer overload would also catch literals.
+   *
+   * \tparam U the rejected name type.
+   * \param[in] action_name the rejected name.
+   * \param[in] goal_cb the callback answering each new goal.
+   * \param[in] cancel_cb the callback answering each cancel.
+   * \param[in] accepted_cb the callback receiving the running goal.
+   * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
+   */
+  template<typename U>
+  Server(
+    U action_name, GoalResponse (*goal_cb)(const typename T::Goal & msg),
+    CancelResponse (*cancel_cb)(const typename T::Goal & msg),
+    void (*accepted_cb)(ServerGoalHandle<T> & handle),
+    void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr) = delete;
+
+  /// Registers the action without a node.
+  /**
+   * Deprecated: pass the node first instead, like every other
+   * declaration. This spelling stays for one release, then it is
+   * removed. A literal or a static array binds directly; any other
+   * pointer needs an r2s::static_name.
+   *
+   * \param[in] N the size of the name array, including its terminator.
+   * \param[in] action_name what to announce, kept by reference.
+   * \param[in] goal_cb the callback answering each new goal.
+   * \param[in] cancel_cb the callback answering each cancel.
+   * \param[in] accepted_cb the callback receiving the running goal.
+   * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
+   */
+  template<size_t N>
+  Server(
+    const char (& action_name)[N],
+    GoalResponse (*goal_cb)(const typename T::Goal & msg),
+    CancelResponse (*cancel_cb)(const typename T::Goal & msg),
+    void (*accepted_cb)(ServerGoalHandle<T> & handle),
+    void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr)
+  : Server(static_name(action_name), goal_cb, cancel_cb, accepted_cb, lost_cb)
+  {
+  }
+  /// Registers the action without a node from a static pointer.
+  /**
+   * Deprecated: pass the node first instead, like every other
+   * declaration. This spelling stays for one release, then it is
+   * removed. The escape hatch for a name the caller keeps alive
+   * another way, such as a static pointer: the wrapper records that
+   * promise at the call site.
+   *
+   * \param[in] action_name what to announce, kept by reference.
+   * \param[in] goal_cb the callback answering each new goal.
+   * \param[in] cancel_cb the callback answering each cancel.
+   * \param[in] accepted_cb the callback receiving the running goal.
+   * \param[in] lost_cb the callback reporting a goal the link dropped, or null to skip it.
+   */
+  Server(
+    static_name action_name,
+    GoalResponse (*goal_cb)(const typename T::Goal & msg),
+    CancelResponse (*cancel_cb)(const typename T::Goal & msg),
+    void (*accepted_cb)(ServerGoalHandle<T> & handle),
+    void (*lost_cb)(ServerGoalHandle<T> & handle) = nullptr)
+  __attribute__((deprecated("pass the node first: Server(node, name, ...)")))
+  : m_index(0xFFu), m_goal_cb(goal_cb), m_cancel_cb(cancel_cb), m_accepted_cb(accepted_cb),
+    m_lost_cb(lost_cb)
+  {
+    init(action_name.value);
   }
 
   /// No copies: one server answers one action.
@@ -454,6 +593,22 @@ public:
   }
 
 private:
+  void init(const char *action_name)
+  {
+    /* An exchange the frame cannot hold fails here instead of dropping
+     * every goal at run time. A goal or result frame is the payload with
+     * its four header bytes and four framing bytes; feedback carries
+     * three header bytes, so the worst part plus eight covers every
+     * exchange with one byte of margin on feedback (FRM-2). */
+    static_assert(traits<T>::max_payload() + 8u <= R2S_MAX_FRAME,
+      "r2s::action::Server payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
+    m_index = detail::register_server(action_name, traits<T>::type_name(),
+          traits<T>::type_hash(), this,
+                                          &dispatch_goal, &dispatch_cancel);
+    m_handle.m_goal = &m_goal;
+    m_handle.m_index = m_index;
+    detail::set_lost_callback(m_index, this, &dispatch_lost);
+  }
   static void dispatch_goal(
     void *record, uint8_t index, uint8_t goal_seq, const uint8_t *payload,
     uint16_t len)
@@ -472,11 +627,15 @@ private:
     {
       case R2S_OK:
         break;
+        /* GCOVR_EXCL_START: fixed-size goals fail decode only as DECODE; only
+         * a counted overflow is BOUNDS, impossible without a counted field.
+         * A future variable-size goal must cover this arm. */
       case R2S_ERR_BOUNDS:
         r2s_error_note(R2S_ERROR_BOUND, 8u, index, 1u);
         r2s_framer_count_refused();
         (void)r2s_actions_answer_goal(index, goal_seq, R2S_ACT_REJECTED);
         return;
+        /* GCOVR_EXCL_STOP */
       default:
         r2s_framer_count_refused();
         (void)r2s_actions_answer_goal(index, goal_seq, R2S_ACT_REJECTED);
@@ -494,9 +653,13 @@ private:
     }
     uint8_t wire = (decision ==
       GoalResponse::ACCEPT_AND_EXECUTE) ? R2S_ACT_ACCEPTED : R2S_ACT_REJECTED;
+    /* GCOVR_EXCL_START: the core refuses frames while both response slots
+     * are full before the layer runs, and dispatch is synchronous, so the
+     * slot cannot fill between that check and this answer. */
     if (r2s_actions_answer_goal(index, goal_seq, wire) != R2S_OK) {
       return;
     }
+    /* GCOVR_EXCL_STOP */
     if (decision == GoalResponse::ACCEPT_AND_EXECUTE) {
       self->m_handle.m_seq = goal_seq;
       self->m_handle.m_canceling = false;
@@ -520,9 +683,11 @@ private:
     uint8_t wire =
       (decision == CancelResponse::ACCEPT) ? R2S_ACT_CANCEL_ACCEPTED : R2S_ACT_CANCEL_REJECTED;
 
+    /* GCOVR_EXCL_START: same pre-check as the goal answer above. */
     if (r2s_actions_answer_cancel(index, goal_seq, wire) != R2S_OK) {
       return;
     }
+    /* GCOVR_EXCL_STOP */
     if (decision == CancelResponse::ACCEPT) {
       self->m_handle.m_canceling = true;
     }
@@ -553,8 +718,8 @@ namespace detail
 {
 /// True when the firmware asked for something the registry refused.
 /**
- * A table the session would not bind, or more actions than the core
- * holds.
+ * A table the session would not bind, more actions than the core
+ * holds, or a registration past the first spin.
  *
  * \return Whether a registration failed.
  */
@@ -577,20 +742,22 @@ inline bool registration_error()
 /**
  * Registers like the runtime one. A sketch lists its actions as
  * R2S_ACTIONS rows, then expands them once at file scope, after the
- * traits specializations and callbacks the rows name: the expansion
- * instantiates each server, so it needs the whole row. Beside the
- * runtime declaration `Server<Type> obj(name, ...)` the row reads
- * `X(Type, obj, name, ...)`.
+ * node, the traits specializations and the callbacks the rows name:
+ * the expansion instantiates each server, so it needs the whole row.
+ * Beside the runtime declaration `Server<Type> obj(node, name, ...)`
+ * the row reads `X(Type, obj, node, name, ...)`, with the static
+ * node in a static sketch.
  *
  * \param[in] Type the action type this row declares.
  * \param[in] obj the server object this row defines.
+ * \param[in] node the node to announce against.
  * \param[in] name what to announce.
  * \param[in] goal_cb the callback answering each new goal.
  * \param[in] cancel_cb the callback answering each cancel.
  * \param[in] accepted_cb the callback receiving the running goal.
  */
-#define R2S_ACTION_X_SERVER(Type, obj, name, goal_cb, cancel_cb, accepted_cb) \
-  ::r2s::action::Server<Type> obj{name, goal_cb, cancel_cb, accepted_cb};
+#define R2S_ACTION_X_SERVER(Type, obj, node, name, goal_cb, cancel_cb, accepted_cb) \
+  ::r2s::action::Server<Type> obj{node, name, goal_cb, cancel_cb, accepted_cb};
 
 #ifdef R2S_TESTING
 /// Host test builds only: empties the registry.

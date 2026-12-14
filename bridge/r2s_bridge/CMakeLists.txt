@@ -60,7 +60,8 @@ add_library(r2s_bridge_component SHARED
   src/session.cpp
   src/termios_transport.cpp
   src/time_sync.cpp
-  src/type_support.cpp)
+  src/type_support.cpp
+  src/verdict_cache.cpp)
 target_include_directories(r2s_bridge_component PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
@@ -116,6 +117,17 @@ if(R2S_BRIDGE_FUZZ)
     r2s_bridge_component r2s_core::r2s_core_framing)
   target_compile_options(fuzz_bridge_session PRIVATE -Wall -Wextra -Wpedantic -Werror)
   target_link_options(fuzz_bridge_session PRIVATE -fsanitize=fuzzer,address,undefined)
+
+  add_executable(fuzz_bridge_router
+    fuzz/fuzz_bridge_router.cpp
+    test/support/fake_transport.cpp
+    test/support/manual_clock.cpp)
+  target_include_directories(fuzz_bridge_router PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
+  target_link_libraries(fuzz_bridge_router
+    r2s_bridge_component r2s_core::r2s_core_framing)
+  target_compile_options(fuzz_bridge_router PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_link_options(fuzz_bridge_router PRIVATE -fsanitize=fuzzer,address,undefined)
 
   add_executable(bridge_seed_probe
     fuzz/bridge_seed_probe.cpp
@@ -182,7 +194,7 @@ if(BUILD_TESTING)
   target_compile_options(r2s_bridge_test_support PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
   ament_add_gtest(test_parameters test/test_parameters.cpp)
-  target_link_libraries(test_parameters r2s_bridge_component)
+  target_link_libraries(test_parameters r2s_bridge_component r2s_bridge_test_support)
 
   ament_add_gtest(test_component_load test/test_component_load.cpp)
   target_compile_definitions(test_component_load PRIVATE
@@ -191,7 +203,8 @@ if(BUILD_TESTING)
     class_loader::class_loader
     diagnostic_msgs::diagnostic_msgs__rosidl_typesupport_cpp
     rclcpp_components::component
-    rclcpp::rclcpp)
+    rclcpp::rclcpp
+    r2s_bridge_test_support)
 
   ament_add_gtest(test_fake_transport test/test_fake_transport.cpp)
   target_link_libraries(test_fake_transport r2s_bridge_test_support)
@@ -315,20 +328,37 @@ if(BUILD_TESTING)
   target_link_libraries(test_ros_clock r2s_bridge_component)
 
   # The router drives a real node with a scripted link and real type support,
-  # covering remapping, QoS and both traffic directions end to end.
+  # covering remapping, QoS and both traffic directions end to end. The raw
+  # rcl clients craft hostile ids, so the test also links the C type support.
   find_package(rclcpp_action REQUIRED)
   ament_add_gtest(test_router test/test_router.cpp)
   target_link_libraries(test_router
     r2s_bridge_component
     r2s_bridge_test_support
     r2s_core::r2s_core_framing
+    action_msgs::action_msgs__rosidl_typesupport_c
     action_msgs::action_msgs__rosidl_typesupport_cpp
     geometry_msgs::geometry_msgs__rosidl_typesupport_cpp
     rclcpp_action::rclcpp_action
     sensor_msgs::sensor_msgs__rosidl_typesupport_cpp
     std_msgs::std_msgs__rosidl_typesupport_cpp
+    std_srvs::std_srvs__rosidl_typesupport_c
     std_srvs::std_srvs__rosidl_typesupport_cpp
+    tf2_msgs::tf2_msgs__rosidl_typesupport_c
     tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
+
+  # One hostile device per test, each asserting a documented resource
+  # bound under attack. The "hostile" label names the suite; isolation
+  # comes from the leased DDS domain per suite run in bridge-test.sh,
+  # so one run never sees another run's graph.
+  ament_add_gtest(test_hostile_device test/test_hostile_device.cpp)
+  target_link_libraries(test_hostile_device
+    r2s_bridge_component
+    r2s_bridge_test_support
+    r2s_core::r2s_core_framing
+    geometry_msgs::geometry_msgs__rosidl_typesupport_cpp
+    std_msgs::std_msgs__rosidl_typesupport_cpp)
+  set_tests_properties(test_hostile_device PROPERTIES LABELS "hostile")
 
   # A publish that fails on the ROS graph (a context shutting down under
   # the poll loop) is logged, counted and survived, never an abort.
@@ -362,6 +392,7 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
   target_link_libraries(test_bridge_diagnostics
     r2s_bridge_component
+    r2s_bridge_test_support
     r2s_core::r2s_core_framing
     diagnostic_msgs::diagnostic_msgs__rosidl_typesupport_cpp)
 

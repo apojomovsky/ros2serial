@@ -37,8 +37,29 @@ C++ introspection type support. For the first example this is `std_msgs`.
 
 The repository is not yet distributed through the ROS apt repository
 ([#161](https://github.com/apojomovsky/ros2serial/issues/161)). Source installation
-is the supported path here. Once binary packages are available, they can replace
-this build step; the `ros2 run` and `ros2 launch` entry points remain the same.
+is the supported path here: `rosdep install` plus the colcon build above. Once
+binary packages are available, one package installs the ready-to-use set and
+replaces the build step; the `ros2 run` and `ros2 launch` entry points remain
+the same:
+
+```sh
+sudo apt install ros-jazzy-ros2serial
+```
+
+Replace `jazzy` with your distro. The `ros2serial` metapackage brings the
+bridge node and launch files (`r2s_bridge`), the generator CLI (`r2s_gen`),
+and the firmware sources the generator stages (`r2s_core`, `r2s_cpp`,
+`r2s_arduino`). It leaves out the test and benchmark packages
+(`r2s_bridge_tests`, `r2s_bench_nodes`), the tutorial interfaces
+(`r2s_examples`, for the custom-types walkthrough), and `r2s_rosidl`, the
+build-time helper for firmware packages built inside colcon.
+
+The metapackage does not install the Arduino side. Install
+[Arduino CLI](#arduino-cli) or the IDE, the board core for your MCU, and the
+Arduino library itself: the library reaches the IDE through the release ZIP
+(*Sketch > Include Library > Add .ZIP Library*), not through apt. There is no
+pip route for the generator alone: it ships no PyPI package, and only a
+workspace or apt install gives `r2s-arduino` the firmware shares it stages.
 
 ## Arduino CLI
 

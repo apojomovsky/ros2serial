@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+name: service_after_host_giveup
+covers: [REL-2, REL-8, SVR-4, SVR-5, SVR-6]
+# Exchange only, like service_call: the harness handshakes first, then drives
+# the host calls. This vector pins the MCU receiver over a host-side give-up:
+# the host gives up REQUEST rel 1 after 3 retries, and the MCU applies
+# REQUEST rel 2 past the gap. Its mirror service_after_giveup pins the host
+# receiver over an MCU-side give-up.
+steps:
+  - from: host
+    frame: "07 00 04 00 00 00 4d 66"
+    at_ms: 2500
+    note: "ROS call: REQUEST rel 0, req 0, index 0, the empty Trigger request"
+  - from: mcu
+    frame: "06 00 07 00 b3 05"
+    at_ms: 2505
+  - from: mcu
+    frame: "07 00 05 00 00 00 01 02 6f 6b 58 5d"
+    at_ms: 2510
+    note: "RESPONSE rel 0, req 0, ok, the packed Trigger response"
+  - from: host
+    frame: "06 00 07 00 b3 05"
+    at_ms: 2510
+  - from: host
+    frame: "07 01 04 01 01 00 0d 2e"
+    at_ms: 2520
+    note: "ROS call: REQUEST rel 1, req 1, index 0; lost on the wire"
+  - from: mcu
+    frame: "04 00 03 00 00 00 00 00 00 00 cb a6"
+    at_ms: 3000
+  - from: host
+    frame: "04 00 d8 97"
+    at_ms: 3000
+  - from: host
+    frame: "07 02 04 01 01 00 c1 33"
+    at_ms: 3020
+    note: "first retry; lost on the wire"
+  - from: mcu
+    frame: "04 01 04 00 00 00 00 00 00 00 38 77"
+    at_ms: 3500
+  - from: host
+    frame: "04 01 51 86"
+    at_ms: 3500
+  - from: host
+    frame: "07 03 04 01 01 00 85 38"
+    at_ms: 3520
+    note: "second retry; lost on the wire"
+  - from: mcu
+    frame: "04 02 05 00 00 00 00 00 00 00 80 20"
+    at_ms: 4000
+  - from: host
+    frame: "04 02 ca b4"
+    at_ms: 4000
+  - from: host
+    frame: "07 04 04 01 01 00 59 08"
+    at_ms: 4020
+    note: "third retry; the sender drops it after this"
+  - from: mcu
+    frame: "04 03 06 00 00 00 00 00 00 00 ad e7"
+    at_ms: 4500
+  - from: host
+    frame: "04 03 43 a5"
+    at_ms: 4500
+    note: "the link is alive; the give-up wait ends next"
+  - from: host
+    frame: "07 05 04 02 02 00 11 c6"
+    at_ms: 4520
+    note: "ROS call: REQUEST rel 2, req 2, index 0: REQUEST rel 1 and its 3 retries never arrived, so the host gave it up and this one applies on the MCU"
+  - from: mcu
+    frame: "06 01 07 02 7d 7c"
+    at_ms: 4525
+  - from: mcu
+    frame: "07 01 05 01 02 00 01 02 6f 6b 26 87"
+    at_ms: 4530
+    note: "RESPONSE rel 1, req 2, ok: the MCU numbers its own stream"
+  - from: host
+    frame: "06 01 07 01 e6 4e"
+    at_ms: 4530
+    note: "the ack is lost, so the MCU repeats RESPONSE rel 1"
+  - from: mcu
+    frame: "04 04 08 00 00 00 00 00 00 00 42 3e"
+    at_ms: 5000
+  - from: host
+    frame: "04 04 fc d1"
+    at_ms: 5000
+  - from: mcu
+    frame: "07 02 05 01 02 00 01 02 6f 6b 21 51"
+    at_ms: 5030
+    note: "the ack was lost, so the MCU repeats RESPONSE rel 1"
+  - from: host
+    frame: "06 02 07 01 82 a1"
+    at_ms: 5030
+    note: "the duplicate is acked again, not applied"

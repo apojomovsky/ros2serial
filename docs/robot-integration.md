@@ -22,6 +22,8 @@ ros2 run r2s_bridge bridge --ros-args \
 Use `/dev/serial/by-id/...` when your USB adapter provides a stable identity.
 Find it with `ls -l /dev/serial/by-id/`; use that path for upload and launch.
 Identical adapters without unique serial numbers may need a local udev rule.
+USB serial numbers can be spoofed, so set the bridge's `expected_node_name`
+to check which board answers.
 
 ## Include from a launch file
 
