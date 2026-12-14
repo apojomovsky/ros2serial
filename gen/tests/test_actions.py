@@ -560,6 +560,7 @@ def test_a_user_sketch_serves_the_action_with_no_hand_written_traits(tmp_path):
         path.write_text(text, encoding='utf-8')
     sketch = tmp_path / 'sketch.cpp'
     sketch.write_text(
+        '#include <ros2serial.h>\n'
         '#include <r2s/action.hpp>\n'
         '#include "demo_msgs/action/spin.hpp"\n'
         'static r2s::action::GoalResponse on_goal(const demo_msgs::action::Spin::Goal &goal)\n'
@@ -570,8 +571,9 @@ def test_a_user_sketch_serves_the_action_with_no_hand_written_traits(tmp_path):
         '{\n    (void)goal;\n    return r2s::action::CancelResponse::ACCEPT;\n}\n'
         'static void on_accepted(r2s::action::ServerGoalHandle<demo_msgs::action::Spin> &handle)\n'
         '{\n    (void)handle;\n}\n'
-        'r2s::action::Server<demo_msgs::action::Spin> spin("spin", on_goal, on_cancel,\n'
-        '                                                 on_accepted);\n',
+        'r2s::Node node("spin_check");\n'
+        'r2s::action::Server<demo_msgs::action::Spin> spin(node, "spin", on_goal, on_cancel,\n'
+        '                                                    on_accepted);\n',
         encoding='utf-8',
     )
 

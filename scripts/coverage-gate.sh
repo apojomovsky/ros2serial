@@ -151,7 +151,7 @@ measure_cpp() {
 
 # The measured paths per component, kept next to the gcovr filter file they
 # mirror: a changed line only judges the component whose paths hold it.
-# Bridge paths drop the rcl shell the filters also drop, so a change there
+# Bridge paths drop the main entry the filters also drop, so a change there
 # never judges the bridge patch.
 patch_diff() {
   local base=$1 pathspec=$2 out=$3 names=$4
@@ -241,8 +241,7 @@ if [ -n "$base" ]; then
   cat "$work/bridge-src.diff" "$work/bridge-inc.diff" >"$work/patch-bridge.diff" || exit 1
   # grep exits 1 when it drops every line; that is the normal no-change case.
   { cat "$work/bridge-src.names" "$work/bridge-inc.names" \
-    | grep -v -e 'bridge/r2s_bridge/src/bridge\.cpp$' -e 'bridge/r2s_bridge/src/main\.cpp$' \
-      -e 'bridge/r2s_bridge/include/r2s_bridge/bridge\.hpp$' || true; } \
+    | grep -v -e 'bridge/r2s_bridge/src/main\.cpp$' || true; } \
     | sort -u >"$work/patch-bridge.names" || exit 1
   patch_diff "$base" gen/r2s_gen/ "$work/patch-gen.diff" "$work/patch-gen.names" || exit 1
   patch_diff "$base" cpp/ "$work/patch-cpp.diff" "$work/patch-cpp.names" || exit 1
