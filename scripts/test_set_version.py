@@ -80,8 +80,34 @@ def bumped_manifests() -> set[Path]:
     }
 
 
+# Whole-workspace and README builds copy every manifest into build/ and
+# install/, so a raw walk would mistake ament installs for tree packages.
+# The guard counts tracked manifests instead, the same set the release cut
+# bumps; outside a checkout it skips the colcon output directories.
+GENERATED_DIRS = ('build', 'install', 'log')
+
+
+def tree_manifests() -> set[Path]:
+    """Every tracked package.xml in the tree, relative to it."""
+    try:
+        listing = subprocess.run(
+            ['git', '-C', str(ROOT), 'ls-files', '-z'],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return {
+            path.relative_to(ROOT)
+            for path in ROOT.rglob('package.xml')
+            if path.is_file()
+            and not any(part in GENERATED_DIRS for part in path.relative_to(ROOT).parts[:-1])
+        }
+    return {Path(entry) for entry in listing.split('\0') if entry.endswith('package.xml')}
+
+
 def test_every_tree_package_is_bumped_or_declared_never_shipped():
-    manifests = {path.relative_to(ROOT) for path in ROOT.rglob('package.xml') if path.is_file()}
+    manifests = tree_manifests()
     assert manifests, 'the tree holds no package.xml at all'
     assert sorted(manifests - bumped_manifests() - NEVER_SHIPPED) == []
 
