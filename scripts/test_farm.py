@@ -11,9 +11,12 @@ the installed entry points. The dev-image paths stay; this job stands
 alongside them.
 """
 
+import sys
 from pathlib import Path
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / '.github' / 'workflows' / 'farm.yml'
@@ -63,10 +66,10 @@ def test_the_farm_job_installs_dependencies_from_every_source_root():
         assert root in line, f'farm rosdep must see the {root} packages: {line}'
 
 
-def test_the_farm_smokes_the_installed_metapackage():
+def test_the_farm_smokes_the_installed_umbrella_package():
     text = script_text()
     assert 'install/ros2serial' in text and 'ament_index' in text, (
-        'farm must prove colcon discovered the ros2serial metapackage from '
+        'farm must prove colcon discovered the ros2serial umbrella package from '
         'its installed ament index entry'
     )
 
@@ -115,6 +118,86 @@ def test_the_farm_script_discovers_rosidl_beside_gen_not_inside_it():
     text = script_text()
     assert 'gen/r2s_rosidl' not in text
     assert '--base-paths core cpp ports/arduino gen rosidl bridge ros2serial' in text
+
+
+def _package_tree(tmp_path, *names):
+    for name in names:
+        package = tmp_path / name
+        package.mkdir()
+        (package / 'package.xml').write_text(
+            f'<?xml version="1.0"?>\n<package format="3">\n  <name>{name}</name>\n</package>\n',
+            encoding='utf-8',
+        )
+    return tmp_path
+
+
+def test_the_warning_scan_fails_on_each_warning_from_our_packages(tmp_path):
+    import farm_warnings
+
+    root = _package_tree(tmp_path, 'ros2serial', 'r2s_bridge', 'r2s_bench_nodes')
+    manifest = 'Metapackage "ros2serial" must buildtool_depend on catkin'
+    cmake = 'CMake Deprecation Warning at CMakeLists.txt:8 (cmake_minimum_required):'
+    deprecated = (
+        f'{root}/bridge/r2s_bridge/test/test_router.cpp:633:13: '
+        'warning: using the deprecated free spin [-Wdeprecated-declarations]'
+    )
+    install = (
+        "Could not run installation step for package 'r2s_bench_nodes' "
+        "because it has no 'install' target"
+    )
+    log = '\n'.join(
+        [
+            manifest,
+            'Starting >>> r2s_bench_nodes',
+            cmake,
+            'Finished <<< r2s_bench_nodes',
+            deprecated,
+            install,
+        ]
+    )
+    assert farm_warnings.find_own_warnings(log, root) == [
+        manifest,
+        cmake,
+        deprecated,
+        install,
+    ]
+
+
+def test_the_warning_scan_ignores_third_party_output(tmp_path):
+    import farm_warnings
+
+    root = _package_tree(tmp_path, 'ros2serial', 'r2s_bridge')
+    log = '\n'.join(
+        [
+            'Metapackage "rviz2" must buildtool_depend on catkin',
+            'Starting >>> some_external',
+            'CMake Deprecation Warning at CMakeLists.txt:8 (cmake_minimum_required):',
+            'Finished <<< some_external',
+            'Starting >>> r2s_bridge',
+            '/opt/ros/rolling/include/rclcpp/rclcpp/node.hpp:1:1: '
+            'warning: using the deprecated free spin [-Wdeprecated-declarations]',
+            'Finished <<< r2s_bridge',
+            "Could not run installation step for package 'some_external' "
+            "because it has no 'install' target",
+        ]
+    )
+    assert farm_warnings.find_own_warnings(log, root) == []
+
+
+def test_the_scan_entry_point_fails_on_hits_and_passes_clean(tmp_path):
+    import farm_warnings
+
+    root = _package_tree(tmp_path, 'r2s_bridge')
+    hit = tmp_path / 'hit.log'
+    hit.write_text(
+        'Starting >>> r2s_bridge\n'
+        'CMake Deprecation Warning at CMakeLists.txt:8 (cmake_minimum_required):\n',
+        encoding='utf-8',
+    )
+    assert farm_warnings.main(['--root', str(root), str(hit)]) == 1
+    clean = tmp_path / 'clean.log'
+    clean.write_text('Starting >>> r2s_bridge\n-- no warnings\n', encoding='utf-8')
+    assert farm_warnings.main(['--root', str(root), str(clean)]) == 0
 
 
 def test_every_released_package_carries_the_farm_metadata():
