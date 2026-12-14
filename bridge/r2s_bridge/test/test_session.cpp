@@ -4450,7 +4450,9 @@ void replay_service_resync(const std::string & filename,
 // covers: SVR-4, SVR-5, SVR-6, REL-2, REL-8
 TEST(ServiceReplay, ReplaysServiceAfterGiveup)
 {
-  replay_service_resync("service_after_giveup.yaml", {{0u, 5u}, {0u, 7u}},
+  // The transcript restories the dropped call: the host answers req 6
+  // late, so its REQUEST event joins the two the replay pinned before.
+  replay_service_resync("service_after_giveup.yaml", {{0u, 5u}, {0u, 6u}, {0u, 7u}},
     {{0u, 0u, {0x01u, 0x02u, 'o', 'k'}}});
 }
 

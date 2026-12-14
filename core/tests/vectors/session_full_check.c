@@ -537,6 +537,7 @@ typedef struct
   uint8_t drop_req_rel;
   uint8_t drop_req_req;
   uint8_t drop_req_idx;
+  uint8_t drop_req_seq;
   uint8_t auto_result;
   uint8_t lost_host[8];
   uint8_t n_lost_host;
@@ -873,8 +874,12 @@ static uint8_t consume_mcu(
     while (r->svc_next < payload[2]) {
       phantom_window_call(r, payload[3]);
     }
-    app_client_call(r, payload, len);
-    TEST_ASSERT_TRUE_MESSAGE(fake_port_tx_frame_count() > before, label);
+    /* A req below the next one retries an outstanding call: the timer
+     * already sent it, so the harness compares it without driving one. */
+    if (payload[2] == r->svc_next) {
+      app_client_call(r, payload, len);
+      TEST_ASSERT_TRUE_MESSAGE(fake_port_tx_frame_count() > before, label);
+    }
   } else if (step->frame[0] == 8u && len > 0u && (payload[0] == 0x08u || payload[0] == 0x09u)) {
     app_feedback_result(r, payload, len);
   }
@@ -933,7 +938,9 @@ static uint8_t consume_mcu(
 }
 
 /* Swallows one frame the transcript marks lost: a STATUS, RESULT or
- * REQUEST the link never delivered, verified against its spec bytes. */
+ * REQUEST the link never delivered, verified against its spec bytes. The
+ * REQUEST rule passes the first transmission through: the transcript
+ * compares it, and only the retries fall away. */
 static uint8_t swallow_dropped(const r2s_replay_t *r, const uint8_t *decoded, uint16_t decoded_len)
 {
   char label[256];
@@ -954,7 +961,8 @@ static uint8_t swallow_dropped(const r2s_replay_t *r, const uint8_t *decoded, ui
   }
   if (decoded_len >= 6u && decoded[0] == 7u && decoded[2] == 0x04u &&
     r->drop_req_valid != 0u && decoded[3] == r->drop_req_rel &&
-    decoded[4] == r->drop_req_req && decoded[5] == r->drop_req_idx)
+    decoded[4] == r->drop_req_req && decoded[5] == r->drop_req_idx &&
+    decoded[1] != r->drop_req_seq)
   {
     return 1u;
   }
@@ -1219,6 +1227,7 @@ static void phantom_window_call(r2s_replay_t *r, uint8_t index)
   r->drop_req_rel = decoded[3];
   r->drop_req_req = decoded[4];
   r->drop_req_idx = decoded[5];
+  r->drop_req_seq = decoded[1];
 }
 
 /* Connects with the client table, completes `pre_calls` phantom calls to
@@ -1392,6 +1401,17 @@ void r2s_vec_check_session(const r2s_vec_session_t *v)
     replay_window(&r, 0u);
   } else if (strcmp(v->name, "service_after_giveup") == 0) {
     r.exact_seq = 0u;
+    /* REQUEST rel 2 goes out once and is compared; its retries fall away
+     * unacked, and the acks of this step and of the req 7 call never
+     * arrive either. */
+    r.drop_req_valid = 1u;
+    r.drop_req_rel = 2u;
+    r.drop_req_req = 6u;
+    r.drop_req_idx = 0u;
+    r.drop_req_seq = 2u;
+    r.lost_host[0] = 9u;
+    r.lost_host[1] = 16u;
+    r.n_lost_host = 2u;
     setup_service_window(&r, 5u);
     replay_window(&r, 0u);
   } else if (strcmp(v->name, "service_not_connected") == 0) {
