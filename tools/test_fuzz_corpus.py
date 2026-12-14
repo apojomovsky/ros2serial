@@ -194,3 +194,33 @@ def test_codec_seeds_cover_every_message_payload():
         payloads.append(bytes.fromhex(doc['payload']))
     for payload in payloads:
         assert any(payload in seed for seed in seeds.values()), 'a message payload has no seed'
+
+
+def test_codec_narrow_nan_seed_carries_a_nan():
+    import math
+
+    seeds = _seeds('codec')
+    seed = seeds['hand_twist_narrow_nan_0']
+    assert seed[0] == fuzz_corpus.CODEC_TYPE['geometry_msgs/msg/Twist']
+    assert seed[1] == 1
+    decoded = messages.decode(
+        msgs.MessageRepository(), 'geometry_msgs/msg/Twist', seed[2:], narrow=True
+    )
+    assert math.isnan(decoded['linear']['x'])
+    assert decoded['linear']['y'] == 0.0
+
+
+def test_bridge_converter_narrow_nan_seed_carries_a_nan():
+    import math
+
+    prefixes = [part for part in os.environ.get('AMENT_PREFIX_PATH', '').split(':') if part] or [
+        f'/opt/ros/{os.environ["ROS_DISTRO"]}'
+    ]
+    repo = msgs.MessageRepository(ament_prefix_path=prefixes)
+    seeds = _bridge_seeds('bridge_converter')
+    seed = seeds['hand_imu_narrow_nan_0']
+    assert seed[0] == 0
+    assert seed[1] == 1
+    decoded = messages.decode(repo, 'sensor_msgs/msg/Imu', seed[2:], narrow=True)
+    assert math.isnan(decoded['orientation']['x'])
+    assert decoded['orientation']['y'] == 0.0
