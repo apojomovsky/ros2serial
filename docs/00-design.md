@@ -485,6 +485,8 @@ The C++ objects are globals, as in rosserial sketches, which relies on static co
 
 Destroying a declaration clears its record: the dispatch slot for a subscription, the registry entry for a publisher, service or action server. A frame, request or goal that arrives after is refused instead of reaching the dead object. Destroying after the first spin also sets the registration error, since the announced table outlives the object. The declarations are neither copyable nor movable, so sharing one between owners is refused at compile time.
 
+The node carries one registration flag across every channel: a refused topic, service or action each sets the same `registration_error()`, including a static bind the session would not take. A local refusal and a host rejection carry distinct codes: `R2S_ERR_NOT_REGISTERED` means the sketch never registered what the call names, while `R2S_ERR_TOPIC_REJECTED` means the host refused an announced topic. Sends that must not be silently lost are nodiscard: `publish`, `call`, `succeed`, `abort`, `canceled` and `publish_feedback` fail the `-Werror` build when their result is unchecked.
+
 The message types carry their ROS 2 names only (`std_msgs::msg::Float32`); the rosserial spellings went with the compatibility layer, and the [migration guide](03-port-rosserial-sketch.md) maps each one.
 
 ### Services and actions (P1)

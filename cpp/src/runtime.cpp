@@ -107,15 +107,15 @@ r2s_status_t add_topic(
 
   if (reg.closed != 0u) {
     reg.error = 1u;
-    return R2S_ERR_BOUNDS;
+    return R2S_ERR_NOT_REGISTERED;
   }
   if (reg.topic_count >= R2S_TOPIC_MAX_COUNT) {
     reg.error = 1u;
-    return R2S_ERR_BOUNDS;
+    return R2S_ERR_NOT_REGISTERED;
   }
   if (topic == nullptr || type_name == nullptr || type_hash == nullptr) {
     reg.error = 1u;
-    return R2S_ERR_BOUNDS;
+    return R2S_ERR_NOT_REGISTERED;
   }
   entry = &r2s_runtime_topics[reg.topic_count];
   entry->topic_id = (uint8_t)(R2S_RUNTIME_FIRST_TOPIC_ID + reg.topic_count);
@@ -216,7 +216,7 @@ r2s_status_t publish(uint8_t topic_id, const void *msg)
   int8_t rc;
 
   if (index == 0xFFu) {
-    return R2S_ERR_TOPIC_REJECTED;
+    return R2S_ERR_NOT_REGISTERED;
   }
   if (r2s_connected() == 0u) {
     r2s_error_note(R2S_ERROR_NOT_CONNECTED, topic_id, 0xFFu, 1u);
@@ -347,7 +347,22 @@ uint32_t Node::now() const
 
 bool Node::registration_error() const
 {
-  return detail::registration_error();
+  /* The one flag per node: a topic, service or action refusal each sets
+   * it, so the sketch checks one call whatever it declared. */
+  if (detail::registration_error()) {
+    return true;
+  }
+#ifdef R2S_WITH_SERVICES
+  if (service::detail::registration_error()) {
+    return true;
+  }
+#endif
+#ifdef R2S_WITH_ACTIONS
+  if (action::detail::registration_error()) {
+    return true;
+  }
+#endif
+  return false;
 }
 
 #ifdef R2S_WITH_TIME
