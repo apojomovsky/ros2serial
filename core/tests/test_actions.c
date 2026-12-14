@@ -654,6 +654,67 @@ void test_actions_result_succeeds_and_returns_to_idle(void)
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
 }
 
+/* covers: ACT-8 */
+void test_actions_result_keeps_the_goal_busy_until_acked(void)
+{
+  const uint8_t result[] = {0x00u};
+  /* GOAL rel 1, goal 1, order 6. */
+  const uint8_t goal[] = {0x04u, 0x01u, 0x01u, 0x00u, 0x06u, 0x00u, 0x00u, 0x00u};
+  const uint8_t host_ack[] = {0x08u, 0x00u};
+  const uint8_t result_ack[] = {0x08u, 0x01u};
+  const uint8_t want_result[] = {0x09u, 0x01u, 0x00u, 0x04u, 0x00u};
+  const uint8_t want_ack[] = {0x08u, 0x01u};
+  /* GOAL_RESP rel 2, goal 1, busy. */
+  const uint8_t want_busy[] = {0x05u, 0x01u, 0x01u, 0x02u};
+
+  start_goal();
+  feed_host(6, 0, host_ack, sizeof host_ack);
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+    r2s_actions_result(0u, 0u, R2S_ACT_SUCCEEDED, result, sizeof result));
+  /* The RESULT is on the wire but unacked: the goal stays busy, so the
+   * next GOAL never reaches the layer and is refused instead. */
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+  feed_host(8, 1, goal, sizeof goal);
+  TEST_ASSERT_EQUAL_UINT8(1, g_goal_calls);
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  /* The ack retires the RESULT and the goal, and the busy answer goes out. */
+  feed_host(6, 1, result_ack, sizeof result_ack);
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(0));
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(0, 8, 2, want_result, sizeof want_result);
+  assert_tx(1, 6, 1, want_ack, sizeof want_ack);
+  assert_tx(2, 8, 3, want_busy, sizeof want_busy);
+}
+
+/* covers: ACT-8, REL-2 */
+void test_actions_result_giveup_returns_the_goal_to_idle(void)
+{
+  const uint8_t result[] = {0x00u};
+  const uint8_t empty[1] = {0u};
+  /* GOAL rel 1, goal 1, order 6. */
+  const uint8_t goal[] = {0x04u, 0x01u, 0x01u, 0x00u, 0x06u, 0x00u, 0x00u, 0x00u};
+  const uint8_t host_ack[] = {0x08u, 0x00u};
+
+  start_goal();
+  feed_host(6, 0, host_ack, sizeof host_ack);
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+    r2s_actions_result(0u, 0u, R2S_ACT_SUCCEEDED, result, sizeof result));
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+  for (uint8_t retry = 0u; retry < 4u; retry++) {
+    fake_port_advance(500);
+    feed_host(4, retry, empty, 0);
+  }
+  /* Three retries, then the drop: the goal is over either way. */
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_framer_counters()->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(0));
+  feed_host(8, 1, goal, sizeof goal);
+  TEST_ASSERT_EQUAL_UINT8(2, g_goal_calls);
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+}
+
 /* covers: ACT-6, ACT-8 */
 void test_actions_canceled_result_after_accepted_cancel(void)
 {
