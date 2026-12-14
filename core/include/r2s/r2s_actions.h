@@ -245,7 +245,8 @@ r2s_status_t r2s_actions_feedback(
 /// Sends this terminal result for the active goal over the reliable channel.
 /**
  * The outcome is one of the RESULT codes and the payload is the packed
- * Result message. The goal returns to IDLE at once [ACT-8].
+ * Result message. The goal stays busy until the RESULT is acked or
+ * dropped [ACT-8].
  *
  * \param[in] index which action reports.
  * \param[in] goal_seq the goal this belongs to.

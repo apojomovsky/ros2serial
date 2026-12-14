@@ -3,6 +3,7 @@
 
 name: service_call
 covers: [SVR-4, SVR-5, SVR-6, REL-8]
+features: [reliable, services]
 # Exchange only, like param_set_reliable: the harness handshakes first, then
 # drives the host calls.
 steps:
