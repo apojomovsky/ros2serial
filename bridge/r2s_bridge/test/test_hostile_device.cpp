@@ -10,6 +10,8 @@
 // covers: ACT-10, LOG-1, LOG-6
 #include <gtest/gtest.h>
 
+#include <rcl/rcl.h>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -19,8 +21,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-#include <rcl/rcl.h>
 
 #include <geometry_msgs/msg/twist.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -327,7 +327,8 @@ TEST(HostileParamFlood, WalkStaysCappedMidHandshake)
   fixture.deliver_frame(kControl, 1u, hostile_topic(0u, 0x10u));
   for (std::uint16_t i = 0; i < 300u; ++i) {
     fixture.deliver_frame(
-      kParamsTopic, static_cast<std::uint8_t>(i), hostile_param_declare(static_cast<std::uint8_t>(i)));
+      kParamsTopic, static_cast<std::uint8_t>(i),
+      hostile_param_declare(static_cast<std::uint8_t>(i)));
     EXPECT_LE(fixture.session().walk_collected().params, 3u) << "after DECLARE " << i;
   }
   EXPECT_EQ(fixture.session().state(), SessionState::kHandshaking);
