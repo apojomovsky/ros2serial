@@ -55,6 +55,7 @@ STAGED_FILES = (
     'ports/arduino/r2s_arduino_port.h',
     'cpp/include/r2s/runtime.hpp',
     'cpp/include/r2s/dispatch.hpp',
+    'cpp/include/r2s/registry.hpp',
     'cpp/src/runtime.cpp',
     'cpp/include/r2s/service.hpp',
     'cpp/src/service.cpp',
