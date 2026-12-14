@@ -41,49 +41,49 @@ base in the job summary.
 
 | firmware | flash | flash budget | RAM | RAM budget | stack | stack budget |
 | --- | --- | --- | --- | --- | --- | --- |
-| arduino_action/mega/arduino_action.ino.elf | 15654 | 18000 | 1571 | 1700 | 173 | 210 |
-| arduino_action/uno/arduino_action.ino.elf | 15282 | 17500 | 1571 | 1700 | 165 | 200 |
-| arduino_blink/esp32/arduino_blink.ino.elf | 278496 | 333400 | 76005 | 91100 | n/a | n/a |
-| arduino_blink/mega/arduino_blink.ino.elf | 9474 | 10800 | 1120 | 1300 | 16 | 32 |
-| arduino_blink/uno/arduino_blink.ino.elf | 8738 | 9900 | 1120 | 1300 | 13 | 32 |
-| arduino_button/esp32/arduino_button.ino.elf | 278492 | 333600 | 75965 | 91100 | n/a | n/a |
-| arduino_button/mega/arduino_button.ino.elf | 9598 | 11200 | 1111 | 1300 | 190 | 216 |
-| arduino_button/uno/arduino_button.ino.elf | 8850 | 10300 | 1111 | 1300 | 181 | 208 |
-| arduino_button_led/esp32/arduino_button_led.ino.elf | 280872 | n/a | 76025 | n/a | n/a | n/a |
-| arduino_button_led/mega/arduino_button_led.ino.elf | 12846 | n/a | 1217 | n/a | 191 | n/a |
-| arduino_button_led/uno/arduino_button_led.ino.elf | 12098 | n/a | 1217 | n/a | 182 | n/a |
-| arduino_hello/esp32/arduino_hello.ino.elf | 275888 | 330500 | 75613 | 90600 | n/a | n/a |
-| arduino_hello/mega/arduino_hello.ino.elf | 10428 | 12200 | 1133 | 1320 | 179 | 208 |
-| arduino_hello/uno/arduino_hello.ino.elf | 10082 | 11800 | 1133 | 1320 | 171 | 192 |
-| arduino_minimal/esp32/arduino_minimal.ino.elf | 277884 | 332500 | 75817 | 90900 | n/a | n/a |
-| arduino_minimal/mega/arduino_minimal.ino.elf | 11998 | 12500 | 1292 | 1400 | 182 | 200 |
-| arduino_minimal/uno/arduino_minimal.ino.elf | 11640 | 12000 | 1292 | 1400 | 173 | 200 |
-| arduino_range/esp32/arduino_range.ino.elf | 275808 | 330400 | 75685 | 90700 | n/a | n/a |
-| arduino_range/mega/arduino_range.ino.elf | 9000 | 10400 | 1109 | 1290 | 232 | 264 |
-| arduino_range/uno/arduino_range.ino.elf | 8646 | 9950 | 1109 | 1290 | 223 | 256 |
-| arduino_service/mega/arduino_service.ino.elf | 14428 | 16500 | 1284 | 1500 | 178 | 210 |
-| arduino_service/uno/arduino_service.ino.elf | 14072 | 16000 | 1284 | 1500 | 170 | 200 |
-| arduino_servo/esp32/arduino_servo.ino.elf | 286779 | 343300 | 77889 | 93400 | n/a | n/a |
-| arduino_servo/mega/arduino_servo.ino.elf | 10012 | 11400 | 1121 | 1320 | 16 | 32 |
-| arduino_servo/uno/arduino_servo.ino.elf | 9520 | 10900 | 1121 | 1320 | 13 | 32 |
-| arduino_static/esp32/arduino_static.ino.elf | 276508 | 331500 | 75137 | 90100 | n/a | n/a |
-| arduino_static/mega/arduino_static.ino.elf | 10780 | 11600 | 874 | 950 | 224 | 250 |
-| arduino_static/uno/arduino_static.ino.elf | 10444 | 11200 | 874 | 950 | 217 | 240 |
-| arduino_tutorial/mega/arduino_tutorial.ino.elf | 12694 | 15100 | 1253 | 1460 | 190 | 216 |
-| arduino_tutorial/uno/arduino_tutorial.ino.elf | 11960 | 14200 | 1253 | 1460 | 181 | 208 |
-| arduino_xmacro/esp32/arduino_xmacro.ino.elf | 277068 | 332200 | 75625 | 90700 | n/a | n/a |
-| arduino_xmacro/mega/arduino_xmacro.ino.elf | 11810 | 12500 | 1134 | 1250 | 234 | 256 |
-| arduino_xmacro/uno/arduino_xmacro.ino.elf | 11476 | 12000 | 1134 | 1250 | 227 | 256 |
-| arduino_xmacro_c/esp32/arduino_xmacro_c.ino.elf | 276972 | 332100 | 75629 | 90700 | n/a | n/a |
-| arduino_xmacro_c/mega/arduino_xmacro_c.ino.elf | 11812 | 12500 | 1136 | 1250 | 16 | 32 |
-| arduino_xmacro_c/uno/arduino_xmacro_c.ino.elf | 11478 | 12000 | 1136 | 1250 | 13 | 32 |
-| arduino_xmacro_custom/mega/arduino_xmacro_custom.ino.elf | 8188 | 9800 | 557 | 650 | 150 | 180 |
-| arduino_xmacro_custom/uno/arduino_xmacro_custom.ino.elf | 7852 | 9400 | 557 | 650 | 141 | 170 |
-| ch32v_minimal/ch32v/ch32v_minimal.elf | 9824 | 11500 | 384 | 440 | n/a | n/a |
-| cmake_minimal/hello_cmake | 10946 | 11200 | 667 | 760 | 184 | 224 |
-| r2s_examples/custom_firmware.elf | 17544 | 20200 | 1064 | 1320 | 302 | 350 |
-| rp2040/firmware.elf | 7823 | 9200 | 373 | 410 | n/a | n/a |
-| stm32/firmware.elf | 7395 | 8700 | 373 | 410 | n/a | n/a |
+| arduino_action/mega/arduino_action.ino.elf | 15710 | 18000 | 1573 | 1700 | 173 | 210 |
+| arduino_action/uno/arduino_action.ino.elf | 15338 | 17500 | 1573 | 1700 | 165 | 200 |
+| arduino_blink/esp32/arduino_blink.ino.elf | 278584 | 333400 | 76005 | 91100 | n/a | n/a |
+| arduino_blink/mega/arduino_blink.ino.elf | 9530 | 10800 | 1122 | 1300 | 16 | 32 |
+| arduino_blink/uno/arduino_blink.ino.elf | 8794 | 9900 | 1122 | 1300 | 13 | 32 |
+| arduino_button/esp32/arduino_button.ino.elf | 278580 | 333600 | 75965 | 91100 | n/a | n/a |
+| arduino_button/mega/arduino_button.ino.elf | 9652 | 11200 | 1113 | 1300 | 190 | 216 |
+| arduino_button/uno/arduino_button.ino.elf | 8904 | 10300 | 1113 | 1300 | 181 | 208 |
+| arduino_button_led/esp32/arduino_button_led.ino.elf | 280960 | n/a | 76025 | n/a | n/a | n/a |
+| arduino_button_led/mega/arduino_button_led.ino.elf | 12900 | n/a | 1219 | n/a | 191 | n/a |
+| arduino_button_led/uno/arduino_button_led.ino.elf | 12152 | n/a | 1219 | n/a | 182 | n/a |
+| arduino_hello/esp32/arduino_hello.ino.elf | 275976 | 330500 | 75613 | 90600 | n/a | n/a |
+| arduino_hello/mega/arduino_hello.ino.elf | 10482 | 12200 | 1135 | 1320 | 179 | 208 |
+| arduino_hello/uno/arduino_hello.ino.elf | 10136 | 11800 | 1135 | 1320 | 171 | 192 |
+| arduino_minimal/esp32/arduino_minimal.ino.elf | 277972 | 332500 | 75817 | 90900 | n/a | n/a |
+| arduino_minimal/mega/arduino_minimal.ino.elf | 12054 | 12500 | 1294 | 1400 | 182 | 200 |
+| arduino_minimal/uno/arduino_minimal.ino.elf | 11696 | 12000 | 1294 | 1400 | 173 | 200 |
+| arduino_range/esp32/arduino_range.ino.elf | 275896 | 330400 | 75685 | 90700 | n/a | n/a |
+| arduino_range/mega/arduino_range.ino.elf | 9054 | 10400 | 1111 | 1290 | 232 | 264 |
+| arduino_range/uno/arduino_range.ino.elf | 8700 | 9950 | 1111 | 1290 | 223 | 256 |
+| arduino_service/mega/arduino_service.ino.elf | 14486 | 16500 | 1286 | 1500 | 178 | 210 |
+| arduino_service/uno/arduino_service.ino.elf | 14130 | 16000 | 1286 | 1500 | 170 | 200 |
+| arduino_servo/esp32/arduino_servo.ino.elf | 286867 | 343300 | 77889 | 93400 | n/a | n/a |
+| arduino_servo/mega/arduino_servo.ino.elf | 10068 | 11400 | 1123 | 1320 | 16 | 32 |
+| arduino_servo/uno/arduino_servo.ino.elf | 9576 | 10900 | 1123 | 1320 | 13 | 32 |
+| arduino_static/esp32/arduino_static.ino.elf | 276596 | 331500 | 75137 | 90100 | n/a | n/a |
+| arduino_static/mega/arduino_static.ino.elf | 10834 | 11600 | 876 | 950 | 224 | 250 |
+| arduino_static/uno/arduino_static.ino.elf | 10498 | 11200 | 876 | 950 | 217 | 240 |
+| arduino_tutorial/mega/arduino_tutorial.ino.elf | 12748 | 15100 | 1255 | 1460 | 190 | 216 |
+| arduino_tutorial/uno/arduino_tutorial.ino.elf | 12014 | 14200 | 1255 | 1460 | 181 | 208 |
+| arduino_xmacro/esp32/arduino_xmacro.ino.elf | 277156 | 332200 | 75625 | 90700 | n/a | n/a |
+| arduino_xmacro/mega/arduino_xmacro.ino.elf | 11868 | 12500 | 1136 | 1250 | 234 | 256 |
+| arduino_xmacro/uno/arduino_xmacro.ino.elf | 11534 | 12000 | 1136 | 1250 | 227 | 256 |
+| arduino_xmacro_c/esp32/arduino_xmacro_c.ino.elf | 277060 | 332100 | 75629 | 90700 | n/a | n/a |
+| arduino_xmacro_c/mega/arduino_xmacro_c.ino.elf | 11870 | 12500 | 1138 | 1250 | 16 | 32 |
+| arduino_xmacro_c/uno/arduino_xmacro_c.ino.elf | 11536 | 12000 | 1138 | 1250 | 13 | 32 |
+| arduino_xmacro_custom/mega/arduino_xmacro_custom.ino.elf | 8246 | 9800 | 559 | 650 | 150 | 180 |
+| arduino_xmacro_custom/uno/arduino_xmacro_custom.ino.elf | 7914 | 9400 | 559 | 650 | 141 | 170 |
+| ch32v_minimal/ch32v/ch32v_minimal.elf | 9896 | 11500 | 388 | 440 | n/a | n/a |
+| cmake_minimal/hello_cmake | 11032 | 11200 | 669 | 760 | 184 | 224 |
+| r2s_examples/custom_firmware.elf | 17630 | 20200 | 1066 | 1320 | 302 | 350 |
+| rp2040/firmware.elf | 7891 | 9200 | 373 | 410 | n/a | n/a |
+| stm32/firmware.elf | 7479 | 8700 | 373 | 410 | n/a | n/a |
 
 Rows with `n/a` budgets name firmware the budgets file does not
 constrain yet; the gate reports such rows and never judges them.
@@ -126,3 +126,14 @@ cycles per byte tripwire rather than pinning exact counts. The framing
 choice is measured the same way in `docs/benchmarks/framing-crc.md`.
 These tests are the performance budgets, and they fail the suite when
 the code outgrows them.
+
+One `r2s_spin_some()` call sends at most `R2S_SPIN_MAX_TX` frames
+(default 2), across its answers, retries, heartbeat and error reports,
+so a host in a retry loop cannot keep a blocking port writing for the
+whole receive budget. The worst case is two maximum frames back to back:
+each default 512-byte frame takes at most 516 bytes on the wire
+(`r2s_tx_wire_bound`), about 45 ms at 115200 baud with ten bits per byte,
+so a spin blocks at most about 90 ms even when every answer is as large
+as the link allows. The usual answers are far smaller: a short HELLO or
+TOPIC takes a few milliseconds, so a spin normally returns in under
+10 ms.
