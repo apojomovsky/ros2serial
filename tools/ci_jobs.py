@@ -78,6 +78,7 @@ JOBS = {
     'readme': 'readme',
     'coverage': 'coverage',
     'bridge': 'bridge',
+    'bridge-tsan': 'bridge',
     'e2e-avr': 'e2e',
     'e2e-posix': 'e2e',
     'fuzz-smoke': 'fuzz',
