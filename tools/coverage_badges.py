@@ -81,8 +81,8 @@ def collect(
             'line': round(figure.line, 2),
             'branch': round(figure.branch, 2),
         }
-    # The covered count round-trips through the gate percentage: the true
-    # covered lines are integers, so rounding recovers them exactly.
+    # The gate reports full-precision floats, so multiplying back out and
+    # rounding recovers the integer covered counts exactly.
     covered = sum(round(figure.line * figure.lines / 100) for figure in totals.values())
     measured = sum(figure.lines for figure in totals.values())
     if measured == 0:
@@ -289,7 +289,7 @@ def main(argv: list | None = None) -> int:
     parser.add_argument('--gen', required=True, help='coverage.py JSON report for the generator')
     parser.add_argument('--cpp', required=True, help='gcovr summary JSON for the C++ layer')
     parser.add_argument(
-        '--out-dir', required=True, help='directory for coverage.json and the SVGs'
+        '--out-dir', required=True, help='directory for coverage.json, the SVGs and the page'
     )
     parser.add_argument('--measured-at', default=None, help='measurement timestamp, UTC ISO')
     parser.add_argument(
