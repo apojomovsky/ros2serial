@@ -9,8 +9,11 @@
 // transcript through a real node. Two transcripts legitimately never
 // connect, because their vectors end mid-walk or with the topic retries
 // exhausted; they are named below and must keep not connecting. It also
-// decodes the hand Int32MultiArray seeds to their documented layout,
-// since no message vector carries that type.
+// decodes the hand seeds to their documented layout: the Int32MultiArray
+// pair, since no message vector carries that type, and the narrow Imu NaN
+// seed the converter oracle takes its CDR stability path on.
+#include <cmath>
+
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -58,6 +61,17 @@ const char * type_name(std::uint8_t type)
 
 bool hand_seed_matches(r2s_bridge::Converter & converter, const std::vector<std::uint8_t> & seed)
 {
+  if (seed[0] == 0u) {
+    sensor_msgs::msg::Imu msg;
+    const r2s_bridge::ConvertResult result = converter.unpack_to_struct(
+      "sensor_msgs/msg/Imu", (seed[1] & 1u) != 0u, seed.data() + 2u, seed.size() - 2u,
+      &msg);
+    if (result.fail != r2s_bridge::ConvertFail::kNone) {
+      return false;
+    }
+    return std::isnan(msg.orientation.x) && msg.orientation.y == 0.0 &&
+           msg.header.frame_id.empty();
+  }
   std_msgs::msg::Int32MultiArray msg;
   const r2s_bridge::ConvertResult result = converter.unpack_to_struct(
     "std_msgs/msg/Int32MultiArray", (seed[1] & 1u) != 0u, seed.data() + 2u, seed.size() - 2u,
