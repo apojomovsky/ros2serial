@@ -31,6 +31,7 @@
 #include "manual_clock.hpp"
 #include "r2s_bridge/session.hpp"
 #include "r2s_bridge/type_support.hpp"
+#include "slot_guard.hpp"
 
 extern "C" {
 #include "r2s/r2s_crc.h"
@@ -392,6 +393,8 @@ public:
   }
 
 private:
+  // First, so it is destroyed last: the session below holds the only slot.
+  SlotLeakGuard leak_guard_;
   ManualClock clock_;
   ManualClock ros_clock_;
   FakeTransport transport_;
@@ -2466,6 +2469,8 @@ public:
 
 private:
   static constexpr std::uint8_t kLogTopic = 2u;
+  // First, so it is destroyed last: the session below holds the only slot.
+  SlotLeakGuard leak_guard_;
   ManualClock clock_;
   FakeTransport transport_;
   std::unique_ptr<Session> session_;
@@ -2642,6 +2647,8 @@ public:
 
 private:
   static constexpr std::uint8_t kErrorTopic = 5u;
+  // First, so it is destroyed last: the session below holds the only slot.
+  SlotLeakGuard leak_guard_;
   ManualClock clock_;
   FakeTransport transport_;
   std::unique_ptr<Session> session_;
@@ -2767,6 +2774,9 @@ TEST(SessionError, UsesTheSingularOccurrenceForACountOfOne)
 }
 
 // covers: ERR-5
+// The harness stubs the converter without its ROS libraries, so no field
+// path resolves there; the bridge suite owns this test.
+#ifndef R2S_HARNESS_STUB_CONVERTER
 TEST(SessionError, NamesTheTopicAndFieldPathWhenTheyResolve)
 {
     std::vector<std::pair<SessionLog, std::string>> lines;
@@ -2799,6 +2809,7 @@ TEST(SessionError, NamesTheTopicAndFieldPathWhenTheyResolve)
     EXPECT_NE(lines[0].second.find("battery"), std::string::npos) << lines[0].second;
     EXPECT_NE(lines[0].second.find("data"), std::string::npos) << lines[0].second;
 }
+#endif  // R2S_HARNESS_STUB_CONVERTER
 
 // covers: ERR-1, ERR-2
 TEST(SessionError, NamesAKnownTopicForAnotherCode)

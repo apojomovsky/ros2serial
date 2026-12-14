@@ -9,9 +9,7 @@
 CORE_FILTER=(--filter 'core/src/')
 BRIDGE_FILTER=(
   --filter 'bridge/r2s_bridge/(src|include)/'
-  --exclude '.*/src/bridge\.cpp'
   --exclude '.*/src/main\.cpp'
-  --exclude '.*/include/r2s_bridge/bridge\.hpp'
   --exclude '.*/CMakeFiles/.*'
 )
 CPP_FILTER=(
