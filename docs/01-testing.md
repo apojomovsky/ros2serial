@@ -316,6 +316,7 @@ Coverage is a floor that catches untested code; mutation score is the measure of
 - A changed line in a generated file, or in a file the package does not measure, is ignored and reported as ignored, never silently dropped.
 - Branch coverage excludes compiler-generated exception edges: every gcovr measurement passes `--exclude-throw-branches`, so the arcs of calls that never throw in tests never enter the denominator.
 - Core, bridge, gen and cpp are judged per changed line and against their floors; the `scripts/`/`tools/` floors are not gated yet. The base is still measured with the same command and reported next to the head figure, so the comparison stays honest.
+- A base that no longer measures does not block the pull request that repairs it. The gate reports the base as unmeasured, skips the delta checks, and judges the head by its floors and its changed lines alone, passing only when the head is green. The log and the job summary name the base commit and the failing suite. A red head still fails, and so does a head below its floors or with uncovered changed lines.
 - The floors start at these values from the first ticket of each component, rather than being raised later: tests are written first, so there is no untested backlog to catch up on. The core and bridge mutation floors returned to 85% and 70% with #926, which triaged the 2026-12-06 survivors.
 
 ### Coverage badge
