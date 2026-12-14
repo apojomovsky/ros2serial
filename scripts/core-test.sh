@@ -104,6 +104,13 @@ if [ "$build_only" = 0 ]; then
     echo "-- core: ch32v FAILED"
     failed+=("ch32v")
   fi
+  echo "-- core: stm32"
+  if bash "$root/ports/stm32/run.sh"; then
+    echo "-- core: stm32 ok"
+  else
+    echo "-- core: stm32 FAILED"
+    failed+=("stm32")
+  fi
   echo "-- core: epic-hal"
   if bash "$root/ports/epic-hal/run.sh"; then
     echo "-- core: epic-hal ok"
