@@ -591,6 +591,147 @@ def test_time_ping_and_bad_shapes():
     pair.check('PING answers, short and unknown time frames refuse')
 
 
+# covers: SES-2
+def test_spin_tx_budget_holds_backlog_answers():
+    pair = Pair()
+    handshake(pair, token=9)
+    for seq in range(10):
+        data = wire(0, 10 + seq, bytes((model.OP_TOPIC_REQ, 0)))
+        pair.host.queue(data)
+        pair.model.feed(data)
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('two of ten queued answers sent')
+    assert len(pair.last_host_tx) == model.SPIN_MAX_TX
+    for _ in range(4):
+        pair.host.spin_now()
+        pair.model.spin()
+        pair.check('the next answers drain')
+    assert len(pair.host.take_tx()) == 0
+    assert len(pair.model.take_tx()) == 0
+    assert pair.host.snapshot()['tx_seq'] == pair.model.snapshot()['tx_seq']
+
+
+# covers: REL-1, REL-8, REL-4, REL-2
+def test_spin_tx_budget_holds_back_status():
+    pair = Pair()
+    handshake(pair, token=9)
+    pair.host.queue(wire(0, 10, bytes((model.OP_TOPIC_REQ, 0))))
+    pair.model.feed(wire(0, 10, bytes((model.OP_TOPIC_REQ, 0))))
+    pair.host.queue(wire(3, 0, bytes((PARAM_SET, 0, 0, 0))))
+    pair.model.feed(wire(3, 0, bytes((PARAM_SET, 0, 0, 0))))
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('topic and ack sent, status held')
+    assert len(pair.last_host_tx) == model.SPIN_MAX_TX
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('status sent next')
+
+
+# covers: SES-9
+def test_spin_tx_budget_holds_back_heartbeat():
+    pair = Pair()
+    handshake(pair, token=9)
+    pair.advance(500)
+    for seq in range(2):
+        data = wire(0, 10 + seq, bytes((model.OP_TOPIC_REQ, 0)))
+        pair.host.queue(data)
+        pair.model.feed(data)
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('two answers sent, heartbeat held')
+    assert len(pair.last_host_tx) == model.SPIN_MAX_TX
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('heartbeat sent next')
+
+
+# covers: REL-2
+def test_spin_tx_budget_holds_back_retry():
+    pair = Pair()
+    handshake(pair, token=9)
+    pair.feed_frame(3, 0, bytes((PARAM_SET, 0, 0, 0)))
+    for seq in range(2):
+        data = wire(0, 10 + seq, bytes((model.OP_TOPIC_REQ, 0)))
+        pair.host.queue(data)
+        pair.model.feed(data)
+    pair.advance(500)
+    assert len(pair.last_host_tx) == model.SPIN_MAX_TX
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('retry and heartbeat sent next')
+
+
+# covers: ERR-2, ERR-6
+def test_spin_tx_budget_holds_back_error_report():
+    pair = Pair()
+    for seq in range(3):
+        data = wire(0, seq, bytes((model.OP_TOPIC_STATUS, 0x42, 0)))
+        pair.host.queue(data)
+        pair.model.feed(data)
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('two reports sent, third held')
+    assert len(pair.last_host_tx) == model.SPIN_MAX_TX
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('third report sent next')
+
+
+# covers: REL-9, ERR-3
+def test_spin_tx_budget_holds_back_busy_note():
+    pair = Pair()
+    handshake(pair, token=9)
+    pair.feed_frame(3, 0, bytes((PARAM_SET, 0, 0, 0)))
+    pair.feed_frame(3, 1, bytes((PARAM_SET, 1, 0, 1)))
+    pair.advance(1001)
+    pair.host.queue(wire(0, 2, bytes((model.OP_TOPIC_REQ, 0))))
+    pair.model.feed(wire(0, 2, bytes((model.OP_TOPIC_REQ, 0))))
+    pair.host.queue(wire(3, 2, bytes((PARAM_SET, 2, 0, 0))))
+    pair.model.feed(wire(3, 2, bytes((PARAM_SET, 2, 0, 0))))
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('topic and ack sent, busy note held')
+    assert len(pair.last_host_tx) == model.SPIN_MAX_TX
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('busy note and retry sent next')
+
+
+# covers: SES-2, REL-2, REL-8
+def test_spin_tx_budget_holds_back_act_response():
+    pair = Pair()
+    handshake(pair, token=9)
+    pair.host.queue(wire(0, 10, bytes((model.OP_TOPIC_REQ, 0))))
+    pair.model.feed(wire(0, 10, bytes((model.OP_TOPIC_REQ, 0))))
+    pair.host.queue(wire(8, 0, bytes((model.OP_ACT_GOAL, 0, 0, 0))))
+    pair.model.feed(wire(8, 0, bytes((model.OP_ACT_GOAL, 0, 0, 0))))
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('topic and ack sent, act response held')
+    assert len(pair.last_host_tx) == model.SPIN_MAX_TX
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('act response sent next')
+
+
+# covers: SES-2, REL-2
+def test_spin_tx_budget_holds_back_act_retry():
+    pair = Pair()
+    handshake(pair, token=9)
+    pair.feed_frame(8, 0, bytes((model.OP_ACT_GOAL, 0, 0, 0)))
+    for seq in range(2):
+        data = wire(0, 10 + seq, bytes((model.OP_TOPIC_REQ, 0)))
+        pair.host.queue(data)
+        pair.model.feed(data)
+    pair.advance(500)
+    assert len(pair.last_host_tx) == model.SPIN_MAX_TX
+    pair.host.spin_now()
+    pair.model.spin()
+    pair.check('act retry and heartbeat sent next')
+
+
 # covers: SES-1
 def test_spin_limit_holds_backlog_frames():
     pair = Pair()
