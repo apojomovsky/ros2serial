@@ -431,7 +431,7 @@ def test_the_message_header_path_follows_the_rclcpp_convention():
     assert cpp.message_path('std_srvs/srv/Trigger_Request') == 'std_srvs/srv/trigger_request.hpp'
     assert cpp.service_path('std_srvs/srv/Trigger') == 'std_srvs/srv/trigger.hpp'
     assert cpp.cpp_type('std_srvs/srv/Trigger_Request') == 'std_srvs::srv::Trigger_Request'
-    assert cpp.suffix('std_srvs/srv/Trigger_Request') == 'std_srvs_Trigger_Request'
+    assert cpp.suffix('std_srvs/srv/Trigger_Request') == 'std_srvs_srv_Trigger_Request'
 
 
 def test_emit_service_hpp_rejects_an_unresolved_part(tmp_path):

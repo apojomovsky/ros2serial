@@ -55,7 +55,7 @@ namespace r2s
 /* The table the C bundle holds for this type's closure: the bytes the
  * codec reads are the ones the C bundle emits. */
 extern "C" {
-extern const r2s_codec_table_t r2s_bundled_table_std_srvs_Trigger_Request;
+extern const r2s_codec_table_t r2s_bundled_table_std_srvs_srv_Trigger_Request;
 }
 
 /* The primary template the runtime layer declares; a message header
@@ -68,7 +68,7 @@ struct msg_traits<std_srvs::srv::Trigger_Request>
 {
   static const r2s_codec_table_t * table()
   {
-    return &r2s_bundled_table_std_srvs_Trigger_Request;
+    return &r2s_bundled_table_std_srvs_srv_Trigger_Request;
   }
 
   static uint16_t type_index()

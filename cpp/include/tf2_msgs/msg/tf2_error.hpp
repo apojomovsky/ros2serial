@@ -58,7 +58,7 @@ namespace r2s
 /* The table the C bundle holds for this type's closure: the bytes the
  * codec reads are the ones the C bundle emits. */
 extern "C" {
-extern const r2s_codec_table_t r2s_bundled_table_tf2_msgs_TF2Error;
+extern const r2s_codec_table_t r2s_bundled_table_tf2_msgs_msg_TF2Error;
 }
 
 /* The primary template the runtime layer declares; a message header
@@ -71,7 +71,7 @@ struct msg_traits<tf2_msgs::msg::TF2Error>
 {
   static const r2s_codec_table_t * table()
   {
-    return &r2s_bundled_table_tf2_msgs_TF2Error;
+    return &r2s_bundled_table_tf2_msgs_msg_TF2Error;
   }
 
   static uint16_t type_index()
