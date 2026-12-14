@@ -328,19 +328,23 @@ if(BUILD_TESTING)
   target_link_libraries(test_ros_clock r2s_bridge_component)
 
   # The router drives a real node with a scripted link and real type support,
-  # covering remapping, QoS and both traffic directions end to end.
+  # covering remapping, QoS and both traffic directions end to end. The raw
+  # rcl clients craft hostile ids, so the test also links the C type support.
   find_package(rclcpp_action REQUIRED)
   ament_add_gtest(test_router test/test_router.cpp)
   target_link_libraries(test_router
     r2s_bridge_component
     r2s_bridge_test_support
     r2s_core::r2s_core_framing
+    action_msgs::action_msgs__rosidl_typesupport_c
     action_msgs::action_msgs__rosidl_typesupport_cpp
     geometry_msgs::geometry_msgs__rosidl_typesupport_cpp
     rclcpp_action::rclcpp_action
     sensor_msgs::sensor_msgs__rosidl_typesupport_cpp
     std_msgs::std_msgs__rosidl_typesupport_cpp
+    std_srvs::std_srvs__rosidl_typesupport_c
     std_srvs::std_srvs__rosidl_typesupport_cpp
+    tf2_msgs::tf2_msgs__rosidl_typesupport_c
     tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
 
   # One hostile device per test, each asserting a documented resource

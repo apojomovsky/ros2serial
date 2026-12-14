@@ -319,9 +319,9 @@ Coverage is a floor that catches untested code; mutation score is the measure of
 - Core, bridge, gen and cpp are judged per changed line and against their floors; the `scripts/`/`tools/` floors are not gated yet. The base is still measured with the same command and reported next to the head figure, so the comparison stays honest.
 - The floors start at these values from the first ticket of each component, rather than being raised later: tests are written first, so there is no untested backlog to catch up on. The core and bridge mutation floors returned to 85% and 70% with #926, which triaged the 2026-12-06 survivors.
 
-### Coverage badges
+### Coverage badge
 
-The README carries one badge per measured package: core, bridge, gen and cpp. Each badge shows the line coverage under the exclusion rules above, drawn from the coverage gate's own reports after a green coverage job on master, never typed by hand. The branch figures ride along in the machine-readable file the badges render from, and a figure older than thirty days carries its measurement date in the badge text. Coverage says what ran; mutation testing runs on top of it, and the nightly scores live on the [robustness page](robustness.md).
+The README carries one badge for the whole project: the line-weighted total over core, bridge, gen and cpp, rounded down to a whole percent. The badge colour follows the gate floors above: green while every component clears its line and branch floors, amber while any figure sits within five points of its floor, red while any figure misses its floor. The badge links to the detail page beside it, which lists every component with its line and branch figures, its floors and the measurement date, all drawn from the coverage gate's own reports after a green coverage job on master, never typed by hand. A figure older than thirty days carries its measurement date in the badge text. The per-component SVGs stay published for one release so existing links keep working, then they go. Coverage says what ran; mutation testing runs on top of it, and the nightly scores live on the [robustness page](robustness.md).
 
 ## 7. When tests run
 

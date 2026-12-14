@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from r2s_gen import msgs
 from r2s_gen import typehash
-from r2s_gen import types
+from r2s_gen import typelib
 from r2s_gen.reference import messages
 from support import checkout_tree
 
@@ -163,8 +163,8 @@ void r2s_framer_count_refused(void)
 
 def plan():
     """The type library `r2s-gen types` resolves for the example package's message."""
-    return types.plan(
-        [types.Entry(TYPE_NAME)],
+    return typelib.plan(
+        [typelib.Entry(TYPE_NAME)],
         distro='jazzy',
         msg_paths=[str(EXAMPLES)],
         source='the command line',
@@ -172,7 +172,7 @@ def plan():
 
 
 def emitted():
-    return types.emit(plan(), 'arduino')
+    return typelib.emit(plan(), 'arduino')
 
 
 def staged(tmp_path, files):
