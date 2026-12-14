@@ -291,7 +291,7 @@ built-in types' limits are on [message bounds](message-bounds.md), with the
 table `r2s-gen limits` prints. Bounds apply to the MCU storage; they do not
 alter the ROS interface.
 
-Unsupported fields fail generation. Compact handshake and `--cpp` output are
+Unsupported fields fail generation. Compact handshakes are
 not implemented: use the default full handshake and generated C API.
 See the [generator specification](00-design.md#code-generator-specification)
 for the schema and [troubleshooting](troubleshooting.md) for hash mismatches.
@@ -368,7 +368,7 @@ names it like a message and writes no struct and no traits:
 
 r2s::Service<my_robot_interfaces::srv::Calibrate> calibrate_srv(node, "calibrate",
                                                                on_calibrate);
-r2s::action::Server<my_robot_interfaces::action::Run> run("run", on_run_goal,
+r2s::action::Server<my_robot_interfaces::action::Run> run(node, "run", on_run_goal,
                                                           on_run_cancel,
                                                           on_run_accepted);
 ```

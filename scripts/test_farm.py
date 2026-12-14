@@ -59,8 +59,16 @@ def test_the_farm_job_builds_tests_and_smokes_the_released_packages():
 def test_the_farm_job_installs_dependencies_from_every_source_root():
     text = WORKFLOW.read_text(encoding='utf-8')
     line = next(line for line in text.splitlines() if 'rosdep install' in line)
-    for root in ('gen', 'rosidl', 'bridge', 'core', 'cpp', 'ports/arduino'):
+    for root in ('gen', 'rosidl', 'bridge', 'core', 'cpp', 'ports/arduino', 'ros2serial'):
         assert root in line, f'farm rosdep must see the {root} packages: {line}'
+
+
+def test_the_farm_smokes_the_installed_metapackage():
+    text = script_text()
+    assert 'install/ros2serial' in text and 'ament_index' in text, (
+        'farm must prove colcon discovered the ros2serial metapackage from '
+        'its installed ament index entry'
+    )
 
 
 def test_the_farm_smokes_the_installed_arduino_library():
@@ -106,7 +114,7 @@ def test_the_generator_test_tooling_resolves_through_rosdep():
 def test_the_farm_script_discovers_rosidl_beside_gen_not_inside_it():
     text = script_text()
     assert 'gen/r2s_rosidl' not in text
-    assert '--base-paths core cpp ports/arduino gen rosidl bridge' in text
+    assert '--base-paths core cpp ports/arduino gen rosidl bridge ros2serial' in text
 
 
 def test_every_released_package_carries_the_farm_metadata():
@@ -117,6 +125,7 @@ def test_every_released_package_carries_the_farm_metadata():
         ROOT / 'gen' / 'package.xml',
         ROOT / 'rosidl' / 'r2s_rosidl' / 'package.xml',
         ROOT / 'bridge' / 'r2s_bridge' / 'package.xml',
+        ROOT / 'ros2serial' / 'package.xml',
     ):
         text = manifest.read_text(encoding='utf-8')
         assert '<maintainer' in text, manifest

@@ -242,9 +242,10 @@ bool publish_battery(float volts)
 }
 ```
 
-`R2S_ERR_NOT_CONNECTED` means the handshake has not finished, and
-`R2S_ERR_TOPIC_REJECTED` means the host refused the topic or the table already
-closed. Do not retry in a loop that starves `spin_some()`.
+`R2S_ERR_NOT_CONNECTED` means the handshake has not finished,
+`R2S_ERR_NOT_REGISTERED` means the sketch never registered the topic, and
+`R2S_ERR_TOPIC_REJECTED` means the host refused it. Do not retry in a loop
+that starves `spin_some()`.
 
 ### Registration happens before the first spin
 
@@ -268,9 +269,11 @@ bool ready()
 }
 ```
 
-File-scope declarations, as in a rosserial sketch, keep the objects alive for
-the whole run; a subscription declared inside `loop()` would leave a dangling
-registration.
+The node carries one flag across every channel: a refused topic, service or
+action each sets `registration_error()`, including a static bind the session
+would not take. File-scope declarations, as in a rosserial sketch, keep the
+objects alive for the whole run; a subscription declared inside `loop()`
+would leave a dangling registration.
 
 ### Time and duration arithmetic
 

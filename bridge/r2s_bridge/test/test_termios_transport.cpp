@@ -14,6 +14,7 @@
 #include <sys/ioctl.h>
 #endif
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
@@ -459,6 +460,14 @@ TEST(TermiosTransport, RejectsAnUnsupportedBaudRate)
     } catch (const std::invalid_argument & error) {
     EXPECT_NE(std::string(error.what()).find("12345"), std::string::npos);
     }
+}
+
+TEST(TermiosTransport, ListsEverySupportedBaudRateAscending)
+{
+    const std::vector<int> bauds = supported_bauds();
+    ASSERT_FALSE(bauds.empty());
+    EXPECT_TRUE(std::is_sorted(bauds.begin(), bauds.end()));
+    EXPECT_NE(std::find(bauds.begin(), bauds.end(), 115200), bauds.end());
 }
 
 TEST(TermiosTransport, RejectsAPortThatCannotBeOpened)

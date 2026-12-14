@@ -572,6 +572,41 @@ public:
    */
   const std::vector<ActionInfo> & actions() const;
 
+  /// The in-progress size of each walk in the handshake in progress.
+  /**
+   * The completed handshakes report through topics(), params(), services()
+   * and actions(); this reports the walks as they collect, so a test or a
+   * fuzz oracle can bound a faulty device mid-handshake ([SES-44]).
+   */
+  struct WalkCollected
+  {
+    std::size_t topics = 0;  ///< TOPICs collected past the HELLO.
+    std::size_t params = 0;  ///< PARAM DECLAREs collected.
+    std::size_t services = 0;  ///< SVC DECLAREs collected.
+    std::size_t actions = 0;  ///< ACT DECLAREs collected.
+  };
+
+  /// How many entries each walk holds in the handshake in progress.
+  /**
+   * The completed handshake's vectors stay empty until READY commits them,
+   * so only this reports a walk a faulty device never ends. Every count is
+   * at most the walk's announced count and its configured cap ([SES-44]).
+   *
+   * \return The in-progress walk sizes.
+   */
+  WalkCollected walk_collected() const;
+
+  /// How many HELLO refusal reasons the open has seen.
+  /**
+   * One entry per reason (payload, version, mode, features, tick_hz,
+   * max_frame, name), cleared on every open and close, so a storm of
+   * distinct invalid HELLOs stays bounded while the reasons still reach
+   * /diagnostics through handshake_refused().
+   *
+   * \return The refusal reason count.
+   */
+  std::size_t hello_refusal_reasons() const;
+
   /// The latest MCU heartbeat counters.
   /**
    * \return The counters [HB-2] carries.

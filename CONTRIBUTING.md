@@ -119,8 +119,8 @@ ticket gets one branch and one pull request.
 3. **Run `make check`.** It runs the gates and every stale task, so a diff
    that touches an end-to-end or nightly section runs it here too. CI runs
    the same script, so a scope that is green here stays green there. The
-   pre-push hook and the takeoff set `R2S_LOCAL=1`, which leaves those slow
-   sections to CI.
+   takeoff sets `R2S_LOCAL=1`, which leaves those slow sections to CI; the
+   pre-push hook runs only host-only fast gates and never the suite.
 4. **Commit with a Conventional Commit subject.** One line, at most
    three lines total, for example `fix(core): ...`. The scope names the
    area. No trailers and no em-dashes. The style matters because the
@@ -157,6 +157,7 @@ Node image through Docker:
 | `coverage` | `make test COVERAGE=1` |
 | `e2e-avr` | `make e2e-avr` |
 | `bridge` | `make test-bridge` |
+| `bridge-tsan` | `R2S_SANITIZE=thread make test-bridge` |
 | `e2e-posix` | `make e2e-posix` |
 | `fuzz-smoke` | `make test FUZZ=1` |
 | `build-matrix` | `make test EXAMPLES=1` |

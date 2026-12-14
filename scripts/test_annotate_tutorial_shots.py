@@ -171,6 +171,43 @@ EXPECTED_RECTS = {
 RECT_TOLERANCE_PX = 8
 
 
+# Text lines a plate must not cover, read once from the raw captures in
+# stored pixels, the same space the rects use: (x, y, w, h) per line.
+# Terminal lines are tight glyph bounds, so a plate may still sit to the
+# right of a short line. The 03 code box starts where the code glyphs in
+# the plate's reach begin, past a gutter mark left of the plate.
+EXPECTED_TEXTS = {
+    '01-zip-menu.png': [(396, 335, 118, 15), (397, 288, 183, 13)],
+    '02-library-listed.png': [(397, 384, 139, 11), (397, 416, 64, 11), (60, 674, 160, 18)],
+    '03-sketch-open.png': [(44, 64, 96, 38), (118, 102, 402, 28)],
+    '04-board-menu.png': [(124, 33, 232, 30), (119, 103, 441, 27)],
+    '05-port-menu.png': [(529, 367, 320, 15), (555, 399, 89, 13)],
+    '06-upload-done.png': [(983, 839, 258, 21)],
+    '07-topic-list.png': [
+        (9, 8, 274, 11),
+        (2, 31, 168, 16),
+        (3, 55, 57, 12),
+        (2, 76, 118, 16),
+        (3, 97, 36, 14),
+        (2, 121, 168, 15),
+        (3, 143, 67, 12),
+    ],
+    '08-host-node-led.png': [
+        (9, 8, 274, 11),
+        (2, 31, 168, 16),
+        (3, 55, 57, 12),
+        (2, 76, 118, 16),
+        (3, 97, 36, 14),
+        (2, 121, 168, 15),
+        (3, 143, 67, 12),
+        (2, 163, 468, 17),
+        (2, 185, 108, 14),
+        (4, 215, 24, 2),
+        (1, 226, 10, 22),
+    ],
+}
+
+
 def read_style():
     """Read the render constants the script draws with."""
     found = {}
@@ -313,6 +350,15 @@ def test_callout_layout_matches_the_measured_geometry():
             for x, y, w, h in ops['rects']:
                 assert not boxes_overlap(plate, (x, y, x + w, y + h)), (
                     f'{name} plate {plate} covers rect {(x, y, w, h)}'
+                )
+        for x, y, w, h in EXPECTED_TEXTS[name]:
+            assert 0 <= x and 0 <= y and x + w <= width and y + h <= height, (
+                f'{name} text {(x, y, w, h)} leaves the raw capture'
+            )
+        for plate in plates:
+            for x, y, w, h in EXPECTED_TEXTS[name]:
+                assert not boxes_overlap(plate, (x, y, x + w, y + h)), (
+                    f'{name} plate {plate} covers text {(x, y, w, h)}'
                 )
 
 

@@ -243,7 +243,7 @@ void test_action_registration_binds_the_table_and_walks(void)
     'c', 't', 'i', 'o', 'n', '/', 'F', 'i', 'b', 'o', 'n',
     'a', 'c', 'c', 'i', 0x04u, 's', 'p', 'i', 'n'};
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
   r2s_action_t entry;
 
   reset_calls();
@@ -267,7 +267,7 @@ void test_action_static_array_and_name_registers(void)
   static const char node_name[] = "base_controller";
   static const char server_name[] = "spin";
   r2s::Node node(node_name);
-  r2s::action::Server<Spin> fib(server_name, on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, server_name, on_goal, on_cancel, on_accepted);
   r2s_action_t entry;
 
   reset_calls();
@@ -289,7 +289,7 @@ void test_action_goal_accepted_runs_the_callbacks(void)
   uint16_t goal_len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
 
   reset_calls();
   connect_resolved(node);
@@ -323,7 +323,7 @@ void test_action_goal_rejected_leaves_idle(void)
   uint16_t goal_len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
 
   reset_calls();
   s_goal_decision = r2s::action::GoalResponse::REJECT;
@@ -354,7 +354,7 @@ void test_action_second_goal_is_busy(void)
   uint16_t len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
 
   reset_calls();
   connect_resolved(node);
@@ -396,7 +396,7 @@ void test_action_cancel_accepted_then_canceled(void)
   uint16_t len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
   Float32 result;
 
   reset_calls();
@@ -447,7 +447,7 @@ void test_action_feedback_and_succeed(void)
   uint16_t len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
   Float32 feedback;
   Float32 result;
 
@@ -531,8 +531,8 @@ void test_action_two_servers_share_one_scratch_buffer(void)
   uint16_t result1_len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
-  r2s::action::Server<Spin> fib2("spin2", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib2(node, "spin2", on_goal, on_cancel, on_accepted);
   r2s::action::ServerGoalHandle<Spin> *handle0 = NULL;
   r2s::action::ServerGoalHandle<Spin> *handle1 = NULL;
   Float32 feedback;
@@ -644,7 +644,7 @@ void test_action_abort_reports_aborted(void)
   uint16_t len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
   Float32 result;
 
   reset_calls();
@@ -686,7 +686,7 @@ void test_action_handle_calls_fail_without_a_running_goal(void)
   uint16_t len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
   Float32 message;
 
   reset_calls();
@@ -714,7 +714,7 @@ void test_action_handle_calls_fail_without_a_running_goal(void)
 /* covers: ACT-8 */
 void test_action_static_rows_declare_and_run(void)
 {
-#define TEST_ACTIONS(X) X(Spin, static_fib, "spin", on_goal, on_cancel, on_accepted)
+#define TEST_ACTIONS(X) X(Spin, static_fib, node, "spin", on_goal, on_cancel, on_accepted)
   r2s::Node node("base_controller");
 
   reset_calls();
@@ -733,7 +733,7 @@ void test_action_destroyed_server_before_spin_ignores_its_goal(void)
   uint16_t i;
   r2s::Node node("base_controller");
   {
-    r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+    r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
   }
 
   TEST_ASSERT_FALSE(r2s::action::registration_error());
@@ -767,9 +767,9 @@ void test_action_destroyed_server_leaves_its_sibling_running(void)
   uint16_t i;
   r2s::Node node("base_controller");
   {
-    r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+    r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
   }
-  r2s::action::Server<Spin> fib2("spin2", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib2(node, "spin2", on_goal, on_cancel, on_accepted);
 
   TEST_ASSERT_FALSE(r2s::action::registration_error());
   reset_calls();
@@ -811,13 +811,13 @@ void test_action_destroyed_server_leaves_its_sibling_running(void)
 void test_action_register_after_the_first_spin_is_refused(void)
 {
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
 
   reset_calls();
   node.spin_some();
   TEST_ASSERT_FALSE(r2s::action::registration_error());
   {
-    r2s::action::Server<Spin> late("spin2", on_goal, on_cancel, on_accepted);
+    r2s::action::Server<Spin> late(node, "spin2", on_goal, on_cancel, on_accepted);
 
     TEST_ASSERT_EQUAL_UINT8(0xFFu, late.index());
   }
@@ -825,11 +825,47 @@ void test_action_register_after_the_first_spin_is_refused(void)
   TEST_ASSERT_EQUAL_UINT8(1, r2s_actions_count());
 }
 
+void test_action_late_registration_leaves_the_running_goal_executing(void)
+{
+  uint8_t payload[R2S_MAX_FRAME];
+  uint8_t frame[4 + R2S_MAX_FRAME];
+  const uint8_t goal_ack[] = {0x08u, 0x00u};
+  uint16_t len;
+  uint16_t i;
+  r2s::Node node("base_controller");
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
+
+  reset_calls();
+  connect_resolved(node);
+  fake_port_tx_clear();
+  len = pack_float(5.0f, payload);
+  frame[0] = 0x04u;
+  frame[1] = 0x00u;
+  frame[2] = 0x00u;
+  frame[3] = 0x00u;
+  for (i = 0u; i < len; i++) {
+    frame[4u + i] = payload[i];
+  }
+  feed_host(8, 0, frame, (uint16_t)(4u + len));
+  feed_host(6, 0, goal_ack, sizeof goal_ack);
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+  {
+    r2s::action::Server<Spin> late(node, "spin2", on_goal, on_cancel, on_accepted);
+
+    TEST_ASSERT_EQUAL_UINT8(0xFFu, late.index());
+  }
+  TEST_ASSERT_TRUE(r2s::action::registration_error());
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_actions_count());
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+}
+
 void test_action_destroyed_server_after_spin_sets_the_error(void)
 {
   r2s::Node node("base_controller");
   {
-    r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+    r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
 
     node.spin_some();
   }
@@ -845,7 +881,7 @@ void test_action_handle_is_active_only_while_the_goal_runs(void)
   uint16_t len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted, on_lost);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted, on_lost);
   Float32 message;
 
   reset_calls();
@@ -880,7 +916,7 @@ void test_action_abort_never_fires_lost(void)
   uint16_t len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
   Float32 message;
 
   reset_calls();
@@ -915,7 +951,7 @@ void test_action_canceled_goal_never_fires_lost(void)
   uint16_t len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
   Float32 message;
 
   reset_calls();
@@ -951,7 +987,7 @@ void test_action_reset_drops_the_goal_and_fires_lost_once(void)
   uint16_t len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted, on_lost);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted, on_lost);
 
   reset_calls();
   connect_resolved(node);
@@ -985,7 +1021,7 @@ void test_action_link_loss_drops_the_goal_and_fires_lost_once(void)
   uint16_t len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted, on_lost);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted, on_lost);
   Float32 message;
 
   reset_calls();
@@ -1024,7 +1060,7 @@ void test_action_new_goal_after_reconnect_runs_alone(void)
   uint16_t len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted, on_lost);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted, on_lost);
   Float32 feedback;
 
   reset_calls();
@@ -1078,7 +1114,7 @@ void test_action_spin_from_a_lost_callback_dispatches_nothing_twice(void)
   uint16_t len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted, on_lost_spinning);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted, on_lost_spinning);
 
   s_lost_spinning_calls = 0u;
   s_lost_saw_dispatch = false;
@@ -1117,7 +1153,7 @@ void test_action_goal_with_trailing_bytes_is_rejected(void)
   uint16_t goal_len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
 
   reset_calls();
   connect_resolved(node);
@@ -1161,8 +1197,8 @@ void test_action_second_goal_answer_waits_behind_the_first(void)
   uint16_t goal_len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
-  r2s::action::Server<Spin> fib2("spin2", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib2(node, "spin2", on_goal, on_cancel, on_accepted);
 
   reset_calls();
   node.spin_some();
@@ -1218,7 +1254,7 @@ void test_action_cancel_rejected_leaves_the_goal_running(void)
   uint16_t len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
   Float32 result;
 
   reset_calls();
@@ -1276,7 +1312,7 @@ void test_action_cancel_answer_fails_silently_when_wedged(void)
   uint16_t len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
 
   reset_calls();
   connect_resolved(node);
@@ -1315,7 +1351,7 @@ void test_action_dropped_goal_without_a_lost_callback_clears_silently(void)
   uint16_t len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
 
   reset_calls();
   connect_resolved(node);
@@ -1351,7 +1387,7 @@ void test_action_goal_for_an_unknown_index_is_rejected(void)
   uint16_t goal_len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
 
   reset_calls();
   connect_resolved(node);
@@ -1390,7 +1426,7 @@ void test_action_cancel_for_a_dead_server_is_rejected(void)
 
   reset_calls();
   {
-    r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+    r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
 
     connect_resolved(node);
     fake_port_tx_clear();
@@ -1432,7 +1468,7 @@ void test_action_destroyed_server_with_a_running_goal_clears_the_watch(void)
 
   reset_calls();
   {
-    r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted, on_lost);
+    r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted, on_lost);
 
     connect_resolved(node);
     fake_port_tx_clear();
@@ -1472,7 +1508,7 @@ void test_action_mismatched_watch_fires_lost(void)
   uint16_t len;
   uint16_t i;
   r2s::Node node("base_controller");
-  r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted, on_lost);
+  r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted, on_lost);
 
   reset_calls();
   connect_resolved(node);
@@ -1546,7 +1582,7 @@ void test_action_direct_dispatch_for_a_dead_server_answers_rejected(void)
 
   reset_calls();
   {
-    r2s::action::Server<Spin> fib("spin", on_goal, on_cancel, on_accepted);
+    r2s::action::Server<Spin> fib(node, "spin", on_goal, on_cancel, on_accepted);
   }
   connect_resolved(node);
   fake_port_tx_clear();
@@ -1565,19 +1601,40 @@ void test_action_direct_dispatch_for_a_dead_server_answers_rejected(void)
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
 }
 
+void test_action_node_reports_an_action_refusal(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Publisher<Float32> battery_pub(node, "battery");
+
+  reset_calls();
+  node.spin_some();
+  TEST_ASSERT_FALSE(node.registration_error());
+  {
+    r2s::action::Server<Spin> late(node, "spin2", on_goal, on_cancel, on_accepted);
+
+    TEST_ASSERT_EQUAL_UINT8(0xFFu, late.index());
+  }
+  /* The topics registered cleanly, so only the action refusal shows, and
+   * the node carries it while the topic flag stays clear. */
+  TEST_ASSERT_TRUE(node.registration_error());
+  TEST_ASSERT_FALSE(r2s::detail::registration_error());
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_topic_count());
+}
+
 /* covers: ACT-1 */
 void test_action_full_table_refuses_one_more(void)
 {
-  r2s::action::Server<Spin> a0("a00", on_goal, on_cancel, on_accepted);
-  r2s::action::Server<Spin> a1("a01", on_goal, on_cancel, on_accepted);
-  r2s::action::Server<Spin> a2("a02", on_goal, on_cancel, on_accepted);
-  r2s::action::Server<Spin> a3("a03", on_goal, on_cancel, on_accepted);
+  r2s::Node node("base_controller");
+  r2s::action::Server<Spin> a0(node, "a00", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> a1(node, "a01", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> a2(node, "a02", on_goal, on_cancel, on_accepted);
+  r2s::action::Server<Spin> a3(node, "a03", on_goal, on_cancel, on_accepted);
 
   reset_calls();
   TEST_ASSERT_FALSE(r2s::action::registration_error());
   TEST_ASSERT_EQUAL_UINT8(R2S_ACTION_MAX_COUNT, r2s_actions_count());
   {
-    r2s::action::Server<Spin> overflow("overflow", on_goal, on_cancel, on_accepted);
+    r2s::action::Server<Spin> overflow(node, "overflow", on_goal, on_cancel, on_accepted);
 
     TEST_ASSERT_EQUAL_UINT8(0xFFu, overflow.index());
   }
@@ -1587,10 +1644,11 @@ void test_action_full_table_refuses_one_more(void)
 /* covers: ACT-2 */
 void test_action_register_with_a_null_name_is_refused(void)
 {
+  r2s::Node node("base_controller");
   /* The escape hatch carries the null past the deleted plain-pointer
    * overload, so the refusal still happens at run time. */
   r2s::action::Server<Spin> nameless(
-    r2s::static_name(NULL), on_goal, on_cancel, on_accepted);
+    node, r2s::static_name(NULL), on_goal, on_cancel, on_accepted);
 
   reset_calls();
   TEST_ASSERT_EQUAL_UINT8(0xFFu, nameless.index());
@@ -1604,7 +1662,8 @@ void test_action_register_with_an_oversize_name_is_refused(void)
 
   (void)memset(long_name, 'a', sizeof long_name - 1u);
   long_name[sizeof long_name - 1u] = '\0';
-  r2s::action::Server<Spin> oversize(long_name, on_goal, on_cancel, on_accepted);
+  r2s::Node node("base_controller");
+  r2s::action::Server<Spin> oversize(node, long_name, on_goal, on_cancel, on_accepted);
 
   reset_calls();
   TEST_ASSERT_EQUAL_UINT8(0xFFu, oversize.index());

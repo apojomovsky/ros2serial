@@ -267,34 +267,33 @@ void encode_param_value(
 }  // namespace
 
 std::map<std::string, double> parse_rate_overrides(
-  const std::vector<std::string> & entries,
-  const LogSink & sink)
+  const std::vector<std::string> & entries)
 {
   std::map<std::string, double> rates;
   for (const std::string & entry : entries) {
+    const std::string why_prefix = "rate_limit.overrides: invalid entry '" + entry + "': ";
     const std::string::size_type at = entry.find('=');
-    std::string why;
-    double hz = 0.0;
     if (at == std::string::npos || at == 0u || at + 1u >= entry.size()) {
-      why = "want <topic>=<hz>";
-    } else {
-      try {
-        std::size_t used = 0;
-        hz = std::stod(entry.substr(at + 1u), &used);
-        if (used != entry.size() - at - 1u || !std::isfinite(hz) || hz < 0.0) {
-          why = "the rate is not a non-negative number";
-        }
-      } catch (const std::exception &) {
-        why = "the rate is not a non-negative number";
-      }
+      throw std::invalid_argument(why_prefix + "want <topic>=<hz>");
     }
-    if (!why.empty()) {
-      if (sink) {
-        sink(SessionLog::kError, "rate_limit.overrides: ignoring '" + entry + "': " + why);
-      }
-      continue;
+    double hz = 0.0;
+    bool ok = false;
+    try {
+      std::size_t used = 0;
+      hz = std::stod(entry.substr(at + 1u), &used);
+      ok = used == entry.size() - at - 1u && std::isfinite(hz) && hz >= 0.0;
+    // GCOVR_EXCL_BR_START: stod, substr and emplace only throw
+    // std::exceptions, so the filter edge for any other type never fires
+    } catch (const std::exception &) {
+    // GCOVR_EXCL_BR_STOP
+      ok = false;
     }
-    rates[entry.substr(0u, at)] = hz;
+    if (!ok) {
+      throw std::invalid_argument(why_prefix + "the rate is not a non-negative number");
+    }
+    if (!rates.emplace(entry.substr(0u, at), hz).second) {
+      throw std::invalid_argument(why_prefix + "duplicate topic");
+    }
   }
   return rates;
 }
@@ -1313,6 +1312,7 @@ struct Router::Impl
     } else {
       sync_routes();
     }
+    warn_unused_overrides();
     if (node_changed) {
       // A new device behind the port: the tracking moves aside here, and
       // the next push undeclares every name past the map lock, so the new
@@ -1356,6 +1356,30 @@ struct Router::Impl
         continue;
       }
       ensure_route(info, SessionLog::kError);
+    }
+  }
+
+  // Overrides naming no announced topic warn once per handshake: a
+  // misspelled topic would otherwise pace nothing and match nothing.
+  void warn_unused_overrides()
+  {
+    std::set<std::string> announced;
+    for (const TopicInfo & info : session_.topics()) {
+      announced.insert(info.topic_name);
+    }
+    for (const auto & [name, hz] : params.rate_limits) {
+      (void)hz;
+      if (announced.count(name) == 0u) {
+        emit(SessionLog::kWarning,
+          "rate_limit.overrides: '" + name + "' names no announced topic");
+      }
+    }
+    for (const auto & [name, override] : params.qos_overrides) {
+      (void)override;
+      if (announced.count(name) == 0u) {
+        emit(SessionLog::kWarning,
+          "qos.overrides: '" + name + "' names no announced topic");
+      }
     }
   }
 
@@ -1769,8 +1793,8 @@ struct Router::Impl
       return false;
     }
     std::array<std::uint8_t, 16> uuid{};
-    // GCOVR_EXCL_START: typed ROS clients always set the goal id; the
-    // guard stays for a hostile client that bypasses them.
+    // GCOVR_EXCL_START: goal_id_of fails only for a hand-built struct; every
+    // goal request the middleware takes carries the installed goal id.
     if (!route.types.goal_id_of(route.goal_request_take, uuid)) {
       emit(SessionLog::kWarning,
         "action '" + route.info.action_name + "': dropped ROS goal without an id");
@@ -1860,14 +1884,11 @@ struct Router::Impl
     const ActiveGoal & goal, const std::array<std::uint8_t, 16> & uuid, std::int32_t sec,
     std::uint32_t nanosec) const
   {
-    // GCOVR_EXCL_START: mismatch needs a hostile client; typed cancels
-    // always name their own goal, so tests only match.
     const bool id_match = uuid_is_zero(uuid) || uuid == goal.uuid;
     const bool time_match = (sec == 0 && nanosec == 0u) ||
       (goal.accept_sec < sec ||
       (goal.accept_sec == sec && goal.accept_nanosec <= nanosec));
     return id_match && time_match;
-    // GCOVR_EXCL_STOP
   }
 
   // One taken ROS cancel request: matched against the live goal, forwarded
@@ -1884,8 +1905,8 @@ struct Router::Impl
     std::array<std::uint8_t, 16> uuid{};
     std::int32_t sec = 0;
     std::uint32_t nanosec = 0;
-    // GCOVR_EXCL_START: typed ROS clients always set the cancel id; the
-    // guard stays for a hostile client that bypasses them.
+    // GCOVR_EXCL_START: cancel_of fails only for a hand-built struct; every
+    // cancel request the middleware takes carries the installed goal info.
     if (!route.types.cancel_of(route.cancel_request_take, uuid, sec, nanosec)) {
       emit(SessionLog::kWarning,
         "action '" + route.info.action_name + "': dropped ROS cancel without an id");
@@ -1893,24 +1914,18 @@ struct Router::Impl
       return true;
     }
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_START: a cancel always names its accepted goal, so a
-    // taker without one cannot come from a typed client.
     if (!route.active) {
       answer_cancel(route, header, kCancelUnknownGoal, false);
       return true;
     }
-    // GCOVR_EXCL_STOP
     if (route.active->terminal >= 0) {
       answer_cancel(route, header, kCancelTerminated, false);
       return true;
     }
-    // GCOVR_EXCL_START: a mismatch names another goal's id, which only a
-    // hostile client sends; typed cancels always name their own goal.
     if (!cancel_matches(*route.active, uuid, sec, nanosec)) {
       answer_cancel(route, header, kCancelUnknownGoal, false);
       return true;
     }
-    // GCOVR_EXCL_STOP
     if (route.active->cancel_requested) {
       answer_cancel(route, header, kCancelNone, true, &*route.active);
       return true;
@@ -1996,20 +2011,19 @@ struct Router::Impl
       return false;
     }
     std::array<std::uint8_t, 16> uuid{};
-    // GCOVR_EXCL_START: typed ROS clients always set the result id, and
-    // the id always names the live goal; the guards stay for a hostile
-    // client that bypasses them.
+    // GCOVR_EXCL_START: result_id_of fails only for a hand-built struct; every
+    // result request the middleware takes carries the installed goal id.
     if (!route.types.result_id_of(route.result_request_take, uuid)) {
       emit(SessionLog::kWarning,
         "action '" + route.info.action_name + "': dropped ROS result without an id");
       answer_result_waiter(route, header, kGoalUnknown, std::nullopt);
       return true;
     }
+    // GCOVR_EXCL_STOP
     if (!route.active || route.active->uuid != uuid) {
       answer_result_waiter(route, header, kGoalUnknown, std::nullopt);
       return true;
     }
-    // GCOVR_EXCL_STOP
     if (route.active->terminal >= 0) {
       answer_result_waiter(route, header, route.active->terminal, route.active->packed_result);
       return true;
@@ -2079,9 +2093,6 @@ struct Router::Impl
       rcl_action_goal_handle_t *handle = rcl_action_accept_new_goal(&route.server, &info);
       answer_goal(route, route.pending->header, handle != nullptr,
         static_cast<std::int32_t>(sec), nanosec);
-      // GCOVR_EXCL_START: a duplicate goal id needs a client that reuses
-      // UUIDs, which the typed client never does; the guard stays for one
-      // that bypasses it.
       if (handle == nullptr) {
         rcl_reset_error();
         emit(SessionLog::kWarning,
@@ -2089,7 +2100,6 @@ struct Router::Impl
         route.pending.reset();
         return;
       }
-      // GCOVR_EXCL_STOP
       ActiveGoal goal;
       goal.uuid = route.pending->uuid;
       goal.wire_seq = seq;

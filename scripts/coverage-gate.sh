@@ -8,7 +8,10 @@
 # base no longer fails: the patch figure judges the changed lines instead.
 # The base is still measured by checking it out in a detached worktree and
 # running the same measurement there, so a PR cannot relax its own judge
-# and no baseline file, secret or external service is needed.
+# and no baseline file, secret or external service is needed. A base that
+# no longer measures at all does not block the pull request that repairs
+# it: the gate judges the head by its floors and its changed lines alone
+# and says so loudly, while a red head still fails.
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root" || exit 2
@@ -35,6 +38,11 @@ else
   echo "no base to compare with; checking the floors only"
 fi
 
+# Names the base component whose measurement failed, empty while the base
+# measures. A red base must not block the pull request that repairs it, so
+# the first failing base measurement stops the base run here instead of
+# aborting the job; the gate below then judges the head alone.
+base_unmeasured=""
 work=$(mktemp -d) || exit 1
 cleanup() {
   git worktree remove --force "$work/base" >/dev/null 2>&1 || true
@@ -151,7 +159,7 @@ measure_cpp() {
 
 # The measured paths per component, kept next to the gcovr filter file they
 # mirror: a changed line only judges the component whose paths hold it.
-# Bridge paths drop the rcl shell the filters also drop, so a change there
+# Bridge paths drop the main entry the filters also drop, so a change there
 # never judges the bridge patch.
 patch_diff() {
   local base=$1 pathspec=$2 out=$3 names=$4
@@ -166,15 +174,24 @@ gate_component() {
   local component=$1 head_out=$2 base_out=${3:-} detail=${4:-} diff=${5:-} names=${6:-}
   # The patch judges the changed lines, the floors judge the whole package.
   # With no base the floors alone judge, so a missing base never passes
-  # silently and the patch has nothing to diff against.
+  # silently and the patch has nothing to diff against. With an unmeasured
+  # base the floors and the patch judge the head alone: the diff needs only
+  # git, never the base figures, so only the base report is skipped.
   local advisory=()
-  if [ -n "$base" ]; then
+  if [ -n "$base" ] && [ -z "$base_unmeasured" ]; then
     local measured=()
     while IFS= read -r line; do
       [ -n "$line" ] && measured+=(--measured "$line")
     done <"$names"
     python3 tools/coverage_gate.py --component "$component" "${advisory[@]}" --head "$head_out" \
       --base "$base_out" --detail "$detail" --diff "$diff" --repo "$root" "${measured[@]}"
+  elif [ -n "$base" ]; then
+    local measured=()
+    while IFS= read -r line; do
+      [ -n "$line" ] && measured+=(--measured "$line")
+    done <"$names"
+    python3 tools/coverage_gate.py --component "$component" "${advisory[@]}" --head "$head_out" \
+      --detail "$detail" --diff "$diff" --repo "$root" "${measured[@]}"
   else
     python3 tools/coverage_gate.py --component "$component" "${advisory[@]}" --head "$head_out"
   fi
@@ -220,16 +237,20 @@ fi
 if [ -n "$base" ]; then
   echo "== coverage: core on $base"
   measure_core "$work/base" "$work/base-build" "$work/core-base.json" "$work/core-base-detail.json" \
-    "$work/filters.sh" || exit 1
-  echo "== coverage: bridge on $base"
-  measure_bridge "$work/base" "$work/base-build/bridge" "$work/bridge-base.json" \
-    "$work/bridge-base-detail.json" "$work/filters.sh" || exit 1
-  echo "== coverage: gen on $base"
-  measure_gen "$work/base" "$work/base-build" "$work/gen-base.json" || exit 1
-  if [ "$cpp_new" -eq 0 ]; then
+    "$work/filters.sh" || base_unmeasured="core"
+  if [ -z "$base_unmeasured" ]; then
+    echo "== coverage: bridge on $base"
+    measure_bridge "$work/base" "$work/base-build/bridge" "$work/bridge-base.json" \
+      "$work/bridge-base-detail.json" "$work/filters.sh" || base_unmeasured="bridge"
+  fi
+  if [ -z "$base_unmeasured" ]; then
+    echo "== coverage: gen on $base"
+    measure_gen "$work/base" "$work/base-build" "$work/gen-base.json" || base_unmeasured="gen"
+  fi
+  if [ -z "$base_unmeasured" ] && [ "$cpp_new" -eq 0 ]; then
     echo "== coverage: cpp on $base"
     measure_cpp "$work/base" "$work/base-build" "$work/cpp-base.json" "$work/cpp-base-detail.json" \
-      "$work/filters.sh" || exit 1
+      "$work/filters.sh" || base_unmeasured="cpp"
   fi
   echo "== coverage: changed lines since $base"
   patch_diff "$base" core/src/ "$work/patch-core.diff" "$work/patch-core.names" || exit 1
@@ -241,13 +262,22 @@ if [ -n "$base" ]; then
   cat "$work/bridge-src.diff" "$work/bridge-inc.diff" >"$work/patch-bridge.diff" || exit 1
   # grep exits 1 when it drops every line; that is the normal no-change case.
   { cat "$work/bridge-src.names" "$work/bridge-inc.names" \
-    | grep -v -e 'bridge/r2s_bridge/src/bridge\.cpp$' -e 'bridge/r2s_bridge/src/main\.cpp$' \
-      -e 'bridge/r2s_bridge/include/r2s_bridge/bridge\.hpp$' || true; } \
+    | grep -v -e 'bridge/r2s_bridge/src/main\.cpp$' || true; } \
     | sort -u >"$work/patch-bridge.names" || exit 1
   patch_diff "$base" gen/r2s_gen/ "$work/patch-gen.diff" "$work/patch-gen.names" || exit 1
   patch_diff "$base" cpp/ "$work/patch-cpp.diff" "$work/patch-cpp.names" || exit 1
 fi
 
+if [ -n "$base_unmeasured" ]; then
+  echo "coverage: WARNING: base $base could not be measured ($base_unmeasured suite failed); delta checks skipped"
+  echo "coverage: WARNING: floors and patch checks below judge HEAD alone; a red HEAD still fails this gate"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    {
+      echo "coverage: base $base could not be measured ($base_unmeasured suite failed); delta checks skipped,"
+      echo "floors and patch checks judged HEAD alone."
+    } >>"$GITHUB_STEP_SUMMARY"
+  fi
+fi
 failed=0
 if [ -n "$base" ]; then
   report_ignored || failed=1

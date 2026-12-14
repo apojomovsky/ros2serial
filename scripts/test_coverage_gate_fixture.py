@@ -479,3 +479,86 @@ def test_the_gate_reaches_a_verdict_with_no_base_to_compare(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'no base to compare with; checking the floors only' in result.stdout
     assert 'coverage: core line 96.00% branch 91.00%: ok' in result.stdout
+
+
+def break_gen_on_master(repo: Path, run_env: dict[str, str]) -> None:
+    git = ['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false']
+    env = {'PATH': '/usr/bin:/bin', 'HOME': run_env['HOME']}
+    subprocess.run(
+        [*git, 'checkout', 'master'], cwd=repo, env=env, check=True, capture_output=True
+    )
+    (repo / 'scripts' / 'build-host-lib.sh').write_text('#!/usr/bin/env bash\nexit 1\n')
+    subprocess.run(
+        [*git, 'commit', '-a', '--amend', '--no-edit'],
+        cwd=repo,
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [*git, 'checkout', '--detach'], cwd=repo, env=env, check=True, capture_output=True
+    )
+    (repo / 'scripts' / 'build-host-lib.sh').write_text('#!/usr/bin/env bash\nexit 0\n')
+    subprocess.run([*git, 'add', '-A'], cwd=repo, env=env, check=True, capture_output=True)
+    subprocess.run(
+        [*git, 'commit', '-m', 'head'], cwd=repo, env=env, check=True, capture_output=True
+    )
+
+
+def test_the_gate_passes_when_the_base_is_red_but_the_head_is_green(tmp_path):
+    repo, run_env = fixture(tmp_path)
+    break_gen_on_master(repo, run_env)
+    result = run_gate(repo, run_env, '96 91', '96 91')
+    assert result.returncode == 0, result.stdout + result.stderr
+    warnings = [line for line in result.stdout.splitlines() if 'WARNING' in line]
+    assert warnings, 'no loud warning:\n' + result.stdout
+    assert any('gen' in line for line in warnings), (
+        'warning names no failing suite:\n' + '\n'.join(warnings)
+    )
+    assert 'coverage: gen line 96.00% branch 91.00%: ok' in result.stdout
+
+
+def test_the_gate_still_fails_a_red_head_when_the_base_is_red(tmp_path):
+    repo, run_env = fixture(tmp_path)
+    break_gen_on_master(repo, run_env)
+    commit_on_head(repo, run_env, 'gen/r2s_gen/m.py', 'def f(x):\n    return x\n')
+    detail = write_detail(
+        tmp_path / 'red-head-gen.json',
+        {
+            'meta': {'format': 3},
+            'files': {
+                'gen/r2s_gen/m.py': {
+                    'executed_lines': [1],
+                    'missing_lines': [2],
+                    'excluded_lines': [],
+                    'executed_branches': [],
+                    'missing_branches': [],
+                    'summary': {},
+                }
+            },
+            'totals': {
+                'covered_lines': 95,
+                'num_statements': 100,
+                'covered_branches': 90,
+                'num_branches': 100,
+            },
+        },
+    )
+    result = run_gate(repo, run_env, '96 91', '96 91', cov_head=detail)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert 'coverage: gen patch: gen/r2s_gen/m.py:2: uncovered line' in result.stdout
+
+
+def test_the_gate_still_fails_a_low_head_when_the_base_is_red(tmp_path):
+    repo, run_env = fixture(tmp_path)
+    break_gen_on_master(repo, run_env)
+    result = run_gate(repo, run_env, '71 51', '96 91')
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert 'coverage: bridge branch 51.00% is below the floor 80%' in result.stdout
+
+
+def test_the_gate_fails_when_the_head_cannot_be_measured(tmp_path):
+    repo, run_env = fixture(tmp_path)
+    commit_on_head(repo, run_env, 'scripts/build-host-lib.sh', '#!/usr/bin/env bash\nexit 1\n')
+    result = run_gate(repo, run_env, '96 91', '96 91')
+    assert result.returncode != 0, result.stdout + result.stderr

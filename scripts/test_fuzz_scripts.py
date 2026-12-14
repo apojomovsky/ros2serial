@@ -75,7 +75,7 @@ if [ -n "$build" ]; then
     mkdir -p "$build"
     printf '#!/bin/sh\\nexit 0\\n' >"$build/bridge_seed_probe"
     chmod +x "$build/bridge_seed_probe"
-    for target in fuzz_bridge_session fuzz_bridge_converter; do
+    for target in fuzz_bridge_session fuzz_bridge_converter fuzz_bridge_router; do
         cat >"$build/$target" <<'STUB'
 #!/bin/sh
 # A stub libFuzzer target: records argv, drops a crasher, fails.
@@ -106,7 +106,10 @@ def write_stub(path: Path, body: str) -> None:
 def run_script(name: str, env: dict) -> subprocess.CompletedProcess:
     """Run a fuzz script on this tree with a stubbed toolchain."""
     run_env = {**os.environ, **env}
-    run_env['PATH'] = os.pathsep.join([str(Path(sys.executable).parent), run_env.get('PATH', '')])
+    # The stub directory stays ahead of the interpreter's own directory,
+    # so a stubbed tool is what the script runs; the interpreter stays on
+    # PATH behind it for the tools the test does not stub.
+    run_env['PATH'] = os.pathsep.join([run_env.get('PATH', ''), str(Path(sys.executable).parent)])
     return subprocess.run(
         ['bash', f'scripts/{name}'],
         cwd=ROOT,
@@ -224,6 +227,184 @@ def test_the_smoke_job_sets_an_artifacts_dir_and_uploads_crashers_on_failure():
     )
 
 
+def test_the_session_target_runs_with_its_dictionary(tmp_path):
+    """The session target fuzzes framed records, so libFuzzer gets the
+    session dictionary: the flag reaches the target as -dict."""
+    env = stub_env(tmp_path, {'clang': FAKE_CLANG})
+    env.update(
+        {
+            'TARGET': 'session',
+            'R2S_FUZZ_SECONDS': '1',
+            'R2S_FUZZ_SEED': '1234',
+        }
+    )
+    result = run_script('fuzz.sh', env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    argv = (tmp_path / 'argv.log').read_text(encoding='utf-8')
+    assert '-dict=' in argv and 'fuzz_session.dict' in argv, argv
+
+
+def test_the_framer_target_runs_with_its_dictionary(tmp_path):
+    """The framer target gets its own dictionary beside the session one."""
+    env = stub_env(tmp_path, {'clang': FAKE_CLANG})
+    env.update(
+        {
+            'TARGET': 'framer',
+            'R2S_FUZZ_SECONDS': '1',
+            'R2S_FUZZ_SEED': '1234',
+        }
+    )
+    result = run_script('fuzz.sh', env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    argv = (tmp_path / 'argv.log').read_text(encoding='utf-8')
+    assert '-dict=' in argv and 'fuzz_framer.dict' in argv, argv
+
+
+def test_the_session_dictionary_carries_every_control_opcode():
+    """The session dictionary holds all six control-channel opcodes, so
+    libFuzzer mutates real words instead of rediscovering them byte by
+    byte, including the HELLO and TOPIC the walk starts from."""
+    text = (ROOT / 'core' / 'fuzz' / 'fuzz_session.dict').read_text(encoding='utf-8')
+    for opcode in range(1, 7):
+        word = f'"\\x{opcode:02x}"'
+        assert word in text, f'opcode {opcode:#04x} missing from the session dictionary'
+
+
+def test_the_codec_target_builds_and_runs_its_nest_4_build(tmp_path):
+    """The codec target fuzzes twice: the nest-4 build compiles the same
+    target past the shared define, so the deeper interpreter paths fuzz too.
+    Each run logs one argv line, so removing the nest-4 block drops a line."""
+    env = stub_env(tmp_path, {'clang': FAKE_PASS_TOOL})
+    env.update({'TARGET': 'codec', 'R2S_FUZZ_SECONDS': '0'})
+    result = run_script('fuzz.sh', env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    argv = (tmp_path / 'argv.log').read_text(encoding='utf-8').splitlines()
+    assert len(argv) == 2, argv
+
+
+FAKE_PASS_TOOL = """\
+#!/bin/sh
+# A stub compiler or coverage tool that always passes: writes a program to
+# the -o output, so the script under test reaches the step the test checks
+# instead of stopping at a stubbed failure. Fuzzer binaries log their argv
+# and exit 0; anything else only exits 0.
+out=""
+prev=""
+for arg in "$@"; do
+    if [ "$prev" = "-o" ]; then out="$arg"; fi
+    prev="$arg"
+done
+if [ -z "$out" ]; then exit 0; fi
+name=$(basename "$out")
+if [ "$name" = "seed_probe" ] || [ "$name" = "bridge_seed_probe" ]; then
+    printf '#!/bin/sh\\nexit 0\\n' >"$out"
+else
+    cat >"$out" <<'STUB'
+#!/bin/sh
+# A passing stub libFuzzer target: records argv and exits 0.
+echo "$@" >>"$R2S_STUB_ARGV_LOG"
+exit 0
+STUB
+fi
+chmod +x "$out"
+"""
+
+
+def gcovr_stub(session, services, actions):
+    """A stub gcovr writing one summary: the session files at the given
+    covered counts out of 100 lines each, so the test picks whether the
+    session floors pass or breach."""
+    return (
+        '#!/bin/sh\n'
+        '# A stub gcovr: writes the summary the --output names, with the\n'
+        '# session files at fixed counts, instead of measuring anything.\n'
+        'out=""\n'
+        'prev=""\n'
+        'for arg in "$@"; do\n'
+        '    if [ "$prev" = "--output" ]; then out="$arg"; fi\n'
+        '    prev="$arg"\n'
+        'done\n'
+        'python3 - "$out" <<\'EOF\'\n'
+        'import json, sys\n'
+        'def cov(total, covered):\n'
+        '    return [{"line_number": n, "count": 1 if n <= covered else 0}\n'
+        '            for n in range(1, total + 1)]\n'
+        'doc = {"gcovr/format_version": "0.9", "files": [\n'
+        f'    {{"file": "core/src/session.c", "lines": cov(100, {session})}},\n'
+        f'    {{"file": "core/src/services.c", "lines": cov(100, {services})}},\n'
+        f'    {{"file": "core/src/actions.c", "lines": cov(100, {actions})}},\n'
+        ']}\n'
+        "open(sys.argv[1], 'w').write(json.dumps(doc))\n"
+        'EOF\n'
+    )
+
+
+def test_the_session_coverage_fails_naming_the_file_below_its_floor(tmp_path):
+    """The coverage step gates the session report: seeds below the floor
+    fail the run naming the file, so a regression cannot drift by silent."""
+    env = stub_env(
+        tmp_path, {'clang': FAKE_PASS_TOOL, 'gcc': FAKE_PASS_TOOL, 'gcovr': gcovr_stub(10, 10, 10)}
+    )
+    env.update({'TARGET': 'session', 'R2S_FUZZ_SECONDS': '0', 'R2S_FUZZ_COVERAGE': '1'})
+    result = run_script('fuzz.sh', env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert 'core/src/session.c' in result.stdout + result.stderr
+
+
+def test_the_session_coverage_passes_at_its_floors(tmp_path):
+    """Seeds exactly at the floors still pass, so the gate judges the
+    breach and nothing stricter."""
+    env = stub_env(
+        tmp_path, {'clang': FAKE_PASS_TOOL, 'gcc': FAKE_PASS_TOOL, 'gcovr': gcovr_stub(70, 40, 60)}
+    )
+    env.update({'TARGET': 'session', 'R2S_FUZZ_SECONDS': '0', 'R2S_FUZZ_COVERAGE': '1'})
+    result = run_script('fuzz.sh', env)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_cached_corpus_merges_before_fuzzing(tmp_path):
+    """A per-target cache persists the nightly corpus: the run folds the
+    cached inputs back in with -merge=1 before it starts mutating."""
+    cache = tmp_path / 'cache' / 'framer'
+    cache.mkdir(parents=True)
+    (cache / 'nightly-abc').write_bytes(b'\x01\x02\x03')
+    env = stub_env(tmp_path, {'clang': FAKE_CLANG})
+    env.update(
+        {
+            'TARGET': 'framer',
+            'R2S_FUZZ_SECONDS': '1',
+            'R2S_FUZZ_SEED': '1234',
+            'R2S_FUZZ_CORPUS_CACHE': str(tmp_path / 'cache'),
+        }
+    )
+    result = run_script('fuzz.sh', env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    argv = (tmp_path / 'argv.log').read_text(encoding='utf-8')
+    assert '-merge=1' in argv, argv
+
+
+def test_a_failed_merge_still_keeps_the_crasher(tmp_path):
+    """A cached input that crashes the new binary is the reproducer: the
+    merge-fail path harvests it under crashers instead of deleting it with
+    the scratch directory."""
+    cache = tmp_path / 'cache' / 'framer'
+    cache.mkdir(parents=True)
+    (cache / 'nightly-abc').write_bytes(b'\x01\x02\x03')
+    env = stub_env(tmp_path, {'clang': FAKE_CLANG})
+    env.update(
+        {
+            'TARGET': 'framer',
+            'R2S_FUZZ_SECONDS': '1',
+            'R2S_FUZZ_SEED': '1234',
+            'R2S_FUZZ_CORPUS_CACHE': str(tmp_path / 'cache'),
+        }
+    )
+    result = run_script('fuzz.sh', env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    crashers = list((tmp_path / 'artifacts' / 'crashers' / 'framer').glob('crash-*'))
+    assert crashers, 'the merge crasher is gone with the scratch directory'
+
+
 def test_the_nightly_keeps_crashers_as_a_separate_artifact():
     """The long run uploads crashers apart from the new inputs, so a
     crasher is one download instead of a hunt through new coverage."""
@@ -239,3 +420,96 @@ def test_the_nightly_keeps_crashers_as_a_separate_artifact():
     ]
     assert any('crash' in name for name in names), names
     assert any('coverage' in name for name in names), names
+
+
+def test_a_cached_bridge_corpus_merges_before_fuzzing(tmp_path):
+    """The bridge script folds the nightly cache back in too: the merge
+    flag reaches the bridge target when the cache holds inputs."""
+    cache = tmp_path / 'cache' / 'bridge_session'
+    cache.mkdir(parents=True)
+    (cache / 'nightly-abc').write_bytes(b'\x01\x02\x03')
+    env = stub_env(tmp_path, {'clang++': FAKE_CLANG, 'cmake': FAKE_CMAKE})
+    env.update(
+        {
+            'TARGET': 'bridge_session',
+            'R2S_FUZZ_SECONDS': '1',
+            'R2S_FUZZ_SEED': '1234',
+            'AMENT_PREFIX_PATH': str(tmp_path),
+            'R2S_PYTHON_EXECUTABLE': sys.executable,
+            'R2S_FUZZ_CORPUS_CACHE': str(tmp_path / 'cache'),
+        }
+    )
+    result = run_script('fuzz-bridge.sh', env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    argv = (tmp_path / 'argv.log').read_text(encoding='utf-8')
+    assert '-merge=1' in argv, argv
+
+
+def test_a_failed_bridge_merge_still_keeps_the_crasher(tmp_path):
+    """The bridge script harvests on the merge-fail path too: the cached
+    input that crashes the new binary lands under crashers instead of
+    dying with the scratch directory."""
+    cache = tmp_path / 'cache' / 'bridge_session'
+    cache.mkdir(parents=True)
+    (cache / 'nightly-abc').write_bytes(b'\x01\x02\x03')
+    env = stub_env(tmp_path, {'clang++': FAKE_CLANG, 'cmake': FAKE_CMAKE})
+    env.update(
+        {
+            'TARGET': 'bridge_session',
+            'R2S_FUZZ_SECONDS': '1',
+            'R2S_FUZZ_SEED': '1234',
+            'AMENT_PREFIX_PATH': str(tmp_path),
+            'R2S_PYTHON_EXECUTABLE': sys.executable,
+            'R2S_FUZZ_CORPUS_CACHE': str(tmp_path / 'cache'),
+        }
+    )
+    result = run_script('fuzz-bridge.sh', env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    timeouts = list((tmp_path / 'artifacts' / 'crashers' / 'bridge_session').glob('timeout-*'))
+    assert timeouts, 'the merge timeout input is gone with the scratch directory'
+
+
+def test_the_nightly_persists_its_corpus_through_a_per_target_cache():
+    """The long run starts from more than the committed seeds: it restores
+    a per-target corpus cache and hands it to the fuzz script, so each
+    night keeps what the last one discovered."""
+    import yaml
+
+    doc = yaml.safe_load(
+        (ROOT / '.github' / 'workflows' / 'nightly-jobs.yml').read_text(encoding='utf-8')
+    )
+    steps = doc['jobs']['fuzz-long']['steps']
+    caches = [
+        step
+        for step in steps
+        if 'actions/cache' in str(step.get('uses', ''))
+        and 'corpus' in str((step.get('with', {}) or {}).get('path', ''))
+    ]
+    assert caches, 'no corpus cache step on the long fuzzing job'
+    fuzz_runs = [
+        step
+        for step in steps
+        if 'make test FUZZ=1' in str(step.get('run', ''))
+        and 'R2S_FUZZ_SECONDS' in str(step.get('env', {}) or {})
+    ]
+    assert fuzz_runs, 'no long fuzzing run on the fuzz-long job'
+    assert any('R2S_FUZZ_CORPUS_CACHE' in (step.get('env', {}) or {}) for step in fuzz_runs), (
+        'the long run throws its discoveries away every night'
+    )
+
+
+def test_the_nightly_prune_skips_an_unmatched_glob():
+    """The cache prune loops over new-inputs without nullglob, so on a run
+    with no new inputs the literal pattern must not become a cache entry."""
+    import yaml
+
+    doc = yaml.safe_load(
+        (ROOT / '.github' / 'workflows' / 'nightly-jobs.yml').read_text(encoding='utf-8')
+    )
+    runs = [
+        str(step.get('run', ''))
+        for step in doc['jobs']['fuzz-long']['steps']
+        if 'new-inputs/*/' in str(step.get('run', ''))
+    ]
+    assert runs, 'no cache prune loop on the long fuzzing job'
+    assert all('[ -d ' in run for run in runs), 'the prune loop keeps a literal glob'

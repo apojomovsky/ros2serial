@@ -49,6 +49,15 @@ bool link_faulted(std::uint8_t link);
  */
 void clear_link_fault(std::uint8_t link);
 
+/// How many slots a live link holds.
+/**
+ * Tests assert this is zero once every session, router and bridge is gone,
+ * so a leaked slot fails the fixture instead of a later test.
+ *
+ * \return The count of attached slots.
+ */
+std::size_t core_port_live_slots();
+
 }  // namespace r2s_bridge
 
 #endif  // CORE_PORT_HPP_
