@@ -291,6 +291,14 @@ jobs:
           name: e2e-flakes-avr
           path: /tmp/r2s-build/e2e/avr/flakes.txt
           if-no-files-found: warn
+      # The per-scenario logs upload only on failure, so a red job keeps
+      # every scenario file instead of the 30-line tail the log shows.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-scenario-logs-avr
+          path: /tmp/r2s-build/e2e/avr/scenario-logs/
+          if-no-files-found: warn
 
   # The bridge job's distro images, resolved from ci/versions.env before it
   # starts: a job's container is fixed before any step runs, so the bridge job
@@ -388,6 +396,15 @@ jobs:
         with:
           name: e2e-flakes-posix-${{ matrix.distro }}-${{ matrix.rmw }}
           path: /tmp/r2s-build/e2e/posix/flakes.txt
+          if-no-files-found: warn
+      # The per-scenario logs upload only on failure, named per distro
+      # and RMW leg, so a red job keeps every scenario file instead of
+      # the 30-line tail the log shows.
+      - if: failure() && env.R2S_SELECTED == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-scenario-logs-posix-${{ matrix.distro }}-${{ matrix.rmw }}
+          path: /tmp/r2s-build/e2e/posix/scenario-logs/
           if-no-files-found: warn
 
   # Placeholders. Each becomes a real job in the ticket it names, and stays

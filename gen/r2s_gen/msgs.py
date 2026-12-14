@@ -537,17 +537,16 @@ def _check_string(base: str, value: str, where: str, string_bound: int | None) -
 
 
 def _matching_quote(text: str, quote: str) -> int:
-    """Return one before the closing unescaped quote of an element, or -1."""
-    offset = 0
-    rest = text
-    while rest:
-        found = rest[1:].find(quote)
-        if found == -1:
-            return -1
-        if rest[found : found + 2] != '\\' + quote:
-            return offset + found
-        rest = rest[found + 2 :]
-        offset += found + 2
+    """Return the index of the closing unescaped quote of an element, or -1."""
+    index = 1
+    while index < len(text):
+        char = text[index]
+        if char == '\\':
+            index += 2
+            continue
+        if char == quote:
+            return index
+        index += 1
     return -1
 
 
@@ -574,8 +573,8 @@ def _split_strings(inner: str, default: str, label: str, where: str) -> list[str
                         f"'{default}' is not a valid {label} value",
                         'write the elements in [a, b] form',
                     )
-                elements.append(rest[1 : end + 1].replace('\\' + quote, quote))
-                rest = rest[end + 2 :]
+                elements.append(rest[1:end].replace('\\' + quote, quote))
+                rest = rest[end + 1 :]
         if not quoted:
             comma = rest.find(',')
             if comma == -1:

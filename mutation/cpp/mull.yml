@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+# Which C++ layer mutants Mull tries, and which paths it never touches.
+# The harness compiles the runtime, action and service sources over the
+# core with the Unity binaries that drive them, so no ROS install is
+# needed. Test files, the vendored Unity and the support libraries only
+# measure the tests against themselves, and the system headers carry
+# libc++ internals, not product code. The core sources ride along for the
+# link but the core row owns them.
+mutators:
+  - cxx_add_to_sub
+  - cxx_sub_to_add
+  - cxx_mul_to_div
+  - cxx_div_to_mul
+  - cxx_rem_to_div
+  - cxx_remove_void_call
+  - cxx_eq_to_ne
+  - cxx_ne_to_eq
+  - cxx_lt_to_le
+  - cxx_le_to_lt
+  - cxx_gt_to_ge
+  - cxx_ge_to_gt
+  # Logical, bitwise, shift and negation operators on top of the arithmetic
+  # and relational ones above: the IR and/or covers both the bitwise and
+  # the short-circuit spellings.
+  - cxx_and_to_or
+  - cxx_or_to_and
+  - cxx_xor_to_or
+  - cxx_bitwise_not_to_noop
+  - cxx_lshift_to_rshift
+  - cxx_rshift_to_lshift
+  - cxx_remove_negation
+  - cxx_minus_to_noop
+excludePaths:
+  - .*test.*
+  - .*support.*
+  - .*vendor.*
+  - .*core/src.*
+  - .*core/include.*
+  - .*golden.*
+  - /usr/.*

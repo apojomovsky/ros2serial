@@ -1202,18 +1202,24 @@ The generator computes the REP-2011 RIHS01 hash for each type in `gen/r2s_gen/ty
 
 ### Parameters
 
+Every parameter below is a read-only construction-time parameter: it is fixed
+before the link opens, and a runtime set fails. An unsupported `baud` and a
+malformed `rate_limit.overrides` entry both fail construction naming the
+entry, the way a malformed `qos.overrides` entry already did. An override
+naming no announced topic warns once per handshake.
+
 | Parameter | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `port` | string | `/dev/ttyACM0` | Serial device; prefer a stable `/dev/serial/by-id/...` path, since a bare number can be reused after a USB renumbering and USB serial numbers can be spoofed |
-| `baud` | int | 115200 | Baud rate |
+| `baud` | int | 115200 | Baud rate; one of 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 500000, 576000, 921600, 1000000, 1152000, 1500000, 2000000, 2500000, 3000000, 3500000, 4000000 |
 | `low_latency` | bool | true | Request low-latency mode on the port when supported |
 | `hupcl` | bool | true | Keep the default DTR behavior (resets a Uno on open); false avoids the reset where the adapter allows it |
-| `boot_wait_ms` | int | 2500 | How long to wait for an unsolicited HELLO after opening the port |
+| `boot_wait_ms` | int | 2500 | How long to wait for an unsolicited HELLO after opening the port; at least 1 |
 | `node_map` | string | empty | Declared for compact mode, unread until the loader lands |
 | `expected_node_name` | string | empty | The MCU node name this bridge serves; a HELLO with another name is refused with an error and reported in /diagnostics, while an empty value allows any ([SES-47]). A changed name between handshakes rebuilds every endpoint from the new announcement's defaults ([SES-48]). USB serial numbers can be spoofed, so this checks the announced name and is not authentication |
-| `reconnect_period_ms` | int | 1000 | |
-| `heartbeat_period_ms` | int | 500 | |
-| `link_timeout_ms` | int | 2000 | |
+| `reconnect_period_ms` | int | 1000 | At least 1 |
+| `heartbeat_period_ms` | int | 500 | At least 1 |
+| `link_timeout_ms` | int | 2000 | At least 1 |
 | `max_resets_per_minute` | int | 10 | Resets per rolling minute before the re-handshake holds with exponential backoff ([SES-37]); at least 1 |
 | `max_params` | int | 255 | Most parameter DECLAREs collected in one handshake ([SES-44]); 1 to 255 |
 | `max_services` | int | 255 | Most service DECLAREs collected in one handshake ([SES-44]); 1 to 255 |
@@ -1222,10 +1228,10 @@ The generator computes the REP-2011 RIHS01 hash for each type in `gen/r2s_gen/ty
 | `mcu_log.max_lines_per_sec` | int | 20 | Most MCU log lines forwarded per steady second ([LOG-6]); 0 sets no limit |
 | `time_sync.enabled` | bool | true | |
 | `time_sync.period_ms` | int | 5000 | Steady-state period, between 1 and 5000; refused outside |
-| `rate_limit.default_hz` | double | 0 (none) | Default host-to-MCU rate limit per topic |
-| `rate_limit.overrides` | string array | empty | Per-topic limits as `"<topic>=<hz>"`, naming the announced topic, for example `"cmd_vel=20"` |
-| `tx_budget_pct` | int | 50 | Cap on host-to-MCU bandwidth, as a percentage of the link |
-| `qos_depth` | int | 10 | Depth for publishers and subscriptions created for the MCU |
+| `rate_limit.default_hz` | double | 0 (none) | Default host-to-MCU rate limit per topic; 0 or more |
+| `rate_limit.overrides` | string array | empty | Per-topic limits as `"<topic>=<hz>"`, naming the announced topic, for example `"cmd_vel=20"`; a malformed entry throws at construction |
+| `tx_budget_pct` | int | 50 | Cap on host-to-MCU bandwidth, as a percentage of the link; 0 to 100 |
+| `qos_depth` | int | 10 | Depth for publishers and subscriptions created for the MCU; at least 1 |
 | `qos.overrides` | string array | empty | Per-topic host endpoint QoS as `"<topic>=reliable"` or `"<topic>=best_effort"`, optionally followed by `,transient_local`, naming the announced topic ([SES-31]); a malformed entry throws at construction |
 | `names.allow` | string array | empty | Announced endpoints the bridge serves as `"<direction>:<name>:<type>"` with direction `pub`, `sub`, `srv`, `cli` or `act`, naming the announced direction, name and type; an empty list allows everything ([SES-42]); a malformed entry throws at construction |
 
@@ -1263,7 +1269,7 @@ Scenario numbers in the tickets below refer to the key end-to-end scenarios in `
 | Workflow | Trigger | Jobs |
 | --- | --- | --- |
 | `ci.yml` | Push, PR and manual | `plan` (maps the pull request's changed files to the jobs they can affect through `tools/ci_jobs.py`, which reads the Taskfile's own `sources:` lists; a shared tree, a workflow or a path no section reads selects the full matrix, and master pushes and manual runs keep it); `lint` (check_layout, ruff, check_headers, uncrustify, cppcheck, actionlint, vectors_check, spec_coverage, zone_check, taskfile_coverage, rosdep_audit); `ament-lint` (advisory `ament_lint_common` on the ROS packages, `continue-on-error` until the cleanup tickets land); `scripts` (pytest over `scripts/` and `tools/`); `mermaid` (every mermaid block parsed with mermaid's own parser); `core` (gcc, clang, -m32; unit, vectors, sanitizers, coverage); `coverage` (head-vs-base per component: every changed line covered or excluded, and each package above its floors); `fuzz-smoke`; `gen` (the Python version pinned in `ci/versions.env`); `docs` (the drift gate over the prose, every code snippet in `README.md` and `docs/` extracted and compiled, and the built site's links); `readme` (every Getting started command runs on simavr, and the Arduino IDE custom-message walkthrough page runs its own blocks); `cpp`; `bridge-images` (CI setup: resolves the per-distro bridge images from `ci/versions.env`); `bridge` (colcon build and test in `ros:jazzy`, `ros:lyrical` and `ros:rolling`); `e2e-posix` (matrix: distro × `rmw_fastrtps_cpp`, `rmw_cyclonedds_cpp`, `rmw_zenoh_cpp`, with the Zenoh router started first); `e2e-avr`; `build-matrix`; `esp32` (example sketches for the ESP32 Dev Module at the pinned core); `pic-canary` (advisory, from Phase 2); `platformio` (the generated PlatformIO layout staged with the core and the port glue, built for Uno and Mega); `stm32` (STM32F103 firmware at the pinned Arm toolchain); `rp2040` (RP2040 firmware at the pinned Arm toolchain and SDK); `budgets` (size table in the job summary with base deltas, fails on breach; generated `docs/budgets.md`, fails when stale); `e2e-isolation` (two e2e sections side by side; a pull request runs them only when the plan selects `NIGHTLY`, while master pushes, manual runs and tags always run them); `nightly` (calls `nightly-jobs.yml` on schedule, on manual and master runs, and on a pull request carrying the `fuzz-long` label; the long fuzzing runs on pull requests only with that label); |
-| `nightly.yml` | Schedule | Calls `nightly-jobs.yml`; files or comments on one `needs-triage` issue when the scheduled run fails |
+| `nightly.yml` | Schedule | Calls `nightly-jobs.yml`; files or comments on one `needs-triage` issue per failed job when the scheduled run fails, quoting that job's failure lines beside the run link; the e2e jobs upload their per-scenario logs on failure, named per leg |
 | `nightly-jobs.yml` | Reusable | `fuzz-long` (30 min per target); `soak` (two hours per backend); `mutation` (mutation testing with a triage report); `big-endian` (core suite under qemu); `pic-sim` (the PIC18F4550 firmware in MPLAB SIM, pulling its private image from ghcr.io with the job token); `bridge-tsan` (the threaded bridge tests under TSan, advisory, in the jazzy dev image); `model` (the session model at 100 times the PR example count with a fresh seed, printed for replay) |
 | `release.yml` | Tag | Runs `nightly-jobs.yml` (with the long legs off, including pic-sim, which needs a private image and an external package grant), the e2e isolation pairs, and the reusable `isolated-package-build.yml` once per distro on a tag first, then the release with the Arduino library zip and the Python sdist and wheel attached: a full release marked Latest, or a pre-release when the tag carries a SemVer pre-release suffix; the publish job needs the build and the isolated build and accepts only a tag on the release commit (last VERSION change, release subject) reachable from master, and runs in the approval-gated `release` environment on a per-run App installation token scoped to this repository; publishes nowhere else |
 | `isolated-package-build.yml` | Reusable | Builds every released package from its own directory, once per distro: each package builds alone against the isolated installs before it, runs its tests and installed entry points, and fails on any path outside its copy; called from `release.yml` on a version tag, so the tag run gates the publish |
