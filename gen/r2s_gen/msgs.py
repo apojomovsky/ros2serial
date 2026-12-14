@@ -540,16 +540,23 @@ def _matching_quote(text: str, quote: str) -> int:
     """Return the index of the closing quote of an element, or -1."""
     # A backslash escapes the quote after it, the way rosidl reads it,
     # so the scan skips the pair and keeps looking for the closing quote.
+    # A trailing quote after an even backslash run still closes, the way
+    # the scalar reads it, so both positions agree on the same spelling.
     offset = 0
     rest = text
     while True:
         end = rest[1:].find(quote)
         if end == -1:
-            return -1
+            break
         if rest[end : end + 2] != '\\' + quote:
             return offset + end + 1
         rest = rest[end + 2 :]
         offset += end + 2
+    if len(text) >= 2 and text.endswith(quote):
+        run = len(text) - 1 - len(text[: len(text) - 1].rstrip('\\'))
+        if run % 2 == 0:
+            return len(text) - 1
+    return -1
 
 
 def _split_strings(inner: str, default: str, label: str, where: str) -> list[str]:

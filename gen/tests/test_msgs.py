@@ -518,8 +518,18 @@ def test_a_rejected_type_name_names_the_type(tmp_path, type_name, problem, fix):
             'write exactly 1 elements',
         ),
         (
-            'string[1] tags ["a\\\\"]',
-            '\'["a\\\\"]\' is not a valid string[1] value',
+            'string[1] tags ["a\\""]',
+            "'a\"' is not a valid string value in element 0",
+            'escape the inner quotes',
+        ),
+        (
+            'string[1] tags ["\\"]',
+            '\'["\\"]\' is not a valid string[1] value',
+            'write the elements in [a, b] form',
+        ),
+        (
+            'string[1] tags ["a", "]',
+            '\'["a", "]\' is not a valid string[1] value',
             'write the elements in [a, b] form',
         ),
         (
@@ -617,6 +627,7 @@ def test_a_rejected_constant_names_the_file_and_line(tmp_path, declaration, prob
         'string[2] tags ["a", "b" ]\n',
         'string[1] tags ["a\\"b"]\n',
         'string[1] tags ["a\\\\"b"]\n',
+        'string[1] tags ["a\\\\"]\n',
         'string s "a\\\\"\n',
         'string s "a\\\\"b"\n',
     ],
@@ -673,9 +684,6 @@ def _parse_seed() -> int:
     if not raw.isdigit():
         raise ValueError(f'R2S_PARSE_SEED must be a non-negative integer, got {raw!r}')
     return int(raw)
-
-
-print(f'parse fuzz: seed {_parse_seed()}')
 
 
 @seed(_parse_seed())
