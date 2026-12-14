@@ -498,7 +498,12 @@ static uint8_t mutate_unit[FUZZ_WIRE_MAX + 1u];
  * caller's cap meet here, so the stream stays whole and within max_size. */
 static size_t emit_room(size_t at, size_t max_size)
 {
-  size_t room = sizeof mutate_scratch - at;
+  size_t room;
+
+  if (at >= max_size) {
+    return 0u;
+  }
+  room = sizeof mutate_scratch - at;
 
   if (max_size - at < room) {
     room = max_size - at;

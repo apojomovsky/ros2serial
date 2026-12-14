@@ -84,9 +84,10 @@ jobs:
             )
           done
       # Seed-corpus coverage, deterministic and quick: which lines each
-      # target's seeds reach, as a report and never a gate. The same run
-      # keeps whatever the seeds add, so the uploads below hold all three.
-      # No seed is set here: each run prints a fresh one for the log.
+      # target's seeds reach. The session floors gate the report, the rest
+      # never gates. The same run keeps whatever the seeds add, so the
+      # uploads below hold all three. No seed is set here: each run prints
+      # a fresh one for the log.
       - run: make test FUZZ=1
         env:
           R2S_FUZZ_SECONDS: 0

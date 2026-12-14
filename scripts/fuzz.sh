@@ -7,8 +7,9 @@
 # codec, bridge_session, bridge_converter), default all; env R2S_FUZZ_SECONDS
 # sets the fuzz time per target,
 # default 60; 0 only runs the seeds. R2S_FUZZ_COVERAGE=1 additionally replays
-# the committed seeds under gcov and renders tools/fuzz_coverage.py's report
-# (report only, never a gate). R2S_FUZZ_ARTIFACTS_DIR keeps whatever libFuzzer
+# the committed seeds under gcov and renders tools/fuzz_coverage.py's report;
+# the session floors below gate that report, everything else never gates.
+# R2S_FUZZ_ARTIFACTS_DIR keeps whatever libFuzzer
 # adds beyond the copied seeds under that directory for upload: crashers
 # (crash, timeout, OOM and leak inputs) under crashers/<target>, other new
 # inputs under new-inputs/<target>; without it the scratch copy is deleted.
@@ -207,12 +208,16 @@ if [ "${#bridge_targets[@]}" -gt 0 ]; then
   TARGET=${bridge_targets[*]} bash scripts/fuzz-bridge.sh || failed+=(bridge)
 fi
 # Seed-corpus coverage, nightly only: replay the committed seeds under gcov
-# and report which lines each target reaches. A low percentage never fails
-# here; only a broken measurement does.
+# and report which lines each target reaches. The session seeds must keep
+# reaching the connected parsers, so the session floors fail the report when
+# they slip; any other low percentage never fails, only a broken measurement
+# does. The floor values live here and are pinned in
+# tools/test_fuzz_coverage.py's SESSION_COVERAGE_FLOORS.
 if [ "$coverage" = 1 ]; then
   command -v gcovr >/dev/null 2>&1 || { echo "gcovr not found: run it in the dev image" >&2; exit 1; }
   mkdir -p "$build/cov" || exit 1
   pairs=()
+  floors=()
   for target in "${core_targets[@]}"; do
     sources=$(target_sources "$target") || { failed+=("$target-coverage"); continue; }
     obj="$build/cov/$target/obj"
@@ -245,10 +250,13 @@ if [ "$coverage" = 1 ]; then
       echo "-- fuzz: $target coverage report FAILED"; failed+=("$target-coverage"); continue
     }
     pairs+=(--target "$target" --summary "$build/cov/$target.json")
+    if [ "$target" = session ]; then
+      floors+=(--floor core/src/session.c=70 --floor core/src/services.c=40 --floor core/src/actions.c=60)
+    fi
     echo "-- fuzz: $target coverage ok"
   done
   if [ "${#pairs[@]}" -gt 0 ]; then
-    python3 tools/fuzz_coverage.py "${pairs[@]}" --out "$build/fuzz-coverage.md" || {
+    python3 tools/fuzz_coverage.py "${pairs[@]}" "${floors[@]}" --out "$build/fuzz-coverage.md" || {
       echo "fuzz coverage report FAILED"
       failed+=(coverage-report)
     }
