@@ -22,11 +22,13 @@ def test_the_spin_helper_exists():
 
 
 def test_no_bridge_test_uses_the_deprecated_free_spin():
-    candidates = (*TEST_DIR.glob('test_*.cpp'), *TEST_DIR.glob('support/*'))
+    candidates = sorted(
+        path for path in TEST_DIR.rglob('*') if path.is_file() and path.suffix in ('.cpp', '.hpp')
+    )
     offenders = sorted(
         path.relative_to(ROOT).as_posix()
         for path in candidates
-        if path.is_file() and 'rclcpp::spin_some' in path.read_text(encoding='utf-8')
+        if 'rclcpp::spin_some' in path.read_text(encoding='utf-8')
     )
     assert not offenders, (
         'bridge tests must spin through spin_node in '
