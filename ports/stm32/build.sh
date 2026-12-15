@@ -62,7 +62,7 @@ cp core/include/r2s/*.h "$stage/r2s/" || exit 1
 cp core/src/*.c "$stage/" || exit 1
 rm -f "$stage/test_reset.c"
 cp ports/common/firmware.c ports/common/r2s_board.h ports/stm32/r2s_bluepill.c \
-  ports/stm32/stm32f103.ld "$stage/" || exit 1
+  ports/stm32/r2s_stm32_regs.h ports/stm32/stm32f103.ld "$stage/" || exit 1
 
 # The core never includes the generated header, so the limits travel as -D
 # flags read from it: the same set the cmake layout passes as definitions.

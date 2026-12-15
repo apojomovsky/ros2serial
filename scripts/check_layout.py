@@ -67,10 +67,10 @@ GITIGNORED = ['scratch/', '.worktrees/']
 RULEBOOK_ALIAS = 'CLAUDE.md'
 RULEBOOK = 'AGENTS.md'
 # common/ stages shared sources into firmware builds instead of being a
-# port. stm32 and rp2040 predate the host-test prong and carry no run.sh,
-# so their CI check stays the firmware build.
+# port. rp2040 predates the host-test prong and carries no run.sh, so its
+# CI check stays the firmware build.
 PORTS_SHARED = 'ports/common'
-PORTS_WITHOUT_HOST_TEST = {'ports/stm32', 'ports/rp2040'}
+PORTS_WITHOUT_HOST_TEST = {'ports/rp2040'}
 PORT_BUILD_SCRIPTS = ('build.sh', 'run.sh')
 PORT_CONTRACT_SYMBOLS = ('r2s_port_read', 'r2s_port_tick')
 # An interrupt-fed port carries no r2s_port_read: the core provides it from
