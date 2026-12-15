@@ -184,6 +184,29 @@ def test_the_warning_scan_ignores_third_party_output(tmp_path):
     assert farm_warnings.find_own_warnings(log, root) == []
 
 
+def test_the_warning_scan_attributes_a_bare_manifest_dir_only_without_foreign_paths(tmp_path):
+    import farm_warnings
+
+    package = tmp_path / 'core'
+    package.mkdir()
+    (package / 'package.xml').write_text(
+        '<?xml version="1.0"?>\n<package format="3">\n  <name>r2s_core</name>\n</package>\n',
+        encoding='utf-8',
+    )
+    root = tmp_path
+    own = 'core/src/session.c:10:5: warning: implicit conversion [-Wdeprecated-declarations]'
+    foreign = (
+        '/opt/foreign/ws/core/src/other.c:10:5: warning: implicit conversion '
+        '[-Wdeprecated-declarations]'
+    )
+    relative_foreign = (
+        'something/core/src/other.c:10:5: warning: implicit conversion [-Wdeprecated-declarations]'
+    )
+    assert farm_warnings.find_own_warnings(own, root) == [own]
+    assert farm_warnings.find_own_warnings(foreign, root) == []
+    assert farm_warnings.find_own_warnings(relative_foreign, root) == []
+
+
 def test_the_scan_entry_point_fails_on_hits_and_passes_clean(tmp_path):
     import farm_warnings
 

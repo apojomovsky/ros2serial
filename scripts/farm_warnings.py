@@ -36,7 +36,7 @@ START = re.compile(r'^Starting >>> (\S+)')
 STREAM = re.compile(r'^--- (?:stdout|stderr): (\S+)')
 DONE = re.compile(r'^(?:Finished|Failed|Aborted) <<<')
 
-FOREIGN_PATH = re.compile(r'/[A-Za-z0-9_][A-Za-z0-9_./+~-]*')
+FOREIGN_PATH = re.compile(r'(?:^|[\s"\'(\[=])/[A-Za-z0-9_][A-Za-z0-9_./+~-]*')
 
 
 def own_package_names(root):
@@ -69,15 +69,29 @@ def own_package_dirs(root):
 
 
 def _own_line(line, names, dirs, root_str):
+    """Strong own evidence: the checkout root, a package name, or a nested dir."""
     if root_str in line:
         return True
     for name in names:
         if re.search(r'\b' + re.escape(name) + r'\b', line):
             return True
     for directory in dirs:
-        if re.search(r'(?:^|/)' + re.escape(directory) + r'/', line):
+        if '/' in directory and re.search(r'(?:^|/)' + re.escape(directory) + r'/', line):
             return True
     return False
+
+
+def _bare_dir_line(line, dirs):
+    """A checkout-relative path starting with a manifest dir, like core/.
+
+    Words like core or gen also start third-party relative paths, so this
+    alone never attributes a line: the caller still requires no absolute
+    path outside the checkout.
+    """
+    return any(
+        '/' not in directory and re.search(r'^' + re.escape(directory) + r'/', line)
+        for directory in dirs
+    )
 
 
 def _foreign_path(line, root_str):
@@ -110,7 +124,9 @@ def find_own_warnings(log_text, root):
             continue
         if _own_line(line, names, dirs, root_str):
             hits.append(line)
-        elif context in names and not _foreign_path(line, root_str):
+        elif not _foreign_path(line, root_str) and (
+            _bare_dir_line(line, dirs) or context in names
+        ):
             hits.append(line)
     return hits
 
