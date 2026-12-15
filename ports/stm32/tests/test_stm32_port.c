@@ -10,6 +10,7 @@
 #include <stdio.h>
 
 #include "r2s/r2s_port.h"
+#include "r2s/r2s_rx.h"
 #include "r2s_board.h"
 #include "r2s_stm32_regs.h"
 #include "r2s_handshake_conformance.h"
@@ -22,9 +23,23 @@
     } \
   } while (0)
 
+/* The vector the target wires to the USART1 interrupt; the host test
+ * calls it to deliver a byte. */
+void USART1_IRQHandler(void);
+
 static void reset_all(void)
 {
   r2s_stm32_test_regs_reset();
+  r2s_rx_test_reset();
+}
+
+/* Delivers one byte the way hardware does: the byte waits in DR with
+ * RXNE set, then the USART1 interrupt moves it to the ring. */
+static void deliver_byte(uint8_t byte)
+{
+  R2S_STM32_TEST_usart1.DR = (uint32_t)byte;
+  R2S_STM32_TEST_usart1.SR |= R2S_STM32_USART_SR_RXNE;
+  USART1_IRQHandler();
 }
 
 static int check_init_enables_clocks_and_usart(void)
@@ -40,6 +55,10 @@ static int check_init_enables_clocks_and_usart(void)
   CHECK((R2S_STM32_TEST_usart1.CR1 & R2S_STM32_USART_CR1_UE) != 0u);
   CHECK((R2S_STM32_TEST_usart1.CR1 & R2S_STM32_USART_CR1_TE) != 0u);
   CHECK((R2S_STM32_TEST_usart1.CR1 & R2S_STM32_USART_CR1_RE) != 0u);
+  /* The USART1 interrupt feeds the ring, so the init enables it at both
+   * ends: RXNEIE in the peripheral and the NVIC line for interrupt 37. */
+  CHECK((R2S_STM32_TEST_usart1.CR1 & R2S_STM32_USART_CR1_RXNEIE) != 0u);
+  CHECK((R2S_STM32_TEST_nvic_iser1 & R2S_STM32_NVIC_ISER1_USART1) != 0u);
   /* The SysTick reload makes 1 ms, and runs with its interrupt. */
   CHECK(R2S_STM32_TEST_systick.LOAD == R2S_STM32_SYSTICK_RELOAD);
   CHECK(R2S_STM32_TEST_systick.CTRL ==
@@ -77,14 +96,36 @@ static int check_read_stops_at_empty(void)
   uint8_t buf[8];
 
   reset_all();
-  R2S_STM32_TEST_usart1.DR = (uint32_t)'a';
-  R2S_STM32_TEST_usart1.SR = R2S_STM32_USART_SR_RXNE;
+  deliver_byte('a');
   CHECK(r2s_port_read(buf, sizeof buf) == 1u);
   CHECK(buf[0] == (uint8_t)'a');
-  /* Reading DR clears RXNE, so the port then reports empty. */
-  CHECK((R2S_STM32_TEST_usart1.SR & R2S_STM32_USART_SR_RXNE) == 0u);
   CHECK(r2s_port_read(buf, sizeof buf) == 0u);
   CHECK(r2s_port_read(buf, 0u) == 0u);
+  return 0;
+}
+
+/* Bytes arriving while the transmitter is busy still reach the core:
+ * the USART1 interrupt rings each one, so the blocking write loses none. */
+static int check_rx_while_tx_busy_loses_nothing(void)
+{
+  const uint8_t out[] = {'o', 'k'};
+  uint8_t buf[8];
+
+  reset_all();
+  /* The transmitter is busy: TXE stays clear, so a write would block. */
+  R2S_STM32_TEST_usart1.SR = 0u;
+  deliver_byte('a');
+  deliver_byte('b');
+  deliver_byte('c');
+  /* The line frees and the write leaves; all three bytes are still here. */
+  R2S_STM32_TEST_usart1.SR = R2S_STM32_USART_SR_TXE;
+  r2s_port_write(out, sizeof out);
+  CHECK(R2S_STM32_TEST_tx_count == 2u);
+  CHECK(r2s_port_read(buf, sizeof buf) == 3u);
+  CHECK(buf[0] == (uint8_t)'a');
+  CHECK(buf[1] == (uint8_t)'b');
+  CHECK(buf[2] == (uint8_t)'c');
+  CHECK(r2s_port_read(buf, sizeof buf) == 0u);
   return 0;
 }
 
@@ -126,8 +167,9 @@ void r2s_conformance_hw_reset(void)
 
 void r2s_conformance_rx_push(uint8_t byte)
 {
-  R2S_STM32_TEST_usart1.DR = (uint32_t)byte;
-  R2S_STM32_TEST_usart1.SR |= R2S_STM32_USART_SR_RXNE;
+  /* The ring owns the receive path, so the byte arrives through the
+   * interrupt the way hardware delivers it. */
+  deliver_byte(byte);
 }
 
 uint16_t r2s_conformance_tx_drain(uint8_t *out, uint16_t max)
@@ -170,6 +212,7 @@ int main(void)
   failures += check_init_maps_pa9_pa10();
   failures += check_write_sends_bytes_in_order();
   failures += check_read_stops_at_empty();
+  failures += check_rx_while_tx_busy_loses_nothing();
   failures += check_tick_counts_from_boot();
   failures += check_tick_wraps_at_2_pow_32();
   failures += check_tx_reports_blocking();

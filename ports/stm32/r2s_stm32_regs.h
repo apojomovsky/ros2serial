@@ -65,6 +65,16 @@ typedef struct
 #define R2S_STM32_USART_CR1_UE (1u << 13u)
 #define R2S_STM32_USART_CR1_TE (1u << 3u)
 #define R2S_STM32_USART_CR1_RE (1u << 2u)
+/* Receive interrupt enable: the init sets it so each byte reaches the
+ * core's ring while the core transmits. */
+#define R2S_STM32_USART_CR1_RXNEIE (1u << 5u)
+/* NVIC set-enable for USART1: interrupt 37, so ISER1 bit 5. */
+#define R2S_STM32_NVIC_ISER1_USART1 (1u << 5u)
+#ifdef R2S_STM32_HOST_TEST
+#define R2S_STM32_NVIC_ISER1 (R2S_STM32_TEST_nvic_iser1)
+#else
+#define R2S_STM32_NVIC_ISER1 (*(volatile uint32_t *)0xE000E104u)
+#endif
 /* 8 MHz over 16 times 115200 gives 4.34: mantissa 4, fraction 5. */
 #define R2S_STM32_USART1_BRR_VALUE ((4u << 4u) | 5u)
 
@@ -81,6 +91,7 @@ extern r2s_stm32_rcc_t R2S_STM32_TEST_rcc;
 extern r2s_stm32_gpio_t R2S_STM32_TEST_gpioa;
 extern r2s_stm32_usart_t R2S_STM32_TEST_usart1;
 extern r2s_stm32_systick_t R2S_STM32_TEST_systick;
+extern uint32_t R2S_STM32_TEST_nvic_iser1;
 extern uint8_t R2S_STM32_TEST_tx[256];
 extern uint16_t R2S_STM32_TEST_tx_count;
 

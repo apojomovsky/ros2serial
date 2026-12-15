@@ -10,9 +10,14 @@
 #include <stdint.h>
 
 #include "r2s/r2s_port.h"
+#include "r2s/r2s_rx.h"
 
 #include "r2s_board.h"
 #include "r2s_stm32_regs.h"
+
+#ifndef R2S_WITH_RX_RING
+#error "this port feeds the receive ring; build with -DR2S_WITH_RX_RING"
+#endif
 
 int main(void);
 
@@ -23,6 +28,7 @@ r2s_stm32_rcc_t R2S_STM32_TEST_rcc;
 r2s_stm32_gpio_t R2S_STM32_TEST_gpioa;
 r2s_stm32_usart_t R2S_STM32_TEST_usart1;
 r2s_stm32_systick_t R2S_STM32_TEST_systick;
+uint32_t R2S_STM32_TEST_nvic_iser1;
 uint8_t R2S_STM32_TEST_tx[256];
 uint16_t R2S_STM32_TEST_tx_count;
 
@@ -38,6 +44,7 @@ void r2s_stm32_test_regs_reset(void)
   R2S_STM32_TEST_gpioa = gpioa;
   R2S_STM32_TEST_usart1 = usart1;
   R2S_STM32_TEST_systick = systick;
+  R2S_STM32_TEST_nvic_iser1 = 0u;
   s_ms = 0u;
   for (i = 0u; i < sizeof(R2S_STM32_TEST_tx); i++) {
     R2S_STM32_TEST_tx[i] = 0u;
@@ -65,6 +72,7 @@ extern uint32_t _ebss;
 void Reset_Handler(void);
 void Default_Handler(void);
 void SysTick_Handler(void);
+void USART1_IRQHandler(void);
 
 /* Faults and unused interrupts wait here for the debugger. */
 void Default_Handler(void)
@@ -165,7 +173,7 @@ __attribute__((section(".isr_vector"))) void (*const s_vectors[])(void) = {
   Default_Handler,
   Default_Handler,
   Default_Handler,
-  Default_Handler,
+  USART1_IRQHandler, /* 53: USART1 receive */
   Default_Handler,
   Default_Handler,
   Default_Handler,
@@ -194,22 +202,26 @@ void r2s_board_init(void)
   R2S_STM32_USART1->BRR = R2S_STM32_USART1_BRR_VALUE;
   R2S_STM32_USART1->CR1 =
     (R2S_STM32_USART_CR1_UE | R2S_STM32_USART_CR1_TE | R2S_STM32_USART_CR1_RE);
+  /* The one-deep FIFO loses bytes that arrive while the core transmits,
+   * so the receive interrupt rings each byte instead of waiting for a read. */
+  R2S_STM32_USART1->CR1 |= R2S_STM32_USART_CR1_RXNEIE;
+  R2S_STM32_NVIC_ISER1 |= R2S_STM32_NVIC_ISER1_USART1;
   R2S_STM32_SYSTICK->LOAD = R2S_STM32_SYSTICK_RELOAD;
   R2S_STM32_SYSTICK->CTRL =
     (R2S_STM32_SYSTICK_ENABLE | R2S_STM32_SYSTICK_TICKINT);
 }
 
-uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
+/* The core provides r2s_port_read() from the ring with R2S_WITH_RX_RING,
+ * so this port defines only the interrupt that feeds it. Reading DR
+ * clears RXNE, which ends the drain; the SR read ahead of it clears a
+ * latched overrun the same way. */
+void USART1_IRQHandler(void)
 {
-  uint16_t count = 0u;
-
-  while ((count < max) &&
-    ((R2S_STM32_USART1->SR & R2S_STM32_USART_SR_RXNE) != 0u))
-  {
-    buf[count] = r2s_stm32_usart_recv(R2S_STM32_USART1);
-    count++;
+  /* An SR read ahead of DR clears a latched overrun the same way. */
+  (void)R2S_STM32_USART1->SR;
+  while ((R2S_STM32_USART1->SR & R2S_STM32_USART_SR_RXNE) != 0u) {
+    r2s_rx_push(r2s_stm32_usart_recv(R2S_STM32_USART1));
   }
-  return count;
 }
 
 void r2s_port_write(const uint8_t *buf, uint16_t len)

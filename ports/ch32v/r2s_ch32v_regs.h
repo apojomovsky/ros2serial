@@ -113,6 +113,10 @@ typedef struct
 #define R2S_CH32V_USART_RE 0x00000004u
 #define R2S_CH32V_USART_TE 0x00000008u
 #define R2S_CH32V_USART_UE 0x00002000u
+/* Receive interrupt enable: bit 5 of CTLR1, the same position as RXNE
+ * in STATR, on the other register. The init sets it; the USART1
+ * interrupt below drains RXNE into the core's ring while it is set. */
+#define R2S_CH32V_USART_RXNEIE 0x00000020u
 /* Frame shape bits the init leaves clear for 8-N-1: parity enable, word length. */
 #define R2S_CH32V_USART_PCE 0x00000400u
 #define R2S_CH32V_USART_M 0x00001000u
@@ -123,6 +127,17 @@ typedef struct
 /* Counts per millisecond at 48 MHz: 48 MHz divided by 8, per 1000. */
 #define R2S_CH32V_CNT_PER_MS 6000u
 
+/* PFIC: only the enable words the port touches. Each IENR word is
+ * write-1-to-set, so the port writes the bit and the fake stores it.
+ * USART1 is interrupt 32 (RM section 6.3 vector table, as the
+ * ch32v003fun hardware header numbers it), which is IENR[1] bit 0. */
+typedef struct
+{
+  volatile uint32_t IENR[2];
+} r2s_ch32v_pfic_t;
+
+#define R2S_CH32V_USART1_IRQN 32u
+
 #ifdef R2S_CH32V_HOST_TEST
 /* Host tests own the peripherals: the fakes below stand in for settled
  * hardware, and the reset presets the PLL ready flags so the init waits
@@ -132,6 +147,7 @@ extern r2s_ch32v_gpio_t R2S_CH32V_TEST_gpiod;
 extern r2s_ch32v_usart_t R2S_CH32V_TEST_usart1;
 extern r2s_ch32v_stk_t R2S_CH32V_TEST_stk;
 extern r2s_ch32v_flash_t R2S_CH32V_TEST_flash;
+extern r2s_ch32v_pfic_t R2S_CH32V_TEST_pfic;
 extern uint8_t R2S_CH32V_TEST_tx[256];
 extern uint16_t R2S_CH32V_TEST_tx_count;
 
@@ -140,6 +156,7 @@ extern uint16_t R2S_CH32V_TEST_tx_count;
 #define R2S_CH32V_USART1 (&R2S_CH32V_TEST_usart1)
 #define R2S_CH32V_STK (&R2S_CH32V_TEST_stk)
 #define R2S_CH32V_FLASH (&R2S_CH32V_TEST_flash)
+#define R2S_CH32V_PFIC (&R2S_CH32V_TEST_pfic)
 
 /* Zeroes the fakes and presets the settled-clock flags. */
 void r2s_ch32v_test_regs_reset(void);
@@ -149,6 +166,7 @@ void r2s_ch32v_test_regs_reset(void);
 #define R2S_CH32V_USART1 ((r2s_ch32v_usart_t *)(R2S_CH32V_APB2_BASE + 0x3800u))
 #define R2S_CH32V_STK ((r2s_ch32v_stk_t *)(R2S_CH32V_CORE_BASE + 0xF000u))
 #define R2S_CH32V_FLASH ((r2s_ch32v_flash_t *)R2S_CH32V_FLASH_R_BASE)
+#define R2S_CH32V_PFIC ((r2s_ch32v_pfic_t *)(R2S_CH32V_CORE_BASE + 0xE100u))
 #endif
 
 /// Divisor for a baud rate from the given clock.

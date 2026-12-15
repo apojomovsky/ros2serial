@@ -71,6 +71,9 @@ RULEBOOK = 'AGENTS.md'
 PORTS_SHARED = 'ports/common'
 PORT_BUILD_SCRIPTS = ('build.sh', 'run.sh')
 PORT_CONTRACT_SYMBOLS = ('r2s_port_read', 'r2s_port_tick')
+# An interrupt-fed port carries no r2s_port_read: the core provides it from
+# the ring, and the port feeds the ring from its receive interrupt.
+PORT_RING_SYMBOLS = ('r2s_rx_push', 'r2s_port_tick')
 PORT_SOURCE_SUFFIXES = ('.c', '.h', '.cpp', '.hpp')
 
 
@@ -120,7 +123,9 @@ def is_port_placeholder(port: Path) -> bool:
 def port_has_implementation(port: Path) -> bool:
     """One port source outside tests/ names both contract symbols. Tests
     name them too, and so does the template build script that checks for
-    them, so neither counts as the implementation."""
+    them, so neither counts as the implementation. A port with
+    R2S_WITH_RX_RING has no r2s_port_read to name; pushing to the ring
+    from its interrupt counts instead."""
     for path in sorted(port.rglob('*')):
         if not path.is_file() or path.suffix not in PORT_SOURCE_SUFFIXES:
             continue
@@ -131,6 +136,8 @@ def port_has_implementation(port: Path) -> bool:
         except (OSError, UnicodeDecodeError):
             continue
         if all(symbol in text for symbol in PORT_CONTRACT_SYMBOLS):
+            return True
+        if all(symbol in text for symbol in PORT_RING_SYMBOLS):
             return True
     return False
 
@@ -151,7 +158,8 @@ def port_problems(root: Path) -> list[str]:
             problems.append(f'{name} has no host test (run.sh or tests/)')
         if not port_has_implementation(port):
             problems.append(
-                f'{name} has no implementation (a source naming r2s_port_read and r2s_port_tick)'
+                f'{name} has no implementation (a source naming r2s_port_read and '
+                'r2s_port_tick, or r2s_rx_push and r2s_port_tick)'
             )
     return problems
 

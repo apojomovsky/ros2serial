@@ -2,13 +2,19 @@
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 /* ch32v port: the core's port contract over USART1 (PD5/PD6) with the
- * SysTick as the millisecond source. Polling only, so no trap setup. */
+ * SysTick as the millisecond source. Reception runs through the core's
+ * ring, fed from the USART1 interrupt below. */
 #include <stdint.h>
 
 #include "r2s/r2s_port.h"
+#include "r2s/r2s_rx.h"
 
 #include "r2s_ch32v_port.h"
 #include "r2s_ch32v_regs.h"
+
+#ifndef R2S_WITH_RX_RING
+#error "this port feeds the receive ring; build with -DR2S_WITH_RX_RING"
+#endif
 
 /* Millisecond tick state: the last count seen, the accumulated tick, and
  * the leftover counts short of a millisecond. The target zeroes these at
@@ -23,6 +29,7 @@ r2s_ch32v_gpio_t R2S_CH32V_TEST_gpiod;
 r2s_ch32v_usart_t R2S_CH32V_TEST_usart1;
 r2s_ch32v_stk_t R2S_CH32V_TEST_stk;
 r2s_ch32v_flash_t R2S_CH32V_TEST_flash;
+r2s_ch32v_pfic_t R2S_CH32V_TEST_pfic;
 uint8_t R2S_CH32V_TEST_tx[256];
 uint16_t R2S_CH32V_TEST_tx_count;
 
@@ -33,6 +40,7 @@ void r2s_ch32v_test_regs_reset(void)
   r2s_ch32v_usart_t usart1 = {0};
   r2s_ch32v_stk_t stk = {0};
   r2s_ch32v_flash_t flash = {0};
+  r2s_ch32v_pfic_t pfic = {{0}};
   uint16_t i;
 
   R2S_CH32V_TEST_rcc = rcc;
@@ -40,6 +48,7 @@ void r2s_ch32v_test_regs_reset(void)
   R2S_CH32V_TEST_usart1 = usart1;
   R2S_CH32V_TEST_stk = stk;
   R2S_CH32V_TEST_flash = flash;
+  R2S_CH32V_TEST_pfic = pfic;
   s_tick_last = 0u;
   s_tick_ms = 0u;
   s_tick_frac = 0u;
@@ -94,20 +103,23 @@ void r2s_ch32v_init(uint32_t hclk_hz, uint32_t baud)
   R2S_CH32V_USART1->CTLR3 = 0u;
   R2S_CH32V_USART1->BRR = r2s_ch32v_brr(hclk_hz, baud);
   R2S_CH32V_USART1->CTLR1 |= R2S_CH32V_USART_UE;
+  /* The one-deep FIFO loses bytes that arrive while the core transmits,
+   * so the USART1 interrupt rings each byte instead of waiting for a read. */
+  R2S_CH32V_USART1->CTLR1 |= R2S_CH32V_USART_RXNEIE;
+  R2S_CH32V_PFIC->IENR[R2S_CH32V_USART1_IRQN >> 5u] =
+    (uint32_t)(1u << (R2S_CH32V_USART1_IRQN & 0x1Fu));
 
   /* Free-running at HCLK/8: the tick reads CNT with no interrupt. */
   R2S_CH32V_STK->CTLR = R2S_CH32V_STK_STE;
 }
 
-uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
+/* The core provides r2s_port_read() from the ring with R2S_WITH_RX_RING,
+ * so this port defines only the interrupt that feeds it. */
+void R2S_CH32V_INTERRUPT USART1_IRQHandler(void)
 {
-  uint16_t count = 0u;
-
-  while ((count < max) && ((R2S_CH32V_USART1->STATR & R2S_CH32V_USART_RXNE) != 0u)) {
-    buf[count] = r2s_ch32v_usart_recv(R2S_CH32V_USART1);
-    count++;
+  while ((R2S_CH32V_USART1->STATR & R2S_CH32V_USART_RXNE) != 0u) {
+    r2s_rx_push(r2s_ch32v_usart_recv(R2S_CH32V_USART1));
   }
-  return count;
 }
 
 void r2s_port_write(const uint8_t *buf, uint16_t len)
