@@ -145,6 +145,12 @@ PAGES = (
         'The contract, the budgets and the template skeleton.',
     ),
     Page(
+        'docs/05-ch32v-family.md',
+        'ch32v-family.html',
+        'CH32V family target',
+        'Which CH32V parts are supported, and what each one proves.',
+    ),
+    Page(
         'spec/protocol.md',
         'protocol.html',
         'Protocol reference',

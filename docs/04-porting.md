@@ -6,7 +6,9 @@ through `core/include/r2s/r2s_port.h`, resolved at link time, so a port
 compiles its glue against the headers and links it with the core. The
 worked examples are `ports/posix/`, `ports/arduino/`, `ports/ch32v/`,
 `ports/stm32/`, `ports/rp2040/` and `ports/epic-hal/`; the starting point
-for a new one is `ports/template/`, which this guide copies.
+for a new one is `ports/template/`, which this guide copies. Which CH32V
+parts are supported, and what runs in CI for each, lives in the
+[CH32V family design](05-ch32v-family.md).
 
 ## The contract
 
