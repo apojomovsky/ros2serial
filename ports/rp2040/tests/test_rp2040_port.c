@@ -152,6 +152,7 @@ static int check_tick_wraps_at_2_pow_32(void)
 
 static int check_tx_reports_blocking(void)
 {
+  reset_all();
   /* The polled write never refuses a byte, like the bluepill firmware's. */
   CHECK(r2s_port_tx_free() == 0xFFFFu);
   return 0;

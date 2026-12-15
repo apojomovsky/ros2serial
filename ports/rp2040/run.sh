@@ -24,8 +24,8 @@ if [ "${1:-}" = --build-only ]; then build_only=1; shift; fi
 [ "$#" -eq 0 ] || { echo "usage: ports/rp2040/run.sh [--build-only]" >&2; exit 2; }
 
 cc=${CC:-gcc}
-# The core the handshake conformance runs through, without its host test
-# reset: the binary runs the handshake once, so no reset is needed.
+# The core the handshake conformance runs through, minus test_reset.c:
+# the binary runs the handshake once, so no reset is needed.
 cores=()
 for src in "$root"/core/src/*.c; do
   case "$src" in */test_reset.c) continue ;; esac

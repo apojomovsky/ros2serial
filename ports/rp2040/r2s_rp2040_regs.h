@@ -134,7 +134,8 @@ void r2s_rp2040_test_tick_set(uint32_t v);
 #endif
 
 /* Sends one byte: the DR store on target, the capture buffer on host.
- * The host form lets the contract test read back the order bytes left in. */
+ * The host form appends each sent byte, so the test reads them back in
+ * send order. */
 #ifdef R2S_RP2040_HOST_TEST
 static inline void r2s_rp2040_uart_send(r2s_rp2040_uart_t *uart, uint8_t byte)
 {
