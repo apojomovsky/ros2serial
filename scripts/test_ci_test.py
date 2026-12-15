@@ -277,9 +277,21 @@ def stub_toolbox(path: Path) -> Path:
     ):
         (path / tool).write_text(esp32_nm, encoding='utf-8')
     # The CH32V firmware builds with the RISC-V toolchain, which the stubbed
-    # run lacks: the stubs exit 0 and the static firmware's buffer symbol
-    # stands in for the linker, the way the AVR stubs stand in.
-    (path / 'riscv-none-elf-gcc').write_text('#!/usr/bin/env bash\nexit 0\n', encoding='utf-8')
+    # run lacks: the stub compiler touches its outputs the way the Arm one
+    # does, and the static firmware's buffer symbol stands in for the
+    # linker, the way the AVR stubs stand in.
+    (path / 'riscv-none-elf-gcc').write_text(
+        '#!/usr/bin/env bash\n'
+        'out=""\n'
+        'prev=""\n'
+        'for arg in "$@"; do\n'
+        '    if [ "$prev" = "-o" ]; then out="$arg"; fi\n'
+        '    prev="$arg"\n'
+        'done\n'
+        '[ -n "$out" ] && mkdir -p "$(dirname "$out")" && : > "$out"\n'
+        'exit 0\n',
+        encoding='utf-8',
+    )
     (path / 'riscv-none-elf-size').write_text(
         '#!/usr/bin/env bash\n'
         "printf '   text\\t   data\\t    bss\\t    dec\\t    hex\\tfilename\\n"
@@ -517,7 +529,8 @@ def test_budgets_scope_runs_its_section(tmp_path, monkeypatch):
     build = tmp_path / 'build' / 'examples'
     shipped = [
         'cmake_minimal/hello_cmake',
-        'ch32v_minimal/ch32v/ch32v_minimal.elf',
+        'ch32v_minimal/ch32v002/ch32v_minimal.elf',
+        'ch32v_minimal/ch32v003/ch32v_minimal.elf',
         'arduino_minimal/uno/arduino_minimal.ino.elf',
         'arduino_minimal/mega/arduino_minimal.ino.elf',
         'arduino_xmacro/uno/arduino_xmacro.ino.elf',
@@ -582,13 +595,16 @@ def test_budgets_gate_fails_on_stale_docs(tmp_path, monkeypatch):
     fake.chmod(0o755)
     (build / 'cmake_minimal' / 'firmware.su').write_text('main:32:static\n')
     plant_port_stack(build, 'main:32:static\n')
-    # The gate builds every example, so the CH32V firmware needs its stub
+    # The gate builds every example, so the CH32V firmware needs its stubs
     # too before the run can reach the stale copy: the helper above only
-    # plants the STM32 and RP2040 stack sources.
-    ch32v = build / 'ch32v_minimal' / 'ch32v' / 'ch32v_minimal.elf'
-    ch32v.parent.mkdir(parents=True, exist_ok=True)
-    ch32v.write_bytes(b'')
-    (build / 'ch32v_minimal' / 'ch32v' / 'firmware.su').write_text('main:32:static\n')
+    # plants the STM32 and RP2040 stack sources. The stubbed build clears
+    # the shipped directories first, so the stubs live under stack/, where
+    # the analysis reads them for the skipped RISC-V firmware.
+    for part in ('ch32v002', 'ch32v003'):
+        source = build / 'stack' / 'ch32v_minimal' / part / 'ch32v_minimal.elf'
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(b'')
+        (source.parent / 'firmware.su').write_text('main:32:static\n')
     result = run_scope(
         root, 'BUDGETS', stubs=stub_toolbox(tmp_path / 'bin'), build_dir=tmp_path / 'build'
     )
