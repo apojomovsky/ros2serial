@@ -320,7 +320,8 @@ def test_stm32_still_needs_a_build_script_and_an_implementation(tmp_path):
     (tmp_path / 'ports/stm32/r2s_stm32_port.c').write_text('void setup(void) {}\n')
     assert check_layout.check(tmp_path) == [
         'ports/stm32 has no build script (build.sh or run.sh)',
-        'ports/stm32 has no implementation (a source naming r2s_port_read and r2s_port_tick)',
+        'ports/stm32 has no implementation (a source naming r2s_port_read and '
+        'r2s_port_tick, or r2s_rx_push and r2s_port_tick)',
     ]
 
 
