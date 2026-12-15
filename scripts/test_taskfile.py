@@ -305,22 +305,23 @@ def test_a_pio_script_edit_reruns_platformio_and_scripts_besides_lint(tmp_path):
 
 @needs_task
 def test_an_stm32_script_edit_reruns_stm32_and_budgets_besides_lint(tmp_path):
-    """Editing the STM32 build stales its task and the budgets gate that
-    calls it. The port glue lives under ports/, which the scripts task
-    does not own, so scripts stays quiet. Lint and commits always run.
+    """Editing the STM32 build stales its task, the core task that runs
+    its host test, and the budgets gate that calls it. The port glue
+    lives under ports/, which the scripts task does not own, so scripts
+    stays quiet. Lint and commits always run.
     """
     repo = fixture(tmp_path)
     ran = run_task(repo)
     assert 'STM32=1' in ran, ran
     edited = 'ports/stm32/build.sh'
     for name, task in tasks().items():
-        if name in ('default', 'stm32', 'budgets', 'lint', 'commits'):
+        if name in ('default', 'stm32', 'core', 'budgets', 'lint', 'commits'):
             continue
         assert not matches(task, edited), f'{edited} also matches {name}'
     (repo / edited).parent.mkdir(parents=True, exist_ok=True)
     (repo / edited).write_text('probe\nprobe again\n')
     reran = run_task(repo)
-    assert sorted(reran) == ['BUDGETS=1', 'COMMITS=1', 'LINT=1', 'STM32=1'], reran
+    assert sorted(reran) == ['BUDGETS=1', 'COMMITS=1', 'CORE=1', 'LINT=1', 'STM32=1'], reran
 
 
 @needs_task

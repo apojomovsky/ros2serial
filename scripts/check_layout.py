@@ -67,10 +67,8 @@ GITIGNORED = ['scratch/', '.worktrees/']
 RULEBOOK_ALIAS = 'CLAUDE.md'
 RULEBOOK = 'AGENTS.md'
 # common/ stages shared sources into firmware builds instead of being a
-# port. stm32 predates the host-test prong and carries no run.sh, so its
-# CI check stays the firmware build.
+# port, so the host-test check below skips it too.
 PORTS_SHARED = 'ports/common'
-PORTS_WITHOUT_HOST_TEST = {'ports/stm32'}
 PORT_BUILD_SCRIPTS = ('build.sh', 'run.sh')
 PORT_CONTRACT_SYMBOLS = ('r2s_port_read', 'r2s_port_tick')
 PORT_SOURCE_SUFFIXES = ('.c', '.h', '.cpp', '.hpp')
@@ -149,9 +147,7 @@ def port_problems(root: Path) -> list[str]:
             continue
         if not any((port / script).is_file() for script in PORT_BUILD_SCRIPTS):
             problems.append(f'{name} has no build script (build.sh or run.sh)')
-        if name not in PORTS_WITHOUT_HOST_TEST and not (
-            (port / 'run.sh').is_file() or (port / 'tests').is_dir()
-        ):
+        if not ((port / 'run.sh').is_file() or (port / 'tests').is_dir()):
             problems.append(f'{name} has no host test (run.sh or tests/)')
         if not port_has_implementation(port):
             problems.append(
