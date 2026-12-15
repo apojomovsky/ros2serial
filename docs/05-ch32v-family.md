@@ -70,14 +70,14 @@ with no helper, so a real-board USART check on the V002 closes it
 | V003 | 16 KB / 2 KB | Full, the primary part | Full | Native | First release | Static generated C |
 | V002 | 16 KB / 4 KB | Full | Partial, no board entry | Native | First release | Static generated C |
 | X035 | Larger | Full | Unknown | Native | Later | Static first, runtime objects where the core lists the part |
-| V004, V005, V006, V007 | 00x family | Full | Family claimed | Native family pack | Later | Static first; V006 and V007 carry a second USART for later use |
+| V004, V005, V006, V007 | TBD (00x family) | Full | Family claimed | Native family pack | Later | Static first; V006 and V007 carry a second USART for later use |
 | V10x, V20x, V30x | Larger | Full (V103, V203, V208, V303, V305, V307) | Family claimed | Native | Later | Static plus runtime objects through the Arduino core |
 | CH5xx | Larger | Recent, immature | Unknown | Native | Out | None until ch32fun matures and a ticket proves the need |
 | V407, V467 | Larger | Not covered | Unknown | Unknown | Out | None until a base covers them |
 
-This design keeps the V002 and V003 in tier M on the static route
-only: they are the 2 KB class members of this family (the V002 carries
-4 KB, which only widens the user margin).
+This design keeps the V002 and V003 in the first-release tier on the
+static route only: they are the 2 KB class members of this family (the
+V002 carries 4 KB, which only widens the user margin).
 Larger parts take both routes where the consumable base supports them:
 the static generated C route on the small parts, and the runtime
 objects through the Arduino core where the part has room and the core
@@ -90,7 +90,7 @@ a base and a board run behind it.
 
 ## 3. Budgets
 
-`tools/budgets.yaml` constrains each firmware about a fifth above its
+`tools/budgets.yaml` constrains each firmware above its
 measured size, so a bigger jump needs a new budget. The ch32fun switch
 adds a measured 432 bytes of flash and no RAM to the minimal firmware,
 which today measures 10240 bytes of flash and 456 bytes of RAM against
@@ -166,12 +166,14 @@ does not establish real-hardware validation.
 ```
 
 Exact rows for the coverage table in
-[Real-board validation](hardware-validation.md), extending the build-in-CI
-block:
+[Real-board validation](hardware-validation.md): the combined CH32V003,
+STM32F103 and RP2040 build-in-CI row is split so each CH32V part has
+its own row:
 
 ```text
 | CH32V003 | build in CI | The core and port compile for the target |
 | CH32V002 | build in CI | The core and port compile for the target |
+| STM32F103, RP2040 | build in CI | The core and port compile for the target |
 ```
 
 Board rows in the results table stay `pending` until the maintainer runs
