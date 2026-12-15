@@ -175,6 +175,14 @@ public:
     }
   }
 
+  // One router pass with the link clock held still. A wall wait that only
+  // watches ROS delivery must not spend the fake-time budget, or a fast
+  // machine burns past the link timeout and drops a live link.
+  void poll_holding_clock()
+  {
+    router_->poll();
+  }
+
   void deliver_frame(
     std::uint8_t topic_id, std::uint8_t seq,
     const std::vector<std::uint8_t> & payload)
@@ -5516,7 +5524,7 @@ TEST_F(RouterNode, RejectsASecondGoalWhileOneIsActive)
   const auto start = std::chrono::steady_clock::now();
   bool second_wire = false;
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(2)) {
-    fixture.advance(20u);
+    fixture.poll_holding_clock();
     spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
@@ -5944,7 +5952,7 @@ TEST_F(RouterNode, IgnoresStaleActionFrames)
   fixture.deliver_frame(kHelperActions, 8u, {kHelperActResult, 0x02u, 0x01u, 0x04u, 0x09u});
   const auto start = std::chrono::steady_clock::now();
   while (!feedback_seen && std::chrono::steady_clock::now() - start < std::chrono::seconds(2)) {
-    fixture.advance(20u);
+    fixture.poll_holding_clock();
     spin_node(fixture.node());
   }
   EXPECT_FALSE(feedback_seen) << "stray frames never reach the ROS client";
@@ -5969,7 +5977,7 @@ TEST_F(RouterNode, IgnoresStaleActionFrames)
   fixture.deliver_frame(kHelperActions, 12u, late);
   const auto quiet = std::chrono::steady_clock::now();
   while (std::chrono::steady_clock::now() - quiet < std::chrono::seconds(2)) {
-    fixture.advance(20u);
+    fixture.poll_holding_clock();
     spin_node(fixture.node());
   }
   EXPECT_FALSE(feedback_seen) << "terminal goals take no more feedback";
@@ -6030,7 +6038,7 @@ TEST_F(RouterNode, RejectsTheGoalTheMcuNeverAnswers)
   fixture.deliver_frame(kAckTopic, 2u, {kHelperActions, 0x00u});
   const auto quiet = std::chrono::steady_clock::now();
   while (std::chrono::steady_clock::now() - quiet < std::chrono::seconds(1)) {
-    fixture.advance(20u);
+    fixture.poll_holding_clock();
     spin_node(fixture.node());
   }
 }
@@ -6081,7 +6089,7 @@ TEST_F(RouterNode, RejectsTheCancelTheMcuNeverAnswers)
   fixture.deliver_frame(kAckTopic, 3u, {kHelperActions, 0x01u});
   const auto quiet = std::chrono::steady_clock::now();
   while (std::chrono::steady_clock::now() - quiet < std::chrono::seconds(1)) {
-    fixture.advance(20u);
+    fixture.poll_holding_clock();
     spin_node(fixture.node());
   }
 }
@@ -6427,7 +6435,7 @@ TEST_F(RouterNode, RejectsTheCancelOfATerminalGoal)
   bool cancel_wire = false;
   const auto start = std::chrono::steady_clock::now();
   while (std::chrono::steady_clock::now() - start < std::chrono::milliseconds(500)) {
-    fixture.advance(20u);
+    fixture.poll_holding_clock();
     spin_node(fixture.node());
     for (const auto & unit : fixture.drain()) {
       const auto decoded = fixture.checked_decode(unit);
@@ -6608,7 +6616,7 @@ TEST_F(RouterNode, AbortsTheGoalOnAnUndecodableFeedback)
   fixture.deliver_frame(kHelperActions, 3u, {kHelperActFeedback, 0x00u, 0x00u, 0xC8u});
   const auto start = std::chrono::steady_clock::now();
   while (!feedback_seen && std::chrono::steady_clock::now() - start < std::chrono::seconds(2)) {
-    fixture.advance(20u);
+    fixture.poll_holding_clock();
     spin_node(fixture.node());
   }
   EXPECT_FALSE(feedback_seen) << "undecodable feedback never reaches the ROS client";
@@ -6640,7 +6648,7 @@ TEST_F(RouterNode, QuietObservationKeepsTheLinkConnected)
   handshake_with_actions(fixture);
   const auto start = std::chrono::steady_clock::now();
   while (std::chrono::steady_clock::now() - start < std::chrono::milliseconds(500)) {
-    fixture.advance(20u);
+    fixture.poll_holding_clock();
     spin_node(fixture.node());
   }
   EXPECT_EQ(fixture.router().diagnostics().link_state, "connected")
