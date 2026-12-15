@@ -33,7 +33,7 @@ How the tree carries ch32fun:
 | --- | --- | --- |
 | Vendored copy | `ports/ch32v/ch32fun/` holds the upstream sources plus its `LICENSE`, at the pinned commit | Recommended |
 | Submodule | The tree gains a submodule pointer | Rejected: the tree keeps no submodules, and an offline checkout would not build |
-| Download per build | The build fetches a tarball into the cache like the ESP32 core | Rejected: the family firmware should build offline from the tree, the way every other port builds |
+| Download per build | The build fetches a tarball into the cache like the ESP32 core | Rejected: the family firmware should build from sources held in the tree, with no per-check download |
 
 The pin lives in `ci/versions.env` beside the toolchain pins, as a
 commit hash (`CH32FUN_COMMIT`), because bumping a pin is its own PR with
@@ -75,19 +75,18 @@ with no helper, so a real-board USART check on the V002 closes it
 | CH5xx | Larger | Recent, immature | Unknown | Native | Out | None until ch32fun matures and a ticket proves the need |
 | V407, V467 | Larger | Not covered | Unknown | Unknown | Out | None until a base covers them |
 
-Tier M keeps its meaning from the design: 2 KB class parts with the
-static route only. The V002 and V003 are the 2 KB class members of this
-family (the V002 carries 4 KB, which only widens the user margin).
+This design keeps the V002 and V003 in tier M on the static route
+only: they are the 2 KB class members of this family (the V002 carries
+4 KB, which only widens the user margin).
 Larger parts take both routes where the consumable base supports them:
 the static generated C route on the small parts, and the runtime
 objects through the Arduino core where the part has room and the core
 lists it. The Arduino core is never a route for the V002 until its
 board list names the part, because partial support plus an undeclared
 top-level license is not a base to ship on. CH5xx stays out because its
-ch32fun support is recent and its parts lean on USB, which is outside
-the serial scope; V407 and V467 stay out because no considered base
-covers them. A part leaves its row only through a new ticket with a
-board run behind it.
+ch32fun support is recent; V407 and V467 stay out because no considered
+base covers them. A part leaves its row only through a new ticket with
+a base and a board run behind it.
 
 ## 3. Budgets
 
