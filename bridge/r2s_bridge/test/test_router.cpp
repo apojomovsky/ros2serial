@@ -6628,6 +6628,26 @@ TEST_F(RouterNode, AbortsTheGoalOnAnUndecodableFeedback)
 }
 
 // covers: SES-35
+TEST_F(RouterNode, QuietObservationKeepsTheLinkConnected)
+{
+  // A short link timeout makes the hazard deterministic: a wall wait that
+  // only watches for ROS delivery must not spend the link's fake-time
+  // budget, or a fast machine burns past the timeout and drops a live link.
+  SessionConfig config = action_session_config();
+  config.link_timeout_ms = 1000;
+  RouterFixture fixture("act_quiet", remapped(), RouterParams{},
+    512u, true, config);
+  handshake_with_actions(fixture);
+  const auto start = std::chrono::steady_clock::now();
+  while (std::chrono::steady_clock::now() - start < std::chrono::milliseconds(500)) {
+    fixture.advance(20u);
+    spin_node(fixture.node());
+  }
+  EXPECT_EQ(fixture.router().diagnostics().link_state, "connected")
+    << "a quiet wait leaves a live link alone";
+}
+
+// covers: SES-35
 TEST_F(RouterNode, PublishesTheAbortedStatusOnResync)
 {
   RouterFixture fixture("act_resync", remapped(), RouterParams{},
