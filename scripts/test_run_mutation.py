@@ -349,6 +349,38 @@ def test_the_mutation_run_still_fails_on_a_missing_binary(tmp_path):
     assert 'binary not built: test_ghost' in result.stderr, result.stderr
 
 
+def test_the_bridge_mutation_runs_name_an_explicit_timeout(tmp_path):
+    """Mull times out a run past 3 s by default, and a warmup or baseline
+    timeout is fatal: the runner exits before any mutant runs. The bridge
+    test_session binary holds hundreds of gtest cases and needs longer
+    even unmutated, so every bridge mull-runner call names a timeout with
+    room for a loaded runner."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    pkg = tmp_path / 'pypkg'
+    pkg.mkdir()
+    write_mutmut_pkg(pkg)
+    pythonpath = str(pkg) + os.pathsep + os.environ.get('PYTHONPATH', '')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
+    assert result.returncode == 0, result.stderr + result.stdout
+    bridge_calls = []
+    for line in calls.read_text().splitlines():
+        if not line.startswith('mull-runner'):
+            continue
+        fields = line.split()
+        name = fields[fields.index('--report-name') + 1]
+        if name == 'mull-bridge':
+            bridge_calls.append(fields)
+    assert bridge_calls, calls.read_text()
+    for fields in bridge_calls:
+        assert '--timeout' in fields, ' '.join(fields)
+        timeout_ms = int(fields[fields.index('--timeout') + 1])
+        assert timeout_ms >= 30000, ' '.join(fields)
+
+
 def test_the_mutation_run_refuses_a_report_dir_that_is_a_file(tmp_path):
     """A path that cannot hold the reports fails before any tool is called.
 
