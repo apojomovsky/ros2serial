@@ -104,6 +104,13 @@ if [ "$build_only" = 0 ]; then
     echo "-- core: ch32v FAILED"
     failed+=("ch32v")
   fi
+  echo "-- core: rp2040"
+  if bash "$root/ports/rp2040/run.sh"; then
+    echo "-- core: rp2040 ok"
+  else
+    echo "-- core: rp2040 FAILED"
+    failed+=("rp2040")
+  fi
   echo "-- core: epic-hal"
   if bash "$root/ports/epic-hal/run.sh"; then
     echo "-- core: epic-hal ok"

@@ -324,23 +324,24 @@ def test_an_stm32_script_edit_reruns_stm32_and_budgets_besides_lint(tmp_path):
 
 
 @needs_task
-def test_an_rp2040_script_edit_reruns_rp2040_and_budgets_besides_lint(tmp_path):
-    """Editing the RP2040 build stales its task and the budgets gate that
-    calls it. The STM32 task stays quiet: each port owns its directory,
-    and only the shared common sources wake both.
+def test_an_rp2040_script_edit_reruns_rp2040_core_and_budgets_besides_lint(tmp_path):
+    """Editing the RP2040 build stales its task, the core scope that runs
+    its host test, and the budgets gate that calls it. The STM32 task
+    stays quiet: each port owns its directory, and only the shared
+    common sources wake both.
     """
     repo = fixture(tmp_path)
     ran = run_task(repo)
     assert 'RP2040=1' in ran, ran
     edited = 'ports/rp2040/build.sh'
     for name, task in tasks().items():
-        if name in ('default', 'rp2040', 'budgets', 'lint', 'commits'):
+        if name in ('default', 'rp2040', 'core', 'budgets', 'lint', 'commits'):
             continue
         assert not matches(task, edited), f'{edited} also matches {name}'
     (repo / edited).parent.mkdir(parents=True, exist_ok=True)
     (repo / edited).write_text('probe\nprobe again\n')
     reran = run_task(repo)
-    assert sorted(reran) == ['BUDGETS=1', 'COMMITS=1', 'LINT=1', 'RP2040=1'], reran
+    assert sorted(reran) == ['BUDGETS=1', 'COMMITS=1', 'CORE=1', 'LINT=1', 'RP2040=1'], reran
 
 
 @needs_task
