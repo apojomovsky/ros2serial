@@ -77,6 +77,30 @@ millisecond tick; Arduino reads `millis()`, whose 32-bit millisecond
 counter already wraps where the core expects it and which masks
 internally; the posix port reads `CLOCK_MONOTONIC`.
 
+## The CH32V base layer and its pin
+
+The CH32V port builds its static route on ch32fun, vendored at a pinned
+upstream commit. `ports/ch32v/ch32fun/` holds the upstream `ch32fun/`
+sources, the linker template and the family headers, plus the upstream
+`LICENSE` kept verbatim. The pin lives as `CH32FUN_COMMIT` in
+`ci/versions.env`, beside the toolchain pins. `scripts/ch32fun-drift.sh`
+diffs the vendored copy against the upstream tree at that commit and
+fails on any difference, so an edit to a vendored source is always a
+deliberate pin bump, never silent bit rot. No firmware target compiles
+the vendored tree; the port ticket wires it in, replacing the
+hand-written startup, linker script and registers header with the
+ch32fun base while the USART1 plus SysTick glue stays.
+
+Bumping the pin is its own pull request, carrying the size report:
+
+```sh
+# Set CH32FUN_COMMIT in ci/versions.env to the new upstream commit, then
+# replace ports/ch32v/ch32fun/ with the upstream ch32fun/ contents and
+# LICENSE at that commit, and run the drift gate plus the budgets:
+bash scripts/ch32fun-drift.sh
+make size-report
+```
+
 ## Transport and budgets
 
 ros2serial stays serial-only: the port provides UART or USB CDC bytes,

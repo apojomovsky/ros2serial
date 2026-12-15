@@ -46,3 +46,17 @@ def test_c_format_skips_vendored_files_and_checks_the_rest(tmp_path):
         ).returncode
         != 0
     )
+
+
+def test_c_format_skips_the_vendored_ch32fun_tree(tmp_path):
+    ch32fun = tmp_path / 'ports' / 'ch32v' / 'ch32fun'
+    ch32fun.mkdir(parents=True)
+    (ch32fun / 'ch32fun.c').write_text('int  main( void ){return 0;}\n')
+    assert (
+        run(
+            ['bash', str(ROOT / 'scripts/c-format.sh'), str(ch32fun / 'ch32fun.c')],
+            ROOT,
+            tmp_path,
+        ).returncode
+        == 0
+    )

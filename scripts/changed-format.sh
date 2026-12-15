@@ -45,7 +45,7 @@ added=$(while read -r local_ref local_oid remote_ref remote_oid || [ -n "${local
         n = split(range, parts, ",")
         start = parts[1] + 0
         count = (n > 1) ? parts[2] + 0 : 1
-        if (file !~ /(^|\/)vendor\//) {
+        if (file !~ /(^|\/)vendor\// && file !~ /ports\/ch32v\/ch32fun\//) {
           for (i = 0; i < count; i++) print file "\t" (start + i)
         }
       }
