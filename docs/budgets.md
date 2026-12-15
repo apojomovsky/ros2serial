@@ -84,7 +84,7 @@ base in the job summary.
 | custom_interfaces/custom_firmware.elf | 17576 | n/a | 1108 | n/a | 312 | n/a |
 | r2s_examples/custom_firmware.elf | 17804 | 20200 | 1066 | 1320 | 302 | 350 |
 | rp2040/firmware.elf | 7891 | 9200 | 373 | 410 | n/a | n/a |
-| stm32/firmware.elf | 7467 | 8700 | 445 | 410 | n/a | n/a |
+| stm32/firmware.elf | 7583 | 8700 | 445 | 410 | n/a | n/a |
 
 Rows with `n/a` budgets name firmware the budgets file does not
 constrain yet; the gate reports such rows and never judges them.
