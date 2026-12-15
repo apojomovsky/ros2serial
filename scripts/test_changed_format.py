@@ -222,6 +222,22 @@ def test_a_host_without_the_tools_skips_and_still_pushes(tmp_path):
         assert tool in out, out
 
 
+def test_vendored_ch32fun_lines_skip_the_push_gate(tmp_path):
+    """Upstream bytes are pinned, not styled: the push gate skips them."""
+    require_cpplint()
+    _, wt = fixture(tmp_path)
+    long_line = 'int ' + 'v' * 92 + ' = 0;'
+    assert len(long_line) == 101, len(long_line)
+    commit(
+        wt,
+        {'ports/ch32v/ch32fun/ch32fun.c': 'int ch32fun_flag = 0;\n' + long_line + '\n'},
+        'feat(ports): vendor ch32fun',
+    )
+    result = pre_push(wt, new_branch_line(wt))
+    out = result.stdout + result.stderr
+    assert result.returncode == 0, out
+
+
 def test_the_hook_and_ci_agree_on_the_limits():
     """The enforced widths equal the configs CI runs with."""
     text = (ROOT / 'pyproject.toml').read_text()
