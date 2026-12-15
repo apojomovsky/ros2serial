@@ -234,6 +234,14 @@ using TransportFactory = std::function<std::unique_ptr<Transport>()>;
  */
 using TopicResolver = std::function<std::uint8_t(const TopicInfo &)>;
 
+/// Maps an announced name to the ROS name it claims.
+/**
+ * The bridge passes its remapping-aware expansion; without one the walk
+ * compares the raw announced strings. Never throws: an unexpandable name
+ * maps to itself, so the raw comparison still runs.
+ */
+using NameExpander = std::function<std::string(const std::string &, bool is_service)>;
+
 /// One announced MCU parameter.
 /**
  * The PAR-2 type, the PAR-4 flags, the name, and the default value as
@@ -468,6 +476,7 @@ public:
    * \param[in] events the observable edge.
    * \param[in] resolve_service the SVC_STATUS verdicts.
    * \param[in] resolve_action the ACT_STATUS verdicts.
+   * \param[in] expand the announced name to the ROS name it claims.
    * \throws std::invalid_argument when a period is not positive, or when
    * the time sync period is outside 1 to 5000 ms.
    */
@@ -475,7 +484,7 @@ public:
     SessionConfig config, const Clock & clock, const Clock & ros_clock, TransportFactory open,
     TopicResolver resolve, SessionEvents events = SessionEvents(),
     ServiceResolver resolve_service = ServiceResolver(),
-    ActionResolver resolve_action = ActionResolver());
+    ActionResolver resolve_action = ActionResolver(), NameExpander expand = NameExpander());
 
   /// Destroys the session and closes the link.
   ~Session();
