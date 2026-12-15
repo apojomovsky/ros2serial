@@ -33,9 +33,10 @@ AVR_SKETCHES = [
     'arduino_xmacro_custom',
 ]
 
-# The CH32V00x tier M proof: one static firmware on the CH32V003.
+# The CH32V00x tier M proof: one static firmware per first-release part.
 CH32V_FIRMWARE = [
-    'ch32v_minimal/ch32v/ch32v_minimal.elf',
+    'ch32v_minimal/ch32v002/ch32v_minimal.elf',
+    'ch32v_minimal/ch32v003/ch32v_minimal.elf',
 ]
 
 

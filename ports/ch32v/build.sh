@@ -124,10 +124,12 @@ build_part() {
   mkdir -p "$pdir" "$pobj" || exit 1
 
   # One linker script per part, preprocessed from the vendored template
-  # exactly as ch32fun.mk derives it. It lives in the build directory,
-  # never in the tree.
+  # exactly as ch32fun.mk derives it. The memory-split define rides along
+  # empty as in the makefile; only the LD==3 branch reads it. The script
+  # lives in the build directory, never in the tree.
   riscv-none-elf-gcc -E -P -x c -DTARGET_MCU="$(part_mcu "$name")" \
     -DMCU_PACKAGE=1 -DTARGET_MCU_LD="$(part_ld "$name")" \
+    -DTARGET_MCU_MEMORY_SPLIT= \
     "$root/ports/ch32v/ch32fun/ch32fun.ld" -o "$pdir/generated_$name.ld" || exit 1
 
   compile() {

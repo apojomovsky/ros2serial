@@ -50,8 +50,10 @@ for part in $parts; do
   # The V002 firmware builds with the family define beside the part one,
   # the way ch32fun.mk passes both, so its host leg does the same.
   [ "$part" = CH32V002 ] && defines+=(-DCH32V00x=1)
+  # Every leg runs even when an earlier one fails, so one red leg never
+  # hides another's signal.
   # shellcheck disable=SC2086 # defines holds several flags.
-  "$cc" -std=gnu11 -Werror -Wall -Wextra -Wconversion -Wshadow \
+  if ! "$cc" -std=gnu11 -Werror -Wall -Wextra -Wconversion -Wshadow \
     -Wstrict-prototypes -Wmissing-prototypes -Wundef \
     -DR2S_CH32V_HOST_TEST -DR2S_WITH_RX_RING -DR2S_TESTING \
     -DR2S_MAX_FRAME=512 "${defines[@]}" \
@@ -62,9 +64,12 @@ for part in $parts; do
     "$root/ports/ch32v/r2s_ch32v_port.c" \
     "${cores[@]}" \
     "$root/ports/ch32v/tests/test_ch32v_port.c" \
-    -o "$build/test_ch32v_port_$lower" || status=1
-  if [ "$status" -eq 0 ] && [ "$build_only" -eq 0 ]; then
-    "$build/test_ch32v_port_$lower" || status=1
+    -o "$build/test_ch32v_port_$lower"; then
+    status=1
+    continue
+  fi
+  if [ "$build_only" -eq 0 ] && ! "$build/test_ch32v_port_$lower"; then
+    status=1
   fi
 done
 exit "$status"
