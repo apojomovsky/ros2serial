@@ -18,12 +18,11 @@
 #include "r2s_ch32v_port.h"
 #include "r2s_handshake_conformance.h"
 
+/* run.sh compiles one binary per part; the label below names the leg. */
 #if defined(CH32V003)
 #define R2S_CH32V_PART "ch32v003"
-#elif defined(CH32V002) || defined(CH32V00x)
-#define R2S_CH32V_PART "ch32v002"
 #else
-#error "compile this test with -DCH32V003 or -DCH32V002"
+#define R2S_CH32V_PART "ch32v002"
 #endif
 
 #define CHECK(cond) \

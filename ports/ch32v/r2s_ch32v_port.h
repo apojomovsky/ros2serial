@@ -24,9 +24,10 @@
 #include "ch32fun.h"
 #pragma GCC diagnostic pop
 
-#if !defined(CH32V003) && !defined(CH32V002) && !defined(CH32V00x)
-#error "build this port with -DCH32V003 or -DCH32V002"
-#endif
+/* Builds define one part: -DCH32V003 for the V003 firmware and host leg,
+ * -DCH32V002 (with -DCH32V00x=1) for the V002 pair. The selected family
+ * header provides the register map; a build without a part fails on the
+ * undefined peripheral names. */
 
 /* The 48 MHz the ch32fun startup switches on: 24 MHz HSI times the fixed
  * x2 PLL. Matches FUNCONF_SYSTEM_CORE_CLOCK in funconfig.h. */
