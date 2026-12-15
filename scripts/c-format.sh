@@ -3,8 +3,9 @@
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 # Check (default) or apply (--fix) the ament uncrustify style on the tracked C
-# and C++ files, or on the files given. Vendored code under */vendor/ is never
-# touched, and neither is the bridge: ament_lint_auto checks it instead (#509).
+# and C++ files, or on the files given. Vendored code under */vendor/ and the
+# vendored ch32fun copy are never touched, and neither is the bridge:
+# ament_lint_auto checks it instead (#509).
 # Usage: c-format.sh [--fix] [FILE...]
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -22,9 +23,9 @@ cfg="$root/tools/vendor/ament_code_style.cfg"
 if [ "$#" -gt 0 ]; then
   files=("$@")
 else
-  mapfile -t files < <(git ls-files -- '*.c' '*.h' '*.cpp' '*.hpp' '*.cc' ':!:*/vendor/*' ':!:bridge/**')
+  mapfile -t files < <(git ls-files -- '*.c' '*.h' '*.cpp' '*.hpp' '*.cc' ':!:*/vendor/*' ':!:ports/ch32v/ch32fun/*' ':!:bridge/**')
 fi
-mapfile -t files < <(printf '%s\n' "${files[@]}" | grep -Ev '(^|/)vendor/|^bridge/' | grep -E '\.(c|h|cpp|hpp|cc)$')
+mapfile -t files < <(printf '%s\n' "${files[@]}" | grep -Ev '(^|/)vendor/|^bridge/|ports/ch32v/ch32fun/' | grep -E '\.(c|h|cpp|hpp|cc)$')
 [ "${#files[@]}" -gt 0 ] || exit 0
 status=0
 # The C++ layer and the Arduino port are C++ down to their headers, so they

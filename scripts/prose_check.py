@@ -45,6 +45,10 @@ def _style(path: str) -> str | None:
     # Third-party code under a vendor/ directory keeps its own style (AGENTS.md).
     if path.startswith('vendor/') or '/vendor/' in path:
         return None
+    # The vendored ch32fun copy keeps its upstream style: the drift gate
+    # pins its bytes, so restyling it would fail the gate.
+    if path.startswith('ports/ch32v/ch32fun/'):
+        return None
     name = path.rsplit('/', 1)[-1]
     # The ROS packages carry byte-identical copies of the vendored ament
     # style, so the copies keep its style too (#720: a scripts test pins

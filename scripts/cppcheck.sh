@@ -16,7 +16,8 @@
 #
 # Vendored code is not checked. The r2s_generated pairs stay out: the
 # generator owns their bytes and its golden snapshots pin them, so a
-# finding there belongs to the emitter, never to the output.
+# finding there belongs to the emitter, never to the output. The vendored
+# ch32fun copy stays out the same way: the drift gate pins its bytes.
 # R2S_CPPCHECK_EXTRA names extra paths to check with every run; the
 # must-fail test points it at its fixture.
 set -uo pipefail
@@ -36,7 +37,7 @@ core=(core/src core/include core/tests)
 ports=()
 while IFS= read -r path; do
   ports+=("$path")
-done < <(find ports -name '*.c' ! -name 'r2s_generated.c' | sort)
+done < <(find ports -name '*.c' ! -name 'r2s_generated.c' ! -path 'ports/ch32v/ch32fun/*' | sort)
 extra=()
 if [ -n "${R2S_CPPCHECK_EXTRA:-}" ]; then
   # shellcheck disable=SC2086 # the extra paths arrive space-separated.
