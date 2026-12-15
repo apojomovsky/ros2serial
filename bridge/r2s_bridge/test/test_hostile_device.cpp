@@ -28,6 +28,7 @@
 #include "fake_transport.hpp"
 #include "frame_helpers.hpp"
 #include "manual_clock.hpp"
+#include "spin_helper.hpp"
 #include "r2s_bridge/router.hpp"
 #include "r2s_bridge/session.hpp"
 #include "rosidl_runtime_c/type_hash.h"
@@ -637,7 +638,7 @@ TEST_F(HostileRouterNode, FloodedQueuesStayWithinDepth)
     geometry_msgs::msg::Twist twist;
     twist.linear.x = 1.0;
     pub->publish(twist);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.advance_ms(5);
     ++waited;
   }
@@ -648,7 +649,7 @@ TEST_F(HostileRouterNode, FloodedQueuesStayWithinDepth)
       twist.linear.x = 1.0;
       pub->publish(twist);
     }
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     fixture.advance_ms(5);
   }
   EXPECT_LE(fixture.router().queued(kCmdVel), 3u);

@@ -46,7 +46,7 @@ the same:
 sudo apt install ros-jazzy-ros2serial
 ```
 
-Replace `jazzy` with your distro. The `ros2serial` metapackage brings the
+Replace `jazzy` with your distro. The `ros2serial` umbrella package brings the
 bridge node and launch files (`r2s_bridge`), the generator CLI (`r2s_gen`),
 and the firmware sources the generator stages (`r2s_core`, `r2s_cpp`,
 `r2s_arduino`). It leaves out the test and benchmark packages
@@ -54,7 +54,7 @@ and the firmware sources the generator stages (`r2s_core`, `r2s_cpp`,
 (`r2s_examples`, for the custom-types walkthrough), and `r2s_rosidl`, the
 build-time helper for firmware packages built inside colcon.
 
-The metapackage does not install the Arduino side. Install
+The umbrella package does not install the Arduino side. Install
 [Arduino CLI](#arduino-cli) or the IDE, the board core for your MCU, and the
 Arduino library itself: the library reaches the IDE through the release ZIP
 (*Sketch > Include Library > Add .ZIP Library*), not through apt. There is no

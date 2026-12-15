@@ -100,6 +100,6 @@ this repository. Bloom releases all packages in the source repository by
 default (see the
 [first-time release guide](https://docs.ros.org/en/lyrical/Developer-Tools/Build/Releasing/First-Time-Release.html)),
 so the rosdistro source entry, which names the repository, needs no change
-for a new package: the `ros2serial` metapackage rides along, installing
+for a new package: the `ros2serial` umbrella package rides along, installing
 `r2s_bridge`, `r2s_gen`, `r2s_arduino`, `r2s_core` and `r2s_cpp` in one apt
 install.

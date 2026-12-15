@@ -22,6 +22,7 @@
 #include "frame_helpers.hpp"
 #include "manual_clock.hpp"
 #include "slot_guard.hpp"
+#include "spin_helper.hpp"
 #include "r2s_bridge/router.hpp"
 #include "rosidl_runtime_c/type_hash.h"
 
@@ -191,7 +192,7 @@ TEST_F(RouterPublishFailure, FailedPublishIsLoggedCountedAndSurvived)
         "battery", rclcpp::QoS(10).best_effort(),
     [&received](const std_msgs::msg::Float32 & msg) {received.push_back(msg.data);});
     fixture.deliver_frame(kBattery, 0u, {0x00, 0x00, 0xC0, 0x3F});
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     ASSERT_EQ(received.size(), 1u) << "the route publishes while the context is alive";
   // The teardown race of issue #330: the context goes down while the poll
   // loop still delivers frames, so the serialized publish throws.
