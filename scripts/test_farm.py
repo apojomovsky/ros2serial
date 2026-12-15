@@ -207,6 +207,22 @@ def test_the_warning_scan_attributes_a_bare_manifest_dir_only_without_foreign_pa
     assert farm_warnings.find_own_warnings(relative_foreign, root) == []
 
 
+def test_the_warning_scan_works_under_a_dotted_checkout_root(tmp_path):
+    import farm_warnings
+
+    root = tmp_path / '.worktrees' / '1059-x'
+    package = root / 'ros2serial'
+    package.mkdir(parents=True)
+    (package / 'package.xml').write_text(
+        '<?xml version="1.0"?>\n<package format="3">\n  <name>ros2serial</name>\n</package>\n',
+        encoding='utf-8',
+    )
+    assert farm_warnings.own_package_names(str(root)) == {'ros2serial'}
+    assert farm_warnings.own_package_dirs(str(root)) == {'ros2serial'}
+    manifest = 'Metapackage "ros2serial" must buildtool_depend on catkin'
+    assert farm_warnings.find_own_warnings(manifest, str(root)) == [manifest]
+
+
 def test_the_scan_entry_point_fails_on_hits_and_passes_clean(tmp_path):
     import farm_warnings
 

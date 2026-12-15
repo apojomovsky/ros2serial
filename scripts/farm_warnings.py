@@ -44,7 +44,7 @@ def own_package_names(root):
     root = Path(root)
     names = set()
     for manifest in sorted(root.rglob('package.xml')):
-        if any(part.startswith('.') for part in manifest.parts):
+        if any(part.startswith('.') for part in manifest.relative_to(root).parts):
             continue
         try:
             name = ET.parse(manifest).getroot().findtext('name')
@@ -60,7 +60,7 @@ def own_package_dirs(root):
     root = Path(root)
     dirs = set()
     for manifest in sorted(root.rglob('package.xml')):
-        if any(part.startswith('.') for part in manifest.parts):
+        if any(part.startswith('.') for part in manifest.relative_to(root).parts):
             continue
         relative = manifest.parent.relative_to(root).as_posix()
         if relative and relative != '.':
