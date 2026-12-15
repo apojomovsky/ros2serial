@@ -94,11 +94,13 @@ def _bare_dir_line(line, dirs):
     )
 
 
-def _foreign_path(line, root_str):
-    for path in FOREIGN_PATH.findall(line):
-        if path != root_str and not path.startswith(root_str + '/'):
-            return True
-    return False
+def _foreign_path(line):
+    """Whether an absolute path on the line comes from outside the checkout.
+
+    The caller asks only after _own_line fails, so the line holds no
+    checkout path and any absolute path on it is foreign.
+    """
+    return bool(FOREIGN_PATH.search(line))
 
 
 def find_own_warnings(log_text, root):
@@ -124,9 +126,7 @@ def find_own_warnings(log_text, root):
             continue
         if _own_line(line, names, dirs, root_str):
             hits.append(line)
-        elif not _foreign_path(line, root_str) and (
-            _bare_dir_line(line, dirs) or context in names
-        ):
+        elif not _foreign_path(line) and (_bare_dir_line(line, dirs) or context in names):
             hits.append(line)
     return hits
 
