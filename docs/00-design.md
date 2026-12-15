@@ -604,6 +604,19 @@ other announced endpoint is refused with the kind's name-conflict STATUS
 verdict and an error log. Every refused name appears in `/diagnostics`
 with its verdict ([SES-43]).
 
+A name or type carrying a NUL byte is refused the same way, for every
+endpoint kind and direction ([SES-49]): a NUL truncates the MCU's own
+string, so the announcement can never name what the MCU means. Every
+announced name is then validated with the ROS name validator before any
+endpoint exists ([SES-50]): an invalid name such as `a//b` is refused
+with the kind's name-conflict STATUS verdict and an error log.
+Validation runs on the expanded name, after the node's remappings, so a
+`~` name stays allowed and a remapped name is judged by the name it
+claims. Name conflicts are detected on that resolved, remapped ROS name
+rather than on the raw announced string ([SES-51]): two announcements
+that resolve to one ROS name conflict even when their spellings differ,
+and the second announcement of a type the bridge resolves gets STATUS 3.
+
 ## Code generator and packaging
 
 *Status (0.1.0): built: `generate`, `check`, `bundle`, `vectors` and `version`, with snapshots for Jazzy, Lyrical and Rolling, plus the rosidl plugin wrapper (`rosidl/r2s_rosidl`) and `.action` support with Goal, Result and Feedback hashes in #317.*

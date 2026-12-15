@@ -472,6 +472,7 @@ set(R2S_SESSION_HOST_NAMES
   refused_hello
   time_sync
   version_mismatch
+  nul_name_refused
   param_walk
   param_walk_bounded
   param_walk_retry
