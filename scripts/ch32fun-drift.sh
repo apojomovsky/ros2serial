@@ -43,7 +43,9 @@ if [ ! -f "$tarball" ]; then
   }
   mkdir -p "$cache" || exit 1
   url="$base/$commit.tar.gz"
-  curl -fsSL -o "$tarball" "$url" || {
+  # A failed fetch must leave no partial tarball behind: the next run
+  # would reuse it and misreport a corrupt cache instead of retrying.
+  curl -fsSL --remove-on-error -o "$tarball" "$url" || {
     echo "ch32fun-drift: cannot fetch $url" >&2
     exit 1
   }

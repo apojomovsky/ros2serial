@@ -13,9 +13,11 @@ and pin the real tree's commit, file set and licence bytes.
 """
 
 import hashlib
+import http.server
 import re
 import subprocess
 import tarfile
+import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -157,3 +159,52 @@ def test_a_short_pin_fails_the_gate(tmp_path):
     out = done.stdout + done.stderr
     assert done.returncode == 1, out
     assert 'CH32FUN_COMMIT' in out, out
+
+
+def test_a_failed_fetch_leaves_no_partial_tarball(tmp_path):
+    """A cut connection must not poison the cache: the next run retries."""
+    commit = '0' * 40
+
+    class CutHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b'x' * 65536
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body) * 4))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(('127.0.0.1', 0), CutHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        versions = tmp_path / 'versions.env'
+        versions.write_text(f'CH32FUN_COMMIT={commit}\n', encoding='utf-8')
+        (tmp_path / 'vendored').mkdir()
+        env = {
+            'PATH': '/usr/bin:/bin:/usr/local/bin',
+            'HOME': str(tmp_path),
+            'R2S_CACHE_DIR': str(tmp_path / 'cache'),
+            'R2S_VERSIONS_ENV': str(versions),
+            'R2S_CH32FUN_DIR': str(tmp_path / 'vendored'),
+            'R2S_CH32FUN_URL_BASE': f'http://127.0.0.1:{port}',
+        }
+        done = subprocess.run(
+            ['bash', str(SCRIPT)],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+    out = done.stdout + done.stderr
+    assert done.returncode == 1, out
+    assert 'cannot fetch' in out, out
+    partial = tmp_path / 'cache' / 'ch32fun' / f'ch32fun-{commit}.tar.gz'
+    assert not partial.exists()
