@@ -136,7 +136,11 @@ rm -f "$out/mull-bridge.sqlite"
   for binary in $bridge_binaries; do
     path=$(find "$bridge_build" -name "$binary" -type f -executable | head -1)
     [ -n "$path" ] || { echo "run-mutation.sh: binary not built: $binary" >&2; exit 1; }
-    mull-runner --allow-surviving --reporters SQLite --report-dir "$out" --report-name mull-bridge "$path" \
+    # A warmup or baseline run past Mull's 3 s default timeout aborts the
+    # whole stage before any mutant runs; test_session holds hundreds of
+    # gtest cases and needs longer under instrumentation, so the bridge
+    # runs carry a 60 s timeout while core and cpp keep the default.
+    mull-runner --allow-surviving --timeout 60000 --reporters SQLite --report-dir "$out" --report-name mull-bridge "$path" \
       >"$out/mull-bridge-$binary.log" 2>&1 || { tail -20 "$out/mull-bridge-$binary.log"; exit 1; }
   done
   mull-reporter --allow-surviving --reporters Elements --report-dir "$out" --report-name mull-bridge \
