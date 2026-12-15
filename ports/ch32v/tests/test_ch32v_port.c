@@ -286,6 +286,10 @@ static int check_handshake_through_the_core(void)
   return r2s_conformance_run_handshake();
 }
 
+/* The vendored header declares main without a prototype, so this forward
+ * declaration keeps -Wmissing-prototypes quiet on the definition below. */
+int main(void);
+
 int main(void)
 {
   int failures = 0;

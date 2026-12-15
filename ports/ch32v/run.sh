@@ -36,8 +36,8 @@ parts="CH32V003 CH32V002"
 # host test builds the ring with the same switch the firmware build carries,
 # plus R2S_TESTING for the ring reset. The handshake conformance runs through
 # the whole core except its aggregate test reset, which a binary that runs
-# the handshake once never needs. The vendor header uses anonymous unions,
-# so the host test compiles as C11.
+# the handshake once never needs. The vendor header uses GNU asm and
+# anonymous unions, so the host test compiles in the GNU dialect.
 cores=()
 for src in "$root"/core/src/*.c; do
   case "$src" in */test_reset.c) continue ;; esac
@@ -51,11 +51,12 @@ for part in $parts; do
   # the way ch32fun.mk passes both, so its host leg does the same.
   [ "$part" = CH32V002 ] && defines+=(-DCH32V00x=1)
   # shellcheck disable=SC2086 # defines holds several flags.
-  "$cc" -std=c11 -Werror -Wall -Wextra -Wconversion -Wshadow \
+  "$cc" -std=gnu11 -Werror -Wall -Wextra -Wconversion -Wshadow \
     -Wstrict-prototypes -Wmissing-prototypes -Wundef \
     -DR2S_CH32V_HOST_TEST -DR2S_WITH_RX_RING -DR2S_TESTING \
     -DR2S_MAX_FRAME=512 "${defines[@]}" \
     -I"$root/ports/ch32v" \
+    -I"$root/ports/ch32v/ch32fun" \
     -I"$root/core/include" \
     -I"$root/ports/common/tests" \
     "$root/ports/ch32v/r2s_ch32v_port.c" \

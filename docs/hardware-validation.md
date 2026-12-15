@@ -14,7 +14,9 @@ and the bootloader timing.
 | ESP32-S3 (UART) | build in CI | The sketch and the library compile for UART0 through the bridge chip |
 | ESP32-S3 (USB CDC) | build in CI | The sketch and the library compile for the native USB port |
 | ESP32-C3 (USB CDC) | build in CI | The sketch and the library compile for the native USB port |
-| CH32V003, STM32F103, RP2040 | build in CI | The core and port compile for the target |
+| CH32V003 | build in CI | The core and port compile for the target |
+| CH32V002 | build in CI | The core and port compile for the target |
+| STM32F103, RP2040 | build in CI | The core and port compile for the target |
 | PIC18F4550 | epic-cc canary advisory, simulator run nightly | The canary compiles the core and the static sketch with epic-cc; `make pic-sim` compiles the port with them and replays the frozen handshake vector in MPLAB SIM |
 | A real Uno and a real Mega | Board run by the maintainer | Everything above plus the adapter, the reset and the bootloader |
 

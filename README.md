@@ -235,7 +235,7 @@ metal](docs/c-and-bare-metal.md).
 
 The bridge targets ROS 2 Jazzy, Lyrical and Rolling. Uno and Mega have simulated
 end-to-end coverage. ESP32, ESP32-S3 (UART and USB CDC) and ESP32-C3 (USB CDC)
-examples and the CH32V003, STM32F103 and RP2040 ports are built in CI; that
+examples and the CH32V003, CH32V002, STM32F103 and RP2040 ports are built in CI; that
 does not establish real-hardware validation. PIC support
 remains development work. Measurements are in
 [Size and stack budgets](docs/budgets.md), and [Real-board

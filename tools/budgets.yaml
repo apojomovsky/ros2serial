@@ -61,8 +61,11 @@ firmware:
     flash: 20200
     ram: 1320
     stack: 350
-  ch32v_minimal/ch32v/ch32v_minimal.elf:
-    flash: 11500
+  ch32v_minimal/ch32v003/ch32v_minimal.elf:
+    flash: 12000
+    ram: 480
+  ch32v_minimal/ch32v002/ch32v_minimal.elf:
+    flash: 12000
     ram: 480
   arduino_hello/uno/arduino_hello.ino.elf:
     flash: 11800
