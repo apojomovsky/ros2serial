@@ -26,6 +26,7 @@
 #include "r2s_bridge/action_types.hpp"
 #include "r2s_bridge/service_types.hpp"
 #include "r2s_bridge/server_waker.hpp"
+#include "spin_helper.hpp"
 
 namespace r2s_bridge
 {
@@ -150,7 +151,7 @@ protected:
   {
     const auto start = std::chrono::steady_clock::now();
     while (!fired.load() && std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
-      rclcpp::spin_some(node);
+      spin_node(node);
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     return fired.load();
@@ -270,7 +271,7 @@ TEST_F(ServerWakerTest, WatchSwapsTheWatchedSet)
   while (fires.load() < 1 &&
     std::chrono::steady_clock::now() - start < std::chrono::seconds(10))
   {
-    rclcpp::spin_some(node_);
+    spin_node(node_);
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   ASSERT_EQ(fires.load(), 1) << "a goal on the watched server must wake once";
@@ -284,7 +285,7 @@ TEST_F(ServerWakerTest, WatchSwapsTheWatchedSet)
   while (fires.load() < 2 &&
     std::chrono::steady_clock::now() - swap < std::chrono::seconds(10))
   {
-    rclcpp::spin_some(node_);
+    spin_node(node_);
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   EXPECT_EQ(fires.load(), 2) << "a goal on the new server must wake";
@@ -315,7 +316,7 @@ TEST_F(ServerWakerTest, WatchingTheSameSetSkipsTheRebuild)
   while (fires.load() < 1 &&
     std::chrono::steady_clock::now() - first < std::chrono::seconds(10))
   {
-    rclcpp::spin_some(node_);
+    spin_node(node_);
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   EXPECT_EQ(fires.load(), 1) << "a goal must wake after an identical re-watch";
@@ -347,7 +348,7 @@ TEST_F(ServerWakerTest, WatchingNewServicesKeepsTheActions)
   while (fires.load() < 1 &&
     std::chrono::steady_clock::now() - first < std::chrono::seconds(10))
   {
-    rclcpp::spin_some(node_);
+    spin_node(node_);
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   ASSERT_EQ(fires.load(), 1) << "a goal must wake after the services join";
@@ -359,7 +360,7 @@ TEST_F(ServerWakerTest, WatchingNewServicesKeepsTheActions)
   while (fires.load() < 2 &&
     std::chrono::steady_clock::now() - second < std::chrono::seconds(10))
   {
-    rclcpp::spin_some(node_);
+    spin_node(node_);
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   EXPECT_EQ(fires.load(), 2) << "a request must wake after the services join";
@@ -384,7 +385,7 @@ TEST_F(ServerWakerTest, ServedRearmsTheWaiter)
   while (fires.load() < 1 &&
     std::chrono::steady_clock::now() - first < std::chrono::seconds(10))
   {
-    rclcpp::spin_some(node_);
+    spin_node(node_);
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   ASSERT_EQ(fires.load(), 1);
@@ -395,7 +396,7 @@ TEST_F(ServerWakerTest, ServedRearmsTheWaiter)
   while (fires.load() < 2 &&
     std::chrono::steady_clock::now() - second < std::chrono::seconds(10))
   {
-    rclcpp::spin_some(node_);
+    spin_node(node_);
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   EXPECT_EQ(fires.load(), 2) << "a second goal must wake again after the serve";

@@ -834,7 +834,7 @@ ros2serial/
 ├── bridge/
 │   ├── r2s_bridge/           C++ rclcpp component + executable, launch/, config/; links the installed r2s_core framing library
 │   └── r2s_bridge_tests/     launch_testing integration tests (ROS package, test-only)
-├── ros2serial/                the metapackage: one install for the bridge, the generator and the firmware shares
+├── ros2serial/                the umbrella package: one install for the bridge, the generator and the firmware shares
 ├── ports/
 │   ├── posix/                host "virtual MCU" over a pty: used by integration tests and fuzzing
 │   ├── arduino/              r2s_arduino package: Arduino library glue (Serial, millis)
