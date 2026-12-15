@@ -49,15 +49,22 @@ export R2S_HOST_LIB_DIR="$workspace/host"
 
 # Every released package is under one of these roots, so colcon discovers
 # the firmware packages, r2s_gen, r2s_rosidl, both bridge packages and the
-# ros2serial metapackage without naming each package. This scoping stays
-# fixed: the whole-workspace shape (no plain CMake tree joins a
+# ros2serial umbrella package without naming each package. This scoping
+# stays fixed: the whole-workspace shape (no plain CMake tree joins a
 # repository-root build) is pinned instead by
-# scripts/test_colcon_workspace.py.
+# scripts/test_colcon_workspace.py. benchmark/ stays out: its bench
+# package builds explicitly through benchmark/bridge/executor_bench.sh.
+log="$workspace/build.log"
 colcon --log-base "$workspace/log" build \
   --base-paths core cpp ports/arduino gen rosidl bridge ros2serial \
   --build-base "$workspace/build" \
   --install-base "$workspace/install" \
-  --event-handlers console_direct+ || exit 1
+  --event-handlers console_direct+ 2>&1 | tee "$log" || exit 1
+
+# The OSRF farm finished green while our own packages printed warnings,
+# so the build log fails here when a known warning names our own path or
+# package; third-party output never fails it. The scan prints each hit.
+python3 "$root/scripts/farm_warnings.py" --root "$root" "$log" || exit 1
 
 # shellcheck source=/dev/null
 set +u
@@ -87,7 +94,7 @@ echo "$printed" | grep -q "r2s-gen $version" || { echo "farm: installed r2s-gen 
 [ -d "$workspace/install/r2s_bridge/share/r2s_bridge" ] || { echo "farm: no installed r2s_bridge share"; exit 1; }
 [ -f "$workspace/install/r2s_rosidl/share/r2s_rosidl/cmake/r2s_generate_firmware.cmake" ] \
   || { echo "farm: no installed r2s_rosidl helper"; exit 1; }
-# The metapackage installs nothing of its own, so its ament index entry
+# The umbrella package installs nothing of its own, so its ament index entry
 # proves colcon discovered it: the same entry `ros2 pkg list` reads.
 [ -f "$workspace/install/ros2serial/share/ament_index/resource_index/packages/ros2serial" ] \
   || { echo "farm: no installed ros2serial"; exit 1; }

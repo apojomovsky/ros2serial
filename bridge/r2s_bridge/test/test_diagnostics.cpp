@@ -26,6 +26,7 @@
 #include "frame_helpers.hpp"
 #include "manual_clock.hpp"
 #include "slot_guard.hpp"
+#include "spin_helper.hpp"
 #include "r2s_bridge/diagnostics.hpp"
 #include "r2s_bridge/router.hpp"
 #include "rosidl_runtime_c/type_hash.h"
@@ -111,7 +112,7 @@ public:
   {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!ready() && std::chrono::steady_clock::now() < deadline) {
-      rclcpp::spin_some(node_);
+      spin_node(node_);
     }
   }
 
@@ -838,8 +839,8 @@ TEST_F(DiagnosticsNode, RefusedTopicCarriesNoTraffic)
   // anything already in flight.
     const std::vector<std::uint8_t> one{0x00, 0x00, 0x80, 0x3F};
     fixture.deliver_frame(kBattery, 3u, one);
-    rclcpp::spin_some(fixture.node());
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
+    spin_node(fixture.node());
     EXPECT_TRUE(received.empty()) << "frames on a refused topic go nowhere";
 }
 
@@ -902,7 +903,7 @@ TEST_F(DiagnosticsNode, ReportsKeepLatestReplacementAsDrop)
     geometry_msgs::msg::Twist first;
     first.linear.x = 1.0;
     pub->publish(first);
-    rclcpp::spin_some(fixture.node());
+    spin_node(fixture.node());
     geometry_msgs::msg::Twist second;
     second.linear.x = 2.0;
     pub->publish(second);
