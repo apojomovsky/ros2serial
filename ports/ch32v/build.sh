@@ -55,9 +55,10 @@ nest=$(grep -E '^#define R2S_MAX_NEST[ \t]+[0-9]+u$' "$gen/r2s_generated.h" | aw
 }
 defines="-DR2S_WITH_CODEC -DR2S_MAX_FRAME=$frame -DR2S_MAX_NEST=$nest -DR2S_WITH_RX_RING"
 # The ring must hold the wire form of one maximum frame (frame plus COBS
-# and delimiter overhead) that can arrive during a blocking write.
+# and delimiter overhead) that can arrive during a blocking write. One slot
+# stays empty, so the loop sizes past frame + 2 instead of stopping at it.
 ring=32
-while [ "$ring" -lt "$((frame + 2))" ]; do
+while [ "$ring" -le "$((frame + 2))" ]; do
   ring=$((ring * 2))
 done
 defines="$defines -DR2S_RX_RING_SIZE=$ring"

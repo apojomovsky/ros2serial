@@ -86,10 +86,11 @@ case "$extras" in
 esac
 # The port feeds the core's receive ring from its USART1 interrupt. The
 # ring must hold the wire form of one maximum frame (frame plus COBS and
-# delimiter overhead) that can arrive during a blocking write.
+# delimiter overhead) that can arrive during a blocking write. One slot
+# stays empty, so the loop sizes past frame + 2 instead of stopping at it.
 frame=$(printf '%s\n' "$extras" | grep -o 'R2S_MAX_FRAME=[0-9]*' | cut -d= -f2)
 ring=32
-while [ "$ring" -lt "$((frame + 2))" ]; do
+while [ "$ring" -le "$((frame + 2))" ]; do
   ring=$((ring * 2))
 done
 extras="$extras -DR2S_WITH_RX_RING -DR2S_RX_RING_SIZE=$ring"

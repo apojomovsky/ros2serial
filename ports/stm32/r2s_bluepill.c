@@ -217,6 +217,8 @@ void r2s_board_init(void)
  * latched overrun the same way. */
 void USART1_IRQHandler(void)
 {
+  /* An SR read ahead of DR clears a latched overrun the same way. */
+  (void)R2S_STM32_USART1->SR;
   while ((R2S_STM32_USART1->SR & R2S_STM32_USART_SR_RXNE) != 0u) {
     r2s_rx_push(r2s_stm32_usart_recv(R2S_STM32_USART1));
   }

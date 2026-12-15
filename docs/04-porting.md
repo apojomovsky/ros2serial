@@ -56,7 +56,7 @@ a 128-byte frame takes about 11 ms at 115200 baud, far past one byte.
 Those ports enable `R2S_WITH_RX_RING` and drain RXNE from the receive
 interrupt into the ring, the way the template, STM32 and CH32V ports
 show; the core then provides `r2s_port_read()` itself and the port must
-not define it. A port with a smaller maximum frame sizes
+not define it. Ports with smaller maximum frames size
 `R2S_RX_RING_SIZE` to the wire form of one frame instead of carrying
 the default 256 slots, as the STM32 and CH32V firmware builds do.
 
