@@ -157,6 +157,12 @@ PAGES = (
         'Build the CH32V example with the community platform.',
     ),
     Page(
+        'docs/06-rp2040-rp2350.md',
+        'rp2040-rp2350.html',
+        'RP2040 and RP2350 targets',
+        'Which Pico routes are supported, and what each one proves.',
+    ),
+    Page(
         'spec/protocol.md',
         'protocol.html',
         'Protocol reference',

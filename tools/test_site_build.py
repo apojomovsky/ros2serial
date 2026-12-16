@@ -282,3 +282,13 @@ def test_ch32v_pio_page_is_listed_linked_and_built(tmp_path):
     assert (out / 'ch32v-platformio.html').is_file()
     assert 'href="ch32v-platformio.html"' in (out / 'index.html').read_text()
     assert 'href="ch32v-platformio.html"' in (out / 'porting.html').read_text()
+
+
+def test_pico_page_is_listed_linked_and_built(tmp_path):
+    page = next(p for p in site_build.PAGES if p.source == 'docs/06-rp2040-rp2350.md')
+    assert page.output == 'rp2040-rp2350.html'
+    out = tmp_path / 'site'
+    assert site_build.build_site(site_build.ROOT, out) == []
+    assert (out / 'rp2040-rp2350.html').is_file()
+    assert 'href="rp2040-rp2350.html"' in (out / 'index.html').read_text()
+    assert 'href="rp2040-rp2350.html"' in (out / 'porting.html').read_text()
