@@ -1336,6 +1336,12 @@ void r2s_session_test_reset(void)
   /* The same per-handshake reset both transitions run; the lost count above
    * is since-boot state no handshake clears. */
   reset_link_state();
+#ifdef R2S_WITH_PARAMS
+  /* A test reset is a reboot with cleared RAM, so the injected
+   * re-handshake keep stops here. The handshake keep above stands. */
+  session.rx_rel_last = 0u;
+  session.rx_rel_valid = 0u;
+#endif
 #ifdef R2S_WITH_ACTIONS
   r2s_actions_note_reset();
 #endif

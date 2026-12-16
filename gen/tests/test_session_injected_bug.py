@@ -122,6 +122,18 @@ def test_retry_state_drops_on_rehandshake_on_the_clean_library():
 
 
 # covers: REL-2, REL-5, REL-8
+def test_retry_divergence_repeats_for_a_second_pair():
+    # The injected keep stops at the test reset, so a second pair in this
+    # process repeats the first run instead of mistaking its first SET for
+    # a retry. Runners that execute the suite twice in one process need it.
+    for _ in range(2):
+        pair = retry_pair()
+        set_led_then_rehandshake(pair)
+        with pytest.raises(AssertionError, match='TX differs'):
+            pair.feed_frame(3, 0, bytes((model.OP_PARAM_SET, 0, 0, 1)))
+
+
+# covers: REL-2, REL-5, REL-8
 def test_retry_state_kept_on_rehandshake_diverges_on_the_retry_library():
     pair = retry_pair()
     set_led_then_rehandshake(pair)
