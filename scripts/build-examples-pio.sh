@@ -3,12 +3,15 @@
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 # Install-and-build gate for the PlatformIO layout (X7): installs the pinned
-# PlatformIO Core and the pinned Atmel AVR platform into a cache directory,
-# never into the dev image, stages the platformio layout with the core and
-# the Arduino port glue as one library, then builds the pio_hello sketch for
-# Uno and Mega with `pio ci`. The manifest carries the frame limits as build
-# flags, so the sketch names no defines. Builds and installs go under
-# R2S_BUILD_DIR and the cache directory, so the tree stays clean.
+# PlatformIO Core, the pinned Atmel AVR platform and the pinned community
+# CH32V platform into a cache directory, never into the dev image, stages the
+# platformio layout with the core and the port glue as one library per
+# example, then builds the pio_hello sketch for Uno and Mega with `pio ci`
+# and the ch32v_pio example for both first-release parts with `pio run`.
+# The manifests carry the frame limits as build flags, so the firmware names
+# no extra defines apart from the receive ring the ch32v ini turns on.
+# Builds and installs go under R2S_BUILD_DIR and the cache directory, so the
+# tree stays clean.
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root" || exit 2
@@ -81,6 +84,13 @@ platform_pin=$(grep '^PLATFORMIO_ATMELAVR_VERSION=' "$versions" 2>/dev/null | cu
   echo "build-examples-pio: $versions names no PLATFORMIO_ATMELAVR_VERSION" >&2
   exit 1
 }
+# The community CH32V platform keeps no releases, so its pin is a commit.
+ch32v_pin=$(grep '^PLATFORMIO_CH32V_PLATFORM_COMMIT=' "$versions" 2>/dev/null | cut -d= -f2)
+[ -n "$ch32v_pin" ] || {
+  echo "build-examples-pio: $versions names no PLATFORMIO_CH32V_PLATFORM_COMMIT" >&2
+  exit 1
+}
+ch32v_platform="https://github.com/Community-PIO-CH32V/platform-ch32v.git"
 
 # Every board name resolves before anything stages or installs, so a
 # misspelled board fails fast instead of after the downloads.
@@ -124,6 +134,43 @@ case "$extras" in
     ;;
 esac
 echo "build-examples-pio flags: $extras"
+
+# The CH32V project: the example's own platformio.ini with one env per
+# first-release part, the generated platformio layout as a project library,
+# the core, the CH32V port glue and the ch32fun configuration beside them.
+# A project copy builds under R2S_BUILD_DIR, so the tree stays clean.
+ch32v_project="$build/ch32v_pio"
+ch32v_lib="$ch32v_project/lib/r2s"
+rm -rf "$ch32v_project"
+cp -r "$root/examples/ch32v_pio" "$ch32v_project" || exit 1
+mkdir -p "$ch32v_lib/src/r2s" || exit 1
+PYTHONPATH="$root/gen" python3 -m r2s_gen.cli generate --layout platformio \
+  --config "$root/examples/ch32v_pio/r2s.yaml" --out "$ch32v_lib" || exit 1
+cp core/include/r2s/*.h "$ch32v_lib/src/r2s/" || exit 1
+cp core/src/*.c "$ch32v_lib/src/" || exit 1
+rm -f "$ch32v_lib/src/test_reset.c"
+cp ports/ch32v/r2s_ch32v_port.c ports/ch32v/r2s_ch32v_port.h "$ch32v_lib/src/" || exit 1
+cp ports/ch32v/funconfig.h "$ch32v_project/src/" || exit 1
+ch32v_extras=$(python3 - "$ch32v_lib/library.json" <<'EOF'
+import json
+import sys
+
+try:
+    flags = json.load(open(sys.argv[1], encoding='utf-8'))['build']['flags']
+except (OSError, ValueError, KeyError, TypeError) as error:
+    print(f'build-examples-pio: the staged ch32v library.json names no build flags ({error})')
+    raise SystemExit(1)
+print(' '.join(flags))
+EOF
+) || exit 1
+case "$ch32v_extras" in
+  *R2S_WITH_CODEC*R2S_MAX_FRAME=[0-9]*R2S_MAX_NEST=[0-9]*) ;;
+  *)
+    echo "build-examples-pio: the staged ch32v flags name no limits ($ch32v_extras)" >&2
+    exit 1
+    ;;
+esac
+echo "build-examples-pio ch32v flags: $ch32v_extras"
 if [ -n "$stage_only" ]; then
   exit 0
 fi
@@ -147,6 +194,7 @@ fi
 export PLATFORMIO_CORE_DIR="$data_dir/core"
 mkdir -p "$PLATFORMIO_CORE_DIR" || exit 1
 "$pio" pkg install --global --platform "atmelavr@$platform_pin" || exit 1
+"$pio" pkg install --global --platform "$ch32v_platform#$ch32v_pin" || exit 1
 
 status=0
 out="$build/pio"
@@ -174,6 +222,33 @@ done
 for flag in $extras; do
   grep -q -F -- "$flag" "$out/build.log" || {
     echo "build-examples-pio: the firmware build never compiled $flag" >&2
+    status=1
+  }
+done
+
+# The CH32V example builds both first-release envs from its own ini: the
+# platform the install above pinned, the ch32fun framework, the staged
+# library and the ring defines the ini carries. Verbose, so the log names
+# the compile flags the gate then checks.
+ch32v_envs="ch32v003 ch32v002"
+# shellcheck disable=SC2086,SC2207 # env names are single words; one flag pair per env.
+ch32v_flags=($(for env in $ch32v_envs; do printf -- '-e %s ' "$env"; done))
+(cd "$ch32v_project" && "$pio" run --verbose "${ch32v_flags[@]}" \
+  2>&1 | tee "$build/ch32v-build.log") || status=1
+# shellcheck disable=SC2086 # the env names hold single words.
+for env in $ch32v_envs; do
+  if [ ! -f "$ch32v_project/.pio/build/$env/firmware.elf" ]; then
+    echo "build-examples-pio ($env): the build left no firmware.elf" >&2
+    status=1
+  fi
+done
+# The staged manifest flags plus the ring defines the ini carries must all
+# reach a compile line; the port glue refuses to compile without the ring,
+# but the limit defines would silently fall back instead.
+# shellcheck disable=SC2086 # the flags are -D words by construction.
+for flag in $ch32v_extras -DR2S_WITH_RX_RING -DR2S_RX_RING_SIZE=64; do
+  grep -q -F -- "$flag" "$build/ch32v-build.log" || {
+    echo "build-examples-pio: the ch32v build never compiled $flag" >&2
     status=1
   }
 done

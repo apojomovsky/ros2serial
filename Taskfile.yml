@@ -461,7 +461,7 @@ tasks:
       - ESP32=1 bash scripts/ci-test.sh
 
   platformio:
-    desc: Installs PlatformIO and builds the pio_hello sketch for Uno and Mega.
+    desc: Installs PlatformIO and builds the pio_hello sketch for Uno and Mega plus the ch32v_pio example for both parts.
     sources:
       - Taskfile.yml
       - .gitignore
@@ -478,12 +478,16 @@ tasks:
       - scripts/e2e-lease.sh
       - scripts/build-examples-pio.sh
       - examples/pio_hello/**
+      - examples/ch32v_pio/**
       # The platformio layout is emitted at build time; the core and the
       # port glue are staged into it.
       - gen/**
       - exclude: gen/tests/**
       - core/**
       - ports/arduino/**
+      - ports/ch32v/r2s_ch32v_port.c
+      - ports/ch32v/r2s_ch32v_port.h
+      - ports/ch32v/funconfig.h
     cmds:
       - PLATFORMIO=1 bash scripts/ci-test.sh
 
