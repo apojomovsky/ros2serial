@@ -33,6 +33,7 @@ or the [15-minute tutorial](tutorial.md), then find your task below.
 | [Testing](01-testing.md) | What is tested where, and how the tests stay honest |
 | [CH32V family target](05-ch32v-family.md) | Which CH32V parts are supported, and what each one proves |
 | [RP2040 and RP2350 targets](06-rp2040-rp2350.md) | Which Pico routes are supported, and what each one proves |
+| [STM32 HAL port](06-stm32-hal.md) | How the STM32 HAL glue is shaped, and which boards come first |
 | [Custom messages in the Arduino IDE](arduino-ide-custom-messages.md) | Your own message from its definition to a running board |
 | [The library route](type-library.md) | Emit a type library, and know what it cannot carry |
 | [Message bounds](message-bounds.md) | Where a field's storage comes from, and how to change it |
