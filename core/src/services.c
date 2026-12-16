@@ -292,7 +292,6 @@ static r2s_status_t queue_reliable(
   uint16_t len, uint32_t now)
 {
   uint16_t total = (uint16_t)((uint32_t)len + SVC_REL_HDR_LEN);
-  uint16_t i;
   uint8_t rel;
 
   if (r2s_tx_begin(7u, services.tx_seq, total) != R2S_OK) {
@@ -305,6 +304,7 @@ static r2s_status_t queue_reliable(
   services.out_payload[3] = third;
   {
     r2s_tx_builder_t emit;
+    uint16_t i;
 
     r2s_tx_builder_begin(&emit, 0u);
     /* The frame carries the four header bytes and the held body, exactly
