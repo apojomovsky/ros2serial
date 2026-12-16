@@ -16,7 +16,10 @@ def make_skeleton(root: Path) -> None:
     (root / 'LICENSE').write_text('MIT License\n')
     (root / 'AGENTS.md').write_text('See docs/00-design.md\n')
     (root / 'CONTRIBUTING.md').write_text('AGENTS.md is the rulebook\n')
-    (root / 'README.md').write_text('See [SECURITY.md](SECURITY.md)\n')
+    (root / 'README.md').write_text(
+        'See [SECURITY.md](SECURITY.md) and [the security model](docs/security.md)\n'
+    )
+    (root / 'SECURITY.md').write_text('See [the security model](docs/security.md)\n')
     (root / 'QUALITY_DECLARATION.md').write_text(
         'Report vulnerabilities privately per [SECURITY.md](SECURITY.md).\n'
     )
@@ -69,6 +72,24 @@ def test_rulebook_links_are_required(tmp_path):
     ]
 
 
+def test_security_model_is_required(tmp_path):
+    make_skeleton(tmp_path)
+    (tmp_path / 'docs/security.md').unlink()
+    assert check_layout.check(tmp_path) == ['missing file: docs/security.md']
+
+
+def test_readme_must_link_the_security_model(tmp_path):
+    make_skeleton(tmp_path)
+    (tmp_path / 'README.md').write_text('See [SECURITY.md](SECURITY.md)\n')
+    assert check_layout.check(tmp_path) == ['README.md does not link docs/security.md']
+
+
+def test_security_policy_must_link_the_security_model(tmp_path):
+    make_skeleton(tmp_path)
+    (tmp_path / 'SECURITY.md').write_text('no pointer\n')
+    assert check_layout.check(tmp_path) == ['SECURITY.md does not link docs/security.md']
+
+
 def test_security_policy_is_required(tmp_path):
     make_skeleton(tmp_path)
     (tmp_path / 'SECURITY.md').unlink()
@@ -78,7 +99,10 @@ def test_security_policy_is_required(tmp_path):
 def test_readme_must_link_the_security_policy(tmp_path):
     make_skeleton(tmp_path)
     (tmp_path / 'README.md').write_text('no link\n')
-    assert check_layout.check(tmp_path) == ['README.md does not link SECURITY.md']
+    assert check_layout.check(tmp_path) == [
+        'README.md does not link SECURITY.md',
+        'README.md does not link docs/security.md',
+    ]
 
 
 def test_quality_declaration_must_point_at_the_security_policy(tmp_path):
@@ -122,6 +146,7 @@ def test_the_gate_asks_for_the_design_and_the_testing_rules(tmp_path):
     assert [f for f in check_layout.REQUIRED_FILES if f.startswith('docs/')] == [
         'docs/00-design.md',
         'docs/01-testing.md',
+        'docs/security.md',
     ]
 
 
