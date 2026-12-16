@@ -233,12 +233,15 @@ void r2s_services_note_status(uint8_t index, uint8_t status)
   }
 }
 
-/* Milliseconds to ticks: on 16-bit ints (AVR) ms * R2S_TICK_HZ would
- * overflow, so the product is 32-bit, the way the session converts its own
- * timers. */
+/* Milliseconds to ticks: whole seconds scale directly and the sub-second
+ * remainder follows, so no product exceeds 999 * R2S_TICK_HZ. A single
+ * product would overflow past 4294 ms at 1 MHz, retiring the 5 s call
+ * timeout after less than a second. Exact for every whole millisecond,
+ * since [CTL-8] keeps each division exact. */
 static uint32_t ms_to_ticks(uint32_t ms)
 {
-  return (ms * (uint32_t)R2S_TICK_HZ) / 1000u;
+  return (ms / 1000u) * (uint32_t)R2S_TICK_HZ +
+         ((ms % 1000u) * (uint32_t)R2S_TICK_HZ) / 1000u;
 }
 
 /* Streams one channel 7 frame of payload_len bytes, advancing the frame seq
