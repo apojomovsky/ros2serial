@@ -292,3 +292,21 @@ def test_pico_page_is_listed_linked_and_built(tmp_path):
     assert (out / 'rp2040-rp2350.html').is_file()
     assert 'href="rp2040-rp2350.html"' in (out / 'index.html').read_text()
     assert 'href="rp2040-rp2350.html"' in (out / 'porting.html').read_text()
+
+
+def test_walkthrough_page_comes_from_the_walkthrough_doc(tmp_path):
+    page = next(p for p in site_build.PAGES if p.output == 'walkthrough.html')
+    assert page.source == 'docs/walkthrough.md'
+    out = tmp_path / 'site'
+    assert site_build.build_site(site_build.ROOT, out) == []
+    assert (out / 'walkthrough.html').is_file()
+    assert 'href="walkthrough.html"' in (out / 'index.html').read_text()
+
+
+def test_docs_index_page_is_listed_linked_and_built(tmp_path):
+    page = next(p for p in site_build.PAGES if p.source == 'docs/index.md')
+    assert page.output == 'docs-index.html'
+    out = tmp_path / 'site'
+    assert site_build.build_site(site_build.ROOT, out) == []
+    assert (out / 'docs-index.html').is_file()
+    assert 'href="docs-index.html"' in (out / 'index.html').read_text()
