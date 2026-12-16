@@ -8,7 +8,9 @@ worked examples are `ports/posix/`, `ports/arduino/`, `ports/ch32v/`,
 `ports/stm32/`, `ports/rp2040/` and `ports/epic-hal/`; the starting point
 for a new one is `ports/template/`, which this guide copies. Which CH32V
 parts are supported, and what runs in CI for each, lives in the
-[CH32V family design](05-ch32v-family.md).
+[CH32V family design](05-ch32v-family.md). Which STM32 parts the HAL
+route covers, and what runs in CI for each, lives in the
+[STM32 HAL design](06-stm32-hal.md).
 
 ## The contract
 
