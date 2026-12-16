@@ -101,6 +101,10 @@ bash scripts/ch32fun-drift.sh
 make size-report
 ```
 
+The PlatformIO route builds the same firmware through the community
+platform instead: [CH32V on PlatformIO](ch32v-platformio.md) installs
+that platform at its pinned commit and builds one env per part.
+
 ## Transport and budgets
 
 ros2serial stays serial-only: the port provides UART or USB CDC bytes,
