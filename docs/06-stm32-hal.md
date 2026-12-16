@@ -6,7 +6,8 @@ bare-metal users, with Arduino users staying on the Arduino port. This
 page works out the rest: the user-facing shape, which parts ship
 first, the budgets, the testing, what happens to the register port,
 how each route is consumed, and the exact support words. It changes no
-code; the implementation tickets follow once this design is approved.
+firmware, generator or bridge code; the implementation tickets
+follow once this design is approved.
 
 All figures below come from the research comments on #1081, read on
 2026-12-15. The research holds the sources per figure. Firmware sizes
@@ -64,14 +65,17 @@ project, as section 1 says.
 | --- | --- | --- | --- |
 | Blue Pill | STM32F103C8 | `bluepill_f103c8` | First release, the tight case |
 | Black Pill | STM32F411CEU6, Cortex-M4 100 MHz, 512 KB flash, 128 KB RAM | `blackpill_f411ce` | First release, recommended second board |
-| Black Pill | STM32F401CCU6, Cortex-M4 84 MHz, 256 KB flash, 64 KB RAM | `blackpill_f401cc`, `blackpill_f401ce` | Compatible fallback: same F4 HAL glue, different CMSIS define and linker, added only with its own board run |
+| Black Pill | STM32F401CCU6, Cortex-M4 84 MHz, 256 KB flash, 64 KB RAM | `blackpill_f401cc` | Compatible fallback: same F4 HAL glue, different CMSIS define and linker, added only with its own board run |
+| Black Pill | STM32F401CEU6, Cortex-M4 84 MHz, 512 KB flash, 96 KB RAM | `blackpill_f401ce` | Same fallback, one row per memory map: its linker differs from the F401CC row above |
 
 The F411CE is the recommended second board because its headroom
 makes budgets uninteresting there, which keeps the first release
-about proving the F103. The F401CC shares the F4 driver, so the
-glue covers it by construction; it still needs its own linker and
-board run before it is claimed. Which Black Pill the maintainer
-owns is confirmed in this ticket (see Decisions).
+about proving the F103. The F401CC and F401CE share the F4
+driver, so the glue covers both by construction; each still needs
+its own linker and board run before it is claimed. Which Black
+Pill the maintainer owns is confirmed in this ticket
+(see Decisions). The F401CC and F401CE memory figures above are
+per their PlatformIO board pages, read 2026-12-16.
 
 A later family joins only through a new ticket carrying a base, a
 board run and measured budgets:
