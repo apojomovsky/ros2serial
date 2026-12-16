@@ -54,6 +54,8 @@ subscribers see the current value.
 
 For other build systems, `cmake_minimal` demonstrates generated C firmware on
 AVR, `pio_hello` uses PlatformIO, and `ch32v_minimal` demonstrates the CH32V port.
+`ch32v_pio` builds that port for both parts through the community CH32V
+platform; see [CH32V on PlatformIO](../docs/ch32v-platformio.md).
 See [Custom interfaces](../docs/custom-interfaces.md) for generation and
 [Without hardware](../docs/without-hardware.md) for host simulation.
 
