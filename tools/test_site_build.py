@@ -274,6 +274,16 @@ def test_ch32v_family_page_is_listed_linked_and_built(tmp_path):
     assert 'href="ch32v-family.html"' in (out / 'porting.html').read_text()
 
 
+def test_stm32_hal_page_is_listed_linked_and_built(tmp_path):
+    page = next(p for p in site_build.PAGES if p.source == 'docs/06-stm32-hal.md')
+    assert page.output == 'stm32-hal.html'
+    out = tmp_path / 'site'
+    assert site_build.build_site(site_build.ROOT, out) == []
+    assert (out / 'stm32-hal.html').is_file()
+    assert 'href="stm32-hal.html"' in (out / 'index.html').read_text()
+    assert 'href="stm32-hal.html"' in (out / 'porting.html').read_text()
+
+
 def test_ch32v_pio_page_is_listed_linked_and_built(tmp_path):
     page = next(p for p in site_build.PAGES if p.source == 'docs/ch32v-platformio.md')
     assert page.output == 'ch32v-platformio.html'
