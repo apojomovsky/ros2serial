@@ -18,11 +18,14 @@
 #include "r2s_ch32v_port.h"
 #include "r2s_handshake_conformance.h"
 
-/* run.sh compiles one binary per part; the label below names the leg. */
+/* run.sh compiles one binary per part; the label below names the leg. A
+ * partless compile names its own leg instead of borrowing the V002 one. */
 #if defined(CH32V003)
 #define R2S_CH32V_PART "ch32v003"
-#else
+#elif defined(CH32V002)
 #define R2S_CH32V_PART "ch32v002"
+#else
+#define R2S_CH32V_PART "unknown-part"
 #endif
 
 #define CHECK(cond) \
