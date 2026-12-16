@@ -419,8 +419,12 @@ static void send_hello(void)
   r2s_tx_builder_begin(&emit, 0u);
   emit_hello(&emit, session.node_name);
   /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short. */
-  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+   * fall short; the cut keeps the transmitter usable if it does. */
+  if (emit.status != R2S_OK) {
+    (void)r2s_tx_end();
+    return;
+  }
+  if (r2s_tx_end() != R2S_OK) {
     return;
   }
   /* GCOVR_EXCL_STOP */
@@ -443,8 +447,12 @@ static void send_topic(uint8_t index)
   r2s_tx_builder_begin(&emit, 0u);
   r2s_topic_write_declare(&emit, index, &topic);
   /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short. */
-  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+   * fall short; the cut keeps the transmitter usable if it does. */
+  if (emit.status != R2S_OK) {
+    (void)r2s_tx_end();
+    return;
+  }
+  if (r2s_tx_end() != R2S_OK) {
     return;
   }
   /* GCOVR_EXCL_STOP */
@@ -474,8 +482,12 @@ static void send_heartbeat(void)
   r2s_tx_builder_begin(&emit, 0u);
   emit_heartbeat(&emit, count);
   /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short. */
-  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+   * fall short; the cut keeps the transmitter usable if it does. */
+  if (emit.status != R2S_OK) {
+    (void)r2s_tx_end();
+    return;
+  }
+  if (r2s_tx_end() != R2S_OK) {
     return;
   }
   /* GCOVR_EXCL_STOP */
@@ -518,8 +530,12 @@ static void send_ack(uint8_t channel, uint8_t rel_seq)
   r2s_tx_builder_begin(&emit, 0u);
   emit_ack(&emit, channel, rel_seq);
   /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short. */
-  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+   * fall short; the cut keeps the transmitter usable if it does. */
+  if (emit.status != R2S_OK) {
+    (void)r2s_tx_end();
+    return;
+  }
+  if (r2s_tx_end() != R2S_OK) {
     return;
   }
   /* GCOVR_EXCL_STOP */
@@ -543,22 +559,30 @@ void r2s_session_send_ack(uint8_t channel, uint8_t rel_seq)
  * frame went on the wire, so the timer spends retries only on it. */
 static r2s_status_t send_status_now(const uint8_t *payload, uint32_t now)
 {
+  r2s_tx_builder_t measure;
   r2s_tx_builder_t emit;
   uint8_t i;
 
-  if (r2s_tx_begin(3u, session.tx_seq_param, REL_STATUS_LEN) != R2S_OK) {
+  /* The retry buffer holds exactly one STATUS: the measure below counts it,
+   * so the reserve always matches the emit. */
+  r2s_tx_builder_begin(&measure, 1u);
+  r2s_tx_builder_bytes(&measure, payload, REL_STATUS_LEN);
+  if (r2s_tx_begin(3u, session.tx_seq_param, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
     session.rel_out_deadline = now - ms_to_ticks(REL_RETRY_MS);
     return R2S_ERR_TX_BUSY;
   }
   r2s_tx_builder_begin(&emit, 0u);
-  /* The retry buffer holds exactly one STATUS, so the emit below feeds the
-   * reserved length byte for byte. */
   for (i = 0u; i < REL_STATUS_LEN; i++) {
     r2s_tx_builder_byte(&emit, payload[i]);
   }
-  /* GCOVR_EXCL_START: the buffer holds exactly this layout, so the emit
-   * cannot fall short. */
-  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+  /* GCOVR_EXCL_START: the measure counted the buffer, so the emit cannot
+   * fall short; the cut keeps the transmitter usable if it does. */
+  if (emit.status != R2S_OK) {
+    (void)r2s_tx_end();
+    session.rel_out_deadline = now - ms_to_ticks(REL_RETRY_MS);
+    return R2S_ERR_TX_BUSY;
+  }
+  if (r2s_tx_end() != R2S_OK) {
     session.rel_out_deadline = now - ms_to_ticks(REL_RETRY_MS);
     return R2S_ERR_TX_BUSY;
   }
@@ -661,8 +685,12 @@ static void send_declare(uint8_t index)
   r2s_tx_builder_begin(&emit, 0u);
   r2s_params_write_declare(&emit, index, param);
   /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short. */
-  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+   * fall short; the cut keeps the transmitter usable if it does. */
+  if (emit.status != R2S_OK) {
+    (void)r2s_tx_end();
+    return;
+  }
+  if (r2s_tx_end() != R2S_OK) {
     return;
   }
   /* GCOVR_EXCL_STOP */
@@ -684,8 +712,12 @@ static void send_plain_status(uint8_t index, uint8_t status)
   r2s_tx_builder_begin(&emit, 0u);
   emit_plain_status(&emit, index, status);
   /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short. */
-  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+   * fall short; the cut keeps the transmitter usable if it does. */
+  if (emit.status != R2S_OK) {
+    (void)r2s_tx_end();
+    return;
+  }
+  if (r2s_tx_end() != R2S_OK) {
     return;
   }
   /* GCOVR_EXCL_STOP */
@@ -932,8 +964,12 @@ static void send_pong(uint8_t ping_id, uint32_t tick)
   r2s_tx_builder_begin(&emit, 0u);
   emit_pong(&emit, ping_id, tick);
   /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short. */
-  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+   * fall short; the cut keeps the transmitter usable if it does. */
+  if (emit.status != R2S_OK) {
+    (void)r2s_tx_end();
+    return;
+  }
+  if (r2s_tx_end() != R2S_OK) {
     return;
   }
   /* GCOVR_EXCL_STOP */

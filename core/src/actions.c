@@ -22,6 +22,16 @@
 #define REL_RETRY_MS 500u
 #define REL_RETRIES 3u
 
+/* A reliable response's header bytes ahead of the body: the opcode, the
+ * rel_seq, the goal seq and the verdict. The slot length names it once,
+ * and the fill below writes exactly these four. */
+#define ACT_REL_HDR_LEN 4u
+
+/* A feedback frame's header bytes ahead of the packed body: the opcode,
+ * the goal seq and the action index. The fits check names it once, and
+ * the emit below writes exactly these three. */
+#define ACT_FB_HDR_LEN 3u
+
 static struct
 {
   const r2s_action_t *table;
@@ -214,8 +224,13 @@ static r2s_status_t send_reliable_now(const uint8_t *payload, uint16_t len, uint
    * feeds it byte for byte. */
   send_bytes(&emit, payload, len);
   /* GCOVR_EXCL_START: the buffer holds exactly this layout, so the emit
-   * cannot fall short. */
-  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+   * cannot fall short; the cut keeps the transmitter usable if it does. */
+  if (emit.status != R2S_OK) {
+    (void)r2s_tx_end();
+    act.rel_out_deadline = now - ((uint32_t)R2S_TICK_HZ * (uint32_t)REL_RETRY_MS / 1000u);
+    return R2S_ERR_TX_BUSY;
+  }
+  if (r2s_tx_end() != R2S_OK) {
     act.rel_out_deadline = now - ((uint32_t)R2S_TICK_HZ * (uint32_t)REL_RETRY_MS / 1000u);
     return R2S_ERR_TX_BUSY;
   }
@@ -288,7 +303,7 @@ static void queue_response(
 {
   uint8_t *slot;
   uint8_t rel;
-  uint16_t len = (uint16_t)(4u + (uint32_t)body_len);
+  uint16_t len = (uint16_t)((uint32_t)body_len + ACT_REL_HDR_LEN);
   uint16_t i;
 
   if (act.rel_out_active == 0u) {
@@ -390,7 +405,7 @@ r2s_status_t r2s_actions_feedback(
     return R2S_ERR_BOUNDS;
   }
   /* Opcode, goal seq, action index and the packed Feedback. */
-  need = (uint32_t)3u + (uint32_t)len;
+  need = (uint32_t)len + ACT_FB_HDR_LEN;
   if (fits_on_wire(need) == 0u) {
     return R2S_ERR_BOUNDS;
   }
@@ -406,8 +421,13 @@ r2s_status_t r2s_actions_feedback(
     r2s_tx_builder_byte(&emit, index);
     send_bytes(&emit, payload, len);
     /* GCOVR_EXCL_START: the fits check above reserved this layout, so the
-     * emit cannot fall short. */
-    if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+     * emit cannot fall short; the cut keeps the transmitter usable if it
+     * does. */
+    if (emit.status != R2S_OK) {
+      (void)r2s_tx_end();
+      return R2S_ERR_TX_BUSY;
+    }
+    if (r2s_tx_end() != R2S_OK) {
       return R2S_ERR_TX_BUSY;
     }
     /* GCOVR_EXCL_STOP */
@@ -440,7 +460,7 @@ r2s_status_t r2s_actions_result(
     return R2S_ERR_BOUNDS;
   }
   /* Opcode, rel seq, goal seq, outcome and the packed Result. */
-  need = (uint32_t)4u + (uint32_t)len;
+  need = (uint32_t)len + ACT_REL_HDR_LEN;
   if (fits_on_wire(need) == 0u) {
     return R2S_ERR_BOUNDS;
   }
@@ -472,8 +492,12 @@ static void send_declare(uint8_t index)
   r2s_tx_builder_begin(&emit, 0u);
   write_declare(&emit, index, &entry);
   /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short. */
-  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+   * fall short; the cut keeps the transmitter usable if it does. */
+  if (emit.status != R2S_OK) {
+    (void)r2s_tx_end();
+    return;
+  }
+  if (r2s_tx_end() != R2S_OK) {
     return;
   }
   /* GCOVR_EXCL_STOP */
@@ -499,8 +523,12 @@ static void send_plain_status(uint8_t index)
    * feeds it byte for byte. */
   send_bytes(&emit, payload, (uint16_t)sizeof payload);
   /* GCOVR_EXCL_START: the array holds exactly this layout, so the emit
-   * cannot fall short. */
-  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+   * cannot fall short; the cut keeps the transmitter usable if it does. */
+  if (emit.status != R2S_OK) {
+    (void)r2s_tx_end();
+    return;
+  }
+  if (r2s_tx_end() != R2S_OK) {
     return;
   }
   /* GCOVR_EXCL_STOP */

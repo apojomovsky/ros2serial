@@ -23,6 +23,11 @@
 #define SVC_REL_RETRY_MS 500u
 #define SVC_REL_RETRIES 3u
 
+/* A reliable frame's header bytes ahead of the body: the opcode, the
+ * rel_seq and the two ids. The reserve and the held length name it once,
+ * and the emit below writes exactly these four. */
+#define SVC_REL_HDR_LEN 4u
+
 static struct
 {
   const r2s_service_t *table;
@@ -263,8 +268,12 @@ static r2s_status_t send_frame(const uint8_t *payload, uint16_t payload_len)
     r2s_tx_builder_byte(&emit, payload[i]);
   }
   /* GCOVR_EXCL_START: the caller reserved this length, so the emit cannot
-   * fall short. */
-  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+   * fall short; the cut keeps the transmitter usable if it does. */
+  if (emit.status != R2S_OK) {
+    (void)r2s_tx_end();
+    return R2S_ERR_TX_BUSY;
+  }
+  if (r2s_tx_end() != R2S_OK) {
     return R2S_ERR_TX_BUSY;
   }
   /* GCOVR_EXCL_STOP */
@@ -282,10 +291,11 @@ static r2s_status_t queue_reliable(
   uint8_t op, uint8_t second, uint8_t third, const uint8_t *payload,
   uint16_t len, uint32_t now)
 {
+  uint16_t total = (uint16_t)((uint32_t)len + SVC_REL_HDR_LEN);
   uint16_t i;
   uint8_t rel;
 
-  if (r2s_tx_begin(7u, services.tx_seq, (uint16_t)(len + 4u)) != R2S_OK) {
+  if (r2s_tx_begin(7u, services.tx_seq, total) != R2S_OK) {
     return R2S_ERR_TX_BUSY;
   }
   rel = services.rel_next++;
@@ -308,8 +318,12 @@ static r2s_status_t queue_reliable(
       r2s_tx_builder_byte(&emit, payload[i]);
     }
     /* GCOVR_EXCL_START: the begin reserved this layout, so the emit cannot
-     * fall short. */
-    if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+     * fall short; the cut keeps the transmitter usable if it does. */
+    if (emit.status != R2S_OK) {
+      (void)r2s_tx_end();
+      return R2S_ERR_TX_BUSY;
+    }
+    if (r2s_tx_end() != R2S_OK) {
       return R2S_ERR_TX_BUSY;
     }
     /* GCOVR_EXCL_STOP */
@@ -318,7 +332,7 @@ static r2s_status_t queue_reliable(
   services.out_active = 1u;
   services.out_rel = rel;
   services.out_retries = 0u;
-  services.out_len = (uint16_t)(len + 4u);
+  services.out_len = total;
   services.out_deadline = now;
   return R2S_OK;
 }
@@ -341,8 +355,12 @@ static void send_declare(uint8_t index)
   r2s_tx_builder_begin(&emit, 0u);
   write_declare(&emit, index, &entry);
   /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short. */
-  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+   * fall short; the cut keeps the transmitter usable if it does. */
+  if (emit.status != R2S_OK) {
+    (void)r2s_tx_end();
+    return;
+  }
+  if (r2s_tx_end() != R2S_OK) {
     return;
   }
   /* GCOVR_EXCL_STOP */

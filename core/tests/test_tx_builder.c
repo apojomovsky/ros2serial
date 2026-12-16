@@ -88,3 +88,24 @@ void test_tx_builder_bytes_reject_a_null_read_in_emit_mode(void)
   r2s_tx_builder_bytes(&b, NULL, 2u);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, b.status);
 }
+
+void test_tx_builder_varint_sizes_follow_the_value(void)
+{
+  r2s_tx_builder_t b;
+
+  r2s_tx_builder_begin(&b, 1u);
+  r2s_tx_builder_varint(&b, 5u);
+  r2s_tx_builder_varint(&b, 0x80u);
+  r2s_tx_builder_varint(&b, 0xFFFFu);
+  TEST_ASSERT_EQUAL_UINT32(6u, r2s_tx_builder_len(&b));
+}
+
+void test_tx_builder_measure_rejects_a_null_read_without_counting(void)
+{
+  r2s_tx_builder_t b;
+
+  r2s_tx_builder_begin(&b, 1u);
+  r2s_tx_builder_bytes(&b, NULL, 2u);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, b.status);
+  TEST_ASSERT_EQUAL_UINT32(0u, r2s_tx_builder_len(&b));
+}

@@ -63,8 +63,12 @@ static void send_one(uint8_t code, uint32_t now)
   r2s_tx_builder_begin(&emit, 0u);
   emit_one(&emit, code);
   /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short. */
-  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+   * fall short; the cut keeps the transmitter usable if it does. */
+  if (emit.status != R2S_OK) {
+    (void)r2s_tx_end();
+    return;
+  }
+  if (r2s_tx_end() != R2S_OK) {
     return;
   }
   /* GCOVR_EXCL_STOP */
