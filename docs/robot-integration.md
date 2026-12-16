@@ -1,6 +1,6 @@
 # Launch ros2serial with your robot
 
-After the [first connection](../README.md), place the bridge in your robot's
+After the [first connection](walkthrough.md), place the bridge in your robot's
 bringup package. Keep firmware topic names relative and configure placement on
 the host, so one sketch can serve different robots without reflashing.
 

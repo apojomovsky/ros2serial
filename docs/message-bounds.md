@@ -15,6 +15,13 @@ part of the ROS interface: it never travels on the wire and the host never
 learns it. The serializer refuses a value past the bound instead of truncating
 it, and the host's own copy of the message keeps its unbounded ROS definition.
 
+## Float precision on AVR
+
+On AVR, `double` is 32 bits, so a `float64` field carries the board's single
+precision and widens on the host. The [firmware
+guide](firmware.md#message-storage-and-limits) names the precision beside the
+storage.
+
 ## Where a bound comes from
 
 A variable-length field takes its bound from exactly one place, in this order:

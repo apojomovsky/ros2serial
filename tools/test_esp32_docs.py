@@ -87,15 +87,11 @@ def test_esp32_page_covers_board_choice_ports_and_fqbns():
 def test_readme_links_esp32_page_and_matches_validation_level():
     text = _read('README.md')
     assert '[ESP32 boards](docs/esp32.md)' in text
-    paragraphs = [' '.join(block.split()) for block in text.split('\n\n')]
-    top = next(p for p in paragraphs if p.startswith('**Under active development.**'))
-    ports = next(p for p in paragraphs if p.startswith('The bridge targets ROS 2'))
-    for paragraph in (top, ports):
-        assert 'ESP32, ESP32-S3 (UART and USB CDC)' in paragraph
-        assert 'ESP32-C3 (USB CDC)' in paragraph
-        assert 'built in CI' in paragraph
-    assert 'not that they run on hardware' in top
-    assert 'does not establish real-hardware validation' in ports
+    flat = ' '.join(text.split())
+    assert 'ESP32-S3 (UART or USB CDC)' in flat
+    assert 'Tested on a real board over both' in flat
+    assert 'ESP32, ESP32-C3 (UART or USB CDC)' in flat
+    assert 'Compiles; not yet tried on a board. Expected to work like the S3' in flat
 
 
 def test_troubleshooting_covers_the_three_esp32_failures():

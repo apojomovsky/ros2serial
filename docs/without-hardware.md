@@ -1,6 +1,6 @@
 # Develop without hardware
 
-For a real board, start with the [native ROS walkthrough](../README.md).
+For a real board, start with the [native ROS walkthrough](walkthrough.md).
 These optional development paths exercise the same core and bridge.
 Run their commands inside the contributor image opened with `make shell`;
 it supplies ROS, Arduino CLI, the AVR compiler and simavr. See

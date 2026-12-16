@@ -17,9 +17,10 @@ list](tutorial-screenshots.md) names every state for a re-capture.
 
 ## 1. Install the library
 
-Build the library zip from a checkout of the repository. Until the project
-publishes release assets, the checkout is the only source of the zip; after
-that, download it from the release instead.
+Build the library zip from a checkout of the repository. Releases from v0.6.0
+on also carry the zip, so you can download
+`ros2serial-arduino-<version>.zip` from the release instead and skip to the
+install step.
 
 ```sh
 git clone https://github.com/apojomovsky/ros2serial.git
@@ -29,8 +30,8 @@ bash scripts/build-release-artifacts.sh --out dist
 
 The zip lands at `dist/ros2serial-arduino-<version>.zip`. Install it
 through *Sketch > Include Library > Add .ZIP Library* and pick the file.
-The IDE never visits the Library Manager: the zip already holds the core,
-the message headers, and the examples.
+Install from the zip instead of the Library Manager: the zip already holds
+the core, the message headers, and the examples.
 
 ![Sketch menu with Include Library open on Add .ZIP Library](images/tutorial/01-zip-menu.png)
 
