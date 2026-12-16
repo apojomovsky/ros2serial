@@ -11,6 +11,7 @@
 #include "r2s/r2s_framer.h"
 #include "r2s/r2s_port.h"
 #include "r2s/r2s_rcobs.h"
+#include "r2s/r2s_varint.h"
 
 /* What r2s_port_tx_free() reports when the port may block. */
 #define TX_FREE_BLOCKING 0xFFFFu
@@ -119,6 +120,88 @@ r2s_status_t r2s_tx_byte(uint8_t byte)
   return R2S_OK;
 }
 
+void r2s_tx_builder_begin(r2s_tx_builder_t *b, uint8_t measure)
+{
+  b->measure = measure;
+  b->count = 0u;
+  b->status = R2S_OK;
+}
+
+void r2s_tx_builder_byte(r2s_tx_builder_t *b, uint8_t byte)
+{
+  r2s_status_t rc;
+
+  if (b->status != R2S_OK) {
+    return;
+  }
+  if (b->measure != 0u) {
+    b->count++;
+    return;
+  }
+  rc = r2s_tx_byte(byte);
+  if (rc != R2S_OK) {
+    b->status = rc;
+    return;
+  }
+  b->count++;
+}
+
+void r2s_tx_builder_bytes(r2s_tx_builder_t *b, const uint8_t *data, uint16_t len)
+{
+  uint16_t i;
+
+  if (b->status != R2S_OK) {
+    return;
+  }
+  if (data == NULL && len > 0u) {
+    b->status = R2S_ERR_BOUNDS;
+    return;
+  }
+  if (b->measure != 0u) {
+    b->count += (uint32_t)len;
+    return;
+  }
+  for (i = 0u; i < len; i++) {
+    r2s_tx_builder_byte(b, data[i]);
+    if (b->status != R2S_OK) {
+      return;
+    }
+  }
+}
+
+void r2s_tx_builder_u16(r2s_tx_builder_t *b, uint16_t value)
+{
+  r2s_tx_builder_byte(b, (uint8_t)(value & 0xFFu));
+  r2s_tx_builder_byte(b, (uint8_t)((value >> 8u) & 0xFFu));
+}
+
+void r2s_tx_builder_u32(r2s_tx_builder_t *b, uint32_t value)
+{
+  r2s_tx_builder_byte(b, (uint8_t)(value & 0xFFu));
+  r2s_tx_builder_byte(b, (uint8_t)((value >> 8u) & 0xFFu));
+  r2s_tx_builder_byte(b, (uint8_t)((value >> 16u) & 0xFFu));
+  r2s_tx_builder_byte(b, (uint8_t)((value >> 24u) & 0xFFu));
+}
+
+void r2s_tx_builder_varint(r2s_tx_builder_t *b, uint16_t value)
+{
+  uint8_t out[R2S_VARINT_MAX_BYTES];
+  uint8_t n = r2s_varint_encode(value, out);
+
+  r2s_tx_builder_bytes(b, out, n);
+}
+
+void r2s_tx_builder_string(r2s_tx_builder_t *b, const char *text, uint16_t len)
+{
+  r2s_tx_builder_varint(b, len);
+  r2s_tx_builder_bytes(b, (const uint8_t *)text, len);
+}
+
+uint32_t r2s_tx_builder_len(const r2s_tx_builder_t *b)
+{
+  return b->count;
+}
+
 r2s_status_t r2s_tx_end(void)
 {
   uint8_t out[R2S_RCOBS_MAX_EMIT];
@@ -185,5 +268,12 @@ void r2s_tx_test_reset(void)
   tx.spin_used = 0u;
   tx.spin_armed = 0u;
   r2s_rcobs_encoder_init(&tx.enc);
+}
+
+/* The refactor wires the counter; until then every take sees zero and the
+ * hook tests fail. */
+uint16_t r2s_tx_test_take_end_failures(void)
+{
+  return 0u;
 }
 #endif

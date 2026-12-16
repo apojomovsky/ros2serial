@@ -220,6 +220,7 @@ void test_tx_a_short_payload_is_cut_off_and_refused(void)
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_begin(16, 0, 3u));
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_byte(0x11));
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_tx_end());
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
 
   tx = fake_port_tx(&len);
   TEST_ASSERT_TRUE(len > 0u);
@@ -266,10 +267,20 @@ void test_tx_a_frame_after_an_abandoned_one_encodes_clean(void)
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_begin(16, 0, 3u));
   TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_byte(0x11));
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_tx_end());
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
   fake_port_tx_clear();
   send(16, 1, payload, sizeof payload);
 
   assert_sent(16, 1, payload, sizeof payload);
+}
+
+void test_tx_an_end_short_of_its_length_reaches_the_suite_hook(void)
+{
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_begin(16, 0, 3u));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_byte(0x11));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_tx_end());
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
+  TEST_ASSERT_EQUAL_UINT16(0, r2s_tx_test_take_end_failures());
 }
 
 void test_tx_a_sent_frame_decodes_back_to_its_payload(void)

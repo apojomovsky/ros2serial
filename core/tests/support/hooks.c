@@ -5,6 +5,7 @@
  * a reset fake port, and fails if the core wrote past tx_free unnoticed. */
 #include "fake_port.h"
 #include "r2s/r2s.h"
+#include "r2s/r2s_tx.h"
 #include "unity.h"
 
 void setUp(void)
@@ -16,4 +17,6 @@ void setUp(void)
 void tearDown(void)
 {
   TEST_ASSERT_EQUAL_UINT16_MESSAGE(0, fake_port_take_overruns(), "core wrote past tx_free");
+  TEST_ASSERT_EQUAL_UINT16_MESSAGE(
+    0, r2s_tx_test_take_end_failures(), "tx_end failed unexpectedly");
 }
