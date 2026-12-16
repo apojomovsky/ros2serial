@@ -162,6 +162,12 @@ PAGES = (
         'Which CH32V parts are supported, and what each one proves.',
     ),
     Page(
+        'docs/06-stm32-hal.md',
+        'stm32-hal.html',
+        'STM32 HAL port',
+        'Which STM32 parts the HAL route covers, and what each one proves.',
+    ),
+    Page(
         'docs/ch32v-platformio.md',
         'ch32v-platformio.html',
         'CH32V on PlatformIO',
