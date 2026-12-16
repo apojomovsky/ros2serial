@@ -107,6 +107,11 @@ simulation.
 | 0.5.0 board run | Uno | - | not run for 0.5.0 | Board unavailable |
 | 0.5.0 board run | Mega | `master` before the 0.5.0 cut | PASS | `make hardware-check` on 2026-11-18, Arduino AVR core 1.8.6; no figures recorded |
 | 20x handshake reconnect | Genuine Mega 2560 (16U2) | `5e9aad5` | PASS | 20 consecutive connects on 2026-12-13 against the tutorial firmware already on the board (no flash): `ros2 launch r2s_bridge r2s_bridge.launch.py port:=/dev/ttyACM2` through the dev image, `connected: MCU node 'tutorial'` at 3.1-3.2 s every time, 15 s budget each |
+| S3 hand run (COM port) | ESP32-S3-WROOM-1 devkit, COM port (CH343) | - | PASS | 2026-11-20, ticket #710, hand run before #705 and #674: `arduino_button_led` with `esp32:esp32:esp32s3`, core 3.3.12, 309574 B flash, 23392 B RAM; handshake 2.6 s and 1.6 s on two runs, `/button` 10.0 Hz, longest gap 103 ms, zero CRC errors, overflows, drops and sequence gaps; driving `/led` true lit the onboard RGB LED white through `LED_BUILTIN` |
+| S3 hand run (native USB) | ESP32-S3-WROOM-1 devkit, native USB (USB-Serial/JTAG) | - | PASS | 2026-11-20, ticket #710, hand run before #705 and #674: `arduino_button_led` with `esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc`, core 3.3.12, 304954 B flash, 23568 B RAM; upload over the same port worked and the port came back after the reset; handshake 1.6 s, `/button` 10.0 Hz from 310 messages, longest gap 103 ms, zero errors; `/led` true lit the RGB LED |
+| S3 automated run (native USB) | ESP32-S3-WROOM-1 devkit, native USB (USB-Serial/JTAG) | - | - | Later automated run over native USB, as reported in #1094: same handshake and `/button` numbers (handshake 3.6 s, 10.0 Hz from 306 messages, zero errors); the LED step was not observed, so no verdict is recorded |
+| Mega board run | Mega 2560 | `be8f4acb` | PASS | 2026-12-02, ticket #95, `make hardware-check BOARD=mega`, Arduino AVR core 1.8.6: flash 12406 B, ram 1181 B, handshake 1.8 s, button rate 10.0 Hz from 300 messages, longest gap 103 ms, crc errors 0, rx overflows 0, dropped frames 0, sequence gaps 0, dropped topic frames 0, led lit |
+| Uno board run | Uno | pending | pending | Simulation in CI (simavr); real-board run pending |
 
 A row is filled in with the firmware commit, the Arduino core version and the
 verdict, or with the failure and the ticket it became.

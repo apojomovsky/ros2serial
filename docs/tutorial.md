@@ -17,9 +17,10 @@ list](tutorial-screenshots.md) names every state for a re-capture.
 
 ## 1. Install the library
 
-Build the library zip from a checkout of the repository. Until the project
-publishes release assets, the checkout is the only source of the zip; after
-that, download it from the release instead.
+Build the library zip from a checkout of the repository. Releases from v0.6.0
+on also carry the zip, so you can download
+`ros2serial-arduino-<version>.zip` from the release instead and skip to the
+install step.
 
 ```sh
 git clone https://github.com/apojomovsky/ros2serial.git
