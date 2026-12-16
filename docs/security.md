@@ -32,7 +32,7 @@ parameters, fixed before the link opens.
 | --- | --- | --- |
 | One opener per port: a second bridge, monitor or agent gets a busy error, never a shared handle | `port` names the device; prefer a `/dev/serial/by-id/` path | `/dev/ttyACM0` |
 | Every frame carries CRC-16/MCRF4XX; a bad frame is dropped and counted, never dispatched | Fixed; no parameter | Always on |
-| Most announced topics, services and actions collected in one handshake; past the cap the walk is abandoned | `max_params`, `max_services`, `max_actions` | `255` each |
+| At most this many announced topics, services and actions collected in one handshake; past the cap the walk is abandoned | `max_params`, `max_services`, `max_actions` | `255` each |
 | Most MCU parameter declares kept over the bridge's life; past the cap a name is refused with a warning | `max_mcu_params` | `255` |
 | Resets per rolling minute before the re-handshake holds with exponential backoff, shown in `/diagnostics` as `reset hold` | `max_resets_per_minute` | `10` |
 | Most ROS endpoint creations per minute; while the budget is spent a route waits instead of creating | Fixed; no parameter | `60` per minute |
@@ -41,9 +41,10 @@ parameters, fixed before the link opens.
 | Device-supplied text is sanitised before it reaches a log or `/diagnostics`; MCU log lines are capped per steady second with a suppression summary | `mcu_log.max_lines_per_sec`, `0` sets no limit | `20` |
 | Host-to-MCU traffic is paced per topic and capped to a fraction of the link; type verdicts are cached for the bridge's life | `rate_limit.default_hz`, `rate_limit.overrides`, `tx_budget_pct` | `0.0` (none), empty, `50` |
 
-Every refusal above names its reason in the bridge log and appears in
-`/diagnostics`, so a misconfigured firmware shows up as a verdict, not
-as silence. The denylist covers `rosout`, `diagnostics`,
+Every policy refusal above names its reason in the bridge log and
+appears in `/diagnostics`, so a misconfigured firmware shows up as a
+verdict, not as silence. Corrupt frames are dropped and counted
+without a per-frame log line. The denylist covers `rosout`, `diagnostics`,
 `parameter_events`, and the node's parameter and logging service names;
 the bridge's own `/diagnostics` topic is created at startup and never
 depends on a name the device announces.

@@ -90,7 +90,7 @@ PAGES = (
     ),
     Page(
         'docs/security.md',
-        'security.html',
+        'device-trust.html',
         'Device and graph trust',
         'What the bridge enforces, and what SROS2 covers.',
     ),
