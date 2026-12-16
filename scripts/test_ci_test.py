@@ -379,12 +379,14 @@ def test_platformio_scope_runs_its_section(tmp_path, monkeypatch):
     # keeps a scratch directory instead of the shared cache.
     stub = tmp_path / 'bin'
     stub.mkdir()
-    # Mimics `pio ci`: one firmware per named board under .pio/build, so
-    # the gate's artifact check runs against the same layout as the build.
+    # Mimics `pio ci` and `pio run`: one firmware per named board or env
+    # under .pio/build, so the gate's artifact check runs against the same
+    # layout as the build.
     (stub / 'pio').write_text(
         '#!/usr/bin/env bash\n'
         'echo "$@" >> "$R2S_PIO_LOG"\n'
         'want_board=0\n'
+        'want_env=0\n'
         'lib=""\n'
         'for arg in "$@"; do\n'
         '  case "$arg" in\n'
@@ -395,6 +397,13 @@ def test_platformio_scope_runs_its_section(tmp_path, monkeypatch):
         '    mkdir -p ".pio/build/${arg#--board=}"\n'
         '    : > ".pio/build/${arg#--board=}/firmware.elf"\n'
         '    ;;\n'
+        '  -e|--environment)\n'
+        '    want_env=1\n'
+        '    ;;\n'
+        '  --environment=*)\n'
+        '    mkdir -p ".pio/build/${arg#--environment=}"\n'
+        '    : > ".pio/build/${arg#--environment=}/firmware.elf"\n'
+        '    ;;\n'
         '  --lib=*)\n'
         '    lib="${arg#--lib=}"\n'
         '    ;;\n'
@@ -403,6 +412,10 @@ def test_platformio_scope_runs_its_section(tmp_path, monkeypatch):
         '      mkdir -p ".pio/build/$arg"\n'
         '      : > ".pio/build/$arg/firmware.elf"\n'
         '      want_board=0\n'
+        '    elif [ "$want_env" = 1 ]; then\n'
+        '      mkdir -p ".pio/build/$arg"\n'
+        '      : > ".pio/build/$arg/firmware.elf"\n'
+        '      want_env=0\n'
         '    fi\n'
         '    ;;\n'
         '  esac\n'
@@ -412,6 +425,20 @@ def test_platformio_scope_runs_its_section(tmp_path, monkeypatch):
         'if [ -n "$lib" ] && [ -f "$lib/library.json" ]; then\n'
         '  grep -o \'"-D[^"]*"\' "$lib/library.json" | tr -d \'"\' | while read -r flag; do\n'
         '    echo "avr-gcc $flag -c lib.c"\n'
+        '  done\n'
+        'fi\n'
+        '# A `pio run` names no --lib: its library and defines live in the\n'
+        '# project, so echo both the project library flags and the ini\n'
+        '# defines the same way.\n'
+        'for manifest in lib/*/library.json; do\n'
+        '  [ -f "$manifest" ] || continue\n'
+        '  grep -o \'"-D[^"]*"\' "$manifest" | tr -d \'"\' | while read -r flag; do\n'
+        '    echo "riscv-none-elf-gcc $flag -c lib.c"\n'
+        '  done\n'
+        'done\n'
+        'if [ -f platformio.ini ]; then\n'
+        "  grep -o -- '-DR2S_[A-Za-z0-9_=]*' platformio.ini | while read -r flag; do\n"
+        '    echo "riscv-none-elf-gcc $flag -c main.c"\n'
         '  done\n'
         'fi\n'
         'exit 0\n'

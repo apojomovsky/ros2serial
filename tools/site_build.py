@@ -151,6 +151,12 @@ PAGES = (
         'Which CH32V parts are supported, and what each one proves.',
     ),
     Page(
+        'docs/ch32v-platformio.md',
+        'ch32v-platformio.html',
+        'CH32V on PlatformIO',
+        'Build the CH32V example with the community platform.',
+    ),
+    Page(
         'spec/protocol.md',
         'protocol.html',
         'Protocol reference',
