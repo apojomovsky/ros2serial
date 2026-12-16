@@ -53,8 +53,12 @@ boards, with LL used only inside measured hot paths.
 
 First release: Blue Pill (STM32F103C8, Cortex-M3, 64 KB flash,
 20 KB RAM) and one Black Pill. Both Black Pill candidates have
-PlatformIO board entries and no Cube pack entries, so the port
-carries its own linker and startup for the Pills either way.
+PlatformIO board entries but no board entries in the Cube packs
+(their Projects/ trees hold ST boards only, while the HAL drivers
+cover the whole F1 and F4 families), so the CI firmware and
+example builds carry their own linker and startup for the Pills.
+The shipped glue is unchanged: it still takes the user's CubeMX
+project, as section 1 says.
 
 | Board | Chip | PIO board id | Verdict |
 | --- | --- | --- | --- |
