@@ -1,7 +1,7 @@
 # Add ROS topics to your firmware
 
 Start from the button/LED sketch installed under
-`firmware/ros2serial/examples/button_led/` by the [quickstart](../README.md).
+`firmware/ros2serial/examples/button_led/` by the [walkthrough](walkthrough.md).
 Copy it into your firmware project before editing. Keep the directory and `.ino`
 file names equal, as Arduino CLI requires.
 

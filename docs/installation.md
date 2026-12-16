@@ -1,6 +1,6 @@
 # Installation
 
-[Start here](../README.md) for the complete board-to-topic walkthrough.
+[Start here](walkthrough.md) for the complete board-to-topic walkthrough.
 These instructions follow `master` and use a native Linux ROS workspace.
 Docker is required for contributing to ros2serial, not for running it on a robot.
 
