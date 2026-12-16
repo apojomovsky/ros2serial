@@ -3,10 +3,10 @@
 
 """The CH32V support statement matches the family design.
 
-README.md carries the section 6 sentence naming the CH32V003 and the
-CH32V002, docs/hardware-validation.md gives each part its own build-in-CI
-row, and neither page names a part outside the first-release tier or
-claims hardware validation.
+README.md names the CH32V003 and the CH32V002 in its supported-boards
+table as compile-only, docs/hardware-validation.md gives each part its own
+build-in-CI row, and neither page names a part outside the first-release
+tier or claims hardware validation.
 """
 
 import re
@@ -27,11 +27,10 @@ def _read(rel):
 
 
 def test_readme_carries_the_designed_support_sentence():
-    text = ' '.join(_read('README.md').split())
-    assert (
-        'examples and the CH32V003, CH32V002, STM32F103 and RP2040 '
-        'ports are built in CI; that does not establish real-hardware validation.'
-    ) in text
+    lines = _read('README.md').splitlines()
+    row = next(line for line in lines if 'CH32V003, CH32V002' in line)
+    assert 'Compiles; not yet tried on a board. Early: expect to debug' in row
+    assert 'Tested on a real board' not in row
 
 
 def test_hardware_validation_gives_each_part_its_own_row():

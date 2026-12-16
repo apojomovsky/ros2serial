@@ -219,7 +219,7 @@ def test_stage_only_reports_a_bad_header_as_an_r2s_gen_error(tmp_path):
 
 def test_the_quickstart_leads_with_the_uno_and_names_no_build_property():
     text = (ROOT / 'README.md').read_text(encoding='utf-8')
-    started = text.index('## Connect your first board')
+    started = text.index('## Get started')
     body = text[started:]
     # The helper installed by the workspace is the route, not a script a user
     # has to find relative to a checkout.

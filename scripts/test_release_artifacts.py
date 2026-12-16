@@ -183,14 +183,18 @@ def test_the_arduino_zip_ships_the_examples_a_first_run_opens(tmp_path):
 
 
 def readme_ide_section() -> str:
-    """The README's Arduino IDE block, from its heading to the next one."""
+    """The README's Arduino IDE route: Path A plus the tutorial it defers to."""
     lines = (ROOT / 'README.md').read_text(encoding='utf-8').splitlines()
-    start = lines.index('#### Or use the Arduino IDE')
+    start = lines.index('### Path A: Arduino IDE, step by step')
     end = next(
         (number for number in range(start + 1, len(lines)) if lines[number].startswith('#')),
         len(lines),
     )
-    return '\n'.join(lines[start:end])
+    route = '\n'.join(lines[start:end])
+    tutorial = (ROOT / 'docs' / 'tutorial.md').read_text(encoding='utf-8')
+    begin = tutorial.index('## 1. Install the library')
+    finish = tutorial.index('## 3. Select the board and port, then upload')
+    return route + '\n' + tutorial[begin:finish]
 
 
 SENTENCE = re.compile(r'(?<=[.!?])\s+')

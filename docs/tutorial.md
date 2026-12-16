@@ -30,8 +30,8 @@ bash scripts/build-release-artifacts.sh --out dist
 
 The zip lands at `dist/ros2serial-arduino-<version>.zip`. Install it
 through *Sketch > Include Library > Add .ZIP Library* and pick the file.
-The IDE never visits the Library Manager: the zip already holds the core,
-the message headers, and the examples.
+Install from the zip instead of the Library Manager: the zip already holds
+the core, the message headers, and the examples.
 
 ![Sketch menu with Include Library open on Add .ZIP Library](images/tutorial/01-zip-menu.png)
 
