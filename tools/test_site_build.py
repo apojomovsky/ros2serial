@@ -272,3 +272,13 @@ def test_ch32v_family_page_is_listed_linked_and_built(tmp_path):
     assert (out / 'ch32v-family.html').is_file()
     assert 'href="ch32v-family.html"' in (out / 'index.html').read_text()
     assert 'href="ch32v-family.html"' in (out / 'porting.html').read_text()
+
+
+def test_ch32v_pio_page_is_listed_linked_and_built(tmp_path):
+    page = next(p for p in site_build.PAGES if p.source == 'docs/ch32v-platformio.md')
+    assert page.output == 'ch32v-platformio.html'
+    out = tmp_path / 'site'
+    assert site_build.build_site(site_build.ROOT, out) == []
+    assert (out / 'ch32v-platformio.html').is_file()
+    assert 'href="ch32v-platformio.html"' in (out / 'index.html').read_text()
+    assert 'href="ch32v-platformio.html"' in (out / 'porting.html').read_text()

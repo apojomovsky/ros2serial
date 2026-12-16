@@ -150,6 +150,39 @@ def test_stage_only_stages_the_platformio_library_and_reports_the_flags(tmp_path
     assert 'R2S_MAX_FRAME=' in result.stdout
 
 
+# The CH32V PlatformIO example the family design names: one env per
+# first-release part, on the community platform's ch32fun framework.
+CH32V_ENVS = {
+    'ch32v003': 'genericCH32V003F4P6',
+    'ch32v002': 'genericCH32V002F4P6',
+}
+
+
+def ch32v_env_boards():
+    """The board each ch32v_pio env builds, from the checked-in ini."""
+    text = (ROOT / 'examples' / 'ch32v_pio' / 'platformio.ini').read_text(encoding='utf-8')
+    envs = {}
+    current = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith('[') and stripped.endswith(']'):
+            name = stripped[1:-1]
+            current = name[4:] if name.startswith('env:') else None
+        elif current is not None and stripped.startswith('board'):
+            _, _, value = stripped.partition('=')
+            envs[current] = value.strip()
+    return envs
+
+
+def test_the_ch32v_example_names_only_the_design_parts():
+    assert ch32v_env_boards() == CH32V_ENVS
+
+
+def test_the_ch32v_example_builds_on_the_ch32fun_framework():
+    text = (ROOT / 'examples' / 'ch32v_pio' / 'platformio.ini').read_text(encoding='utf-8')
+    assert 'framework = ch32fun' in text
+
+
 def test_the_build_invokes_pio_ci_for_both_boards(tmp_path):
     bin_dir = tmp_path / 'bin'
     stub_pio(bin_dir)
