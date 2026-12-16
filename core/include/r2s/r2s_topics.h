@@ -10,10 +10,14 @@
 #include <stdint.h>
 
 #include "r2s/r2s.h"
+#include "r2s/r2s_tx.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/// The TOPIC frame opcode: the MCU answers a TOPIC_REQ with one (CTL-16).
+#define R2S_TOPIC_OP_DECLARE 0x04u
 
 /// Topics the core can hold per-topic state for.
 /**
@@ -107,6 +111,19 @@ r2s_status_t r2s_topic_copy(uint8_t index, r2s_topic_t *out);
  * \return The entry index, or 0xFF when the table names no such topic.
  */
 uint8_t r2s_topic_find(uint8_t topic_id);
+
+/// Writes one TOPIC frame's fields to the builder.
+/**
+ * The walk answer and the bind check share this writer: the bind measures
+ * the length, the sender measures, reserves and emits it, so the two never
+ * disagree.
+ *
+ * \param[in,out] b the builder running the pass.
+ * \param[in] index the topic's walk index.
+ * \param[in] topic the entry to announce.
+ */
+void r2s_topic_write_declare(
+  r2s_tx_builder_t *b, uint8_t index, const r2s_topic_t *topic);
 
 #ifdef R2S_TESTING
 /// Unbinds the table for host test builds.

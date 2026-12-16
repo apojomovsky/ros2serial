@@ -27,6 +27,9 @@ static struct
   uint8_t chunk_len;
   uint8_t spin_used;      /* frames begun since the spin window opened */
   uint8_t spin_armed;     /* nonzero while a spin bounds transmits */
+#ifdef R2S_TESTING
+  uint16_t end_failures;  /* tx_end calls that returned non-OK */
+#endif
 } tx;
 
 static void flush(void)
@@ -207,6 +210,9 @@ r2s_status_t r2s_tx_end(void)
   uint8_t out[R2S_RCOBS_MAX_EMIT];
 
   if (tx.active == 0u) {
+#ifdef R2S_TESTING
+    tx.end_failures++;
+#endif
     return R2S_ERR_BOUNDS;
   }
   tx.active = 0u;
@@ -216,6 +222,9 @@ r2s_status_t r2s_tx_end(void)
      * delimiter cuts it off and the receiver drops it. */
     emit(0x00u);
     flush();
+#ifdef R2S_TESTING
+    tx.end_failures++;
+#endif
     return R2S_ERR_BOUNDS;
   }
   encode((uint8_t)(tx.crc & 0xFFu));
@@ -267,13 +276,15 @@ void r2s_tx_test_reset(void)
   tx.chunk_len = 0u;
   tx.spin_used = 0u;
   tx.spin_armed = 0u;
+  tx.end_failures = 0u;
   r2s_rcobs_encoder_init(&tx.enc);
 }
 
-/* The refactor wires the counter; until then every take sees zero and the
- * hook tests fail. */
 uint16_t r2s_tx_test_take_end_failures(void)
 {
-  return 0u;
+  uint16_t failures = tx.end_failures;
+
+  tx.end_failures = 0u;
+  return failures;
 }
 #endif

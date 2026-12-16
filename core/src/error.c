@@ -10,9 +10,6 @@
 #include "r2s/r2s_session.h"
 #include "r2s/r2s_tx.h"
 
-/* The payload of a report ([ERR-1]): code, topic, count and field. */
-#define ERROR_PAYLOAD_LEN 5u
-
 /* A busy transmitter reports at most this often ([ERR-3]). */
 #define BUSY_WINDOW_MS 1000u
 
@@ -44,20 +41,30 @@ static uint8_t due(uint8_t code, uint32_t now)
   return 1u;
 }
 
+/* One report frame's fields ([ERR-1]): code, topic, count and field. */
+static void emit_one(r2s_tx_builder_t *b, uint8_t code)
+{
+  r2s_tx_builder_byte(b, code);
+  r2s_tx_builder_byte(b, error.topic[code]);
+  r2s_tx_builder_u16(b, error.pending[code]);
+  r2s_tx_builder_byte(b, error.field[code]);
+}
+
 static void send_one(uint8_t code, uint32_t now)
 {
-  if (r2s_tx_begin(5u, error.seq, ERROR_PAYLOAD_LEN) != R2S_OK) {
+  r2s_tx_builder_t measure;
+  r2s_tx_builder_t emit;
+
+  r2s_tx_builder_begin(&measure, 1u);
+  emit_one(&measure, code);
+  if (r2s_tx_begin(5u, error.seq, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
     return;
   }
-  /* The reservation above holds the whole frame, so these cannot fail. */
-  (void)r2s_tx_byte(code);
-  (void)r2s_tx_byte(error.topic[code]);
-  (void)r2s_tx_byte((uint8_t)(error.pending[code] & 0xFFu));
-  (void)r2s_tx_byte((uint8_t)((error.pending[code] >> 8u) & 0xFFu));
-  (void)r2s_tx_byte(error.field[code]);
-  /* GCOVR_EXCL_START: the reservation holds all five bytes, so the end
-   * cannot fail for a short frame; the check stays as defense in depth. */
-  if (r2s_tx_end() != R2S_OK) {
+  r2s_tx_builder_begin(&emit, 0u);
+  emit_one(&emit, code);
+  /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
+   * fall short. */
+  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
     return;
   }
   /* GCOVR_EXCL_STOP */

@@ -36,11 +36,11 @@
 #define ANNOUNCING 0u
 #define CONNECTED 1u
 
-/* Control opcodes (CTL-16). */
+/* Control opcodes (CTL-16). The TOPIC answer's opcode lives with the
+ * writer that emits it. */
 #define OP_HELLO_REQ 0x01u
 #define OP_HELLO 0x02u
 #define OP_TOPIC_REQ 0x03u
-#define OP_TOPIC 0x04u
 #define OP_TOPIC_STATUS 0x05u
 #define OP_READY 0x06u
 
@@ -166,12 +166,7 @@ static uint32_t ms_to_ticks(uint32_t ms)
   return (ms * (uint32_t)R2S_TICK_HZ) / 1000u;
 }
 
-static uint8_t varint_len(uint16_t value)
-{
-  uint8_t out[R2S_VARINT_MAX_BYTES];
-
-  return r2s_varint_encode(value, out);
-}
+static void emit_hello(r2s_tx_builder_t *b, const char *node_name);
 
 static r2s_status_t bind(
   const char *node_name, const r2s_topic_t *topics, uint8_t topic_count,
@@ -187,14 +182,18 @@ static r2s_status_t bind(
   if (name_len > R2S_VARINT_MAX) {
     return R2S_ERR_BOUNDS;
   }
-  /* 20 fixed bytes, the length varint and the name: exact, so names of 128
-   * bytes or more, whose varint takes two bytes, fit exactly. The sums run
-   * in 32 bits, because on a 16-bit size_t a name near 64 KB would wrap a
-   * size_t sum back under the limit. */
-  if ((uint32_t)20u + (uint32_t)varint_len((uint16_t)name_len) + (uint32_t)name_len >
-    (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD))
+  /* The HELLO answer measures the same writer over the candidate name,
+   * so a name that fits here fits there. Each announced count rides one
+   * byte whatever the count, so the length the stale counts give is the
+   * length the live ones give. */
   {
-    return R2S_ERR_BOUNDS;
+    r2s_tx_builder_t measure;
+
+    r2s_tx_builder_begin(&measure, 1u);
+    emit_hello(&measure, node_name);
+    if (r2s_tx_builder_len(&measure) > (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD)) {
+      return R2S_ERR_BOUNDS;
+    }
   }
   /* The bind is the single gate for the table: it validates names and
    * sizes, and binds only a table it accepts, so a refusal below changes
@@ -368,139 +367,119 @@ static void enter_connected(uint32_t now)
   session.last_hb_tick = now;
 }
 
-static void put_byte(uint8_t byte)
+/* Every sender below measures its fields, reserves the measured length,
+ * then emits the same fields: the reservation always matches the emit, and
+ * a short emit never advances the seq. The short end is unreachable by
+ * construction, so the suite hook watches it instead. */
+
+/* One HELLO frame's fields (CTL-16): the opcode, the version, the token and
+ * the limits, one byte per announced count, and the node name as its length
+ * varint and bytes. bind() bounds the name, so the cast cannot truncate. */
+static void emit_hello(r2s_tx_builder_t *b, const char *node_name)
 {
-  (void)r2s_tx_byte(byte);
-}
+  size_t raw = strlen(node_name);
 
-static void put_u16(uint16_t value)
-{
-  put_byte((uint8_t)(value & 0xFFu));
-  put_byte((uint8_t)((value >> 8u) & 0xFFu));
-}
-
-static void put_u32(uint32_t value)
-{
-  put_byte((uint8_t)(value & 0xFFu));
-  put_byte((uint8_t)((value >> 8u) & 0xFFu));
-  put_byte((uint8_t)((value >> 16u) & 0xFFu));
-  put_byte((uint8_t)((value >> 24u) & 0xFFu));
-}
-
-static void put_varint(uint16_t value)
-{
-  uint8_t out[R2S_VARINT_MAX_BYTES];
-  uint8_t n = r2s_varint_encode(value, out);
-  uint8_t i;
-
-  for (i = 0u; i < n; i++) {
-    put_byte(out[i]);
-  }
-}
-
-static void put_string(const char *text)
-{
-  /* configure() bounds every name, so the cast cannot truncate. */
-  uint16_t len = (uint16_t)strlen(text);
-  const uint8_t *bytes = (const uint8_t *)text;
-  uint16_t i;
-
-  put_varint(len);
-  for (i = 0u; i < len; i++) {
-    put_byte(bytes[i]);
-  }
-}
-
-/* The HELLO payload is 20 fixed bytes, the name length varint and the name.
- * configure() bounds the name, so the casts cannot truncate. */
-static uint16_t hello_len(void)
-{
-  size_t name_len = strlen(session.node_name);
-  uint32_t len = (uint32_t)20u + (uint32_t)varint_len((uint16_t)name_len) + (uint32_t)name_len;
-
-  return (uint16_t)len;
+  r2s_tx_builder_byte(b, OP_HELLO);
+  r2s_tx_builder_byte(b, R2S_PROTOCOL_VERSION);
+  r2s_tx_builder_byte(b, 0x00u);
+  r2s_tx_builder_u32(b, session.token);
+  r2s_tx_builder_u16(b, R2S_MAX_FRAME);
+  r2s_tx_builder_u16(b, R2S_FRAMER_RX_CAPACITY);
+  r2s_tx_builder_u32(b, R2S_TICK_HZ);
+  r2s_tx_builder_byte(b, R2S_FEATURE_BITS);
+  r2s_tx_builder_byte(b, r2s_topic_count());
+#ifdef R2S_WITH_PARAMS
+  r2s_tx_builder_byte(b, r2s_params_count());
+#else
+  r2s_tx_builder_byte(b, 0u);
+#endif
+#ifdef R2S_WITH_SERVICES
+  r2s_tx_builder_byte(b, r2s_services_count());
+#else
+  r2s_tx_builder_byte(b, 0u);
+#endif
+#ifdef R2S_WITH_ACTIONS
+  r2s_tx_builder_byte(b, r2s_actions_count());
+#else
+  r2s_tx_builder_byte(b, 0u);
+#endif
+  r2s_tx_builder_string(b, node_name, (uint16_t)raw);
 }
 
 static void send_hello(void)
 {
-  if (r2s_tx_begin(0u, session.tx_seq_ctrl, hello_len()) != R2S_OK) {
+  r2s_tx_builder_t measure;
+  r2s_tx_builder_t emit;
+
+  r2s_tx_builder_begin(&measure, 1u);
+  emit_hello(&measure, session.node_name);
+  if (r2s_tx_begin(0u, session.tx_seq_ctrl, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
     return;
   }
-  put_byte(OP_HELLO);
-  put_byte(R2S_PROTOCOL_VERSION);
-  put_byte(0x00u);
-  put_u32(session.token);
-  put_u16(R2S_MAX_FRAME);
-  put_u16(R2S_FRAMER_RX_CAPACITY);
-  put_u32(R2S_TICK_HZ);
-  put_byte(R2S_FEATURE_BITS);
-  put_byte(r2s_topic_count());
-#ifdef R2S_WITH_PARAMS
-  put_byte(r2s_params_count());
-#else
-  put_byte(0u);
-#endif
-#ifdef R2S_WITH_SERVICES
-  put_byte(r2s_services_count());
-#else
-  put_byte(0u);
-#endif
-#ifdef R2S_WITH_ACTIONS
-  put_byte(r2s_actions_count());
-#else
-  put_byte(0u);
-#endif
-  put_string(session.node_name);
-  if (r2s_tx_end() == R2S_OK) {
-    session.tx_seq_ctrl++;
+  r2s_tx_builder_begin(&emit, 0u);
+  emit_hello(&emit, session.node_name);
+  /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
+   * fall short. */
+  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+    return;
   }
+  /* GCOVR_EXCL_STOP */
+  session.tx_seq_ctrl++;
 }
 
 static void send_topic(uint8_t index)
 {
   r2s_topic_t topic;
-  uint16_t type_len;
-  uint16_t topic_len;
-  uint16_t len;
-  uint8_t i;
+  r2s_tx_builder_t measure;
+  r2s_tx_builder_t emit;
 
   /* on_control refuses an index past the count, so the copy holds. */
   (void)r2s_topic_copy(index, &topic);
-  type_len = (uint16_t)strlen(topic.type_name);
-  topic_len = (uint16_t)strlen(topic.topic_name);
-  len = (uint16_t)(12u + varint_len(type_len) + type_len + varint_len(topic_len) + topic_len);
-
-  if (r2s_tx_begin(0u, session.tx_seq_ctrl, len) != R2S_OK) {
+  r2s_tx_builder_begin(&measure, 1u);
+  r2s_topic_write_declare(&measure, index, &topic);
+  if (r2s_tx_begin(0u, session.tx_seq_ctrl, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
     return;
   }
-  put_byte(OP_TOPIC);
-  put_byte(index);
-  put_byte(topic.topic_id);
-  put_byte(topic.flags);
-  for (i = 0u; i < 8u; i++) {
-    put_byte(topic.type_hash[i]);
+  r2s_tx_builder_begin(&emit, 0u);
+  r2s_topic_write_declare(&emit, index, &topic);
+  /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
+   * fall short. */
+  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+    return;
   }
-  put_string(topic.type_name);
-  put_string(topic.topic_name);
-  if (r2s_tx_end() == R2S_OK) {
-    session.tx_seq_ctrl++;
-  }
+  /* GCOVR_EXCL_STOP */
+  session.tx_seq_ctrl++;
+}
+
+/* One heartbeat frame's fields: the four framer counters little-endian. */
+static void emit_heartbeat(r2s_tx_builder_t *b, const r2s_framer_counters_t *count)
+{
+  r2s_tx_builder_u16(b, count->rx_frames);
+  r2s_tx_builder_u16(b, count->crc_errors);
+  r2s_tx_builder_u16(b, count->rx_overflows);
+  r2s_tx_builder_u16(b, count->dropped_frames);
 }
 
 static void send_heartbeat(void)
 {
   const r2s_framer_counters_t *count = r2s_framer_counters();
+  r2s_tx_builder_t measure;
+  r2s_tx_builder_t emit;
 
-  if (r2s_tx_begin(4u, session.tx_seq_hb, 8u) != R2S_OK) {
+  r2s_tx_builder_begin(&measure, 1u);
+  emit_heartbeat(&measure, count);
+  if (r2s_tx_begin(4u, session.tx_seq_hb, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
     return;
   }
-  put_u16(count->rx_frames);
-  put_u16(count->crc_errors);
-  put_u16(count->rx_overflows);
-  put_u16(count->dropped_frames);
-  if (r2s_tx_end() == R2S_OK) {
-    session.tx_seq_hb++;
+  r2s_tx_builder_begin(&emit, 0u);
+  emit_heartbeat(&emit, count);
+  /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
+   * fall short. */
+  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+    return;
   }
+  /* GCOVR_EXCL_STOP */
+  session.tx_seq_hb++;
 }
 
 static void refuse(void)
@@ -518,17 +497,33 @@ static void answer_with_hello(uint32_t now);
  * the ack is dropped and the busy transmitter reported (REL-6): the
  * sender's retry brings the frame back. The parameters, the services and
  * the actions channels share it, each on its own rel_seq stream. */
+/* One ack frame's fields (REL-1): the channel and rel_seq received. */
+static void emit_ack(r2s_tx_builder_t *b, uint8_t channel, uint8_t rel_seq)
+{
+  r2s_tx_builder_byte(b, channel);
+  r2s_tx_builder_byte(b, rel_seq);
+}
+
 static void send_ack(uint8_t channel, uint8_t rel_seq)
 {
-  if (r2s_tx_begin(6u, session.tx_seq_ack, 2u) != R2S_OK) {
+  r2s_tx_builder_t measure;
+  r2s_tx_builder_t emit;
+
+  r2s_tx_builder_begin(&measure, 1u);
+  emit_ack(&measure, channel, rel_seq);
+  if (r2s_tx_begin(6u, session.tx_seq_ack, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
     r2s_error_note(R2S_ERROR_TX_BUSY, channel, 0xFFu, 1u);
     return;
   }
-  put_byte(channel);
-  put_byte(rel_seq);
-  if (r2s_tx_end() == R2S_OK) {
-    session.tx_seq_ack++;
+  r2s_tx_builder_begin(&emit, 0u);
+  emit_ack(&emit, channel, rel_seq);
+  /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
+   * fall short. */
+  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+    return;
   }
+  /* GCOVR_EXCL_STOP */
+  session.tx_seq_ack++;
 }
 #endif
 
@@ -548,18 +543,26 @@ void r2s_session_send_ack(uint8_t channel, uint8_t rel_seq)
  * frame went on the wire, so the timer spends retries only on it. */
 static r2s_status_t send_status_now(const uint8_t *payload, uint32_t now)
 {
+  r2s_tx_builder_t emit;
   uint8_t i;
 
   if (r2s_tx_begin(3u, session.tx_seq_param, REL_STATUS_LEN) != R2S_OK) {
     session.rel_out_deadline = now - ms_to_ticks(REL_RETRY_MS);
     return R2S_ERR_TX_BUSY;
   }
+  r2s_tx_builder_begin(&emit, 0u);
+  /* The retry buffer holds exactly one STATUS, so the emit below feeds the
+   * reserved length byte for byte. */
   for (i = 0u; i < REL_STATUS_LEN; i++) {
-    put_byte(payload[i]);
+    r2s_tx_builder_byte(&emit, payload[i]);
   }
-  /* The begin reserved the frame and the loop feeds exactly its length,
-   * while port errors never surface, so the end below cannot fail. */
-  (void)r2s_tx_end();
+  /* GCOVR_EXCL_START: the buffer holds exactly this layout, so the emit
+   * cannot fall short. */
+  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+    session.rel_out_deadline = now - ms_to_ticks(REL_RETRY_MS);
+    return R2S_ERR_TX_BUSY;
+  }
+  /* GCOVR_EXCL_STOP */
   session.tx_seq_param++;
   session.rel_out_deadline = now;
   return R2S_OK;
@@ -630,116 +633,39 @@ static void queue_status(uint8_t index, uint8_t status, uint32_t now)
   }
 }
 
-#if defined(R2S_WITH_PARAMS) && DBL_MANT_DIG == FLT_MANT_DIG
-/* Widening the binary32 this build holds to the binary64 a parameter
- * travels as ([PAR-3]), which is exact, into 8 little-endian bytes. A
- * binary32 denormal normalizes, since the wider type holds it exactly.
- * The widening is the codec's, assembled bytewise on any target. */
-static void widen_binary32(uint32_t bits, uint8_t out[8])
+/* One plain STATUS frame's fields (PAR-7, PAR-8): the opcode, rel_seq 0,
+ * the index and the verdict. */
+static void emit_plain_status(r2s_tx_builder_t *b, uint8_t index, uint8_t status)
 {
-  uint32_t sign = bits >> 31u;
-  uint32_t exp = (bits >> 23u) & 0xFFu;
-  uint32_t mant = bits & 0x7FFFFFu;
-  uint32_t hi;
-  uint32_t lo;
-
-  if (exp == 0xFFu) {
-    hi = (sign << 31u) | ((uint32_t)0x7FFu << 20u) | (mant >> 3u);
-    lo = (mant & 7u) << 29u;
-  } else if (exp == 0u) {
-    if (mant == 0u) {
-      hi = sign << 31u;
-      lo = 0u;
-    } else {
-      uint32_t places = 0u;
-
-      while ((mant & 0x800000u) == 0u) {
-        mant <<= 1u;
-        places++;
-      }
-      mant &= 0x7FFFFFu;
-      hi = (sign << 31u) | (((uint32_t)897u - places) << 20u) | (mant >> 3u);
-      lo = (mant & 7u) << 29u;
-    }
-  } else {
-    hi = (sign << 31u) | ((exp + (uint32_t)896u) << 20u) | (mant >> 3u);
-    lo = (mant & 7u) << 29u;
-  }
-  out[0] = (uint8_t)(lo & 0xFFu);
-  out[1] = (uint8_t)((lo >> 8u) & 0xFFu);
-  out[2] = (uint8_t)((lo >> 16u) & 0xFFu);
-  out[3] = (uint8_t)((lo >> 24u) & 0xFFu);
-  out[4] = (uint8_t)(hi & 0xFFu);
-  out[5] = (uint8_t)((hi >> 8u) & 0xFFu);
-  out[6] = (uint8_t)((hi >> 16u) & 0xFFu);
-  out[7] = (uint8_t)((hi >> 24u) & 0xFFu);
+  r2s_tx_builder_byte(b, R2S_PARAM_OP_STATUS);
+  r2s_tx_builder_byte(b, 0u);
+  r2s_tx_builder_byte(b, index);
+  r2s_tx_builder_byte(b, status);
 }
-#endif
 
 /* One plain DECLARE answering a PARAM_REQ (PAR-7, PAR-8), streamed byte by
- * byte so no buffer holds the frame. The default travels as the table
- * holds it: the scalar width, or the length varint and the bytes. */
+ * byte so no buffer holds the frame. */
 static void send_declare(uint8_t index)
 {
   const r2s_param_t *param = r2s_params_get(index);
-  uint16_t len;
-  size_t name_len;
-  uint16_t i;
+  r2s_tx_builder_t measure;
+  r2s_tx_builder_t emit;
 
   /* The caller answers a PARAM_REQ for an announced index, so the entry
-   * exists and its DECLARE does not fit in zero bytes. */
-  len = r2s_params_declare_len(index);
-  if (r2s_tx_begin(3u, session.tx_seq_param, len) != R2S_OK) {
+   * exists. */
+  r2s_tx_builder_begin(&measure, 1u);
+  r2s_params_write_declare(&measure, index, param);
+  if (r2s_tx_begin(3u, session.tx_seq_param, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
     return;
   }
-  name_len = strlen(param->name);
-  put_byte(R2S_PARAM_OP_DECLARE);
-  put_byte(index);
-  put_byte(param->type);
-  put_byte(param->flags);
-  put_varint((uint16_t)name_len);
-  for (i = 0u; i < (uint16_t)name_len; i++) {
-    put_byte((uint8_t)param->name[i]);
+  r2s_tx_builder_begin(&emit, 0u);
+  r2s_params_write_declare(&emit, index, param);
+  /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
+   * fall short. */
+  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+    return;
   }
-  if (param->type == R2S_PARAM_BOOL) {
-    put_byte(param->initial.b);
-  } else if (param->type == R2S_PARAM_I64) {
-    /* The bits move as integers, never as float arithmetic. */
-    uint64_t bits = 0u;
-
-    memcpy(&bits, &param->initial.i, 8u);
-    for (i = 0u; i < 8u; i++) {
-      put_byte((uint8_t)(bits >> (i * 8u)));
-    }
-  } else if (param->type == R2S_PARAM_F64) {
-#if DBL_MANT_DIG == FLT_MANT_DIG
-    uint32_t held = 0u;
-    uint8_t wide[8];
-
-    memcpy(&held, &param->initial.f, sizeof held);
-    widen_binary32(held, wide);
-    for (i = 0u; i < 8u; i++) {
-      put_byte(wide[i]);
-    }
-#else
-    uint64_t bits = 0u;
-
-    memcpy(&bits, &param->initial.f, sizeof bits);
-    for (i = 0u; i < 8u; i++) {
-      put_byte((uint8_t)(bits >> (i * 8u)));
-    }
-#endif
-  } else {
-    size_t text_len = strlen(param->initial.s);
-
-    put_varint((uint16_t)text_len);
-    for (i = 0u; i < (uint16_t)text_len; i++) {
-      put_byte((uint8_t)param->initial.s[i]);
-    }
-  }
-  /* The begin reserved the frame and the loop feeds exactly its length,
-   * while port errors never surface, so the end below cannot fail. */
-  (void)r2s_tx_end();
+  /* GCOVR_EXCL_STOP */
   session.tx_seq_param++;
 }
 
@@ -747,22 +673,22 @@ static void send_declare(uint8_t index)
  * under the request retry, never a reliable frame, rel_seq 0. */
 static void send_plain_status(uint8_t index, uint8_t status)
 {
-  uint8_t payload[REL_STATUS_LEN];
-  uint8_t i;
+  r2s_tx_builder_t measure;
+  r2s_tx_builder_t emit;
 
-  payload[0] = R2S_PARAM_OP_STATUS;
-  payload[1] = 0u;
-  payload[2] = index;
-  payload[3] = status;
-  if (r2s_tx_begin(3u, session.tx_seq_param, REL_STATUS_LEN) != R2S_OK) {
+  r2s_tx_builder_begin(&measure, 1u);
+  emit_plain_status(&measure, index, status);
+  if (r2s_tx_begin(3u, session.tx_seq_param, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
     return;
   }
-  for (i = 0u; i < REL_STATUS_LEN; i++) {
-    put_byte(payload[i]);
+  r2s_tx_builder_begin(&emit, 0u);
+  emit_plain_status(&emit, index, status);
+  /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
+   * fall short. */
+  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+    return;
   }
-  /* The begin reserved the frame and the loop feeds exactly its length,
-   * while port errors never surface, so the end below cannot fail. */
-  (void)r2s_tx_end();
+  /* GCOVR_EXCL_STOP */
   session.tx_seq_param++;
 }
 
@@ -985,17 +911,33 @@ static int16_t read_i16(const uint8_t *at)
  * Anything else is refused before it can anchor r2s_now. */
 #define TIME_CORRECTION_LEN 15u
 
+/* One PONG frame's fields (TIM-10): the opcode, the ping id and the tick. */
+static void emit_pong(r2s_tx_builder_t *b, uint8_t ping_id, uint32_t tick)
+{
+  r2s_tx_builder_byte(b, OP_PONG);
+  r2s_tx_builder_byte(b, ping_id);
+  r2s_tx_builder_u32(b, tick);
+}
+
 static void send_pong(uint8_t ping_id, uint32_t tick)
 {
-  if (r2s_tx_begin(1u, session.tx_seq_time, 6u) != R2S_OK) {
+  r2s_tx_builder_t measure;
+  r2s_tx_builder_t emit;
+
+  r2s_tx_builder_begin(&measure, 1u);
+  emit_pong(&measure, ping_id, tick);
+  if (r2s_tx_begin(1u, session.tx_seq_time, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
     return;
   }
-  put_byte(OP_PONG);
-  put_byte(ping_id);
-  put_u32(tick);
-  if (r2s_tx_end() == R2S_OK) {
-    session.tx_seq_time++;
+  r2s_tx_builder_begin(&emit, 0u);
+  emit_pong(&emit, ping_id, tick);
+  /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
+   * fall short. */
+  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+    return;
   }
+  /* GCOVR_EXCL_STOP */
+  session.tx_seq_time++;
 }
 
 static void on_time(uint32_t delimiter_tick, const uint8_t *payload, uint16_t len)

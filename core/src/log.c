@@ -63,15 +63,23 @@ static uint8_t fstr_at(r2s_fstr_t text, uint16_t i)
 }
 #endif
 
-/* The payload length of a line: the level, the varint length and the text,
- * the kind and the value. The caller bounds the text to the varint range, so
- * the sums fit 32 bits on every target. */
-static uint32_t frame_len(uint16_t text_len, uint8_t value_len)
+/* One line's fields: the level, the text as its length varint and bytes,
+ * the kind and the value bytes little-endian. */
+static void emit_line(
+  r2s_tx_builder_t *b, uint8_t level, r2s_fstr_t text, uint16_t text_len, uint8_t from_flash,
+  uint8_t kind, uint32_t value, uint8_t value_len)
 {
-  uint8_t len_buf[R2S_VARINT_MAX_BYTES];
+  uint16_t i;
 
-  return 1u + (uint32_t)r2s_varint_encode(text_len, len_buf) + (uint32_t)text_len + 1u +
-         (uint32_t)value_len;
+  r2s_tx_builder_byte(b, level);
+  r2s_tx_builder_varint(b, text_len);
+  for (i = 0u; i < text_len; i++) {
+    r2s_tx_builder_byte(b, from_flash != 0u ? fstr_at(text, i) : (uint8_t)text[i]);
+  }
+  r2s_tx_builder_byte(b, kind);
+  for (i = 0u; i < value_len; i++) {
+    r2s_tx_builder_byte(b, (uint8_t)(value >> (8u * i)));
+  }
 }
 
 /* Sends one line: the level, the text, the kind and the value bytes. The text
@@ -82,33 +90,27 @@ static void send_line(
   uint8_t level, r2s_fstr_t text, uint16_t text_len, uint8_t from_flash, uint8_t kind,
   uint32_t value, uint8_t value_len)
 {
-  uint32_t len = frame_len(text_len, value_len);
-  uint8_t varint[R2S_VARINT_MAX_BYTES];
-  uint8_t varint_len;
-  uint16_t i;
+  r2s_tx_builder_t measure;
+  r2s_tx_builder_t emit;
+  uint32_t len;
 
+  r2s_tx_builder_begin(&measure, 1u);
+  emit_line(&measure, level, text, text_len, from_flash, kind, value, value_len);
+  len = r2s_tx_builder_len(&measure);
   if (len > (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD)) {
     return;
   }
   if (r2s_tx_begin(R2S_LOG_TOPIC, log_state.seq, (uint16_t)len) != R2S_OK) {
     return;
   }
-  (void)r2s_tx_byte(level);
-  varint_len = r2s_varint_encode(text_len, varint);
-  for (i = 0u; i < varint_len; i++) {
-    (void)r2s_tx_byte(varint[i]);
+  r2s_tx_builder_begin(&emit, 0u);
+  emit_line(&emit, level, text, text_len, from_flash, kind, value, value_len);
+  /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
+   * fall short. */
+  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+    return;
   }
-  for (i = 0u; i < text_len; i++) {
-    (void)r2s_tx_byte(from_flash != 0u ? fstr_at(text, i) : (uint8_t)text[i]);
-  }
-  (void)r2s_tx_byte(kind);
-  for (i = 0u; i < value_len; i++) {
-    (void)r2s_tx_byte((uint8_t)(value >> (8u * i)));
-  }
-  /* Every fed byte succeeds while the frame begun above stays active, and
-   * the loops feed exactly the declared length, so the end below cannot
-   * fail and the seq advances with the sent frame. */
-  (void)r2s_tx_end();
+  /* GCOVR_EXCL_STOP */
   log_state.seq++;
 }
 

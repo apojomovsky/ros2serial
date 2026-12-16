@@ -66,16 +66,29 @@ static void table_copy(
   }
 }
 
-/* The DECLARE payload length of one entry, from its names. */
-static uint32_t declare_need(const r2s_action_t *entry)
+/* One DECLARE frame's fields: the opcode, the walk index, the hash and
+ * each name as its length varint and bytes. */
+static void write_declare(
+  r2s_tx_builder_t *b, uint8_t index, const r2s_action_t *entry)
 {
-  uint8_t len_buf[R2S_VARINT_MAX_BYTES];
   size_t type_len = strlen(entry->type_name);
   size_t action_len = strlen(entry->action_name);
 
-  return (uint32_t)10u + (uint32_t)r2s_varint_encode((uint16_t)type_len,
-    len_buf) + (uint32_t)type_len +
-         (uint32_t)r2s_varint_encode((uint16_t)action_len, len_buf) + (uint32_t)action_len;
+  r2s_tx_builder_byte(b, R2S_ACT_OP_DECLARE);
+  r2s_tx_builder_byte(b, index);
+  r2s_tx_builder_bytes(b, entry->type_hash, (uint16_t)sizeof entry->type_hash);
+  r2s_tx_builder_string(b, entry->type_name, (uint16_t)type_len);
+  r2s_tx_builder_string(b, entry->action_name, (uint16_t)action_len);
+}
+
+/* The DECLARE length the walk answer reserves: the same writer counted. */
+static uint32_t measured_declare_len(uint8_t index, const r2s_action_t *entry)
+{
+  r2s_tx_builder_t measure;
+
+  r2s_tx_builder_begin(&measure, 1u);
+  write_declare(&measure, index, entry);
+  return r2s_tx_builder_len(&measure);
 }
 
 static r2s_status_t bind(const r2s_action_t *actions, uint8_t count, uint8_t from_flash)
@@ -95,10 +108,9 @@ static r2s_status_t bind(const r2s_action_t *actions, uint8_t count, uint8_t fro
     if (strlen(entry.type_name) > R2S_VARINT_MAX || strlen(entry.action_name) > R2S_VARINT_MAX) {
       return R2S_ERR_BOUNDS;
     }
-    /* Opcode, index, hash, the length varints and the names: exact. The
-     * sums run in 32 bits, because on a 16-bit size_t a name near 64 KB
-     * would wrap a size_t sum back under the limit. */
-    if (declare_need(&entry) > (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD)) {
+    /* The walk answer measures the same writer, so an entry that fits here
+     * fits there. */
+    if (measured_declare_len(i, &entry) > (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD)) {
       return R2S_ERR_BOUNDS;
     }
   }
@@ -152,7 +164,7 @@ uint16_t r2s_actions_declare_len(uint8_t index)
   if (r2s_actions_copy(index, &entry) != R2S_OK) {
     return 0u;
   }
-  return (uint16_t)declare_need(&entry);
+  return (uint16_t)measured_declare_len(index, &entry);
 }
 
 uint8_t r2s_actions_state(uint8_t index)
@@ -179,14 +191,10 @@ uint8_t r2s_actions_status(uint8_t index)
   return act.status[index];
 }
 
-/* Streams one payload on the actions channel with the next frame seq. */
-static void send_bytes(const uint8_t *payload, uint16_t len)
+/* Streams one payload on the actions channel, byte for byte. */
+static void send_bytes(r2s_tx_builder_t *b, const uint8_t *payload, uint16_t len)
 {
-  uint16_t i;
-
-  for (i = 0u; i < len; i++) {
-    (void)r2s_tx_byte(payload[i]);
-  }
+  r2s_tx_builder_bytes(b, payload, len);
 }
 
 /* One reliable payload from its bytes, with the next frame seq (REL-4). A
@@ -195,14 +203,23 @@ static void send_bytes(const uint8_t *payload, uint16_t len)
  * on the wire, so the timer spends retries only on it. */
 static r2s_status_t send_reliable_now(const uint8_t *payload, uint16_t len, uint32_t now)
 {
+  r2s_tx_builder_t emit;
+
   if (r2s_tx_begin(8u, act.tx_seq_act, len) != R2S_OK) {
     act.rel_out_deadline = now - ((uint32_t)R2S_TICK_HZ * (uint32_t)REL_RETRY_MS / 1000u);
     return R2S_ERR_TX_BUSY;
   }
-  send_bytes(payload, len);
-  /* The begin reserved the frame and the loop feeds exactly its length,
-   * while port errors never surface, so the end below cannot fail. */
-  (void)r2s_tx_end();
+  r2s_tx_builder_begin(&emit, 0u);
+  /* The retry buffer holds exactly the reserved length, so the emit below
+   * feeds it byte for byte. */
+  send_bytes(&emit, payload, len);
+  /* GCOVR_EXCL_START: the buffer holds exactly this layout, so the emit
+   * cannot fall short. */
+  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+    act.rel_out_deadline = now - ((uint32_t)R2S_TICK_HZ * (uint32_t)REL_RETRY_MS / 1000u);
+    return R2S_ERR_TX_BUSY;
+  }
+  /* GCOVR_EXCL_STOP */
   act.tx_seq_act++;
   act.rel_out_deadline = now;
   return R2S_OK;
@@ -380,11 +397,21 @@ r2s_status_t r2s_actions_feedback(
   if (r2s_tx_begin(8u, act.tx_seq_act, (uint16_t)need) != R2S_OK) {
     return R2S_ERR_TX_BUSY;
   }
-  (void)r2s_tx_byte(R2S_ACT_OP_FEEDBACK);
-  (void)r2s_tx_byte(goal_seq);
-  (void)r2s_tx_byte(index);
-  send_bytes(payload, len);
-  (void)r2s_tx_end();
+  {
+    r2s_tx_builder_t emit;
+
+    r2s_tx_builder_begin(&emit, 0u);
+    r2s_tx_builder_byte(&emit, R2S_ACT_OP_FEEDBACK);
+    r2s_tx_builder_byte(&emit, goal_seq);
+    r2s_tx_builder_byte(&emit, index);
+    send_bytes(&emit, payload, len);
+    /* GCOVR_EXCL_START: the fits check above reserved this layout, so the
+     * emit cannot fall short. */
+    if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+      return R2S_ERR_TX_BUSY;
+    }
+    /* GCOVR_EXCL_STOP */
+  }
   act.tx_seq_act++;
   return R2S_OK;
 }
@@ -431,52 +458,25 @@ r2s_status_t r2s_actions_result(
 static void send_declare(uint8_t index)
 {
   r2s_action_t entry;
-  uint16_t len;
-  size_t type_len;
-  size_t action_len;
-  uint16_t i;
+  r2s_tx_builder_t measure;
+  r2s_tx_builder_t emit;
 
   /* on_frame answers a QUERY for an announced index only, so the copy
-   * holds and the length below is not zero. */
+   * holds. */
   (void)r2s_actions_copy(index, &entry);
-  len = r2s_actions_declare_len(index);
-  if (r2s_tx_begin(8u, act.tx_seq_act, len) != R2S_OK) {
+  r2s_tx_builder_begin(&measure, 1u);
+  write_declare(&measure, index, &entry);
+  if (r2s_tx_begin(8u, act.tx_seq_act, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
     return;
   }
-  type_len = strlen(entry.type_name);
-  action_len = strlen(entry.action_name);
-  (void)r2s_tx_byte(R2S_ACT_OP_DECLARE);
-  (void)r2s_tx_byte(index);
-  for (i = 0u; i < 8u; i++) {
-    (void)r2s_tx_byte(entry.type_hash[i]);
+  r2s_tx_builder_begin(&emit, 0u);
+  write_declare(&emit, index, &entry);
+  /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
+   * fall short. */
+  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+    return;
   }
-  {
-    uint8_t varint[R2S_VARINT_MAX_BYTES];
-    uint8_t n = r2s_varint_encode((uint16_t)type_len, varint);
-    uint8_t k;
-
-    for (k = 0u; k < n; k++) {
-      (void)r2s_tx_byte(varint[k]);
-    }
-  }
-  for (i = 0u; i < (uint16_t)type_len; i++) {
-    (void)r2s_tx_byte((uint8_t)entry.type_name[i]);
-  }
-  {
-    uint8_t varint[R2S_VARINT_MAX_BYTES];
-    uint8_t n = r2s_varint_encode((uint16_t)action_len, varint);
-    uint8_t k;
-
-    for (k = 0u; k < n; k++) {
-      (void)r2s_tx_byte(varint[k]);
-    }
-  }
-  for (i = 0u; i < (uint16_t)action_len; i++) {
-    (void)r2s_tx_byte((uint8_t)entry.action_name[i]);
-  }
-  /* The begin reserved the frame and the loop feeds exactly its length,
-   * while port errors never surface, so the end below cannot fail. */
-  (void)r2s_tx_end();
+  /* GCOVR_EXCL_STOP */
   act.tx_seq_act++;
 }
 
@@ -484,17 +484,26 @@ static void send_declare(uint8_t index)
  * request retry, never a reliable frame. */
 static void send_plain_status(uint8_t index)
 {
+  r2s_tx_builder_t emit;
   uint8_t payload[4];
 
   payload[0] = R2S_ACT_OP_STATUS;
   payload[1] = 0u;
   payload[2] = index;
   payload[3] = 1u;
-  if (r2s_tx_begin(8u, act.tx_seq_act, sizeof payload) != R2S_OK) {
+  if (r2s_tx_begin(8u, act.tx_seq_act, (uint16_t)sizeof payload) != R2S_OK) {
     return;
   }
-  send_bytes(payload, sizeof payload);
-  (void)r2s_tx_end();
+  r2s_tx_builder_begin(&emit, 0u);
+  /* The array above holds exactly the reserved length, so the emit below
+   * feeds it byte for byte. */
+  send_bytes(&emit, payload, (uint16_t)sizeof payload);
+  /* GCOVR_EXCL_START: the array holds exactly this layout, so the emit
+   * cannot fall short. */
+  if (emit.status != R2S_OK || r2s_tx_end() != R2S_OK) {
+    return;
+  }
+  /* GCOVR_EXCL_STOP */
   act.tx_seq_act++;
 }
 
