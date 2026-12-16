@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-/* Minimal CH32V003 firmware: the generated static library on USART1 at
- * 115200, publishing battery and counting cmd_vel frames. */
+/* Minimal CH32V firmware: the generated static library on USART1 at
+ * 115200, publishing battery and counting cmd_vel frames. One binary per
+ * part, built by ports/ch32v/build.sh. */
 #include <stdint.h>
 
 #include "r2s/r2s.h"
@@ -11,6 +12,10 @@
 #include "r2s_generated.h"
 
 #include "r2s_ch32v_port.h"
+
+/* The vendored header declares main without a prototype, so this forward
+ * declaration keeps -Wmissing-prototypes quiet on the definition below. */
+int main(void);
 
 static uint32_t s_cmd_vel_count;
 
@@ -58,6 +63,9 @@ void loop_once(void)
 
 int main(void)
 {
+  /* The ch32fun startup leaves the 24 MHz reset clock running; this
+   * switches to the 48 MHz system clock the divisor below assumes. */
+  SystemInit();
   r2s_ch32v_init(R2S_CH32V_HCLK_HZ, 115200u);
   if (r2s_session_configure("ch32v_minimal", r2s_topics, R2S_TOPIC_COUNT) != R2S_OK) {
     return 1;

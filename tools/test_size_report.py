@@ -152,12 +152,12 @@ def test_measure_uses_the_xtensa_tools_for_xtensa_firmware(tmp_path, monkeypatch
 
 def test_measure_uses_the_riscv_tools_for_riscv_firmware(tmp_path, monkeypatch):
     empty_data_dir(tmp_path, monkeypatch)
-    firmware = tmp_path / 'ch32v_minimal' / 'ch32v' / 'ch32v_minimal.elf'
+    firmware = tmp_path / 'ch32v_minimal' / 'ch32v003' / 'ch32v_minimal.elf'
     firmware.parent.mkdir(parents=True)
     firmware.write_bytes(elf_bytes(0xF3))
     calls = []
     monkeypatch.setattr(size_report, '_run', fake_run(calls))
-    sizes = size_report.measure(tmp_path)['ch32v_minimal/ch32v/ch32v_minimal.elf']
+    sizes = size_report.measure(tmp_path)['ch32v_minimal/ch32v003/ch32v_minimal.elf']
     assert 'riscv-none-elf-size' in calls
     assert 'avr-size' not in calls
     assert sizes['flash'] == 8200

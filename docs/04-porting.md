@@ -86,10 +86,10 @@ sources, the linker template and the family headers, plus the upstream
 `ci/versions.env`, beside the toolchain pins. `scripts/ch32fun-drift.sh`
 diffs the vendored copy against the upstream tree at that commit and
 fails on any difference, so an edit to a vendored source is always a
-deliberate pin bump, never silent bit rot. No firmware target compiles
-the vendored tree; the port ticket wires it in, replacing the
-hand-written startup, linker script and registers header with the
-ch32fun base while the USART1 plus SysTick glue stays.
+deliberate pin bump, never silent bit rot. The firmware builds on the
+vendored tree: startup, clock init and register definitions come from
+ch32fun, one linker script per part is generated at build time from the
+vendored template, and only the USART1 plus SysTick glue stays ours.
 
 Bumping the pin is its own pull request, carrying the size report:
 
@@ -124,11 +124,13 @@ targets only, as in `ports/arduino/`.
 Every port tests its contract on the host, in the `core` scope. The
 pattern is a fake peripheral plus a `run.sh` pair:
 
-- Fake registers behind the port init, as in
-  `ports/ch32v/r2s_ch32v_regs.h`: a struct per peripheral, real base
-  addresses on target, test structs under `R2S_CH32V_HOST_TEST` on host.
-  The test primes status and data bits and reads back the order bytes
-  left the capture buffer in.
+- Fake registers behind the port init, as in `ports/ch32v/`: the
+  register types come from the port's base (there the vendored ch32fun
+  headers), real base addresses on target, test structs under
+  `R2S_CH32V_HOST_TEST` on host. The test primes status and data bits
+  and reads back the order bytes left the capture buffer in. Ports with
+  more than one part compile one binary per part, as `ports/ch32v/run.sh`
+  shows.
 - A test binary in `tests/` in the repo C style: one `check_*` function
   per behavior, a `main` that sums failures, no sleeps, state reset
   before each check.

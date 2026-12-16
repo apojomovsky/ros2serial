@@ -839,7 +839,7 @@ ros2serial/
 │   ├── posix/                host "virtual MCU" over a pty: used by integration tests and fuzzing
 │   ├── arduino/              r2s_arduino package: Arduino library glue (Serial, millis)
 │   ├── avr/                  planned bare-metal AVR glue (placeholder)
-│   ├── ch32v/                CH32V003 glue, host-tested, budgeted
+│   ├── ch32v/                CH32V003/CH32V002 glue on the vendored ch32fun base, host-tested, budgeted
 │   ├── stm32/                STM32F103 glue
 │   ├── rp2040/               RP2040 glue
 │   ├── common/               firmware shared by the stm32 and rp2040 ports

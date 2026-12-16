@@ -9,7 +9,9 @@ how users consume each route, and the exact support words. It changes no
 code; the implementation tickets follow once this design is approved.
 
 All figures below come from the research comment on #1071, read on
-2026-12-15. The research ticket holds the sources per figure.
+2026-12-15. The research ticket holds the sources per figure. The
+built firmware sizes in sections 1 and 3 were measured during
+implementation and replace the research probe estimate.
 
 ## 1. Base layer
 
@@ -18,9 +20,11 @@ ch32fun is the most used base by every public count (1671 stars, about
 before the research read), the only non-vendor base where the CH32V002
 is first class, MIT licensed like the rest of the tree, and compatible
 with the pinned toolchain (`RISCV_XPACK_VERSION=15.2.0-1` built the
-footprint probe with exit 0). The startup-layer cost is 432 bytes of
-flash with no RAM cost against our hand-written `start.S` (+2.6% of
-16 KB). The alternatives lose on license (the WCH Arduino core ships
+footprint probe with exit 0). The research probe estimated the
+startup-layer cost at 432 bytes of flash with no RAM cost against our
+hand-written `start.S`. The built firmware instead measures 9764 bytes
+of flash on the V003 and 9688 on the V002 against the 10240 baseline,
+with RAM flat at 456 bytes. The alternatives lose on license (the WCH Arduino core ships
 LGPL-2.1 core files with no top-level license file; both vendor EVTs
 ship with no license file at all), on activity (2 commits per year on
 each EVT), on weight (Zephyr) or on language (the Rust HAL). The vendor
@@ -92,14 +96,15 @@ a base and a board run behind it.
 
 `tools/budgets.yaml` constrains each firmware above its
 measured size, so a bigger jump needs a new budget. The ch32fun switch
-adds a measured 432 bytes of flash and no RAM to the minimal firmware,
-which today measures 10240 bytes of flash and 456 bytes of RAM against
-budgets of 11500 and 480. The first-release lines keep the same
-headroom on the new base:
+shrank the minimal firmware instead of adding the researched 432 bytes
+of flash: the built firmware measures 9764 bytes of flash on the V003
+and 9688 on the V002 against the old baseline of 10240 flash and 456
+RAM, judged against budgets of 12000 and 480. The first-release lines
+keep generous headroom on the new base:
 
 | Firmware key | Flash | RAM | Why |
 | --- | --- | --- | --- |
-| `ch32v_minimal/ch32v003/ch32v_minimal.elf` | 12000 | 480 | Measured plus the ch32fun delta, same headroom as today |
+| `ch32v_minimal/ch32v003/ch32v_minimal.elf` | 12000 | 480 | Measured 9764 flash with room to grow |
 | `ch32v_minimal/ch32v002/ch32v_minimal.elf` | 12000 | 480 | Same firmware on the same 16 KB flash; the extra 2 KB of RAM stay with the user program |
 
 Per-part keys replace the single `ch32v_minimal/ch32v/` key, because one
