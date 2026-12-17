@@ -19,7 +19,13 @@ def run(args, cwd=ROOT, env=None, check=False):
 
 
 def copy_tag_inputs(dest: Path) -> Path:
-    for name in ['Dockerfile', 'ci/versions.env', 'scripts/dev-image-tag.sh']:
+    for name in [
+        'Dockerfile',
+        'ci/versions.env',
+        'ci/requirements-dev.lock',
+        'ci/requirements-dev-build.lock',
+        'scripts/dev-image-tag.sh',
+    ]:
         (dest / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, dest / name)
     return dest
@@ -39,6 +45,10 @@ def test_image_tag_is_deterministic_and_content_addressed(tmp_path):
     assert second != first
     (root / 'ci/versions.env').write_text((root / 'ci/versions.env').read_text() + 'X=1\n')
     assert tag_of(root) != second
+    third = tag_of(root)
+    lock = root / 'ci' / 'requirements-dev.lock'
+    lock.write_text(lock.read_text() + '# probe\n')
+    assert tag_of(root) != third
 
 
 def fake_bin(tmp_path: Path, names: list[str]) -> Path:

@@ -3,7 +3,9 @@
 # locally is running CI), release (artifact builds; trimmed when L1 lands).
 # Versions come from ci/versions.env as build arguments (see the Makefile).
 
-ARG ROS_IMAGE=ros:jazzy-ros-base-noble
+# The base carries no default: ci/versions.env is the only source, and the
+# pin gate fails a tag-only FROM or a default beside it.
+ARG ROS_IMAGE
 FROM ${ROS_IMAGE} AS base
 ARG DEBIAN_FRONTEND=noninteractive
 ARG AVR_GCC_VERSION
@@ -40,23 +42,34 @@ ARG PYSERIAL_VERSION
 ARG GCOVR_VERSION
 ARG COVERAGE_VERSION
 ARG ARDUINO_CLI_VERSION
+ARG ARDUINO_CLI_SHA256
 ARG ARDUINO_AVR_CORE_VERSION
+ARG SETUPTOOLS_VERSION
+ARG SETUPTOOLS_SHA256
 ARG TASK_VERSION
 ARG TASK_SHA256
 ARG ARM_GCC_VERSION
 ARG ARM_GCC_SHA256
 # System site packages stay visible so the ROS Python packages (rclpy) work too.
+# The lock pins every file pip downloads, hashes included, so a mirror cannot
+# swap bytes without failing the build. The sdist in it (actionlint-py) builds
+# with --no-build-isolation against the pinned setuptools installed first, so
+# pip's own build isolation fetches nothing unverified on the side.
+COPY ci/requirements-dev.lock ci/requirements-dev-build.lock /tmp/
 RUN python3 -m venv --system-site-packages /opt/venv \
-    && /opt/venv/bin/pip install --no-cache-dir \
-        "ruff==${RUFF_VERSION}" "pytest==${PYTEST_VERSION}" "actionlint-py==${ACTIONLINT_PY_VERSION}" \
-        "git-cliff==${GIT_CLIFF_VERSION}" "pyyaml==${PYYAML_VERSION}" "jsonschema==${JSONSCHEMA_VERSION}" \
-        "pyserial==${PYSERIAL_VERSION}" "gcovr==${GCOVR_VERSION}" "hypothesis==${HYPOTHESIS_VERSION}" \
-        "coverage==${COVERAGE_VERSION}"
+    && /opt/venv/bin/pip install --no-cache-dir --require-hashes \
+        -r /tmp/requirements-dev-build.lock \
+    && /opt/venv/bin/pip install --no-cache-dir --no-build-isolation --require-hashes \
+        -r /tmp/requirements-dev.lock
 ENV ARDUINO_DIRECTORIES_DATA=/opt/arduino \
     ARDUINO_DIRECTORIES_USER=/opt/arduino/user \
     ARDUINO_BUILD_CACHE_PATH=/tmp/arduino-build-cache
-RUN curl -fsSL "https://github.com/arduino/arduino-cli/releases/download/v${ARDUINO_CLI_VERSION}/arduino-cli_${ARDUINO_CLI_VERSION}_Linux_64bit.tar.gz" \
-        | tar -xz -C /usr/local/bin arduino-cli \
+# The CLI tarball is checked against its pinned hash before anything is
+# extracted, never piped from curl into a shell.
+RUN curl -fsSL -o /tmp/arduino-cli.tar.gz "https://github.com/arduino/arduino-cli/releases/download/v${ARDUINO_CLI_VERSION}/arduino-cli_${ARDUINO_CLI_VERSION}_Linux_64bit.tar.gz" \
+    && echo "${ARDUINO_CLI_SHA256}  /tmp/arduino-cli.tar.gz" | sha256sum -c - \
+    && tar -xz -C /usr/local/bin -f /tmp/arduino-cli.tar.gz arduino-cli \
+    && rm /tmp/arduino-cli.tar.gz \
     && arduino-cli core update-index \
     && arduino-cli core install "arduino:avr@${ARDUINO_AVR_CORE_VERSION}" \
     && chmod -R a+rX /opt/arduino

@@ -610,8 +610,13 @@ def test_the_big_endian_job_runs_the_big_endian_task():
 
 def test_the_big_endian_image_pins_its_toolchain():
     dockerfile = (ROOT / 'docker' / 'bigendian' / 'Dockerfile').read_text(encoding='utf-8')
-    assert 'ARG QEMU_VERSION=' in dockerfile
-    assert 'ARG GCC_S390X_VERSION=' in dockerfile
+    assert 'ARG QEMU_VERSION\n' in dockerfile
+    assert 'ARG GCC_S390X_VERSION\n' in dockerfile
+    assert 'ARG QEMU_VERSION=' not in dockerfile
+    assert 'ARG GCC_S390X_VERSION=' not in dockerfile
+    versions = (ROOT / 'ci' / 'versions.env').read_text(encoding='utf-8')
+    assert 'QEMU_VERSION=' in versions
+    assert 'GCC_S390X_VERSION=' in versions
     assert 'gcc-s390x-linux-gnu' in dockerfile and 'qemu-user' in dockerfile
     assert 'qemu-s390x --version' in dockerfile
     assert 's390x-linux-gnu-gcc -dumpfullversion' in dockerfile

@@ -1,0 +1,9 @@
+# Python build lock for the dev image: the setuptools pip needs present to
+# build the sdist in requirements-dev.lock without its own build isolation.
+# pip's isolation would fetch setuptools unverified, so the dev image
+# installs this pin with --require-hashes first, then builds the rest with
+# --no-build-isolation. Refresh beside requirements-dev.lock: the version
+# tracks SETUPTOOLS_VERSION in ci/versions.env.
+
+setuptools==84.2.1 \
+    --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2

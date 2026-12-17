@@ -6,9 +6,9 @@
 # the portable test scope inside it, with the core cross-built for s390x and
 # tested under qemu-s390x. Host-only: the dev image carries no Docker daemon,
 # so this refuses inside it with a precise message, as lint-docs.sh does.
-# The Python pins mirror ci/versions.env, so the reference tests meet the
-# same dependencies the pull request suite uses; the Dockerfile defaults
-# match for direct docker builds. Usage, from the repository root:
+# Every pin comes from ci/versions.env, the only source: the reference tests
+# meet the same dependencies the pull request suite uses, and the base image
+# and toolchain pins ride along. Usage, from the repository root:
 #   task bigendian
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -26,6 +26,9 @@ command -v docker >/dev/null 2>&1 || {
 pin() { sed -n "s/^$1=//p" "$root/ci/versions.env" | tail -1; }
 image=ros2serial-bigendian:local
 docker build -f "$root/docker/bigendian/Dockerfile" -t "$image" \
+  --build-arg "UBUNTU_IMAGE=$(pin UBUNTU_IMAGE)" \
+  --build-arg "QEMU_VERSION=$(pin QEMU_VERSION)" \
+  --build-arg "GCC_S390X_VERSION=$(pin GCC_S390X_VERSION)" \
   --build-arg "PYTEST_VERSION=$(pin PYTEST_VERSION)" \
   --build-arg "HYPOTHESIS_VERSION=$(pin HYPOTHESIS_VERSION)" \
   --build-arg "PYYAML_VERSION=$(pin PYYAML_VERSION)" \
