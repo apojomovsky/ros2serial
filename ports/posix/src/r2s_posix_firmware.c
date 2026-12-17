@@ -30,6 +30,10 @@
 #define RATE_MIN 1u
 #define RATE_MAX 100u
 
+/* A millisecond in ticks at the announced rate: the pacing below counts
+ * ticks, which run finer than a millisecond, so every period converts. */
+#define MS_TO_TICKS(ms) ((uint32_t)(ms) * (uint32_t)R2S_TICK_HZ / 1000u)
+
 /* A flood pass publishes at most this many samples before returning to the
  * tick, and reports its cumulative totals at most this often in ms. */
 #define FLOOD_MAX_PER_PASS 64u
@@ -723,7 +727,7 @@ static void action_tick(uint32_t now)
     }
     return;
   }
-  if ((uint32_t)(now - s_last_feedback) < ACTION_FEEDBACK_PERIOD_MS) {
+  if ((uint32_t)(now - s_last_feedback) < MS_TO_TICKS(ACTION_FEEDBACK_PERIOD_MS)) {
     return;
   }
   s_last_feedback = now;
@@ -841,7 +845,7 @@ int main(int argc, char **argv)
   }
   r2s_init();
   fprintf(stderr, "r2s_posix: ready node=%s topics=%u rate=%u\n", opts.node, count, opts.rate);
-  interval = (uint32_t)(1000u / opts.rate);
+  interval = (uint32_t)R2S_TICK_HZ / opts.rate;
   last_pub = r2s_port_tick();
   last_time = last_pub;
   for (;; ) {
@@ -873,7 +877,7 @@ int main(int argc, char **argv)
     r2s_posix_params_report();
     service_tick();
     action_tick(now);
-    if (opts.log_lines != 0u && (uint32_t)(now - last_log) >= LOG_PERIOD_MS) {
+    if (opts.log_lines != 0u && (uint32_t)(now - last_log) >= MS_TO_TICKS(LOG_PERIOD_MS)) {
       emit_log_lines();
       last_log = now;
     }
@@ -908,7 +912,7 @@ int main(int argc, char **argv)
           }
           break;
         }
-        if ((uint32_t)(now - last_flood) >= FLOOD_REPORT_MS) {
+        if ((uint32_t)(now - last_flood) >= MS_TO_TICKS(FLOOD_REPORT_MS)) {
           fprintf(stderr, "r2s_posix: flood sent=%lu busy=%lu\n", (unsigned long)sent,
             (unsigned long)busy);
           last_flood = now;

@@ -61,6 +61,7 @@ REQUIRED_FILES = [
     '.gitignore',
     'docs/00-design.md',
     'docs/01-testing.md',
+    'docs/security.md',
 ]
 GITIGNORED = ['scratch/', '.worktrees/']
 # The alias is a link, so a copy cannot drift from the rulebook it stands for.
@@ -241,8 +242,15 @@ def check(root: Path) -> list[str]:
     if lic.is_file() and not lic.read_text().startswith('MIT License'):
         problems.append('LICENSE is not the MIT license')
     readme = root / 'README.md'
-    if readme.is_file() and 'SECURITY.md' not in readme.read_text():
-        problems.append('README.md does not link SECURITY.md')
+    if readme.is_file():
+        readme_text = readme.read_text()
+        if 'SECURITY.md' not in readme_text:
+            problems.append('README.md does not link SECURITY.md')
+        if 'docs/security.md' not in readme_text:
+            problems.append('README.md does not link docs/security.md')
+    policy = root / 'SECURITY.md'
+    if policy.is_file() and 'docs/security.md' not in policy.read_text():
+        problems.append('SECURITY.md does not link docs/security.md')
     quality = root / 'QUALITY_DECLARATION.md'
     if quality.is_file():
         text = quality.read_text()

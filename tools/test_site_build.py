@@ -313,6 +313,12 @@ def test_walkthrough_page_comes_from_the_walkthrough_doc(tmp_path):
     assert 'href="walkthrough.html"' in (out / 'index.html').read_text()
 
 
+def test_site_outputs_are_unique():
+    """Two sources sharing one output would silently overwrite each other."""
+    outputs = [page.output for page in site_build.PAGES]
+    assert len(set(outputs)) == len(outputs)
+
+
 def test_docs_index_page_is_listed_linked_and_built(tmp_path):
     page = next(p for p in site_build.PAGES if p.source == 'docs/index.md')
     assert page.output == 'docs-index.html'
