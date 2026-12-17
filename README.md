@@ -191,8 +191,10 @@ firmware on an emulated Uno: [without hardware](docs/without-hardware.md).
 ros2serial is pre-1.0 and moving fast. Each [GitHub
 release](https://github.com/apojomovsky/ros2serial/releases) carries the
 Arduino library as a ZIP for the IDE, the generator as a Python wheel, and an
-SBOM. ROS 2 binary packages are not in the ROS apt repository yet; that
-release is pending, so the host side builds from source as shown above. Jazzy
+SBOM, with `SHA256SUMS` and a provenance attestation for each file
+([verifying a download](docs/installation.md#verifying-a-release-download)).
+ROS 2 binary packages are not in the ROS apt repository yet; that release is
+pending, so the host side builds from source as shown above. Jazzy
 and Lyrical are supported, Rolling on a best-effort basis. The wire is
 protocol v5 and may change before 1.0, so use firmware and host packages from
 the same release. See the [release policy](docs/releasing.md).

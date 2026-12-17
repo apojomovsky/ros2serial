@@ -197,6 +197,7 @@ lint_workflows() { need actionlint && actionlint .github/workflows/*.yml; }
 
 if wants LINT; then scope_now=LINT
   section layout python3 scripts/check_layout.py
+  section docker-pins python3 tools/docker_pins.py
   section python-lint lint_python
   section headers python3 scripts/check_headers.py
   section ch32fun-drift bash scripts/ch32fun-drift.sh

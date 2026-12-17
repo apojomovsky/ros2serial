@@ -36,6 +36,8 @@
 #include <action_msgs/msg/goal_status_array.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <rclcpp/serialization.hpp>
+#include <rclcpp/serialized_message.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
 #include <sensor_msgs/srv/set_camera_info.hpp>
 #include <std_msgs/msg/bool.hpp>
@@ -1012,6 +1014,31 @@ TEST_F(RouterNode, TransmitServesRosArrivalsWithNoTimerPass)
   pub->publish(twist);
   ASSERT_TRUE(spin_until_kicked(fixture, harness))
       << "the subscription must kick the transmit path";
+  fire_kick(harness);
+  const std::vector<std::uint8_t> decoded = fixture.expect_one_frame();
+  ASSERT_GE(decoded.size(), 4u);
+  EXPECT_EQ(decoded[0], kCmdVel);
+  EXPECT_EQ(decoded[1], 0u) << "the first frame on a topic carries seq 0";
+}
+
+// The generic subscription hands the router a const serialized message,
+// the only callback form a newer rclcpp accepts without a deprecation: a
+// CDR message published raw from a const pointer must still reach the wire.
+TEST_F(RouterNode, RoutesAConstSerializedMessageToTheWire)
+{
+  RouterFixture fixture("const_cdr", remapped(), RouterParams{});
+  fixture.handshake();
+  KickHarness harness(fixture);
+  geometry_msgs::msg::Twist twist;
+  twist.linear.x = 1.0;
+  auto cdr = std::make_shared<rclcpp::SerializedMessage>();
+  rclcpp::Serialization<geometry_msgs::msg::Twist>().serialize_message(&twist, cdr.get());
+  const std::shared_ptr<const rclcpp::SerializedMessage> message = cdr;
+  auto pub = fixture.node()->create_generic_publisher(
+    "cmd_vel", "geometry_msgs/msg/Twist", rclcpp::QoS(10));
+  pub->publish(*message);
+  ASSERT_TRUE(spin_until_kicked(fixture, harness))
+      << "the const serialized message must reach the router";
   fire_kick(harness);
   const std::vector<std::uint8_t> decoded = fixture.expect_one_frame();
   ASSERT_GE(decoded.size(), 4u);
