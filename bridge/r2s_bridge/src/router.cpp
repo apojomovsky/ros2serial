@@ -1068,7 +1068,7 @@ struct Router::Impl
         try {
           route.sub = rclcpp::create_generic_subscription(
             topics, info.topic_name, info.type_name, qos,
-            [this, id = info.topic_id](std::shared_ptr<rclcpp::SerializedMessage> msg) {
+            [this, id = info.topic_id](std::shared_ptr<const rclcpp::SerializedMessage> msg) {
               on_ros_message(id, std::move(msg));
             }, options);
           // GCOVR_EXCL_START: only an RMW without the event throws here,
@@ -1077,7 +1077,7 @@ struct Router::Impl
           log_qos_event_unavailable();
           route.sub = rclcpp::create_generic_subscription(
             topics, info.topic_name, info.type_name, qos,
-            [this, id = info.topic_id](std::shared_ptr<rclcpp::SerializedMessage> msg) {
+            [this, id = info.topic_id](std::shared_ptr<const rclcpp::SerializedMessage> msg) {
               on_ros_message(id, std::move(msg));
             });
         }
@@ -3132,7 +3132,8 @@ struct Router::Impl
     }
   }
 
-  void on_ros_message(std::uint8_t topic_id, std::shared_ptr<rclcpp::SerializedMessage> msg)
+  void on_ros_message(
+    std::uint8_t topic_id, std::shared_ptr<const rclcpp::SerializedMessage> msg)
   {
     Route route;
     {
