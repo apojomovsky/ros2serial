@@ -3525,6 +3525,45 @@ TEST(ReliableWalk, StartsAfterTheTopicWalk)
     EXPECT_EQ(fixture.session().state(), SessionState::kHandshaking);
 }
 
+// A link that closes mid parameter, service or action walk takes the walk
+// with it: after the reopen's boot wait runs out without a HELLO, only
+// HELLO_REQ goes out, never the dead link's walk request ([SES-13]).
+// covers: SES-13
+TEST(ReliableWalk, DoesNotResumeALaterWalkOnAReopenedLink)
+{
+    struct Case
+    {
+      const char * walk;
+      std::uint8_t params, services, actions, channel;
+    };
+    for (const Case & c : {Case{"parameter", 1u, 0u, 0u, kParams},
+        Case{"service", 0u, 1u, 0u, 7u}, Case{"action", 0u, 0u, 1u, 8u}})
+    {
+      SCOPED_TRACE(c.walk);
+      Fixture fixture;
+      fixture.deliver_frame(kControl, 0u,
+        hello_payload(0x1000u, 0u, 5u, 0xFFu, 1000u, c.params, c.services, c.actions));
+      fixture.advance_to(2500);
+      const auto started = drain_decoded(fixture);
+      ASSERT_FALSE(started.empty());
+      ASSERT_EQ(started.back()[0], c.channel) << "the walk under test is under way";
+      fixture.script_read(IoStatus::kClosed);
+      fixture.advance_to(2600);
+      ASSERT_EQ(fixture.session().state(), SessionState::kDisconnected);
+      fixture.reopen_link();
+    // Past the reconnect period and the boot wait, with time for any stale
+    // walk deadline to fire on the fresh link.
+      fixture.advance_to(7000);
+      ASSERT_EQ(fixture.session().state(), SessionState::kHandshaking);
+      const auto units = drain_decoded(fixture);
+      ASSERT_FALSE(units.empty());
+      for (const auto & unit : units) {
+        EXPECT_EQ(unit[0], kControl) << "no request from the dead link's walk";
+        EXPECT_EQ(unit[2], 0x01u) << "HELLO_REQ only";
+      }
+    }
+}
+
 // covers: CTL-17
 TEST(ReliableWalk, RefusesServicesWithoutTheReliableBit)
 {
