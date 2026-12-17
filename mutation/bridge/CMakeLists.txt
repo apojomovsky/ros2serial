@@ -106,6 +106,10 @@ add_test(NAME test_framing COMMAND test_framing)
 # manual clock, the same shape as the bridge's own test_session. The one
 # field-path test needs the ROS libraries behind the real converter, so it
 # stays in the bridge suite.
+add_executable(test_sanitize "${R2S_BRIDGE_DIR}/test/test_sanitize.cpp")
+target_link_libraries(test_sanitize PRIVATE r2s_bridge_test_support GTest::gtest GTest::gtest_main)
+add_test(NAME test_sanitize COMMAND test_sanitize)
+
 add_executable(test_session "${R2S_BRIDGE_DIR}/test/test_session.cpp")
 target_compile_definitions(test_session PRIVATE
   R2S_SESSION_VECTOR_DIR="${R2S_REPO_ROOT}/spec/vectors/session"

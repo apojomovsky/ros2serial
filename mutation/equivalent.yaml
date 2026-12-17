@@ -262,5 +262,9 @@
   reason: no topic name under test is exactly 0xFFFF long, the only length where rejecting differs from accepting
 - mutant: 'core:/src/core/src/tx.c:154:cxx_remove_void_call'
   reason: the suite never leaves a half-fed frame behind, so the encoder already rests in its initial state at every reset
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/sanitize.cpp:59:cxx_ne_to_eq'
+  reason: flipping the nonzero check lets a zero want pass, so the cursor never advances past a lone continuation byte and the test run hangs instead of failing a check
+- mutant: 'bridge:/src/bridge/r2s_bridge/src/verdict_cache.cpp:23:cxx_add_to_sub'
+  reason: the reserve only hints capacity and any smaller reserve still holds the key, so the cached verdict never changes
 - mutant: 'core:/src/core/src/varint.c:28:cxx_mul_to_div'
   reason: the mutant crashes test_codec and test_varint instead of failing a check, so the suite logs an abort rather than a verdict
