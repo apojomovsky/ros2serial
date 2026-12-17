@@ -68,9 +68,10 @@ def needs(job):
 
 
 # The matrix jobs, whose expanded names the ruleset requires (`bridge (jazzy)`,
-# `scripts (1)`, `e2e-posix (jazzy, rmw_cyclonedds_cpp)`). A job-level skip on
-# one of them expands no matrix, so GitHub reports the unexpanded name instead.
-MATRIX_JOBS = ('scripts', 'bridge', 'e2e-posix')
+# `scripts (1)`, `e2e-posix (jazzy, rmw_cyclonedds_cpp)`, `e2e-avr (0)`). A
+# job-level skip on one of them expands no matrix, so GitHub reports the
+# unexpanded name instead.
+MATRIX_JOBS = ('scripts', 'bridge', 'e2e-posix', 'e2e-avr')
 
 # A docs-only change: the prose gates select, no matrix job does.
 DOCS_ONLY = ('docs/00-design.md', 'README.md', 'CHANGELOG.md')

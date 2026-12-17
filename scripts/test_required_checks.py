@@ -61,6 +61,7 @@ def write_tree(root):
                     'scripts': {'strategy': {'matrix': {'shard': [0, 1]}}},
                     'bridge': {},
                     'e2e-posix': {'strategy': {'matrix': {'rmw': ['rmw_a']}}},
+                    'e2e-avr': {'strategy': {'matrix': {'shard': [0, 1]}}},
                     'advisory': {'continue-on-error': True},
                     'caller': {'uses': './.github/workflows/other.yml'},
                 }
@@ -126,6 +127,8 @@ def test_each_job_shape_derives_its_check_names(tmp_path):
         'scripts (1)',
         'bridge (jazzy)',
         'e2e-posix (jazzy, rmw_a)',
+        'e2e-avr (0)',
+        'e2e-avr (1)',
         'commits',
         'merge-settings',
         'newlines',
@@ -147,8 +150,8 @@ def test_an_unknown_matrix_job_fails_instead_of_guessing(tmp_path):
 
 
 def test_the_tree_requires_the_decided_gates_and_nothing_advisory():
-    """The live tree derives the 36 ci.yml gates plus the five extras."""
+    """The live tree derives the 37 ci.yml gates plus the five extras."""
     names = required_checks.expected_checks(ROOT)
-    assert len(names) == 41, sorted(names)
+    assert len(names) == 42, sorted(names)
     assert {'commits', 'merge-settings', 'newlines', 'docs-surface', 'pins'} <= names
     assert not (ADVISORY & names), sorted(ADVISORY & names)
