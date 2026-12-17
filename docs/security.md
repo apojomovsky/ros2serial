@@ -32,8 +32,8 @@ parameters, fixed before the link opens.
 | --- | --- | --- |
 | One opener per port: a second bridge, monitor or agent gets a busy error, never a shared handle | `port` names the device; prefer a `/dev/serial/by-id/` path | `/dev/ttyACM0` |
 | Every frame carries CRC-16/MCRF4XX; a bad frame is dropped and counted, never dispatched | Fixed; no parameter | Always on |
-| At most this many announced topics, services and actions collected in one handshake; past the cap the walk is abandoned | `max_params`, `max_services`, `max_actions` | `255` each |
-| Most MCU parameter declares kept over the bridge's life; past the cap a name is refused with a warning | `max_mcu_params` | `255` |
+| At most this many announced parameters, services and actions collected in one handshake; past the cap the walk is abandoned | `max_params`, `max_services`, `max_actions` | `255` each |
+| At most this many MCU parameter declares kept over the bridge's life; past the cap a name is refused with a warning | `max_mcu_params` | `255` |
 | Resets per rolling minute before the re-handshake holds with exponential backoff, shown in `/diagnostics` as `reset hold` | `max_resets_per_minute` | `10` |
 | Most ROS endpoint creations per minute; while the budget is spent a route waits instead of creating | Fixed; no parameter | `60` per minute |
 | The MCU node name this bridge serves; a HELLO with another name is refused with an error, and a changed name between handshakes rebuilds every endpoint without pushing old parameter values | `expected_node_name`, empty allows any | Empty |
