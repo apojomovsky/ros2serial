@@ -106,11 +106,7 @@ static void send_line(
   r2s_tx_builder_begin(&emit, 0u);
   emit_line(&emit, level, text, text_len, from_flash, kind, value, value_len);
   /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short; the cut keeps the transmitter usable if it does. */
-  if (emit.status != R2S_OK) {
-    (void)r2s_tx_end();
-    return;
-  }
+   * fall short. */
   if (r2s_tx_end() != R2S_OK) {
     return;
   }

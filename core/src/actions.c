@@ -201,35 +201,25 @@ uint8_t r2s_actions_status(uint8_t index)
   return act.status[index];
 }
 
-/* Streams one payload on the actions channel, byte for byte. */
-static void send_bytes(r2s_tx_builder_t *b, const uint8_t *payload, uint16_t len)
-{
-  r2s_tx_builder_bytes(b, payload, len);
-}
-
 /* One reliable payload from its bytes, with the next frame seq (REL-4). A
  * frame that finds no space stays outstanding and due at once, without
  * counting a retry the link never carried. Reports whether the frame went
  * on the wire, so the timer spends retries only on it. */
 static r2s_status_t send_reliable_now(const uint8_t *payload, uint16_t len, uint32_t now)
 {
-  r2s_tx_builder_t emit;
+  uint16_t i;
 
   if (r2s_tx_begin(8u, act.tx_seq_act, len) != R2S_OK) {
     act.rel_out_deadline = now - ((uint32_t)R2S_TICK_HZ * (uint32_t)REL_RETRY_MS / 1000u);
     return R2S_ERR_TX_BUSY;
   }
-  r2s_tx_builder_begin(&emit, 0u);
   /* The retry buffer holds exactly the reserved length, so the emit below
    * feeds it byte for byte. */
-  send_bytes(&emit, payload, len);
-  /* GCOVR_EXCL_START: the buffer holds exactly this layout, so the emit
-   * cannot fall short; the cut keeps the transmitter usable if it does. */
-  if (emit.status != R2S_OK) {
-    (void)r2s_tx_end();
-    act.rel_out_deadline = now - ((uint32_t)R2S_TICK_HZ * (uint32_t)REL_RETRY_MS / 1000u);
-    return R2S_ERR_TX_BUSY;
+  for (i = 0u; i < len; i++) {
+    (void)r2s_tx_byte(payload[i]);
   }
+  /* GCOVR_EXCL_START: the buffer holds exactly this layout, so the emit
+   * cannot fall short. */
   if (r2s_tx_end() != R2S_OK) {
     act.rel_out_deadline = now - ((uint32_t)R2S_TICK_HZ * (uint32_t)REL_RETRY_MS / 1000u);
     return R2S_ERR_TX_BUSY;
@@ -413,20 +403,16 @@ r2s_status_t r2s_actions_feedback(
     return R2S_ERR_TX_BUSY;
   }
   {
-    r2s_tx_builder_t emit;
+    uint16_t i;
 
-    r2s_tx_builder_begin(&emit, 0u);
-    r2s_tx_builder_byte(&emit, R2S_ACT_OP_FEEDBACK);
-    r2s_tx_builder_byte(&emit, goal_seq);
-    r2s_tx_builder_byte(&emit, index);
-    send_bytes(&emit, payload, len);
-    /* GCOVR_EXCL_START: the fits check above reserved this layout, so the
-     * emit cannot fall short; the cut keeps the transmitter usable if it
-     * does. */
-    if (emit.status != R2S_OK) {
-      (void)r2s_tx_end();
-      return R2S_ERR_TX_BUSY;
+    (void)r2s_tx_byte(R2S_ACT_OP_FEEDBACK);
+    (void)r2s_tx_byte(goal_seq);
+    (void)r2s_tx_byte(index);
+    for (i = 0u; i < len; i++) {
+      (void)r2s_tx_byte(payload[i]);
     }
+    /* GCOVR_EXCL_START: the fits check above reserved this layout, so the
+     * emit cannot fall short. */
     if (r2s_tx_end() != R2S_OK) {
       return R2S_ERR_TX_BUSY;
     }
@@ -492,11 +478,7 @@ static void send_declare(uint8_t index)
   r2s_tx_builder_begin(&emit, 0u);
   write_declare(&emit, index, &entry);
   /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short; the cut keeps the transmitter usable if it does. */
-  if (emit.status != R2S_OK) {
-    (void)r2s_tx_end();
-    return;
-  }
+   * fall short. */
   if (r2s_tx_end() != R2S_OK) {
     return;
   }
@@ -508,8 +490,8 @@ static void send_declare(uint8_t index)
  * request retry, never a reliable frame. */
 static void send_plain_status(uint8_t index)
 {
-  r2s_tx_builder_t emit;
   uint8_t payload[4];
+  uint8_t i;
 
   payload[0] = R2S_ACT_OP_STATUS;
   payload[1] = 0u;
@@ -518,16 +500,13 @@ static void send_plain_status(uint8_t index)
   if (r2s_tx_begin(8u, act.tx_seq_act, (uint16_t)sizeof payload) != R2S_OK) {
     return;
   }
-  r2s_tx_builder_begin(&emit, 0u);
   /* The array above holds exactly the reserved length, so the emit below
    * feeds it byte for byte. */
-  send_bytes(&emit, payload, (uint16_t)sizeof payload);
-  /* GCOVR_EXCL_START: the array holds exactly this layout, so the emit
-   * cannot fall short; the cut keeps the transmitter usable if it does. */
-  if (emit.status != R2S_OK) {
-    (void)r2s_tx_end();
-    return;
+  for (i = 0u; i < (uint8_t)sizeof payload; i++) {
+    (void)r2s_tx_byte(payload[i]);
   }
+  /* GCOVR_EXCL_START: the array holds exactly this layout, so the emit
+   * cannot fall short. */
   if (r2s_tx_end() != R2S_OK) {
     return;
   }

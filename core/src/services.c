@@ -255,24 +255,18 @@ static uint32_t ms_to_ticks(uint32_t ms)
  * past a frame the transmitter accepted. */
 static r2s_status_t send_frame(const uint8_t *payload, uint16_t payload_len)
 {
-  r2s_tx_builder_t emit;
   uint16_t i;
 
   if (r2s_tx_begin(7u, services.tx_seq, payload_len) != R2S_OK) {
     return R2S_ERR_TX_BUSY;
   }
-  r2s_tx_builder_begin(&emit, 0u);
   /* The caller hands over exactly the bytes it reserved, so the emit below
    * feeds the reserved length byte for byte. */
   for (i = 0u; i < payload_len; i++) {
-    r2s_tx_builder_byte(&emit, payload[i]);
+    (void)r2s_tx_byte(payload[i]);
   }
   /* GCOVR_EXCL_START: the caller reserved this length, so the emit cannot
-   * fall short; the cut keeps the transmitter usable if it does. */
-  if (emit.status != R2S_OK) {
-    (void)r2s_tx_end();
-    return R2S_ERR_TX_BUSY;
-  }
+   * fall short. */
   if (r2s_tx_end() != R2S_OK) {
     return R2S_ERR_TX_BUSY;
   }
@@ -303,26 +297,20 @@ static r2s_status_t queue_reliable(
   services.out_payload[2] = second;
   services.out_payload[3] = third;
   {
-    r2s_tx_builder_t emit;
     uint16_t i;
 
-    r2s_tx_builder_begin(&emit, 0u);
     /* The frame carries the four header bytes and the held body, exactly
      * the length the begin reserved. */
-    r2s_tx_builder_byte(&emit, op);
-    r2s_tx_builder_byte(&emit, rel);
-    r2s_tx_builder_byte(&emit, second);
-    r2s_tx_builder_byte(&emit, third);
+    (void)r2s_tx_byte(op);
+    (void)r2s_tx_byte(rel);
+    (void)r2s_tx_byte(second);
+    (void)r2s_tx_byte(third);
     for (i = 0u; i < len; i++) {
       services.out_payload[4u + i] = payload[i];
-      r2s_tx_builder_byte(&emit, payload[i]);
+      (void)r2s_tx_byte(payload[i]);
     }
     /* GCOVR_EXCL_START: the begin reserved this layout, so the emit cannot
-     * fall short; the cut keeps the transmitter usable if it does. */
-    if (emit.status != R2S_OK) {
-      (void)r2s_tx_end();
-      return R2S_ERR_TX_BUSY;
-    }
+     * fall short. */
     if (r2s_tx_end() != R2S_OK) {
       return R2S_ERR_TX_BUSY;
     }
@@ -355,11 +343,7 @@ static void send_declare(uint8_t index)
   r2s_tx_builder_begin(&emit, 0u);
   write_declare(&emit, index, &entry);
   /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short; the cut keeps the transmitter usable if it does. */
-  if (emit.status != R2S_OK) {
-    (void)r2s_tx_end();
-    return;
-  }
+   * fall short. */
   if (r2s_tx_end() != R2S_OK) {
     return;
   }

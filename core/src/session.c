@@ -166,7 +166,7 @@ static uint32_t ms_to_ticks(uint32_t ms)
   return (ms * (uint32_t)R2S_TICK_HZ) / 1000u;
 }
 
-static void emit_hello(r2s_tx_builder_t *b, const char *node_name);
+static void emit_hello(r2s_tx_builder_t *b, const char *node_name, uint16_t name_len);
 
 static r2s_status_t bind(
   const char *node_name, const r2s_topic_t *topics, uint8_t topic_count,
@@ -190,7 +190,7 @@ static r2s_status_t bind(
     r2s_tx_builder_t measure;
 
     r2s_tx_builder_begin(&measure, 1u);
-    emit_hello(&measure, node_name);
+    emit_hello(&measure, node_name, (uint16_t)name_len);
     if (r2s_tx_builder_len(&measure) > (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD)) {
       return R2S_ERR_BOUNDS;
     }
@@ -370,15 +370,33 @@ static void enter_connected(uint32_t now)
 /* Every sender below measures its fields, reserves the measured length,
  * then emits the same fields: the reservation always matches the emit, and
  * a short emit never advances the seq. The short end is unreachable by
- * construction, so the suite hook watches it instead. */
+ * construction, so the suite hook watches it instead. A fixed frame skips
+ * the measure: its literal reserve is its length, and the end still guards
+ * the emit, so the same guarantee holds without a builder. */
+
+/* A fixed frame's multi-byte fields, little-endian, through the literal
+ * reserve: the end judges a short emit, so the ignored status is safe. */
+static void put_u16(uint16_t value)
+{
+  (void)r2s_tx_byte((uint8_t)(value & 0xFFu));
+  (void)r2s_tx_byte((uint8_t)((value >> 8u) & 0xFFu));
+}
+
+#ifdef R2S_WITH_TIME
+/* A fixed frame's four-byte fields, through the literal reserve like the
+ * two-byte ones above. Only the time answer needs one. */
+static void put_u32(uint32_t value)
+{
+  put_u16((uint16_t)(value & 0xFFFFu));
+  put_u16((uint16_t)((value >> 16u) & 0xFFFFu));
+}
+#endif
 
 /* One HELLO frame's fields (CTL-16): the opcode, the version, the token and
  * the limits, one byte per announced count, and the node name as its length
  * varint and bytes. bind() bounds the name, so the cast cannot truncate. */
-static void emit_hello(r2s_tx_builder_t *b, const char *node_name)
+static void emit_hello(r2s_tx_builder_t *b, const char *node_name, uint16_t name_len)
 {
-  size_t raw = strlen(node_name);
-
   r2s_tx_builder_byte(b, OP_HELLO);
   r2s_tx_builder_byte(b, R2S_PROTOCOL_VERSION);
   r2s_tx_builder_byte(b, 0x00u);
@@ -403,27 +421,25 @@ static void emit_hello(r2s_tx_builder_t *b, const char *node_name)
 #else
   r2s_tx_builder_byte(b, 0u);
 #endif
-  r2s_tx_builder_string(b, node_name, (uint16_t)raw);
+  r2s_tx_builder_string(b, node_name, name_len);
 }
 
 static void send_hello(void)
 {
   r2s_tx_builder_t measure;
   r2s_tx_builder_t emit;
+  /* bind() bounds the name, so the cast cannot truncate. */
+  uint16_t name_len = (uint16_t)strlen(session.node_name);
 
   r2s_tx_builder_begin(&measure, 1u);
-  emit_hello(&measure, session.node_name);
+  emit_hello(&measure, session.node_name, name_len);
   if (r2s_tx_begin(0u, session.tx_seq_ctrl, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
     return;
   }
   r2s_tx_builder_begin(&emit, 0u);
-  emit_hello(&emit, session.node_name);
+  emit_hello(&emit, session.node_name, name_len);
   /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short; the cut keeps the transmitter usable if it does. */
-  if (emit.status != R2S_OK) {
-    (void)r2s_tx_end();
-    return;
-  }
+   * fall short. */
   if (r2s_tx_end() != R2S_OK) {
     return;
   }
@@ -447,11 +463,7 @@ static void send_topic(uint8_t index)
   r2s_tx_builder_begin(&emit, 0u);
   r2s_topic_write_declare(&emit, index, &topic);
   /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short; the cut keeps the transmitter usable if it does. */
-  if (emit.status != R2S_OK) {
-    (void)r2s_tx_end();
-    return;
-  }
+   * fall short. */
   if (r2s_tx_end() != R2S_OK) {
     return;
   }
@@ -459,34 +471,19 @@ static void send_topic(uint8_t index)
   session.tx_seq_ctrl++;
 }
 
-/* One heartbeat frame's fields: the four framer counters little-endian. */
-static void emit_heartbeat(r2s_tx_builder_t *b, const r2s_framer_counters_t *count)
-{
-  r2s_tx_builder_u16(b, count->rx_frames);
-  r2s_tx_builder_u16(b, count->crc_errors);
-  r2s_tx_builder_u16(b, count->rx_overflows);
-  r2s_tx_builder_u16(b, count->dropped_frames);
-}
-
 static void send_heartbeat(void)
 {
   const r2s_framer_counters_t *count = r2s_framer_counters();
-  r2s_tx_builder_t measure;
-  r2s_tx_builder_t emit;
 
-  r2s_tx_builder_begin(&measure, 1u);
-  emit_heartbeat(&measure, count);
-  if (r2s_tx_begin(4u, session.tx_seq_hb, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
+  if (r2s_tx_begin(4u, session.tx_seq_hb, 8u) != R2S_OK) {
     return;
   }
-  r2s_tx_builder_begin(&emit, 0u);
-  emit_heartbeat(&emit, count);
-  /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short; the cut keeps the transmitter usable if it does. */
-  if (emit.status != R2S_OK) {
-    (void)r2s_tx_end();
-    return;
-  }
+  put_u16(count->rx_frames);
+  put_u16(count->crc_errors);
+  put_u16(count->rx_overflows);
+  put_u16(count->dropped_frames);
+  /* GCOVR_EXCL_START: the four counters above are the whole frame, so the
+   * emit cannot fall short. */
   if (r2s_tx_end() != R2S_OK) {
     return;
   }
@@ -509,32 +506,21 @@ static void answer_with_hello(uint32_t now);
  * the ack is dropped and the busy transmitter reported (REL-6): the
  * sender's retry brings the frame back. The parameters, the services and
  * the actions channels share it, each on its own rel_seq stream. */
-/* One ack frame's fields (REL-1): the channel and rel_seq received. */
-static void emit_ack(r2s_tx_builder_t *b, uint8_t channel, uint8_t rel_seq)
-{
-  r2s_tx_builder_byte(b, channel);
-  r2s_tx_builder_byte(b, rel_seq);
-}
-
+/* One ack for the reliable frame received, on the ack channel with the
+ * channel and rel_seq it carried (REL-1). When the link cannot take bytes
+ * the ack is dropped and the busy transmitter reported (REL-6): the
+ * sender's retry brings the frame back. The parameters, the services and
+ * the actions channels share it, each on its own rel_seq stream. */
 static void send_ack(uint8_t channel, uint8_t rel_seq)
 {
-  r2s_tx_builder_t measure;
-  r2s_tx_builder_t emit;
-
-  r2s_tx_builder_begin(&measure, 1u);
-  emit_ack(&measure, channel, rel_seq);
-  if (r2s_tx_begin(6u, session.tx_seq_ack, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
+  if (r2s_tx_begin(6u, session.tx_seq_ack, 2u) != R2S_OK) {
     r2s_error_note(R2S_ERROR_TX_BUSY, channel, 0xFFu, 1u);
     return;
   }
-  r2s_tx_builder_begin(&emit, 0u);
-  emit_ack(&emit, channel, rel_seq);
-  /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short; the cut keeps the transmitter usable if it does. */
-  if (emit.status != R2S_OK) {
-    (void)r2s_tx_end();
-    return;
-  }
+  (void)r2s_tx_byte(channel);
+  (void)r2s_tx_byte(rel_seq);
+  /* GCOVR_EXCL_START: the two bytes above are the whole frame, so the emit
+   * cannot fall short. */
   if (r2s_tx_end() != R2S_OK) {
     return;
   }
@@ -559,29 +545,19 @@ void r2s_session_send_ack(uint8_t channel, uint8_t rel_seq)
  * frame went on the wire, so the timer spends retries only on it. */
 static r2s_status_t send_status_now(const uint8_t *payload, uint32_t now)
 {
-  r2s_tx_builder_t measure;
-  r2s_tx_builder_t emit;
   uint8_t i;
 
-  /* The retry buffer holds exactly one STATUS: the measure below counts it,
-   * so the reserve always matches the emit. */
-  r2s_tx_builder_begin(&measure, 1u);
-  r2s_tx_builder_bytes(&measure, payload, REL_STATUS_LEN);
-  if (r2s_tx_begin(3u, session.tx_seq_param, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
+  if (r2s_tx_begin(3u, session.tx_seq_param, REL_STATUS_LEN) != R2S_OK) {
     session.rel_out_deadline = now - ms_to_ticks(REL_RETRY_MS);
     return R2S_ERR_TX_BUSY;
   }
-  r2s_tx_builder_begin(&emit, 0u);
+  /* The retry buffer holds exactly one STATUS, so the loop below feeds the
+   * reserved length byte for byte. */
   for (i = 0u; i < REL_STATUS_LEN; i++) {
-    r2s_tx_builder_byte(&emit, payload[i]);
+    (void)r2s_tx_byte(payload[i]);
   }
-  /* GCOVR_EXCL_START: the measure counted the buffer, so the emit cannot
-   * fall short; the cut keeps the transmitter usable if it does. */
-  if (emit.status != R2S_OK) {
-    (void)r2s_tx_end();
-    session.rel_out_deadline = now - ms_to_ticks(REL_RETRY_MS);
-    return R2S_ERR_TX_BUSY;
-  }
+  /* GCOVR_EXCL_START: the buffer holds exactly one STATUS, so the emit
+   * cannot fall short. */
   if (r2s_tx_end() != R2S_OK) {
     session.rel_out_deadline = now - ms_to_ticks(REL_RETRY_MS);
     return R2S_ERR_TX_BUSY;
@@ -657,16 +633,6 @@ static void queue_status(uint8_t index, uint8_t status, uint32_t now)
   }
 }
 
-/* One plain STATUS frame's fields (PAR-7, PAR-8): the opcode, rel_seq 0,
- * the index and the verdict. */
-static void emit_plain_status(r2s_tx_builder_t *b, uint8_t index, uint8_t status)
-{
-  r2s_tx_builder_byte(b, R2S_PARAM_OP_STATUS);
-  r2s_tx_builder_byte(b, 0u);
-  r2s_tx_builder_byte(b, index);
-  r2s_tx_builder_byte(b, status);
-}
-
 /* One plain DECLARE answering a PARAM_REQ (PAR-7, PAR-8), streamed byte by
  * byte so no buffer holds the frame. */
 static void send_declare(uint8_t index)
@@ -685,11 +651,7 @@ static void send_declare(uint8_t index)
   r2s_tx_builder_begin(&emit, 0u);
   r2s_params_write_declare(&emit, index, param);
   /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short; the cut keeps the transmitter usable if it does. */
-  if (emit.status != R2S_OK) {
-    (void)r2s_tx_end();
-    return;
-  }
+   * fall short. */
   if (r2s_tx_end() != R2S_OK) {
     return;
   }
@@ -701,22 +663,15 @@ static void send_declare(uint8_t index)
  * under the request retry, never a reliable frame, rel_seq 0. */
 static void send_plain_status(uint8_t index, uint8_t status)
 {
-  r2s_tx_builder_t measure;
-  r2s_tx_builder_t emit;
-
-  r2s_tx_builder_begin(&measure, 1u);
-  emit_plain_status(&measure, index, status);
-  if (r2s_tx_begin(3u, session.tx_seq_param, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
+  if (r2s_tx_begin(3u, session.tx_seq_param, REL_STATUS_LEN) != R2S_OK) {
     return;
   }
-  r2s_tx_builder_begin(&emit, 0u);
-  emit_plain_status(&emit, index, status);
-  /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short; the cut keeps the transmitter usable if it does. */
-  if (emit.status != R2S_OK) {
-    (void)r2s_tx_end();
-    return;
-  }
+  (void)r2s_tx_byte(R2S_PARAM_OP_STATUS);
+  (void)r2s_tx_byte(0u);
+  (void)r2s_tx_byte(index);
+  (void)r2s_tx_byte(status);
+  /* GCOVR_EXCL_START: the four bytes above are the whole STATUS, so the
+   * emit cannot fall short. */
   if (r2s_tx_end() != R2S_OK) {
     return;
   }
@@ -943,32 +898,16 @@ static int16_t read_i16(const uint8_t *at)
  * Anything else is refused before it can anchor r2s_now. */
 #define TIME_CORRECTION_LEN 15u
 
-/* One PONG frame's fields (TIM-10): the opcode, the ping id and the tick. */
-static void emit_pong(r2s_tx_builder_t *b, uint8_t ping_id, uint32_t tick)
-{
-  r2s_tx_builder_byte(b, OP_PONG);
-  r2s_tx_builder_byte(b, ping_id);
-  r2s_tx_builder_u32(b, tick);
-}
-
 static void send_pong(uint8_t ping_id, uint32_t tick)
 {
-  r2s_tx_builder_t measure;
-  r2s_tx_builder_t emit;
-
-  r2s_tx_builder_begin(&measure, 1u);
-  emit_pong(&measure, ping_id, tick);
-  if (r2s_tx_begin(1u, session.tx_seq_time, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
+  if (r2s_tx_begin(1u, session.tx_seq_time, 6u) != R2S_OK) {
     return;
   }
-  r2s_tx_builder_begin(&emit, 0u);
-  emit_pong(&emit, ping_id, tick);
-  /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
-   * fall short; the cut keeps the transmitter usable if it does. */
-  if (emit.status != R2S_OK) {
-    (void)r2s_tx_end();
-    return;
-  }
+  (void)r2s_tx_byte(OP_PONG);
+  (void)r2s_tx_byte(ping_id);
+  put_u32(tick);
+  /* GCOVR_EXCL_START: the opcode, id and tick above are the whole frame,
+   * so the emit cannot fall short (TIM-10). */
   if (r2s_tx_end() != R2S_OK) {
     return;
   }

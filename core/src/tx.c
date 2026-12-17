@@ -132,8 +132,6 @@ void r2s_tx_builder_begin(r2s_tx_builder_t *b, uint8_t measure)
 
 void r2s_tx_builder_byte(r2s_tx_builder_t *b, uint8_t byte)
 {
-  r2s_status_t rc;
-
   if (b->status != R2S_OK) {
     return;
   }
@@ -141,12 +139,10 @@ void r2s_tx_builder_byte(r2s_tx_builder_t *b, uint8_t byte)
     b->count++;
     return;
   }
-  rc = r2s_tx_byte(byte);
-  if (rc != R2S_OK) {
-    b->status = rc;
-    return;
+  /* Only the measure length is read back, so the emit only tracks failure. */
+  if (r2s_tx_byte(byte) != R2S_OK) {
+    b->status = R2S_ERR_BOUNDS;
   }
-  b->count++;
 }
 
 void r2s_tx_builder_bytes(r2s_tx_builder_t *b, const uint8_t *data, uint16_t len)
@@ -164,9 +160,11 @@ void r2s_tx_builder_bytes(r2s_tx_builder_t *b, const uint8_t *data, uint16_t len
     b->count += (uint32_t)len;
     return;
   }
+  /* The emit feeds the reserved frame byte for byte; the end check judges
+   * a short one. */
   for (i = 0u; i < len; i++) {
-    r2s_tx_builder_byte(b, data[i]);
-    if (b->status != R2S_OK) {
+    if (r2s_tx_byte(data[i]) != R2S_OK) {
+      b->status = R2S_ERR_BOUNDS;
       return;
     }
   }
@@ -180,10 +178,8 @@ void r2s_tx_builder_u16(r2s_tx_builder_t *b, uint16_t value)
 
 void r2s_tx_builder_u32(r2s_tx_builder_t *b, uint32_t value)
 {
-  r2s_tx_builder_byte(b, (uint8_t)(value & 0xFFu));
-  r2s_tx_builder_byte(b, (uint8_t)((value >> 8u) & 0xFFu));
-  r2s_tx_builder_byte(b, (uint8_t)((value >> 16u) & 0xFFu));
-  r2s_tx_builder_byte(b, (uint8_t)((value >> 24u) & 0xFFu));
+  r2s_tx_builder_u16(b, (uint16_t)(value & 0xFFFFu));
+  r2s_tx_builder_u16(b, (uint16_t)((value >> 16u) & 0xFFFFu));
 }
 
 void r2s_tx_builder_varint(r2s_tx_builder_t *b, uint16_t value)
