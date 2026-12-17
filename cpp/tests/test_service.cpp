@@ -1270,8 +1270,13 @@ void test_service_client_call_returns_false_when_the_link_drops(void)
    * link instead of answering, so the call finds no answer and then
    * no link. */
   queue_host(7u, 0u, request, sizeof request);
-  TEST_ASSERT_FALSE(trigger.call(req, res));
+  /* The call blocks until the server answers or the link drops, so the
+   * server the scenario needs must run first: without it the test would
+   * wait out a mutant instead of failing on it. */
+  TEST_ASSERT_TRUE(reset.ok());
+  node.spin_some();
   TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+  TEST_ASSERT_FALSE(trigger.call(req, res));
   TEST_ASSERT_FALSE(node.connected());
 }
 
@@ -1546,4 +1551,246 @@ void test_service_client_with_an_oversize_name_is_refused(void)
     TEST_ASSERT_FALSE(oversize.ok());
   }
   TEST_ASSERT_TRUE(r2s::service::registration_error());
+}
+
+/* The C++ registry beside the core table: the full-table tests read the
+ * first record to prove a refused registration wrote nothing past it. */
+extern "C" void *r2s_service_servers[];
+
+/* covers: SVR-2 */
+void test_service_server_null_arguments_leave_no_registration(void)
+{
+  static uint8_t hash[8] = {0x00u, 0x01u, 0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u};
+  static uint8_t record;
+  const uint8_t *const type_hash = hash;
+
+  /* Each single null refuses on its own clause, and none of them admits
+   * a half-registered server into the table. */
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_server(NULL, NULL, "test", type_hash, &record,
+    &service_null_request,
+      &service_null_flush));
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_services_count());
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_server(NULL, "svc", NULL, type_hash, &record,
+    &service_null_request,
+      &service_null_flush));
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_services_count());
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_server(NULL, "svc", "test", NULL, &record, &service_null_request,
+      &service_null_flush));
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_services_count());
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_server(NULL, "svc", "test", type_hash, NULL,
+    &service_null_request,
+      &service_null_flush));
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_services_count());
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_server(NULL, "svc", "test", type_hash, &record, NULL,
+      &service_null_flush));
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_services_count());
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_server(NULL, "svc", "test", type_hash, &record,
+    &service_null_request,
+      NULL));
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_services_count());
+  TEST_ASSERT_TRUE(r2s::service::registration_error());
+}
+
+/* covers: SVR-2 */
+void test_service_client_null_arguments_leave_no_registration(void)
+{
+  static uint8_t hash[8] = {0x00u, 0x01u, 0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u};
+  const uint8_t *const type_hash = hash;
+
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_client(NULL, NULL, "test", type_hash));
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_services_count());
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_client(NULL, "svc", NULL, type_hash));
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_services_count());
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, r2s::service::detail::register_client(NULL, "svc", "test", NULL));
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_services_count());
+  TEST_ASSERT_TRUE(r2s::service::registration_error());
+}
+
+/* covers: SVR-2 */
+void test_service_first_server_takes_index_zero(void)
+{
+  static uint8_t hash[8] = {0x00u, 0x01u, 0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u};
+  static uint8_t record;
+  const uint8_t *const type_hash = hash;
+
+  TEST_ASSERT_EQUAL_UINT8(0u,
+    r2s::service::detail::register_server(NULL, "svc", "test", type_hash, &record,
+    &service_null_request,
+      &service_null_flush));
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_services_count());
+  TEST_ASSERT_FALSE(r2s::service::registration_error());
+}
+
+/* covers: SVR-2 */
+void test_service_full_server_table_leaves_the_records_alone(void)
+{
+  static uint8_t hash[8] = {0x00u, 0x01u, 0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u};
+  static uint8_t record;
+  static char name[8][8];
+  const uint8_t *const type_hash = hash;
+  void *first = NULL;
+  uint8_t i;
+
+  for (i = 0u; i < R2S_SERVICE_MAX_COUNT; i++) {
+    (void)snprintf(name[i], sizeof name[i], "s%u", i);
+    TEST_ASSERT_EQUAL_UINT8(i,
+      r2s::service::detail::register_server(NULL, name[i], "test", type_hash, &record,
+      &service_null_request,
+        &service_null_flush));
+  }
+  first = r2s_service_servers[0];
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_server(NULL, "overflow", "test", type_hash, &record,
+    &service_null_request,
+      &service_null_flush));
+  /* The refusal binds nothing past the table: the first record still names
+   * the server it registered. */
+  TEST_ASSERT_EQUAL_PTR(first, r2s_service_servers[0]);
+  TEST_ASSERT_TRUE(r2s::service::registration_error());
+}
+
+/* covers: SVR-2 */
+void test_service_full_client_table_leaves_the_records_alone(void)
+{
+  static uint8_t hash[8] = {0x00u, 0x01u, 0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u};
+  static char name[8][8];
+  const uint8_t *const type_hash = hash;
+  void *first = NULL;
+  uint8_t i;
+
+  for (i = 0u; i < R2S_SERVICE_MAX_COUNT; i++) {
+    (void)snprintf(name[i], sizeof name[i], "c%u", i);
+    TEST_ASSERT_EQUAL_UINT8(i,
+      r2s::service::detail::register_client(NULL, name[i], "test", type_hash));
+  }
+  /* A client fills the shared table too, so the refused ninth must leave
+   * the first server record alone the same way. */
+  first = r2s_service_servers[0];
+  TEST_ASSERT_EQUAL_UINT8(0xFFu,
+    r2s::service::detail::register_client(NULL, "overflow", "test", type_hash));
+  TEST_ASSERT_EQUAL_PTR(first, r2s_service_servers[0]);
+  TEST_ASSERT_TRUE(r2s::service::registration_error());
+}
+
+/* covers: SVR-2 */
+void test_service_unregister_at_the_count_is_ignored(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+
+  (void)battery;
+  TEST_ASSERT_TRUE(reset.ok());
+  node.spin_some();
+  TEST_ASSERT_FALSE(r2s::service::registration_error());
+  /* The count is past every live index, so clearing it must change
+   * nothing and set no error. */
+  r2s::service::detail::unregister_server(r2s_services_count());
+  TEST_ASSERT_FALSE(r2s::service::registration_error());
+}
+
+/* covers: SVR-5, SVR-6 */
+void test_service_server_answers_one_request_with_its_response(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  /* REQUEST rel 0, req 9, index 0, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  /* RESPONSE rel 0, req 9, ok, success true and "ok". */
+  const uint8_t response[] = {0x05u, 0x00, 0x09u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
+
+  (void)battery;
+  TEST_ASSERT_TRUE(reset.ok());
+  s_reset_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  feed_host(7u, 0u, request, sizeof request);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset_calls);
+  assert_tx(0, 6u, 0u, ack, sizeof ack);
+  assert_tx(1, 7u, 0u, response, sizeof response);
+}
+
+/* covers: SVR-5, SVR-6 */
+void test_service_request_reaches_only_its_own_server(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  r2s::Service<std_srvs::srv::Trigger> alive(node, "alive", &on_reset2);
+  /* REQUEST rel 0, req 9, index 1, empty Trigger request. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x01u};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  /* RESPONSE rel 0, req 9, ok, success true and "ok". */
+  const uint8_t response[] = {0x05u, 0x00, 0x09u, 0x00u, 0x01u, 0x02u, 'o', 'k'};
+
+  (void)battery;
+  TEST_ASSERT_TRUE(reset.ok());
+  TEST_ASSERT_TRUE(alive.ok());
+  s_reset_calls = 0u;
+  s_reset2_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  feed_host(7u, 0u, request, sizeof request);
+  node.spin_some();
+  /* Only the addressed server runs: the sibling never sees the call. */
+  TEST_ASSERT_EQUAL_UINT8(0, s_reset_calls);
+  TEST_ASSERT_EQUAL_UINT8(1, s_reset2_calls);
+  assert_tx(0, 6u, 0u, ack, sizeof ack);
+  assert_tx(1, 7u, 0u, response, sizeof response);
+}
+
+/* covers: SVR-2 */
+void test_service_destroyed_server_after_spin_reports_the_error(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+
+  (void)battery;
+  {
+    r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+
+    node.spin_some();
+  }
+  TEST_ASSERT_TRUE(r2s::service::registration_error());
+}
+
+/* covers: SVR-6 */
+void test_service_decode_error_counts_the_refused_frame(void)
+{
+  r2s::Node node("svc");
+  std_msgs::msg::Float32 battery;
+  r2s::Service<std_srvs::srv::Trigger> reset(node, "reset", &on_reset);
+  /* REQUEST rel 0, req 9, index 0, with a trailing byte no empty Trigger
+   * request carries: the payload breaks an encoding rule. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u, 0xFFu};
+
+  (void)battery;
+  TEST_ASSERT_TRUE(reset.ok());
+  s_reset_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  feed_host(7u, 0u, request, sizeof request);
+  {
+    /* The intake already counted the frame it stored, so the dispatch
+     * adds exactly one more for the broken payload. */
+    const uint16_t fed_drops = r2s_framer_counters()->dropped_frames;
+
+    node.spin_some();
+    TEST_ASSERT_EQUAL_UINT8(0, s_reset_calls);
+    TEST_ASSERT_EQUAL_UINT16(fed_drops + 1u, r2s_framer_counters()->dropped_frames);
+  }
 }
