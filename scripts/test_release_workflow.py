@@ -597,3 +597,49 @@ def test_a_rehearsal_stops_before_the_token_step():
     assert 'rehearsal' in run, 'the verdict never says it rehearsed'
     bad = [marker for marker in ('scripts/', 'tools/', 'make ', 'task ') if marker in run]
     assert not bad, 'the verdict runs a repository script: ' + ', '.join(bad)
+
+
+def publish_steps_before_create(doc):
+    """The publish steps that run ahead of the step creating the release."""
+    steps = publish_of(doc)['steps']
+    (index,) = [
+        i for i, step in enumerate(steps) if 'gh release create' in str(step.get('run', ''))
+    ]
+    return steps[:index]
+
+
+def test_the_publish_attaches_checksums_of_every_asset():
+    """A user checks a download against SHA256SUMS, which the publish
+    writes over every downloaded asset and attaches beside them."""
+    runs = '\n'.join(str(step.get('run', '')) for step in publish_steps_before_create(workflow()))
+    assert 'sha256sum' in runs and 'SHA256SUMS' in runs, 'the publish writes no checksums'
+    assert 'dist/*' in create_run(workflow()), 'the release attaches less than dist/'
+
+
+def test_the_publish_attests_every_asset_before_the_release():
+    """Each asset carries build provenance a user verifies with
+    gh attestation verify, minted from the run's OIDC identity."""
+    doc = workflow()
+    job = publish_of(doc)
+    (step,) = [
+        step
+        for step in publish_steps_before_create(doc)
+        if str(step.get('uses', '')).startswith('actions/attest-build-provenance@')
+    ]
+    assert re.fullmatch(r'actions/attest-build-provenance@[0-9a-f]{40}', step['uses'].split()[0])
+    assert (step.get('with') or {}).get('subject-path') == 'dist/*'
+    assert 'rehearsal' in str(step.get('if', '')), 'a rehearsal would attest nothing'
+    assert job['permissions'].get('id-token') == 'write'
+    assert job['permissions'].get('attestations') == 'write'
+
+
+def test_only_the_publish_job_can_mint_an_attestation():
+    """The OIDC and attestation scopes stay with the job that publishes."""
+    doc = workflow()
+    holders = sorted(
+        name
+        for name, job in doc['jobs'].items()
+        if (job.get('permissions') or {}).get('id-token') == 'write'
+        or (job.get('permissions') or {}).get('attestations') == 'write'
+    )
+    assert holders == ['publish'], holders
