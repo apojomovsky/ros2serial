@@ -258,6 +258,7 @@ jobs:
         with:
           app-id: ${{ secrets.R2S_RELEASE_APP_ID }}
           private-key: ${{ secrets.R2S_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
       - name: Download the built artifacts
         if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0

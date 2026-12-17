@@ -32,6 +32,8 @@ jobs:
       images: ${{ steps.pins.outputs.images }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - id: pins
         run: bash scripts/bridge-images.sh >> "$GITHUB_OUTPUT"
 
@@ -43,9 +45,11 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.pins.outputs.matrix) }}
     container:
-      image: ${{ fromJSON(needs.pins.outputs.images)[matrix.distro] }}
+      image: ${{ fromJSON(needs.pins.outputs.images)[matrix.distro] }} # zizmor: ignore[unpinned-images] the pins job resolves this from digest-pinned ROS_*_IMAGE pins
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       # Dependencies resolve through rosdep: anything this installs is a
       # released package or a rosdep rule, never a network fetch at build
       # time. The script itself runs no Docker and no fetch.
