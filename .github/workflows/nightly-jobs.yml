@@ -153,6 +153,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4.2.2
       - uses: docker/setup-buildx-action@v4.4.1
+      # Every pin the mutation image builds with comes from ci/versions.env,
+      # the only source, as the big-endian driver does on its own path.
+      - run: grep -v '^#' ci/versions.env >> "$GITHUB_ENV"
       - uses: docker/build-push-action@v7.4.0
         with:
           context: .
@@ -161,6 +164,18 @@ jobs:
           tags: ros2serial-mutation:local
           cache-from: type=gha,scope=mutation
           cache-to: type=gha,mode=max,scope=mutation
+          build-args: |
+            UBUNTU_IMAGE=${{ env.UBUNTU_IMAGE }}
+            CLANG_VERSION=${{ env.CLANG_VERSION }}
+            MULL_VERSION=${{ env.MULL_VERSION }}
+            LLVM_VERSION=${{ env.LLVM_VERSION }}
+            MULL_SHA256=${{ env.MULL_SHA256 }}
+            MULL_LLVM_SHA256=${{ env.MULL_LLVM_SHA256 }}
+            MUTMUT_VERSION=${{ env.MUTMUT_VERSION }}
+            PYTEST_VERSION=${{ env.PYTEST_VERSION }}
+            HYPOTHESIS_VERSION=${{ env.HYPOTHESIS_VERSION }}
+            PYYAML_VERSION=${{ env.PYYAML_VERSION }}
+            JSONSCHEMA_VERSION=${{ env.JSONSCHEMA_VERSION }}
       - run: |
           mkdir -p mutation-report
           docker run --rm -v "$PWD:/src" -w /src ros2serial-mutation:local \

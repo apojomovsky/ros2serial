@@ -59,6 +59,8 @@ tasks:
       - Dockerfile
       - .dockerignore
       - ci/versions.env
+      # The pin gate reads the Python lock files beside the pins.
+      - ci/*.lock
       # The docs-surface check reads the user-visible surface list.
       - ci/docs-surface.txt
       - Makefile
