@@ -79,6 +79,18 @@ TEST(HandshakeWalk, AStartGivesFreshRetriesAndIndexZero)
   EXPECT_TRUE(walk.retry());
 }
 
+TEST(HandshakeWalk, AStartAfterSpentRetriesAllowsResendsAgain)
+{
+  Walk walk(0x01u, 200, 2);
+  walk.start(3u);
+  EXPECT_TRUE(walk.retry());
+  EXPECT_TRUE(walk.retry());
+  ASSERT_FALSE(walk.retry());
+  walk.stop();
+  walk.start(3u);
+  EXPECT_TRUE(walk.retry());
+}
+
 TEST(HandshakeWalk, TheAnnouncedCountEndsTheWalk)
 {
   Walk walk(0x01u, 200, 3);

@@ -45,7 +45,8 @@ public:
    * handshake and a started walk drop them at different times.
    *
    * \param[in] count how many entries the HELLO announced.
-   * \param[in] cap the most entries the walk may collect.
+   * \param[in] cap the most entries the walk may collect; the default means
+   *   none, which the topic walk relies on, since topics have no cap.
    */
   void start(std::uint8_t count, std::size_t cap = std::numeric_limits<std::size_t>::max())
   {
