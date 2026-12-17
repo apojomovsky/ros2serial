@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+# shellcheck shell=bash
 
 # Sourced, not run: installs the ESP32 Arduino core at the version pinned in
 # ci/versions.env into the cache data directory, and puts the ESP32 toolchain
