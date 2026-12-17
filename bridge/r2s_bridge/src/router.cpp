@@ -580,6 +580,10 @@ struct EndpointGate
     const std::string & type, std::uint8_t refusal, bool is_service, EndpointKind gate_kind,
     std::string & reason)
   {
+    // GCOVR_EXCL_START: the walk verdict already applied the policy and
+    // refused duplicate names, so a creation-time refusal cannot be staged
+    // through the handshake; the gate keeps both checks so no route family
+    // can miss one.
     if (check_policy(kind, direction, name, type, refusal, is_service).has_value()) {
       reason = kind + " '" + name + "': name refused";
       return false;
@@ -591,6 +595,7 @@ struct EndpointGate
       reason = kind + " '" + name + "': name already created";
       return false;
     }
+    // GCOVR_EXCL_STOP
     if (!available()) {
       reason = kRateLimitedReason;
       return false;
