@@ -2226,6 +2226,38 @@ TEST(SessionTimeSync, CorrectsAfterTheBurstFromPongs)
     EXPECT_EQ(fixture.session().time_round_trip_ns(), 1000000);
 }
 
+// The round trip starts when the port takes the PING's last byte, not when
+// the PING was queued. Only the last burst PING meets a wedged link, so it
+// sits alone in its slot and still earns the first CORRECTION.
+TEST(SessionTimeSync, StampsThePingSendWhenTheWedgedLinkTakesIt)
+{
+    Fixture fixture;
+    fixture.advance_to(100);
+    connect_empty(fixture);
+    fixture.drain_units();
+    for (std::uint8_t k = 0; k < 7; ++k) {
+    const std::uint32_t at = 2500u + 50u * k + 2u;
+    fixture.advance_to(at);
+    fixture.deliver_frame(0x01u, k, pong_payload(k, (at - 1u) * 1000u));
+    }
+    fixture.advance_to(2850);
+    ASSERT_EQ(drain_time(fixture, 0x01u).size(), 7u);
+  // PING 7 is queued at 2851 and held 19 ms by the wedged link.
+    fixture.block_writes();
+    fixture.advance_to(2870);
+    ASSERT_TRUE(drain_time(fixture).empty()) << "the wedged link holds the last PING";
+    fixture.allow_writes();
+    fixture.advance_to(2871);
+    const auto last = drain_time(fixture, 0x01u);
+    ASSERT_EQ(last.size(), 1u);
+    EXPECT_EQ(last[0].payload, std::vector<std::uint8_t>({0x01u, 7u}));
+    fixture.advance_to(2873);
+    fixture.deliver_frame(0x01u, 7u, pong_payload(7u, 2872000u));
+    ASSERT_EQ(drain_time(fixture, 0x03u).size(), 1u) << "the burst is done";
+    EXPECT_EQ(fixture.session().time_round_trip_ns(), 2000000)
+        << "2 ms from the write at 2871, not 22 ms from the queue at 2851";
+}
+
 TEST(SessionTimeSync, IgnoresStrayAndHandshakePongs)
 {
     Fixture fixture;
