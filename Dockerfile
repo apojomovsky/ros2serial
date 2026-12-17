@@ -48,6 +48,10 @@ ARG SETUPTOOLS_VERSION
 ARG SETUPTOOLS_SHA256
 ARG TASK_VERSION
 ARG TASK_SHA256
+ARG ZIZMOR_VERSION
+ARG ZIZMOR_SHA256
+ARG SHELLCHECK_VERSION
+ARG SHELLCHECK_SHA256
 ARG ARM_GCC_VERSION
 ARG ARM_GCC_SHA256
 # System site packages stay visible so the ROS Python packages (rclpy) work too.
@@ -80,6 +84,20 @@ RUN curl -fsSL -o /tmp/task.tar.gz "https://github.com/go-task/task/releases/dow
     && tar -xz -C /usr/local/bin -f /tmp/task.tar.gz task \
     && rm /tmp/task.tar.gz \
     && task --version
+# The workflow auditor and the shell linter the LINT section runs. Both
+# tarballs are checked against their pinned hashes before anything is
+# extracted, never piped from curl into a shell.
+RUN curl -fsSL -o /tmp/zizmor.tar.gz "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz" \
+    && echo "${ZIZMOR_SHA256}  /tmp/zizmor.tar.gz" | sha256sum -c - \
+    && tar -xz -C /usr/local/bin -f /tmp/zizmor.tar.gz zizmor \
+    && rm /tmp/zizmor.tar.gz \
+    && zizmor --version
+RUN curl -fsSL -o /tmp/shellcheck.tar.gz "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.gz" \
+    && echo "${SHELLCHECK_SHA256}  /tmp/shellcheck.tar.gz" | sha256sum -c - \
+    && tar -xz -C /tmp -f /tmp/shellcheck.tar.gz \
+    && mv "/tmp/shellcheck-v${SHELLCHECK_VERSION}/shellcheck" /usr/local/bin/shellcheck \
+    && rm -rf /tmp/shellcheck.tar.gz "/tmp/shellcheck-v${SHELLCHECK_VERSION}" \
+    && shellcheck --version
 # The Arm toolchain the STM32 and RP2040 firmware builds with. The tarball
 # is checked against its pinned hash before anything is extracted, and the
 # version directory it carries keeps one pin beside the next on upgrades.

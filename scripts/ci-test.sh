@@ -193,7 +193,9 @@ spec_coverage() {
     python3 tools/spec_coverage.py
   fi
 }
-lint_workflows() { need actionlint && actionlint .github/workflows/*.yml; }
+lint_workflows() { need actionlint && need shellcheck && actionlint .github/workflows/*.yml .github/actions/*/action.yml; }
+lint_zizmor() { bash scripts/zizmor.sh; }
+lint_shellcheck() { bash scripts/shellcheck.sh; }
 
 if wants LINT; then scope_now=LINT
   section layout python3 scripts/check_layout.py
@@ -204,6 +206,8 @@ if wants LINT; then scope_now=LINT
   section c-format bash scripts/c-format.sh
   section cppcheck bash scripts/cppcheck.sh
   section workflow-lint lint_workflows
+  section zizmor lint_zizmor
+  section shellcheck lint_shellcheck
   section vectors python3 tools/vectors_check.py
   section spec-coverage spec_coverage
   section zone python3 tools/zone_check.py
