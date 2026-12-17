@@ -199,8 +199,12 @@ jobs:
     # an empty name means no environment, and the branch policy would
     # otherwise reject the rehearsal before the verdict runs.
     environment: ${{ (startsWith(github.ref, 'refs/tags/v') && github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true') && 'release' || '' }}
+    # id-token and attestations let the attest step sign provenance with
+    # this run's OIDC identity; no other job holds either.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -260,6 +264,19 @@ jobs:
         with:
           name: release-artifacts
           path: .
+      # Inline, like the guard: checksums a user verifies a download
+      # against, attached beside the assets they cover.
+      - name: Write the checksums
+        if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
+        working-directory: dist
+        run: sha256sum -- * >SHA256SUMS
+      # Provenance for every asset, SHA256SUMS included, which a user
+      # checks with gh attestation verify (docs/installation.md).
+      - name: Attest the build provenance
+        if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
       - name: Create the release
         if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
         env:

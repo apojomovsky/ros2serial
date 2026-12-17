@@ -25,6 +25,11 @@ printf '%s' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0
   echo "build-release-artifacts: VERSION '$version' is not major.minor.patch" >&2
   exit 1
 }
+# Every timestamp an artifact carries comes from SOURCE_DATE_EPOCH, so two
+# builds of one commit agree byte for byte and a user can rebuild a release
+# and compare. The default is a fixed instant, not the commit time, so a
+# build from an exported tree without history reproduces too.
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-1767225600}
 rm -rf "$out"
 mkdir -p "$out"
 case $out in /*) ;; *) out=$PWD/$out ;; esac
@@ -83,16 +88,19 @@ for name in ("hello", "blink", "button", "button_led", "minimal", "range", "serv
             )
 EOF
 python3 - "$out" "$version" <<'EOF'
+import os
 import sys
+import time
 import zipfile
 from pathlib import Path
 
 out, version = (sys.argv[1], sys.argv[2])
+stamp = time.gmtime(int(os.environ["SOURCE_DATE_EPOCH"]))[:6]
 zip_path = Path(out) / f"ros2serial-arduino-{version}.zip"
 names = sorted(str(path.relative_to(out)) for path in sorted((Path(out) / "ros2serial").rglob("*")) if path.is_file())
 with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
     for name in names:
-        info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+        info = zipfile.ZipInfo(name, date_time=stamp)
         info.external_attr = 0o644 << 16
         archive.writestr(info, (Path(out) / name).read_bytes())
 print(zip_path.name)
@@ -117,14 +125,46 @@ shutil.copy2(root / "LICENSE", stage / "gen" / "LICENSE")
 shutil.copy2(root / "THIRD_PARTY_NOTICES", stage / "gen" / "THIRD_PARTY_NOTICES")
 EOF
 (cd "$stage/gen" && python3 setup.py -q sdist --dist-dir "$out" bdist_wheel --dist-dir "$out")
+# setup.py rather than python -m build: the dev image carries no `build`
+# package, and pinning one is a migration of its own.
+# bdist_wheel stamps its entries from SOURCE_DATE_EPOCH, but sdist keeps the
+# staged files' mtimes, their owner and the gzip header's wall clock. Repack
+# the tarball with the members sorted, stamped and owned by nobody.
+python3 - "$out" <<'EOF'
+import gzip
+import io
+import os
+import sys
+import tarfile
+from pathlib import Path
+
+epoch = int(os.environ["SOURCE_DATE_EPOCH"])
+for path in sorted(Path(sys.argv[1]).glob("*.tar.gz")):
+    with tarfile.open(path) as source:
+        members = sorted(source.getmembers(), key=lambda member: member.name)
+        data = {member.name: source.extractfile(member).read() for member in members if member.isfile()}
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w", format=tarfile.PAX_FORMAT) as target:
+        for member in members:
+            member.mtime = epoch
+            member.uid = member.gid = 0
+            member.uname = member.gname = ""
+            member.pax_headers = {}
+            body = data.get(member.name)
+            target.addfile(member, None if body is None else io.BytesIO(body))
+    with open(path, "wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as packed:
+        packed.write(buffer.getvalue())
+EOF
 # The SPDX SBOM the release attaches beside the artifacts: the release
 # workflow uploads the whole dist/ directory, so the SBOM publishes with no
-# workflow change. The creation timestamp stays fixed so two builds of one
-# commit agree byte for byte, like the zip entries above.
+# workflow change. Its creation timestamp is SOURCE_DATE_EPOCH, like the zip
+# entries above.
 python3 - "$root" "$distro" "$out" "$version" <<'EOF'
 import json
+import os
 import re
 import sys
+import time
 from pathlib import Path
 
 root, distro, out, version = (Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), sys.argv[4])
@@ -212,7 +252,7 @@ document = {
     "name": "ros2serial",
     "documentNamespace": f"{REPO}/sbom/{version}/{distro}",
     "creationInfo": {
-        "created": "2026-01-01T00:00:00Z",
+        "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(os.environ["SOURCE_DATE_EPOCH"]))),
         "creators": ["Tool: scripts/build-release-artifacts.sh"],
     },
     "packages": entries,
