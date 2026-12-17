@@ -125,6 +125,8 @@ shutil.copy2(root / "LICENSE", stage / "gen" / "LICENSE")
 shutil.copy2(root / "THIRD_PARTY_NOTICES", stage / "gen" / "THIRD_PARTY_NOTICES")
 EOF
 (cd "$stage/gen" && python3 setup.py -q sdist --dist-dir "$out" bdist_wheel --dist-dir "$out")
+# setup.py rather than python -m build: the dev image carries no `build`
+# package, and pinning one is a migration of its own.
 # bdist_wheel stamps its entries from SOURCE_DATE_EPOCH, but sdist keeps the
 # staged files' mtimes, their owner and the gzip header's wall clock. Repack
 # the tarball with the members sorted, stamped and owned by nobody.

@@ -11,7 +11,7 @@ cadence, the response intentions, the version rule, and the artifacts.
 
 The tag is the last step, and the docs gate stands before it. In order:
 
-1. The maintainer rehearses the publish path from the release branch: `gh workflow run release.yml --ref <branch> -F rehearsal=true`. The rehearsal runs the same gates and the same build a tag run runs, and the publish job starts and stops before minting the App token: no tag is pushed and no release is created. The rehearsal publish job enters no environment, since it spends no credential; the release environment still guards the tag run alone. The publish must reach its rehearsal verdict with the mint, download and create steps skipped; a skipped publish fails the rehearsal, and the tag waits until the rehearsal is green. The rehearsal is a dispatch input rather than a rehearsal tag on purpose: no ref is pushed, so a rehearsal can never be mistaken for a release, and it runs from any branch.
+1. The maintainer rehearses the publish path from the release branch: `gh workflow run release.yml --ref <branch> -F rehearsal=true`. The rehearsal runs the same gates and the same build a tag run runs, and the publish job starts and stops before minting the App token: no tag is pushed and no release is created. The rehearsal publish job enters no environment, since it spends no credential; the release environment still guards the tag run alone. The publish must reach its rehearsal verdict with the mint, download, checksum, attest and create steps skipped; a skipped publish fails the rehearsal, and the tag waits until the rehearsal is green. The rehearsal is a dispatch input rather than a rehearsal tag on purpose: no ref is pushed, so a rehearsal can never be mistaken for a release, and it runs from any branch.
 2. The maintainer dispatches the release cut, which opens a release pull
    request with the version, the changelog and the regenerated files. The
    auto body carries a `docs: not needed` waiver for the version stamps,
@@ -91,6 +91,9 @@ The Arduino library zip, the Python sdist and the wheel each contain
 upstream message package. The release also attaches an SPDX SBOM
 (`sbom.spdx.json`) naming the release and every bundled upstream message
 package with its licence, repository and snapshot commit.
+`SHA256SUMS` covers every attached file, and each file, `SHA256SUMS`
+included, carries a build provenance attestation from the publish job
+([verifying a download](installation.md#verifying-a-release-download)).
 
 Nothing is published elsewhere yet: no ROS apt or buildfarm release (source
 installation stays the supported path, see

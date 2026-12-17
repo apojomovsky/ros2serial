@@ -109,9 +109,11 @@ gh attestation verify ros2serial-arduino-<version>.zip --repo apojomovsky/ros2se
 
 The attestation names the workflow run, the tag and the commit that built the
 file; `gh attestation verify` fails on a file that run did not produce. The
-builds are reproducible: running `scripts/build-release-artifacts.sh` from the
-release tag gives the same zip, sdist and wheel byte for byte, because every
-timestamp in them comes from `SOURCE_DATE_EPOCH`.
+builds are reproducible: running
+`make exec CMD='bash scripts/build-release-artifacts.sh --out dist'` from a
+checkout of the release tag gives the same zip, sdist and wheel byte for byte,
+because every timestamp in them comes from `SOURCE_DATE_EPOCH` and the dev
+image pins the packaging tools. Another setuptools or wheel version may differ.
 
 ## Updating
 
