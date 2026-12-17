@@ -628,6 +628,9 @@ def test_the_publish_attests_every_asset_before_the_release():
     ]
     assert re.fullmatch(r'actions/attest-build-provenance@[0-9a-f]{40}', step['uses'].split()[0])
     assert (step.get('with') or {}).get('subject-path') == 'dist/*'
+    before = publish_steps_before_create(doc)
+    (sums,) = [i for i, each in enumerate(before) if 'SHA256SUMS' in str(each.get('run', ''))]
+    assert sums < before.index(step), 'the attestation misses SHA256SUMS'
     assert 'rehearsal' in str(step.get('if', '')), 'a rehearsal would attest nothing'
     assert job['permissions'].get('id-token') == 'write'
     assert job['permissions'].get('attestations') == 'write'
