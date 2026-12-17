@@ -16,6 +16,7 @@ extern "C" {
 #include "handwritten.h"
 #include "r2s/r2s.h"
 #include "r2s/r2s_codec.h"
+#include "r2s/r2s_error.h"
 #include "r2s/r2s_framer.h"
 #include "r2s/r2s_session.h"
 #include "r2s/r2s_topics.h"
@@ -1207,4 +1208,98 @@ void test_runtime_frame_for_a_rejected_topic_is_refused_silently(void)
   TEST_ASSERT_EQUAL_UINT8(0, s_float_calls);
   TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+/* covers: ERR-3 */
+void test_runtime_busy_publish_reports_tx_busy_once(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Publisher<Float32> battery_pub(node, "battery");
+  Float32 battery = {1.5f};
+  /* code 6, battery, one occurrence, no field. */
+  const uint8_t report[] = {0x06u, FIRST_TOPIC_ID, 0x01u, 0x00u, 0xFFu};
+
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  /* The busy report leaves at most once per second, so the clock stands
+   * past its window before the publish wedges the transmitter. */
+  fake_port_set_tick(1500u);
+  fake_port_set_tx_free(2u);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_TX_BUSY, battery_pub.publish(battery));
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+  /* The report waits for transmitter space, then leaves on the next
+   * flush: dropping the note would silence the busy transmitter. */
+  fake_port_set_tx_free(0xFFFFu);
+  r2s_error_flush();
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_tx(0, 5u, 0u, report, sizeof report);
+}
+
+/* covers: FRM-15 */
+void test_runtime_dispatch_to_a_destroyed_subscription_is_refused(void)
+{
+  r2s::Node node("base_controller");
+  {
+    r2s::Subscription<Twist> cmd_vel_sub(node, "cmd_vel", on_twist);
+  }
+  const Twist sent = {{1.5, -2.0, 0.5}, {1.0, -0.0, 3.0}};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+  const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
+
+  s_got_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  len = twist_payload(payload, sent, 0u);
+  feed_host(FIRST_TOPIC_ID, 0u, payload, len);
+  /* Refused without a report: the id stays announced, so no unknown
+   * topic error leaves for it, but the refused frame still counts. */
+  TEST_ASSERT_EQUAL_UINT8(0, s_got_calls);
+  TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+/* covers: ERR-2 */
+void test_runtime_dispatch_on_an_unknown_topic_reports_it(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Subscription<Twist> cmd_vel_sub(node, "cmd_vel", on_twist);
+  const Twist sent = {{1.5, -2.0, 0.5}, {1.0, -0.0, 3.0}};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+  /* code 2, the unknown id, one occurrence, no field. */
+  const uint8_t report[] = {0x02u, 99u, 0x01u, 0x00u, 0xFFu};
+  const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
+
+  s_got_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  len = twist_payload(payload, sent, 0u);
+  fake_port_tx_clear();
+  feed_host(99u, 0u, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(0, s_got_calls);
+  TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_tx(0, 5u, 0u, report, sizeof report);
+}
+
+/* covers: CTL-5 */
+void test_runtime_publish_twist_uses_the_host_declared_width(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Publisher<Twist> twist_pub(node, "cmd_vel");
+  const Twist sent = {{1.5, -2.0, 0.5}, {1.0, -0.0, 3.0}};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+
+  node.spin_some();
+  handshake(1u);
+  /* The status announces no narrow bit, so the doubles travel wide: a
+   * narrow encode would shrink every field and misalign the frame. */
+  len = twist_payload(payload, sent, 0u);
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, twist_pub.publish(sent));
+  assert_tx(0, FIRST_TOPIC_ID, 0u, payload, len);
 }

@@ -268,3 +268,57 @@
   reason: the reserve only hints capacity and any smaller reserve still holds the key, so the cached verdict never changes
 - mutant: 'core:/src/core/src/varint.c:28:cxx_mul_to_div'
   reason: the mutant crashes test_codec and test_varint instead of failing a check, so the suite logs an abort rather than a verdict
+- mutant: 'cpp:/src/cpp/include/r2s/action.hpp:572:cxx_remove_void_call'
+  reason: fixed-size goals fail decode only as DECODE, so the BOUNDS arm never runs and removing its refused count changes nothing any test can reach
+- mutant: 'cpp:/src/cpp/include/r2s/action.hpp:573:cxx_remove_void_call'
+  reason: fixed-size goals fail decode only as DECODE, so the BOUNDS arm never runs and removing its rejection answer changes nothing any test can reach
+- mutant: 'cpp:/src/cpp/include/r2s/action.hpp:597:cxx_ne_to_eq'
+  reason: treating an answered goal as a failed answer skips the accepted arming, so a later terminal call aborts the run instead of failing a check
+- mutant: 'cpp:/src/cpp/include/r2s/action.hpp:601:cxx_eq_to_ne'
+  reason: inverting the accept decision answers accepted goals as rejected without arming them, so a later terminal call aborts the run instead of failing a check
+- mutant: 'cpp:/src/cpp/include/r2s/action.hpp:642:cxx_ne_to_eq'
+  reason: calling the null lost callback aborts the run instead of failing a check
+- mutant: 'cpp:/src/cpp/include/r2s/dispatch.hpp:89:cxx_remove_void_call'
+  reason: nested spins refuse on the depth flag before reaching the core, so skipping the core enter changes nothing the layer can observe
+- mutant: 'cpp:/src/cpp/include/r2s/service.hpp:322:cxx_remove_void_call'
+  reason: fixed-size requests fail decode only as DECODE, so the BOUNDS arm never runs and removing its error note changes nothing any test can reach
+- mutant: 'cpp:/src/cpp/include/r2s/service.hpp:323:cxx_remove_void_call'
+  reason: fixed-size requests fail decode only as DECODE, so the BOUNDS arm never runs and removing its refused count changes nothing any test can reach
+- mutant: 'cpp:/src/cpp/include/r2s/service.hpp:545:cxx_ne_to_eq'
+  reason: treating a refused send as sent leaves the call waiting on a req id the core never staged, so the run hangs instead of failing a check
+- mutant: 'cpp:/src/cpp/include/r2s/service.hpp:554:cxx_remove_void_call'
+  reason: removing the spin leaves the fed response in the port, so the take never fills and the call loop never ends
+- mutant: 'cpp:/src/cpp/include/r2s/service.hpp:557:cxx_eq_to_ne'
+  reason: the take after a consumed response always finds the queue empty, so the swapped check re-decodes the same staged answer and returns it again
+- mutant: 'cpp:/src/cpp/include/r2s/service.hpp:565:cxx_ne_to_eq'
+  reason: skipping the staged answer leaves the take forever empty against the same req id, so the call loop never ends
+- mutant: 'cpp:/src/cpp/src/action.cpp:101:cxx_ne_to_eq'
+  reason: treating a bound table as a failed bind refuses every registration, so a later goal dispatches through an empty slot and the run aborts instead of failing a check
+- mutant: 'cpp:/src/cpp/src/action.cpp:213:cxx_eq_to_ne'
+  reason: refusing every goal leaves handles the core never armed, so a later terminal call aborts the run instead of failing a check
+- mutant: 'cpp:/src/cpp/src/action.cpp:213:cxx_ge_to_gt'
+  reason: a dispatch index past the table always lands on a cleared slot, so the widened bound refuses through the null-slot arm identically
+- mutant: 'cpp:/src/cpp/src/action.cpp:226:cxx_eq_to_ne'
+  reason: refusing every cancel leaves handles the core never armed, so a later terminal call aborts the run instead of failing a check
+- mutant: 'cpp:/src/cpp/src/action.cpp:226:cxx_ge_to_gt'
+  reason: a dispatch index past the table always lands on a cleared slot, so the widened bound refuses through the null-slot arm identically
+- mutant: 'cpp:/src/cpp/src/action.cpp:89:cxx_eq_to_ne'
+  reason: admitting a null type hash lets the core bind dereference it, so the run aborts instead of failing a check
+- mutant: 'cpp:/src/cpp/src/runtime.cpp:282:cxx_remove_void_call'
+  reason: removing the spin leaves every fed frame in the port, so a blocking call waits on a take that never fills and the run hangs instead of failing a check
+- mutant: 'cpp:/src/cpp/src/runtime.cpp:325:cxx_remove_void_call'
+  reason: removing the spin leaves every fed frame in the port, so a blocking call waits on a take that never fills and the run hangs instead of failing a check
+- mutant: 'cpp:/src/cpp/src/runtime.cpp:479:cxx_remove_void_call'
+  reason: every dispatch guard exits before its test ends, so the depth is already zero at every reset and the call changes nothing
+- mutant: 'cpp:/src/cpp/src/service.cpp:81:cxx_eq_to_ne'
+  reason: admitting a null name, type or hash lets the core bind dereference it, so the run aborts instead of failing a check
+- mutant: 'cpp:/src/cpp/src/service.cpp:131:cxx_eq_to_ne'
+  reason: admitting a null type hash lets the core bind dereference it, so the run aborts instead of failing a check
+- mutant: 'cpp:/src/cpp/src/service.cpp:167:cxx_ne_to_eq'
+  reason: calling the null flush thunk aborts the run instead of failing a check
+- mutant: 'cpp:/src/cpp/src/service.cpp:181:cxx_ne_to_eq'
+  reason: treating an empty queue as a taken request dispatches nothing and retakes forever, so the run hangs instead of failing a check
+- mutant: 'cpp:/src/cpp/src/service.cpp:186:cxx_ne_to_eq'
+  reason: dispatching to the destroyed server calls its request thunk with a null record, so the run aborts instead of failing a check
+- mutant: 'cpp:/src/cpp/src/service.cpp:213:cxx_remove_void_call'
+  reason: the runtime and action resets clear the same shared registry in the same setUp, so dropping the service reset's duplicate call changes nothing
