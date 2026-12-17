@@ -1245,7 +1245,7 @@ struct Session::Impl
 
   void on_topic(const std::uint8_t *payload, std::uint16_t len)
   {
-    if (!topic_walk_.active() || len < 1u) {
+    if (!topic_walk_.active() || len < 1u) {  // GCOVR_EXCL_BR_LINE: on_control drops short frames
       return;
     }
     Reader reader(payload + 1u, static_cast<std::uint16_t>(len - 1u));
