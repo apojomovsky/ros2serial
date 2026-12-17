@@ -50,7 +50,9 @@ if(R2S_TOPIC_MAX_COUNT_LINE)
   list(APPEND R2S_GENERATED_DEFS R2S_TOPIC_MAX_COUNT=${CMAKE_MATCH_1})
 endif()
 target_compile_definitions(r2s_posix_firmware PRIVATE
-    R2S_WITH_CODEC R2S_WITH_TIME R2S_WITH_LOG R2S_WITH_PARAMS R2S_WITH_SERVICES R2S_WITH_ACTIONS ${R2S_GENERATED_DEFS})
+    R2S_WITH_CODEC R2S_WITH_TIME R2S_WITH_LOG R2S_WITH_PARAMS R2S_WITH_SERVICES R2S_WITH_ACTIONS ${R2S_GENERATED_DEFS}
+    # The harness resolves the sync bound: a 1 MHz tick from CLOCK_MONOTONIC.
+    R2S_TICK_HZ=1000000)
 target_compile_options(r2s_posix_firmware PRIVATE
     -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow
     -Wstrict-prototypes -Wmissing-prototypes -Wundef)
@@ -97,7 +99,9 @@ target_include_directories(r2s_posix_runtime_firmware PRIVATE
     "${R2S_BUNDLE_DIR}/src" src)
 target_compile_definitions(r2s_posix_runtime_firmware PRIVATE
     R2S_WITH_CODEC R2S_WITH_TIME R2S_WITH_LOG R2S_WITH_PARAMS R2S_MAX_FRAME=${R2S_BUNDLE_MAX_FRAME}
-    R2S_MAX_NEST=${R2S_BUNDLE_MAX_NEST})
+    R2S_MAX_NEST=${R2S_BUNDLE_MAX_NEST}
+    # The harness resolves the sync bound: a 1 MHz tick from CLOCK_MONOTONIC.
+    R2S_TICK_HZ=1000000)
 target_compile_features(r2s_posix_runtime_firmware PRIVATE cxx_std_11)
 set_target_properties(r2s_posix_runtime_firmware PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_options(r2s_posix_runtime_firmware PRIVATE
@@ -122,7 +126,9 @@ target_include_directories(r2s_posix_services_firmware PRIVATE
     "${R2S_BUNDLE_DIR}/src" src)
 target_compile_definitions(r2s_posix_services_firmware PRIVATE
     R2S_WITH_CODEC R2S_WITH_TIME R2S_WITH_LOG R2S_WITH_PARAMS R2S_WITH_SERVICES
-    R2S_MAX_FRAME=${R2S_BUNDLE_MAX_FRAME} R2S_MAX_NEST=${R2S_BUNDLE_MAX_NEST})
+    R2S_MAX_FRAME=${R2S_BUNDLE_MAX_FRAME} R2S_MAX_NEST=${R2S_BUNDLE_MAX_NEST}
+    # The harness resolves the sync bound: a 1 MHz tick from CLOCK_MONOTONIC.
+    R2S_TICK_HZ=1000000)
 target_compile_features(r2s_posix_services_firmware PRIVATE cxx_std_11)
 set_target_properties(r2s_posix_services_firmware PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_options(r2s_posix_services_firmware PRIVATE
@@ -142,7 +148,9 @@ target_include_directories(r2s_posix_static_firmware PRIVATE
     "${R2S_REPO_ROOT}/core/include" "${R2S_REPO_ROOT}/cpp/include"
     "${R2S_BUNDLE_DIR}/src" src)
 target_compile_definitions(r2s_posix_static_firmware PRIVATE
-    R2S_WITH_CODEC R2S_WITH_TIME R2S_WITH_LOG R2S_MAX_FRAME=${R2S_BUNDLE_MAX_FRAME} R2S_MAX_NEST=${R2S_BUNDLE_MAX_NEST})
+    R2S_WITH_CODEC R2S_WITH_TIME R2S_WITH_LOG R2S_MAX_FRAME=${R2S_BUNDLE_MAX_FRAME} R2S_MAX_NEST=${R2S_BUNDLE_MAX_NEST}
+    # The harness resolves the sync bound: a 1 MHz tick from CLOCK_MONOTONIC.
+    R2S_TICK_HZ=1000000)
 target_compile_features(r2s_posix_static_firmware PRIVATE cxx_std_11)
 set_target_properties(r2s_posix_static_firmware PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_options(r2s_posix_static_firmware PRIVATE
@@ -153,6 +161,8 @@ enable_testing()
 # and run with no pty and no boot file.
 add_executable(r2s_posix_port_test tests/test_posix_port_tick.c src/r2s_posix_port.c)
 target_include_directories(r2s_posix_port_test PRIVATE "${R2S_REPO_ROOT}/core/include" src)
+# The test pins the announced rate: it must build the port at that rate.
+target_compile_definitions(r2s_posix_port_test PRIVATE R2S_TICK_HZ=1000000)
 target_compile_options(r2s_posix_port_test PRIVATE
     -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow
     -Wstrict-prototypes -Wmissing-prototypes -Wundef)

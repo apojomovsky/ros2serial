@@ -23,3 +23,8 @@ release to receive a fix.
 The maintainer acknowledges reports within three days and keeps the
 reporter updated until the fix lands. There is no bounty program.
 Reporters who want it get credit in the fix.
+
+## Trust model
+
+What the bridge enforces against the device on the cable, and what it
+leaves to SROS2, lives in [docs/security.md](docs/security.md).

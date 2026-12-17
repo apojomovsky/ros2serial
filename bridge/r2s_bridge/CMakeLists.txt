@@ -226,6 +226,13 @@ if(BUILD_TESTING)
   ament_add_gtest(test_time_sync test/test_time_sync.cpp)
   target_link_libraries(test_time_sync r2s_bridge_test_support)
 
+  # The handshake walk is header-private plain C++ with no clock or link, so
+  # its test includes the bridge sources directly and needs no ROS context.
+  ament_add_gtest(test_handshake_walk test/test_handshake_walk.cpp)
+  target_include_directories(test_handshake_walk PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_compile_options(test_handshake_walk PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
   ament_add_gtest(test_session_without_executor test/test_session_without_executor.cpp)
   target_link_libraries(test_session_without_executor r2s_bridge_test_support)
 

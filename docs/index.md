@@ -23,6 +23,7 @@ or the [15-minute tutorial](tutorial.md), then find your task below.
 | Run ros2serial on a board of your own | [Porting guide](04-porting.md) |
 | Diagnose a board that does not connect | [Troubleshooting](troubleshooting.md) |
 | Try the system without a board | [Without hardware](without-hardware.md) |
+| Harden a board against hostile input | [Device and graph trust](security.md) |
 | See what was validated on real boards | [Real-board validation](hardware-validation.md) |
 | See which distros releases support, and how versions work | [Release policy](releasing.md) |
 

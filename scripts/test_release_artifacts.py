@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -533,3 +534,23 @@ def test_the_build_emits_an_spdx_sbom_next_to_the_artifacts(tmp_path):
         assert entry['licenseDeclared'] == licence, package
         assert entry['downloadLocation'] == repo, package
         assert commits[REPO_COLUMN[repo]] in entry['versionInfo'], package
+
+
+def test_two_builds_of_one_tree_agree_byte_for_byte(tmp_path):
+    """The zip, sdist and wheel carry no build-time timestamps, so a user
+    who rebuilds a release from its tag gets the very bytes it attached."""
+    first, result = build(tmp_path / 'first')
+    assert result.returncode == 0, result.stdout + result.stderr
+    # The clock moves on between the builds, so any file or archive header
+    # stamped with the wall clock differs.
+    time.sleep(2)
+    second, result = build(tmp_path / 'second')
+    assert result.returncode == 0, result.stdout + result.stderr
+    names = sorted(path.name for path in first.iterdir())
+    assert names == sorted(path.name for path in second.iterdir())
+    for pattern in ('ros2serial-arduino-*.zip', 'r2s_gen-*.tar.gz', 'r2s_gen-*.whl'):
+        assert sorted(first.glob(pattern)), pattern
+    differ = [
+        name for name in names if (first / name).read_bytes() != (second / name).read_bytes()
+    ]
+    assert not differ, 'artifacts differ between two builds: ' + ', '.join(differ)

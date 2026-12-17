@@ -1,7 +1,13 @@
-# The image copies only the shared apt helper; the toolchains still come
-# from pinned network fetches, so a helper edit rebuilds the layers that
-# install packages.
+# The image copies only the shared apt helper and the Python lock files; the
+# toolchains still come from pinned network fetches, so a helper or lock edit
+# rebuilds the layers that install packages.
 *
 !scripts/
 scripts/*
 !scripts/apt-install.sh
+!ci/
+ci/*
+!ci/requirements-dev.lock
+!ci/requirements-dev-build.lock
+!ci/requirements-mutation.lock
+!ci/requirements-bigendian.lock
