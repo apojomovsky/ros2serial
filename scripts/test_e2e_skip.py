@@ -206,6 +206,11 @@ def test_the_e2e_avr_matrix_names_every_shard_once():
     match = re.fullmatch(r'\$\{\{ matrix\.shard \}\}/([0-9]+)', spec)
     assert match, spec
     assert shards == list(range(int(match.group(1))))
+    uploads = [step for step in job['steps'] if 'upload-artifact' in str(step.get('uses', ''))]
+    assert len(uploads) == 2
+    for step in uploads:
+        assert 'matrix.shard' in str(step['with']['name']), 'two legs would upload one name'
+        assert 'R2S_SELECTED' in str(step['if']), 'an unselected leg uploads'
 
 
 def test_the_avr_shard_reaches_the_dev_image():
