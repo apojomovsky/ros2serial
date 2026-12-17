@@ -89,6 +89,12 @@ PAGES = (
         'Launch, namespace and configure your boards.',
     ),
     Page(
+        'docs/security.md',
+        'device-trust.html',
+        'Device and graph trust',
+        'What the bridge enforces, and what SROS2 covers.',
+    ),
+    Page(
         'docs/custom-interfaces.md',
         'custom-interfaces.html',
         'Custom interfaces',
