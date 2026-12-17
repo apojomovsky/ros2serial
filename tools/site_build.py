@@ -28,7 +28,18 @@ class Page:
 
 
 PAGES = (
-    Page('README.md', 'walkthrough.html', 'Walkthrough', 'Install, run and flash the examples.'),
+    Page(
+        'docs/walkthrough.md',
+        'walkthrough.html',
+        'Walkthrough',
+        'Install, run and flash the examples.',
+    ),
+    Page(
+        'docs/index.md',
+        'docs-index.html',
+        'Documentation index',
+        'Every page in one place.',
+    ),
     Page(
         'docs/tutorial.md',
         'tutorial.html',

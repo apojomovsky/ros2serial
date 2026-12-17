@@ -1,6 +1,6 @@
 # Examples
 
-Start with the [button/LED walkthrough](../README.md). To prepare the Arduino
+Start with the [button/LED walkthrough](../docs/walkthrough.md). To prepare the Arduino
 examples in a writable project directory:
 
 ```sh

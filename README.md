@@ -16,12 +16,11 @@
 
 </div>
 
-**Bring your microcontroller's sensors and actuators into ROS 2 over serial.**
-
-Keep the hardware driver on your Arduino. Publish its readings as ROS messages,
-subscribe to commands from your robot, and let a regular ROS 2 bridge node handle
-the host side. The firmware needs no RTOS or network stack, and runs on small
-boards including the 8-bit Arduino Uno.
+ros2serial connects a microcontroller to ROS 2 over a serial cable. It is rosserial for ROS 2. Declare a publisher and a
+subscription in your Arduino sketch, flash it, start one bridge node, and your
+board's sensors and actuators are ordinary ROS 2 topics, services and actions.
+No RTOS, no network stack, no topic configuration on the host, and it fits
+on an 8-bit Arduino Uno with room to spare.
 
 ```mermaid
 flowchart LR
@@ -30,240 +29,207 @@ flowchart LR
     bridge <--> robot["Your ROS 2 nodes"]
 ```
 
-**Under active development.** This guide follows `master`. Uno and Mega firmware
-is tested in simulation on every pull request; ESP32, ESP32-S3 (UART and
-USB CDC), ESP32-C3 (USB CDC) and the other ports are built in CI, which
-proves they compile, not that they run on hardware. Real
-board results are recorded on [Real-board
-validation](docs/hardware-validation.md) as the maintainer fills them in.
-The current wire format is protocol v5, and it is not frozen: it may change
-between releases. Use matching firmware and host packages from the same
-checkout.
+## What the firmware looks like
 
-## Connect your first board
+```cpp
+#include <Arduino.h>
+#include <ros2serial.h>
+#include <std_msgs/msg/float32.hpp>
+#include <geometry_msgs/msg/twist.hpp>
 
-Quickstart: [docs/tutorial.md](docs/tutorial.md).
+void set_motors(double linear, double angular);  // your motor driver
+float read_battery();                            // your sensor reading
 
-This walkthrough uses an Arduino Uno, ROS 2 Jazzy on Linux, and Arduino CLI.
-It assumes you can read your inputs and drive your outputs already. The example
-publishes an active-low button on pin 2 as `/button` and subscribes to `/led`
-to control `LED_BUILTIN`. These are independent topics: ROS decides what to do
-with a button press.
+r2s::Node node("base_controller");
+r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
 
-### 1. Build in your ROS workspace
+void on_cmd_vel(const geometry_msgs::msg::Twist &msg) { set_motors(msg.linear.x, msg.angular.z); }
+r2s::Subscription<geometry_msgs::msg::Twist> cmd_vel_sub(node, "cmd_vel", on_cmd_vel);
 
-Start with ROS 2, colcon and rosdep installed and rosdep initialized.
-See [Installation](docs/installation.md) for prerequisites and updates.
+std_msgs::msg::Float32 battery;
+
+void setup() { node.begin(Serial, 115200); }
+
+void loop()
+{
+    battery.data = read_battery();
+    (void)battery_pub.publish(battery);  // a dropped reading is replaced next loop
+    node.spin_some();
+}
+```
+
+That is the complete firmware side. The API is named after `rclcpp`. The host
+needs no topic list: the board announces its names and types when it connects,
+and `/battery` and `/cmd_vel` appear on the graph.
+
+## Why ros2serial
+
+**Small enough for an Uno.** The two-topic button and LED example is 12,258
+bytes of flash and 1,220 bytes of RAM on an Uno, with a worst-case stack of
+182 bytes. That stack figure is proven, not sampled: the core never recurses
+and never calls through a pointer, so a static call-graph analysis finds the
+true maximum. With 512 bytes of RAM kept free for your own code, an Uno holds
+up to 96 `Float32` publishers and a Mega up to 240. CI rebuilds the examples
+and fails a pull request that grows flash, RAM or stack past its budget.
+
+**Light on the host.** The bridge idles at about 0.3% of one CPU core and
+stays under 1% with the board publishing at 10 Hz. That is about two tenths of
+a point above an empty `rclcpp` node, on Fast DDS, Cyclone DDS and Zenoh
+alike. It sleeps until the serial port has data or a deadline is due, about
+six wakeups a second when idle. Over a virtual serial link, a command
+published on the host reaches the firmware and its echo returns in 2.6 ms at
+the median.
+
+**Lean on the wire.** The packed encoding is smaller than CDR for every bundled
+type: a `Twist` takes 24 bytes against CDR's 52, a `Bool` 1 byte against 5. On
+an Uno, encoding a message costs under a third of the time its bytes spend on
+the wire at 115200 baud.
+
+**More than topics.** Parameters, services and actions run on a separate
+reliable channel, and the bridge presents an action on the board as a standard
+ROS 2 action server. Logs reach `/rosout`, link health reaches `/diagnostics`,
+and the board can stamp messages in host time. 30 common message types, 3 service
+types and 1 action ship ready to use. Your own `.msg`, `.srv` and `.action`
+files generate the code, from colcon or from the command line.
+
+**Tested hard.** Line coverage is between 98.6% and 99.8% in each of the
+core, the C++ layer, the generator and the bridge. Every normative rule in
+the protocol specification names the tests that cover it, and CI checks the
+mapping. In CI the Uno and Mega firmware runs end to end in the simavr
+simulator, and the bridge runs end to end on Jazzy, Lyrical and Rolling, each
+under Fast DDS, Cyclone DDS and Zenoh. Host builds run under ASan and UBSan,
+and every byte parser is fuzzed. Nightly runs add mutation testing, a
+two-hour soak and a big-endian run under QEMU.
+
+## Supported boards
+
+| Board | MCU | Build with | Status |
+| --- | --- | --- | --- |
+| Arduino Uno | ATmega328P | Arduino IDE, Arduino CLI | Supported. Runs end to end in the simulator in CI; not yet run on a physical Uno |
+| Arduino Mega 2560 | ATmega2560 | Arduino IDE, Arduino CLI | Supported. Tested on a real board |
+| ESP32-S3 (UART or USB CDC) | Xtensa | Arduino IDE, Arduino CLI | Supported. Tested on a real board over both |
+| ESP32, ESP32-C3 (UART or USB CDC) | Xtensa, RISC-V | Arduino IDE, Arduino CLI | Compiles; not yet tried on a board. Expected to work like the S3 |
+| CH32V003, CH32V002 | RISC-V | C, `r2s-gen` | Compiles; not yet tried on a board. Early: expect to debug |
+| STM32F103 (Blue Pill) | Cortex-M3 | C, `r2s-gen` | Compiles; not yet tried on a board. Early: expect to debug |
+| RP2040 (Pico) | Cortex-M0+ | C, `r2s-gen` | Compiles; not yet tried on a board. Early: expect to debug |
+| PIC18F4550 | PIC18 | C, `r2s-gen` | In development, not usable yet |
+
+What the status column means:
+
+- **Tested on a real board:** the firmware was flashed to a physical board and run end to end with ROS 2.
+- **Supported, simulator only:** the same firmware runs end to end in a simulator in CI. It should work on the board; nobody has confirmed it on a physical one yet.
+- **Compiles; not yet tried on a board:** CI builds the firmware for this chip, but it has never run on a physical board. You can try it, and a report of what happens is welcome, but treat it as early.
+
+[Real-board validation](docs/hardware-validation.md) records each board run. Other Arduino-compatible boards (Leonardo, Micro, Nano Every, SAMD, Teensy, ESP8266) are not supported yet.
+
+The firmware core is portable C99 with no `malloc` and no hardware access, so
+a new board needs four small C functions and an init: see the [porting
+guide](docs/04-porting.md). Beyond the Arduino IDE and CLI, firmware builds
+with [PlatformIO, CMake or your own toolchain](docs/c-and-bare-metal.md).
+
+## Get started
+
+There are two ways in. Pick one; they lead to the same result, a board
+publishing and subscribing on your ROS 2 graph.
+
+### Path A: Arduino IDE, step by step
+
+For a first board and a first ROS 2 serial project. The
+[15-minute tutorial](docs/tutorial.md) goes from the Arduino IDE to a board
+talking with ROS 2, with screenshots from a real Mega 2560.
+
+### Path B: command line
+
+For people comfortable with a terminal, ROS 2 and Arduino CLI. This example,
+on an Uno with ROS 2 Jazzy on Linux, publishes a button on pin 2 as `/button`
+and drives `LED_BUILTIN` from `/led`.
+
+**1. Build the host packages** (needs ROS 2, colcon and rosdep; see
+[installation](docs/installation.md)):
 
 ```sh
 source /opt/ros/jazzy/setup.bash
-mkdir -p ~/ros2_ws/src
-cd ~/ros2_ws/src
+mkdir -p ~/ros2_ws/src && cd ~/ros2_ws/src
 git clone https://github.com/apojomovsky/ros2serial.git
 cd ~/ros2_ws
 rosdep install --from-paths src --ignore-src -r -y
 colcon build --packages-up-to r2s_bridge r2s_gen --cmake-args -DBUILD_TESTING=OFF
 source install/setup.bash
-ros2 run r2s_gen r2s-gen version
 ```
 
-Once the packages reach the ROS apt repository, `sudo apt install
-ros-jazzy-ros2serial` replaces this source build with the `ros2serial`
-umbrella package; see [Installation](docs/installation.md).
-
-The host build does not compile or flash your Arduino. The next step prepares
-the firmware using tools installed by the workspace.
-
-### 2. Compile and upload
-
-Install Arduino CLI and its AVR core as described in
-[Installation](docs/installation.md#arduino-cli). From `~/ros2_ws`:
+**2. Compile and flash the example** (needs Arduino CLI with the AVR core; for
+a Mega use `arduino:avr:mega`):
 
 ```sh
 ros2 run r2s_gen r2s-arduino library --out firmware/ros2serial
 ros2 run r2s_gen r2s-arduino compile \
   --library firmware/ros2serial --fqbn arduino:avr:uno \
   --out firmware/build firmware/ros2serial/examples/button_led
-arduino-cli board list
-```
-
-Use the port reported for your board in both the upload and launch commands.
-Here it is `/dev/ttyACM0`:
-
-```sh
 arduino-cli upload --port /dev/ttyACM0 --fqbn arduino:avr:uno \
   --input-dir firmware/build firmware/ros2serial/examples/button_led
 ```
 
-The library command includes the core, Arduino port, message headers, and
-examples. The compile command supplies the bundle's codec flag and its frame, nesting
-and topic limits to both the sketch and the library; it enables no optional
-channel. For a Mega, replace the FQBN in both commands
-with `arduino:avr:mega`.
-
-#### Or use the Arduino IDE
-
-If you prefer the IDE, download `ros2serial-arduino-<version>.zip` from the
-[releases page](https://github.com/apojomovsky/ros2serial/releases), then choose
-*Sketch > Include Library > Add .ZIP Library* and pick the file. That archive
-carries the core, the port glue, the message headers and the sketches, so its
-examples appear under *File > Examples > ros2serial* and compile as they are.
-The archive carries its own `src/r2s_config.h`, so the IDE needs no build
-property and nothing else configured. The [firmware
-guide](docs/firmware.md#the-frame-limit-is-a-build-input) says where each
-route gets its limits. Services, parameters and actions stay off until
-enabled: open the installed library's `src/r2s_config.h`, uncomment the
-channel's line, and use the frame value beside it. Installing a newer library
-replaces that file, so keep the edit to apply it again. [Parameters,
-services, and actions](docs/services-and-parameters.md#enabling-a-channel)
-details each channel.
-
-A library for your own interface types installs the same way: `r2s-gen types`
-writes the archive with `--zip`. [Custom messages in the Arduino
-IDE](docs/arduino-ide-custom-messages.md) walks that path end to end, from your
-own `.msg` to a board publishing it.
-
-### 3. Start the bridge
-
-In a terminal with the workspace sourced:
+**3. Start the bridge** on the port `arduino-cli board list` reports:
 
 ```sh
 ros2 launch r2s_bridge r2s_bridge.launch.py port:=/dev/ttyACM0
 ```
 
-Opening an Uno's port resets it. Allow the bootloader and handshake to finish.
-Keep this terminal running and close any Arduino serial monitor using the port.
-
-### 4. Use the topics
-
-In another terminal:
+**4. Talk to the board** from a second sourced terminal:
 
 ```sh
-source ~/ros2_ws/install/setup.bash
 ros2 topic echo /button std_msgs/msg/Bool
-```
-
-The sketch repeats the debounced state at 10 Hz: `data: true` means pressed,
-`data: false` means released. Stop the echo with Ctrl-C, then turn the LED on:
-
-```sh
 ros2 topic pub --once /led std_msgs/msg/Bool '{data: true}'
 ```
 
-Send `{data: false}` to turn it off. Your ROS nodes can now use these topics
-like other publishers and subscriptions. The host needs no topic configuration:
-the firmware announces its names and types when it connects.
+Each step explained, plus a one-command board check, is in
+[the walkthrough](docs/walkthrough.md). No board at hand? Run the same
+firmware on an emulated Uno: [without hardware](docs/without-hardware.md).
 
-### 5. Check the board with one command
+## Release status
 
-From the repository root, with the board plugged in, the dev image built
-(`make image`) and the port from `arduino-cli board list`:
+ros2serial is pre-1.0 and moving fast. Each [GitHub
+release](https://github.com/apojomovsky/ros2serial/releases) carries the
+Arduino library as a ZIP for the IDE, the generator as a Python wheel, and an
+SBOM. ROS 2 binary packages are not in the ROS apt repository yet; that
+release is pending, so the host side builds from source as shown above. Jazzy
+and Lyrical are supported, Rolling on a best-effort basis. The wire is
+protocol v5 and may change before 1.0, so use firmware and host packages from
+the same release. See the [release policy](docs/releasing.md).
 
-```sh
-make hardware-check PORT=/dev/ttyACM0 BOARD=uno
-```
+## Documentation
 
-It flashes the `button_led` example, starts the bridge, samples `/button`
-for half a minute, reads the link counters, drives `/led` and asks you
-whether the LED lit. Nothing ROS or Arduino related is installed on your
-host: the command runs in the contributor image and passes the device in
-with its own group, so your user need not be in `dialout`. It ends with one
-block to paste into a report:
-
-```text
-== ros2serial hardware check
-board: uno
-port: /dev/ttyACM0
-firmware: arduino_button_led arduino:avr:uno
-core: arduino:avr@1.8.6
-flash: 12050 bytes
-ram: 1217 bytes
-handshake: 4.3 s
-button rate: 10.0 Hz from 297 messages
-longest gap: 120 ms
-crc errors: 0
-rx overflows: 0
-dropped frames: 0
-sequence gaps: 0
-dropped topic frames: 0
-led: lit
-verdict: PASS
-```
-
-`verdict: FAIL` prints a `failed:` line per reason: a rate outside 8 to
-12 Hz, a silence longer than 300 ms, a nonzero counter, or an LED you did not
-see light. The format and both verdicts are documented in
-[Without hardware](docs/without-hardware.md#checking-a-real-board).
-
-## Make it part of your robot
-
-| I want to… | Read |
+| I want to | Read |
 | --- | --- |
-| Add publishing and subscriptions to my sketch | [Firmware guide](docs/firmware.md) |
-| Use an ESP32, ESP32-S3 or ESP32-C3 board | [ESP32 boards](docs/esp32.md) |
-| Choose how to declare my topics | [Declaring topics](docs/declaring-topics.md) |
-| Build in C, with CMake or PlatformIO, or on my own board | [C and bare metal](docs/c-and-bare-metal.md) |
-| Start the bridge with my robot; rename topics or connect several boards | [Robot integration](docs/robot-integration.md) |
-| Use my own `.msg` files and generate sources with colcon | [Custom interfaces](docs/custom-interfaces.md) |
-| Take my own `.msg` to a board from the Arduino IDE | [Custom messages in the Arduino IDE](docs/arduino-ide-custom-messages.md) |
-| Emit a library for my own types, without `r2s.yaml` | [The library route](docs/type-library.md) |
-| Set or change the storage bound of a message field | [Message bounds](docs/message-bounds.md) |
-| See the limits the bundled types ship with | [Message bounds](docs/message-bounds.md#the-built-in-types-limits) |
-| Use parameters, services, or understand action support | [Services and parameters](docs/services-and-parameters.md) |
-| Find an example for a sensor or actuator | [Examples](examples/README.md) |
+| Add topics to my sketch | [Firmware guide](docs/firmware.md) |
+| Use an ESP32 board | [ESP32 boards](docs/esp32.md) |
+| Fit more topics in less RAM | [Declaring topics](docs/declaring-topics.md) |
+| Add parameters, services or actions | [Services and parameters](docs/services-and-parameters.md) |
+| Use my own message types | [Custom interfaces](docs/custom-interfaces.md) |
+| Launch the bridge with my robot, or connect several boards | [Robot integration](docs/robot-integration.md) |
 | Port a ROS 1 rosserial sketch | [Migration guide](docs/03-port-rosserial-sketch.md) |
-| Run ros2serial on a board of my own | [Porting guide](docs/04-porting.md) |
-| Diagnose a board that does not connect | [Troubleshooting](docs/troubleshooting.md) |
-| Try the system without a board | [Without hardware](docs/without-hardware.md) |
-| See what was validated on real boards | [Real-board validation](docs/hardware-validation.md) |
-| See which distros releases support, and how versions work | [Release policy](docs/releasing.md) |
+| Find an example for a sensor or actuator | [Examples](examples/README.md) |
+| Fix a board that does not connect | [Troubleshooting](docs/troubleshooting.md) |
+| See every measured number | [Budgets](docs/budgets.md), [capacity](docs/capacity.md), [bridge CPU](docs/benchmarks/bridge-idle-cpu.md) |
+| Browse every page | [Documentation index](docs/index.md) |
 
-## Where it fits
+## How it compares
 
-ros2serial is for serial-attached microcontrollers where firmware size and a
-simple publish/subscribe API matter. Common message types are bundled; custom
-interfaces are generated ahead of time. Strings and arrays have explicit bounds
-so the MCU can allocate its storage at compile time, and [message
-bounds](docs/message-bounds.md) says where each one comes from. On AVR, `float64`
-fields have the precision of the board's 32-bit `double`.
+Coming from **rosserial**, you keep the same sketch-to-ROS workflow, in ROS 2,
+with a [migration guide](docs/03-port-rosserial-sketch.md) that ports an
+existing sketch. **micro-ROS** provides a broader ROS client environment on
+supported embedded platforms through a DDS-XRCE agent. ros2serial stays a
+small firmware library and a serial bridge, down to 8-bit boards; for WiFi
+boards, micro-ROS or zenoh-pico fit better.
 
-A sketch declares its topics as C++ objects at run time, or as an X-macro list
-that keeps them in flash; [Declaring topics](docs/declaring-topics.md) explains
-which to pick and what each costs. Firmware that is compiled as C, or built
-without the Arduino library, has its own page: [C and bare
-metal](docs/c-and-bare-metal.md).
+## Contributing and license
 
-The bridge targets ROS 2 Jazzy, Lyrical and Rolling. Uno and Mega have simulated
-end-to-end coverage. ESP32, ESP32-S3 (UART and USB CDC) and ESP32-C3 (USB CDC)
-examples and the CH32V003, CH32V002, STM32F103 and RP2040 ports are built in CI; that
-does not establish real-hardware validation. PIC support
-remains development work. Measurements are in
-[Size and stack budgets](docs/budgets.md), and [Real-board
-validation](docs/hardware-validation.md) records what was checked on physical
-boards.
+Contributors use the pinned Docker image and the `make` entry points in
+[Contributing](CONTRIBUTING.md). The [architecture](docs/02-architecture.md)
+and [design](docs/00-design.md) explain the internals, and the [protocol
+specification](spec/protocol.md) defines the wire format.
 
-Topics use best-effort serial delivery: this is not full DDS QoS on the MCU.
-Parameters and services use a separate reliable channel. Actions are served on
-the MCU through `r2s::action::Server` or the `R2S_ACTIONS` rows of the C API,
-and the bridge presents them as a ROS 2 action server, proven end to end on
-posix and avr (see [Services and parameters](docs/services-and-parameters.md)).
-WiFi and other network transports are outside the project's scope.
-
-Coming from **rosserial**, you get the same basic sketch-to-ROS workflow in ROS 2,
-with one C++ API and a [migration guide](docs/03-port-rosserial-sketch.md) that
-ports an existing sketch onto it. **micro-ROS** provides a broader ROS client
-environment on supported embedded platforms through a DDS-XRCE agent.
-ros2serial focuses on a small firmware library and a serial bridge,
-including 8-bit boards.
-
-## Developing ros2serial
-
-Users work in native ROS workspaces. Contributors use the pinned Docker image
-and `make` entry points described in [Contributing](CONTRIBUTING.md).
-The [design](docs/00-design.md) explains the implementation and
-[protocol specification](spec/protocol.md) defines the wire format.
-
-MIT licensed; see [LICENSE](LICENSE). Bundled message definitions retain their
-upstream attribution: Apache 2.0 for `common_interfaces` and `rcl_interfaces`,
+MIT licensed; see [LICENSE](LICENSE). Bundled message definitions keep their
+upstream licenses: Apache 2.0 for `common_interfaces` and `rcl_interfaces`,
 BSD 3-Clause for the `tf2_msgs` types. To report a vulnerability privately,
 see the [security policy](SECURITY.md).

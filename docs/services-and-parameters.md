@@ -3,7 +3,8 @@
 Start with [topics](firmware.md). Optional channels add firmware storage and
 build settings; their availability depends on the API and configuration you
 compile. The basic Arduino helper prepares the bundled publish/subscribe path.
-It does not automatically enable services, parameters, or actions.
+It does not automatically enable services, parameters, or actions. Topics stay
+best effort on the wire: there is no full DDS QoS on the MCU.
 
 ## Enabling a channel
 

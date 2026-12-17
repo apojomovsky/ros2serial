@@ -298,7 +298,7 @@ Compile the sketch as the [firmware guide](firmware.md#compile-your-sketch)
 shows, passing the channel flag and the smaller frame limit from [services and
 parameters](services-and-parameters.md#enabling-a-channel) when the port keeps
 a service or a parameter table. Then upload with Arduino CLI as in the
-[README](../README.md) walkthrough.
+[walkthrough](walkthrough.md).
 
 If the sketch compiles and the bridge reports the handshake, the port is done:
 `ros2 topic echo /battery std_msgs/msg/Float32 --once` prints the samples the
