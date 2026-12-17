@@ -551,7 +551,7 @@ struct Session::Impl
     hello_refusal_reasons_seen_.clear();
     reset_hold_until_ms_ = 0;
     clear_queue();
-    topic_walk_.stop();
+    stop_walks();
     reset_time();
     state = SessionState::kDisconnected;
     next_open_ms = now_ms() + config.reconnect_period_ms;
