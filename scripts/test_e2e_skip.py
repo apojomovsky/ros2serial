@@ -5,8 +5,10 @@
 
 run.sh and run-avr.sh skip the test files named in R2S_E2E_SKIP, so the
 concurrent pairs can drop load-sensitive scenario 8 while the standalone
-legs keep judging it under R2S_SYNC_BOUND_NS. These tests run the
-runners' own skip lines with stubbed launch commands, never a suite.
+legs keep judging it under R2S_SYNC_BOUND_NS. run-avr.sh also asks the
+R2S_E2E_AVR_SHARD filter before each item, so the e2e-avr matrix legs
+split its files. These tests run the runners' own skip lines and the shard
+helper with stubbed launch commands, never a suite.
 """
 
 import re
@@ -134,7 +136,7 @@ def avr_selected(shard):
     """The items one shard runs."""
     proc = avr_shard(
         'r2s_avr_shard_check || exit 9\n'
-        'for item in $r2s_avr_items; do r2s_avr_in_shard "$item" && echo "$item"; done',
+        'for item in $r2s_avr_items; do r2s_avr_in_shard "$item" && echo "$item"; done\ntrue',
         shard,
     )
     assert proc.returncode == 0, proc.stderr
