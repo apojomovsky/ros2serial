@@ -3,9 +3,10 @@
 
 // One reliable stream alone: the immediate emission with the next rel_seq,
 // the retry with the same rel_seq, the give-up with its promotion, the
-// receiver that resynchronises across the skipped frames, and the pending
-// slots that replace in place.
-// covers: REL-2, REL-7, REL-8
+// receiver that resynchronises across the skipped frames, the pending
+// slots that replace in place, and the drop that clears the queues while
+// the restart also renumbers.
+// covers: REL-2, REL-5, REL-7, REL-8
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -284,6 +285,39 @@ TEST(ReliableStream, ArmsItsDeadlineOnlyWhileOutstanding)
   ASSERT_TRUE(stream.deadline_ms().has_value());
   EXPECT_FALSE(stream.on_ack(0u, 1100).has_value());
   EXPECT_FALSE(stream.deadline_ms().has_value()) << "the ack disarms the timer";
+}
+
+// covers: REL-5
+TEST(ReliableStream, DropClearsPendingSoANewFramePromotesNothing)
+{
+  ReliableStream stream;
+  ASSERT_TRUE(stream.send(0u, make_payload(0u, 0xAAu), 0).has_value());
+  ASSERT_FALSE(stream.send(1u, make_payload(1u, 0xBBu), 0).has_value());
+  stream.drop();
+  EXPECT_FALSE(stream.outstanding());
+  const auto emitted = stream.send(2u, make_payload(2u, 0xCCu), 100);
+  ASSERT_TRUE(emitted.has_value());
+  EXPECT_EQ(*emitted, with_rel(1u, 2u, 0xCCu));
+  EXPECT_FALSE(stream.on_ack(1u, 200).has_value())
+    << "the dropped pending payload never promotes";
+}
+
+// covers: REL-5
+TEST(ReliableStream, RestartDropsTheOutstandingFrameAndTheQueues)
+{
+  ReliableStream stream;
+  ASSERT_TRUE(stream.send(0u, make_payload(0u, 0xAAu), 0).has_value());
+  ASSERT_FALSE(stream.send(1u, make_payload(1u, 0xBBu), 0).has_value());
+  ASSERT_FALSE(stream.send_priority({0x06u, 0x02u}, 0).has_value());
+  EXPECT_TRUE(stream.should_apply(4u));
+  stream.restart();
+  EXPECT_FALSE(stream.outstanding());
+  EXPECT_TRUE(stream.should_apply(4u)) << "the restart forgot the last applied";
+  const auto emitted = stream.send(2u, make_payload(2u, 0xCCu), 100);
+  ASSERT_TRUE(emitted.has_value()) << "the restart dropped the outstanding frame";
+  EXPECT_EQ(*emitted, with_rel(0u, 2u, 0xCCu));
+  EXPECT_FALSE(stream.on_ack(0u, 200).has_value())
+    << "neither the pending nor the priority payload survived the restart";
 }
 
 }  // namespace
