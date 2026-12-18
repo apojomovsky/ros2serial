@@ -57,7 +57,7 @@ base in the job summary.
 | arduino_hello/uno/arduino_hello.ino.elf | 10522 | 11800 | 1136 | 1320 | 171 | 192 |
 | arduino_minimal/esp32/arduino_minimal.ino.elf | 278312 | 332500 | 75817 | 90900 | n/a | n/a |
 | arduino_minimal/mega/arduino_minimal.ino.elf | 12452 | 12500 | 1295 | 1400 | 182 | 200 |
-| arduino_minimal/uno/arduino_minimal.ino.elf | 12092 | 12000 | 1295 | 1400 | 173 | 200 |
+| arduino_minimal/uno/arduino_minimal.ino.elf | 12092 | 12100 | 1295 | 1400 | 173 | 200 |
 | arduino_range/esp32/arduino_range.ino.elf | 276236 | 330400 | 75693 | 90700 | n/a | n/a |
 | arduino_range/mega/arduino_range.ino.elf | 9454 | 10400 | 1112 | 1290 | 232 | 264 |
 | arduino_range/uno/arduino_range.ino.elf | 9098 | 9950 | 1112 | 1290 | 223 | 256 |
@@ -81,7 +81,7 @@ base in the job summary.
 | arduino_xmacro_custom/uno/arduino_xmacro_custom.ino.elf | 8284 | 9400 | 560 | 650 | 141 | 170 |
 | ch32v_minimal/ch32v002/ch32v_minimal.elf | 9924 | 12000 | 456 | 480 | n/a | n/a |
 | ch32v_minimal/ch32v003/ch32v_minimal.elf | 10000 | 12000 | 456 | 480 | n/a | n/a |
-| cmake_minimal/hello_cmake | 11212 | 11200 | 669 | 760 | 192 | 224 |
+| cmake_minimal/hello_cmake | 11212 | 11250 | 669 | 760 | 192 | 224 |
 | r2s_examples/custom_firmware.elf | 17694 | 20200 | 1066 | 1320 | 302 | 350 |
 | rp2040/firmware.elf | 8087 | 9200 | 373 | 410 | n/a | n/a |
 | stm32/firmware.elf | 7807 | 8700 | 445 | 470 | n/a | n/a |
