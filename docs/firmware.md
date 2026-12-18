@@ -1,7 +1,7 @@
 # Add ROS topics to your firmware
 
 Start from the button/LED sketch installed under
-`firmware/ros2serial/examples/button_led/` by the [quickstart](../README.md).
+`firmware/ros2serial/examples/button_led/` by the [walkthrough](walkthrough.md).
 Copy it into your firmware project before editing. Keep the directory and `.ino`
 file names equal, as Arduino CLI requires.
 
@@ -52,7 +52,8 @@ subscribers that start later. An event published once before a connection
 exists is lost.
 Check `node.connected()` before publishing and inspect the publish result:
 `R2S_OK` means accepted, `R2S_ERR_TX_BUSY` means retry or drop according to your
-application, and `R2S_ERR_NOT_CONNECTED` means the link is not ready.
+application, `R2S_ERR_NOT_CONNECTED` means the link is not ready, and
+`R2S_ERR_NOT_REGISTERED` means the sketch never registered the topic.
 Do not retry in a tight loop that prevents spin from servicing the link.
 
 ## Compile your sketch
@@ -112,6 +113,14 @@ These types use fixed storage; they are not the host's heap-allocating C++ messa
 classes. Strings are bounded NUL-terminated arrays. Variable-length sequences
 carry storage plus a length field. Inspect the generated header before assigning
 these fields. Out-of-bounds payloads fail rather than silently truncating.
+
+A message declared without an initializer is indeterminate, like any C++ local:
+every byte stays unreadable until assigned. Spell the zeroed message as
+`std_msgs::msg::String msg = {};` or as
+`auto msg = std_msgs::msg::String::zeroed();`, then assign the fields. The
+firmware resets its own slots before every dispatch, so a callback never reads
+stale bytes past a shorter message, but user-owned messages need the explicit
+zeroing above.
 
 The default bundle supports common scalar, geometry, sensor and TF types. Its
 limits are chosen, not inherited from the definitions, so check them before

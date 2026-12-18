@@ -10,8 +10,9 @@ publishes nowhere else. Only publishing needs write access, and only for a
 version tag: the build job stays read-only so dry runs on pull requests and
 dispatches build and upload without a write scope, and the publish job only
 downloads the built artifact. This test pins that contract: the tag trigger,
-the dry-run path without publishing, the GITHUB_TOKEN scoped to the publish
-job, and no personal token or PyPI step.
+the dry-run path without publishing, the per-run App installation token
+readable only by the publish job through the release environment, and no
+personal token or PyPI step.
 """
 
 import re
@@ -104,6 +105,94 @@ def test_every_job_a_pull_request_runs_is_read_only():
     assert not bad, 'a pull request reaches past read: ' + ', '.join(bad)
 
 
+def environment_of(job):
+    """The environment name a job runs in, whatever shape it takes."""
+    environment = job.get('environment', '')
+    if isinstance(environment, dict):
+        return environment.get('name', '')
+    return environment
+
+
+def test_the_publish_job_runs_in_the_release_environment():
+    """Only the publish job may read the release credential, so it alone
+    names the approval-gated release environment, and only for a version
+    tag: a rehearsal spends no credential, so it enters no environment,
+    which the branch policy would otherwise reject before the verdict."""
+    doc = workflow()
+    environment = environment_of(doc['jobs']['publish'])
+    assert "'release'" in environment, 'the publish lost the release environment: ' + environment
+    assert 'refs/tags/v' in environment, 'the environment is not bound to a tag: ' + environment
+    assert 'rehearsal' in environment, 'a rehearsal deploys into the release environment'
+    assert "|| ''" in environment, 'a rehearsal enters an environment: ' + environment
+    others = sorted(
+        name for name, job in doc['jobs'].items() if name != 'publish' and 'environment' in job
+    )
+    assert not others, 'another job enters the release environment: ' + ', '.join(others)
+
+
+APP_SECRETS = ('R2S_RELEASE_APP_ID', 'R2S_RELEASE_APP_PRIVATE_KEY')
+
+
+def secret_refs(job):
+    """The secret names one job references."""
+    return sorted(set(re.findall(r'secrets\.([A-Za-z_][A-Za-z0-9_]*)', str(job))))
+
+
+def test_only_the_publish_job_references_the_environment_secrets():
+    """The App ID and private key live as release environment secrets, so
+    only the publish job running in that environment may reference them."""
+    doc = workflow()
+    users = sorted(name for name, job in doc['jobs'].items() if 'secrets.' in str(job))
+    assert users == ['publish'], 'the credential reaches past publish: ' + ', '.join(users)
+    assert secret_refs(doc['jobs']['publish']) == sorted(APP_SECRETS)
+
+
+def test_no_other_workflow_reads_the_release_environment_or_its_secrets():
+    """The environment gates its secrets per workflow file, so no job in any
+    other workflow may name the release environment or the App secrets."""
+    others = sorted(
+        f'{path.name}.{name}'
+        for path in sorted((ROOT / '.github' / 'workflows').glob('*.yml'))
+        if path.name != 'release.yml'
+        for name, job in (
+            yaml.safe_load(path.read_text(encoding='utf-8')).get('jobs') or {}
+        ).items()
+        if environment_of(job) == 'release'
+        or any(secret in secret_refs(job) for secret in APP_SECRETS)
+    )
+    assert not others, 'the credential reaches past release.yml publish: ' + ', '.join(others)
+
+
+def test_the_publish_job_mints_a_per_run_installation_token():
+    """The credential is an App installation token minted per run for this
+    repository, and the release creation spends that token. The mint step
+    passes the App credential and only the contents scope the release
+    needs: an unspecified token would carry every permission the App
+    holds, so the step names exactly one."""
+    doc = workflow()
+    job = publish_of(doc)
+    minted = [
+        step
+        for step in job['steps']
+        if str(step.get('uses', '')).startswith('actions/create-github-app-token@')
+    ]
+    assert len(minted) == 1, 'the publish job mints no installation token'
+    token_id = minted[0].get('id')
+    assert token_id, 'the mint step carries no id for the release step to spend'
+    assert set(minted[0].get('with') or {}) == {
+        'app-id',
+        'private-key',
+        'permission-contents',
+    }, minted[0].get('with')
+    assert (minted[0].get('with') or {}).get('permission-contents') == 'write', minted[0].get(
+        'with'
+    )
+    (create,) = [step for step in job['steps'] if 'gh release create' in str(step.get('run', ''))]
+    assert (create.get('env') or {}).get(
+        'GH_TOKEN'
+    ) == '${{ steps.' + token_id + '.outputs.token }}'
+
+
 def test_the_publish_job_runs_only_for_a_version_tag_after_the_build():
     """The publish job adds nothing: it waits for the read-only build and
     runs for a version tag alone, never for a dry run."""
@@ -120,6 +209,34 @@ def test_the_publish_job_runs_only_for_a_version_tag_after_the_build():
     assert 'needs.build.result' in condition and "'success'" in condition, (
         'a red build still publishes: ' + condition
     )
+    assert 'dry_run' in condition, 'a dry run still reaches the write scope: ' + condition
+
+
+def test_the_publish_job_survives_a_skipped_gate():
+    """The publish survives a skipped gate upstream: an `if` without a
+    status function carries an implicit success check over the whole needs
+    chain, so the nightly caller concluding skipped (every leg off on a
+    tag) would skip the publish even with a green build. The publish carries
+    `always()` and names the results it accepts, the way the build does."""
+    doc = workflow()
+    job = publish_of(doc)
+    needs = job.get('needs', [])
+    if isinstance(needs, str):
+        needs = [needs]
+    assert 'build' in needs, 'the publish job does not wait for the build'
+    _, caller = isolated_caller_of(doc)
+    assert caller, 'release.yml calls the isolated package build once'
+    assert 'isolated' in needs, 'the publish job does not wait for the isolated build'
+    condition = str(job.get('if', ''))
+    assert 'always()' in condition, 'a skipped gate upstream skips the publish: ' + condition
+    assert "needs.build.result == 'success'" in condition, (
+        'a red build still publishes: ' + condition
+    )
+    assert "needs.isolated.result == 'success'" in condition, (
+        'an isolated failure still publishes: ' + condition
+    )
+    assert "'skipped'" not in condition, 'a skipped build still publishes: ' + condition
+    assert 'refs/tags/v' in condition, 'the publish job is not bound to a version tag'
     assert 'dry_run' in condition, 'a dry run still reaches the write scope: ' + condition
 
 
@@ -170,10 +287,12 @@ def test_a_pull_request_dry_run_still_builds_and_uploads_the_artifacts():
     assert 'upload-artifact' in uses, 'the dry run builds but uploads nothing'
 
 
-def test_the_release_uses_the_built_in_token_and_publishes_nowhere_else():
+def test_the_release_spends_a_per_run_token_and_publishes_nowhere_else():
+    """The publish step spends the token the same run minted, never a
+    long-lived personal token, and the release goes to GitHub alone."""
     text = WORKFLOW.read_text(encoding='utf-8')
-    assert 'secrets.' not in text
-    assert 'github.token' in text
+    assert 'R2S_RELEASE_TOKEN' not in text
+    assert 'github.token' not in text
     runs = '\n'.join(
         str(step.get('run', ''))
         for job in (build_of(workflow()), publish_of(workflow()))
@@ -324,3 +443,211 @@ def test_a_tag_the_repository_version_does_not_name_refuses_to_publish():
     assert any('refs/tags/v' in str(step.get('if', '')) for step in gates)
     runs = '\n'.join(str(step.get('run', '')) for step in gates)
     assert 'VERSION' in runs
+
+
+def isolated_caller_of(doc):
+    """The one release job calling the reusable isolated package build."""
+    callers = [
+        name
+        for name, job in doc['jobs'].items()
+        if 'isolated-package-build.yml' in str(job.get('uses', ''))
+    ]
+    assert len(callers) == 1, 'release.yml calls the isolated package build once'
+    return callers[0], doc['jobs'][callers[0]]
+
+
+def test_the_isolated_package_build_is_a_reusable_workflow():
+    """The tag gate lives in the release caller, so the isolated workflow triggers on nothing."""
+    text = (ROOT / '.github' / 'workflows' / 'isolated-package-build.yml').read_text(
+        encoding='utf-8'
+    )
+    doc = yaml.safe_load(text)
+    triggers = doc.get(True, doc.get('on'))
+    assert set(triggers) == {'workflow_call'}, f'the isolated build is not reusable: {triggers}'
+
+
+def test_release_calls_the_isolated_package_build_on_a_tag_only():
+    doc = workflow()
+    _, caller = isolated_caller_of(doc)
+    assert 'refs/tags/v' in str(caller.get('if', '')), 'the isolated build gates on the tag'
+
+
+def test_the_publish_waits_for_the_isolated_build_for_every_distro():
+    """The publish job needs the isolated caller, which fans out once per distro."""
+    doc = workflow()
+    name, _ = isolated_caller_of(doc)
+    needs = publish_of(doc).get('needs', [])
+    if isinstance(needs, str):
+        needs = [needs]
+    assert name in needs, 'the publish job does not wait for the isolated build'
+    condition = str(publish_of(doc).get('if', ''))
+    assert f"needs.{name}.result == 'success'" in condition, (
+        'an isolated failure still publishes: ' + condition
+    )
+    text = (ROOT / '.github' / 'workflows' / 'isolated-package-build.yml').read_text(
+        encoding='utf-8'
+    )
+    called = yaml.safe_load(text)['jobs']
+    strategy = str(called['isolated'].get('strategy', ''))
+    assert 'needs.pins.outputs.matrix' in strategy, (
+        'the isolated build runs once per distro from the pins matrix'
+    )
+
+
+def test_the_release_call_sets_pic_sim_explicitly():
+    """Pic-sim needs a private image and an external package grant, so the tag
+    keeps it off and the isolated build gates the publish instead."""
+    doc = workflow()
+    (caller,) = [
+        job for job in doc['jobs'].values() if 'nightly-jobs.yml' in str(job.get('uses', ''))
+    ]
+    assert (caller.get('with') or {}).get('pic_sim') is False, (
+        'the release caller leaves pic_sim to its default: pic-sim blocks the publish'
+    )
+
+
+def rehearsal_of(doc):
+    """The rehearsal dispatch input."""
+    on = doc.get(True, doc.get('on'))
+    return on['workflow_dispatch']['inputs']['rehearsal']
+
+
+def test_the_release_offers_a_rehearsal_dispatch():
+    """A rehearsal walks the tag run without publishing: the gates run, the
+    build runs, and the publish job starts and stops before the token step,
+    without pushing a tag."""
+    doc = workflow()
+    on = doc.get(True, doc.get('on'))
+    assert on['workflow_dispatch']['inputs']['dry_run']['default'] is True
+    rehearsal = rehearsal_of(doc)
+    assert rehearsal.get('type') == 'boolean'
+    assert rehearsal.get('default') is False
+
+
+def test_the_gates_run_on_a_rehearsal():
+    """The gates keep their tag trigger and also run on a rehearsal, so the
+    rehearsal walks the same job graph a tag run walks. The dispatch sends
+    the input as text, so the gates accept the string spelling too: a
+    boolean-only check would skip the rehearsal with no signal."""
+    doc = workflow()
+    for name in ('nightly', 'e2e-isolation', 'isolated'):
+        condition = str(doc['jobs'][name].get('if', ''))
+        assert 'refs/tags/v' in condition, name + ' lost its tag gate: ' + condition
+        assert 'rehearsal' in condition, name + ' skips the rehearsal: ' + condition
+        assert "rehearsal == 'true'" in condition, (
+            name + ' misses the text spelling of the input: ' + condition
+        )
+
+
+def test_the_publish_starts_on_a_rehearsal():
+    """The publish still needs a green build and isolated build and still
+    names the tag, and a rehearsal starts it even with the dry run on."""
+    doc = workflow()
+    condition = str(publish_of(doc).get('if', ''))
+    assert 'refs/tags/v' in condition, 'the publish lost its tag gate: ' + condition
+    assert 'rehearsal' in condition, 'a rehearsal skips the publish: ' + condition
+    assert "needs.build.result == 'success'" in condition
+    assert "needs.isolated.result == 'success'" in condition
+    assert 'dry_run' in condition, 'a rehearsal needs the dry run off: ' + condition
+    assert "rehearsal == 'true'" in condition, (
+        'the publish misses the text spelling of the input: ' + condition
+    )
+
+
+def test_the_tag_guard_runs_on_a_tag_only():
+    """The tag identity guard names the release commit, which a rehearsal
+    has no tag to check, so it runs on a tag and stays skipped otherwise."""
+    doc = workflow()
+    (guard,) = [
+        step
+        for step in publish_of(doc)['steps']
+        if step.get('name') == 'Refuse a tag off the release commit'
+    ]
+    assert 'refs/tags/v' in str(guard.get('if', '')), 'the tag guard runs off a tag'
+
+
+def test_a_rehearsal_stops_before_the_token_step():
+    """The mint, download and create steps stay skipped on a rehearsal, and
+    a rehearsal-only step confirms the guard held without reading a secret
+    or running a repository script."""
+    doc = workflow()
+    job = publish_of(doc)
+    (mint,) = [
+        step
+        for step in job['steps']
+        if str(step.get('uses', '')).startswith('actions/create-github-app-token@')
+    ]
+    assert 'rehearsal' in str(mint.get('if', '')), 'a rehearsal mints the App token'
+    assert "rehearsal != 'true'" in str(mint.get('if', '')), (
+        'the mint step misses the text spelling of the input: ' + str(mint.get('if', ''))
+    )
+    (download,) = [
+        step for step in job['steps'] if 'download-artifact' in str(step.get('uses', ''))
+    ]
+    assert 'rehearsal' in str(download.get('if', '')), 'a rehearsal downloads the artifacts'
+    (create,) = [step for step in job['steps'] if 'gh release create' in str(step.get('run', ''))]
+    assert 'rehearsal' in str(create.get('if', '')), 'a rehearsal creates the release'
+    assert "rehearsal != 'true'" in str(create.get('if', '')), (
+        'the create step misses the text spelling of the input: ' + str(create.get('if', ''))
+    )
+    (verdict,) = [
+        step for step in job['steps'] if 'rehearsal' in str(step.get('name', '')).lower()
+    ]
+    assert 'rehearsal' in str(verdict.get('if', '')), 'the verdict runs past the rehearsal'
+    assert "rehearsal == 'true'" in str(verdict.get('if', '')), (
+        'the verdict misses the text spelling of the input: ' + str(verdict.get('if', ''))
+    )
+    assert 'secrets.' not in str(verdict), 'the verdict reads a secret'
+    run = str(verdict.get('run', ''))
+    assert 'rehearsal' in run, 'the verdict never says it rehearsed'
+    bad = [marker for marker in ('scripts/', 'tools/', 'make ', 'task ') if marker in run]
+    assert not bad, 'the verdict runs a repository script: ' + ', '.join(bad)
+
+
+def publish_steps_before_create(doc):
+    """The publish steps that run ahead of the step creating the release."""
+    steps = publish_of(doc)['steps']
+    (index,) = [
+        i for i, step in enumerate(steps) if 'gh release create' in str(step.get('run', ''))
+    ]
+    return steps[:index]
+
+
+def test_the_publish_attaches_checksums_of_every_asset():
+    """A user checks a download against SHA256SUMS, which the publish
+    writes over every downloaded asset and attaches beside them."""
+    runs = '\n'.join(str(step.get('run', '')) for step in publish_steps_before_create(workflow()))
+    assert 'sha256sum' in runs and 'SHA256SUMS' in runs, 'the publish writes no checksums'
+    assert 'dist/*' in create_run(workflow()), 'the release attaches less than dist/'
+
+
+def test_the_publish_attests_every_asset_before_the_release():
+    """Each asset carries build provenance a user verifies with
+    gh attestation verify, minted from the run's OIDC identity."""
+    doc = workflow()
+    job = publish_of(doc)
+    (step,) = [
+        step
+        for step in publish_steps_before_create(doc)
+        if str(step.get('uses', '')).startswith('actions/attest-build-provenance@')
+    ]
+    assert re.fullmatch(r'actions/attest-build-provenance@[0-9a-f]{40}', step['uses'].split()[0])
+    assert (step.get('with') or {}).get('subject-path') == 'dist/*'
+    before = publish_steps_before_create(doc)
+    (sums,) = [i for i, each in enumerate(before) if 'SHA256SUMS' in str(each.get('run', ''))]
+    assert sums < before.index(step), 'the attestation misses SHA256SUMS'
+    assert 'rehearsal' in str(step.get('if', '')), 'a rehearsal would attest nothing'
+    assert job['permissions'].get('id-token') == 'write'
+    assert job['permissions'].get('attestations') == 'write'
+
+
+def test_only_the_publish_job_can_mint_an_attestation():
+    """The OIDC and attestation scopes stay with the job that publishes."""
+    doc = workflow()
+    holders = sorted(
+        name
+        for name, job in doc['jobs'].items()
+        if (job.get('permissions') or {}).get('id-token') == 'write'
+        or (job.get('permissions') or {}).get('attestations') == 'write'
+    )
+    assert holders == ['publish'], holders

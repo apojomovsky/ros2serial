@@ -2,13 +2,19 @@
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 /* ch32v port: the core's port contract over USART1 (PD5/PD6) with the
- * SysTick as the millisecond source. Polling only, so no trap setup. */
+ * SysTick as the millisecond source. Reception runs through the core's
+ * ring, fed from the USART1 interrupt below. Startup, clock init and the
+ * register map come from the vendored ch32fun base. */
 #include <stdint.h>
 
 #include "r2s/r2s_port.h"
+#include "r2s/r2s_rx.h"
 
 #include "r2s_ch32v_port.h"
-#include "r2s_ch32v_regs.h"
+
+#ifndef R2S_WITH_RX_RING
+#error "this port feeds the receive ring; build with -DR2S_WITH_RX_RING"
+#endif
 
 /* Millisecond tick state: the last count seen, the accumulated tick, and
  * the leftover counts short of a millisecond. The target zeroes these at
@@ -18,34 +24,38 @@ static uint32_t s_tick_ms;
 static uint32_t s_tick_frac;
 
 #ifdef R2S_CH32V_HOST_TEST
-r2s_ch32v_rcc_t R2S_CH32V_TEST_rcc;
-r2s_ch32v_gpio_t R2S_CH32V_TEST_gpiod;
-r2s_ch32v_usart_t R2S_CH32V_TEST_usart1;
-r2s_ch32v_stk_t R2S_CH32V_TEST_stk;
-r2s_ch32v_flash_t R2S_CH32V_TEST_flash;
+USART_TypeDef R2S_CH32V_TEST_usart1;
+GPIO_TypeDef R2S_CH32V_TEST_gpiod;
+RCC_TypeDef R2S_CH32V_TEST_rcc;
+SysTick_Type R2S_CH32V_TEST_stk;
+PFIC_Type R2S_CH32V_TEST_pfic;
 uint8_t R2S_CH32V_TEST_tx[256];
 uint16_t R2S_CH32V_TEST_tx_count;
 
 void r2s_ch32v_test_regs_reset(void)
 {
-  r2s_ch32v_rcc_t rcc = {0};
-  r2s_ch32v_gpio_t gpiod = {0};
-  r2s_ch32v_usart_t usart1 = {0};
-  r2s_ch32v_stk_t stk = {0};
-  r2s_ch32v_flash_t flash = {0};
+  USART_TypeDef usart1 = {0};
+  RCC_TypeDef rcc = {0};
+  SysTick_Type stk = {0};
   uint16_t i;
 
-  R2S_CH32V_TEST_rcc = rcc;
-  R2S_CH32V_TEST_gpiod = gpiod;
+  /* The GPIO input register and the PFIC status arrays are read-only, so
+   * the reset names each writable field instead of assigning structs. */
   R2S_CH32V_TEST_usart1 = usart1;
+  R2S_CH32V_TEST_gpiod.CFGLR = 0u;
+  R2S_CH32V_TEST_gpiod.CFGHR = 0u;
+  R2S_CH32V_TEST_gpiod.OUTDR = 0u;
+  R2S_CH32V_TEST_gpiod.BSHR = 0u;
+  R2S_CH32V_TEST_gpiod.BCR = 0u;
+  R2S_CH32V_TEST_gpiod.LCKR = 0u;
+  R2S_CH32V_TEST_rcc = rcc;
   R2S_CH32V_TEST_stk = stk;
-  R2S_CH32V_TEST_flash = flash;
+  for (i = 0u; i < 8u; i++) {
+    R2S_CH32V_TEST_pfic.IENR[i] = 0u;
+  }
   s_tick_last = 0u;
   s_tick_ms = 0u;
   s_tick_frac = 0u;
-  /* The host has no clock tree, so the init waits see settled hardware. */
-  R2S_CH32V_TEST_rcc.CTLR = R2S_CH32V_RCC_CTLR_PLLRDY;
-  R2S_CH32V_TEST_rcc.CFGR0 = R2S_CH32V_RCC_CFGR0_SWS_PLL;
   for (i = 0u; i < sizeof(R2S_CH32V_TEST_tx); i++) {
     R2S_CH32V_TEST_tx[i] = 0u;
   }
@@ -53,61 +63,74 @@ void r2s_ch32v_test_regs_reset(void)
 }
 #endif
 
+/* Sends one byte: the DATAR store on target, the capture buffer on host.
+ * The host form lets the contract test read back the order bytes left in. */
+static inline void r2s_ch32v_usart_send(USART_TypeDef *usart, uint8_t byte)
+{
+  usart->DATAR = (uint32_t)byte;
+#ifdef R2S_CH32V_HOST_TEST
+  if (R2S_CH32V_TEST_tx_count < sizeof(R2S_CH32V_TEST_tx)) {
+    R2S_CH32V_TEST_tx[R2S_CH32V_TEST_tx_count] = byte;
+    R2S_CH32V_TEST_tx_count++;
+  }
+#endif
+}
+
+/* Reads one byte: the DATAR load on both builds, which the test primes.
+ * The host form also clears RXNE, the way reading DATAR does in hardware,
+ * so a primed byte reads once and the port then reports empty. */
+static inline uint8_t r2s_ch32v_usart_recv(USART_TypeDef *usart)
+{
+  uint8_t byte = (uint8_t)usart->DATAR;
+#ifdef R2S_CH32V_HOST_TEST
+  usart->STATR &= (uint32_t)(~USART_FLAG_RXNE);
+#endif
+  return byte;
+}
+
 void r2s_ch32v_init(uint32_t hclk_hz, uint32_t baud)
 {
   uint32_t cfglr;
 
-  /* One flash wait state first: the 48 MHz switch below needs it, and the
-   * switch must not run ahead of the flash. */
-  R2S_CH32V_FLASH->ACTLR = R2S_CH32V_FLASH_LATENCY_1;
-  /* The writes below OR into the control registers instead of assigning
-   * them: reset CFGR0 is zero and the OR keeps the factory trim and the
-   * host-test ready flags, so the target sees the same bits either way. */
-  R2S_CH32V_RCC->CFGR0 |=
-    (R2S_CH32V_RCC_CFGR0_HPRE_DIV1 | R2S_CH32V_RCC_CFGR0_PLLSRC_HSI_MUL2);
-  R2S_CH32V_RCC->CTLR |= (R2S_CH32V_RCC_CTLR_HSITRIM | R2S_CH32V_RCC_CTLR_HSION |
-    R2S_CH32V_RCC_CTLR_PLLON);
-  while ((R2S_CH32V_RCC->CTLR & R2S_CH32V_RCC_CTLR_PLLRDY) == 0u) {
-  }
-  R2S_CH32V_RCC->CFGR0 |= R2S_CH32V_RCC_CFGR0_SW_PLL;
-  while ((R2S_CH32V_RCC->CFGR0 & R2S_CH32V_RCC_CFGR0_SWS) !=
-    R2S_CH32V_RCC_CFGR0_SWS_PLL)
-  {
-  }
-  R2S_CH32V_RCC->INTR = R2S_CH32V_RCC_INTR_CLEAR;
-
   /* GPIOD for the pins and USART1 itself leave reset together. */
-  R2S_CH32V_RCC->APB2PCENR |= (R2S_CH32V_RCC_GPIODEN | R2S_CH32V_RCC_USART1EN);
+  RCC->APB2PCENR |= (RCC_APB2Periph_GPIOD | RCC_APB2Periph_USART1);
 
   /* PD5 alternate push-pull, PD6 floating input: the default mapping. */
-  cfglr = R2S_CH32V_GPIOD->CFGLR;
-  cfglr &= ~((uint32_t)(0xFu << (4u * R2S_CH32V_TX_PIN)));
-  cfglr |= (uint32_t)(R2S_CH32V_GPIO_TX_AF_PP << (4u * R2S_CH32V_TX_PIN));
-  cfglr &= ~((uint32_t)(0xFu << (4u * R2S_CH32V_RX_PIN)));
-  cfglr |= (uint32_t)(R2S_CH32V_GPIO_RX_FLOAT << (4u * R2S_CH32V_RX_PIN));
-  R2S_CH32V_GPIOD->CFGLR = cfglr;
+  cfglr = GPIOD->CFGLR;
+  cfglr &= ~((uint32_t)(0xFu << (4u * 5u)));
+  cfglr |= (uint32_t)((GPIO_Speed_10MHz | GPIO_CNF_OUT_PP_AF) << (4u * 5u));
+  cfglr &= ~((uint32_t)(0xFu << (4u * 6u)));
+  cfglr |= (uint32_t)(GPIO_CNF_IN_FLOATING << (4u * 6u));
+  GPIOD->CFGLR = cfglr;
 
   /* 8-N-1 with transmitter and receiver on, then the divisor. */
-  R2S_CH32V_USART1->CTLR1 =
-    (R2S_CH32V_USART_TE | R2S_CH32V_USART_RE);
-  R2S_CH32V_USART1->CTLR2 = 0u;
-  R2S_CH32V_USART1->CTLR3 = 0u;
-  R2S_CH32V_USART1->BRR = r2s_ch32v_brr(hclk_hz, baud);
-  R2S_CH32V_USART1->CTLR1 |= R2S_CH32V_USART_UE;
+  USART1->CTLR1 = (uint32_t)(USART_WordLength_8b | USART_Parity_No |
+    USART_Mode_Tx | USART_Mode_Rx);
+  USART1->CTLR2 = (uint32_t)USART_StopBits_1;
+  USART1->CTLR3 = (uint32_t)USART_HardwareFlowControl_None;
+  USART1->BRR = r2s_ch32v_brr(hclk_hz, baud);
+  USART1->CTLR1 |= (uint32_t)CTLR1_UE_Set;
+  /* The one-deep FIFO loses bytes that arrive while the core transmits,
+   * so the USART1 interrupt rings each byte instead of waiting for a read. */
+  USART1->CTLR1 |= (uint32_t)USART_CTLR1_RXNEIE;
+  /* The PFIC enable words are write-1-to-set: one bit for interrupt 32.
+   * Written directly instead of NVIC_EnableIRQ() because that helper is
+   * a header inline, expanded at the include before the host-test redirect. */
+  PFIC->IENR[USART1_IRQn >> 5u] = (uint32_t)(1u << (USART1_IRQn & 0x1Fu));
 
-  /* Free-running at HCLK/8: the tick reads CNT with no interrupt. */
-  R2S_CH32V_STK->CTLR = R2S_CH32V_STK_STE;
+  /* Free-running at HCLK/8: the tick reads CNT with no interrupt. The
+   * startup already runs at this setting; the write keeps the host test
+   * honest, which calls the init without a startup. */
+  SysTick->CTLR = (uint32_t)SYSTICK_CTLR_STE;
 }
 
-uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
+/* The core provides r2s_port_read() from the ring with R2S_WITH_RX_RING,
+ * so this port defines only the interrupt that feeds it. */
+void R2S_CH32V_INTERRUPT USART1_IRQHandler(void)
 {
-  uint16_t count = 0u;
-
-  while ((count < max) && ((R2S_CH32V_USART1->STATR & R2S_CH32V_USART_RXNE) != 0u)) {
-    buf[count] = r2s_ch32v_usart_recv(R2S_CH32V_USART1);
-    count++;
+  while ((USART1->STATR & USART_FLAG_RXNE) != 0u) {
+    r2s_rx_push(r2s_ch32v_usart_recv(USART1));
   }
-  return count;
 }
 
 void r2s_port_write(const uint8_t *buf, uint16_t len)
@@ -115,9 +138,9 @@ void r2s_port_write(const uint8_t *buf, uint16_t len)
   uint16_t i;
 
   for (i = 0u; i < len; i++) {
-    while ((R2S_CH32V_USART1->STATR & R2S_CH32V_USART_TXE) == 0u) {
+    while ((USART1->STATR & USART_FLAG_TXE) == 0u) {
     }
-    r2s_ch32v_usart_send(R2S_CH32V_USART1, buf[i]);
+    r2s_ch32v_usart_send(USART1, buf[i]);
   }
 }
 
@@ -129,7 +152,7 @@ uint16_t r2s_port_tx_free(void)
 
 uint32_t r2s_port_tick(void)
 {
-  uint32_t now = R2S_CH32V_STK->CNT;
+  uint32_t now = SysTick->CNT;
   uint32_t delta = now - s_tick_last;
   uint32_t frac;
 

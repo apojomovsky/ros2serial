@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+# Minimal CH32V PlatformIO example: one published Float32.
+node: ch32v_pio
+topics:
+  - name: battery
+    type: std_msgs/msg/Float32
+    direction: pub

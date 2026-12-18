@@ -87,6 +87,18 @@ void clear_link_fault(std::uint8_t link)
   slots[link].fault = false;
 }
 
+std::size_t core_port_live_slots()
+{
+  std::lock_guard<std::mutex> guard(slots_mutex);
+  std::size_t live = 0;
+  for (const Slot & slot : slots) {
+    if (slot.transport != nullptr) {
+      ++live;
+    }
+  }
+  return live;
+}
+
 }  // namespace r2s_bridge
 
 extern "C" uint16_t r2s_port_read_link(uint8_t link, uint8_t *buf, uint16_t max)
@@ -96,7 +108,7 @@ extern "C" uint16_t r2s_port_read_link(uint8_t link, uint8_t *buf, uint16_t max)
     return 0u;
   }
   // Serve from the stash first: one transport read fills it, and the
-  // framer's single-byte reads cost no syscall until it runs dry. The
+  // framer's chunked reads cost no syscall until it runs dry. The
   // framer always asks for at least one byte, so max is never 0 here.
   uint16_t served = 0u;
   while (slot.staged_pos < slot.staged.size() && served < max) {

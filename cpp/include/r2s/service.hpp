@@ -103,10 +103,13 @@ void unregister_server(uint8_t index);
 /// Registers one server, binding the core table.
 /**
  * Hands back the server's index, or 0xFF when the registry refuses it:
- * past the first spin, a full table, or a name, type or hash the DECLARE
- * frame cannot carry.
+ * a foreign owner, past the first spin, a full table, or a name, type
+ * or hash the DECLARE frame cannot carry. The name is kept by reference
+ * and re-read at every announce; the Service constructors enforce the
+ * lifetime.
  *
- * \param[in] service_name what to serve.
+ * \param[in] owner the declaring node's address, compared by address only.
+ * \param[in] service_name what to serve, kept by reference.
  * \param[in] type_name the announced service type name.
  * \param[in] type_hash the first eight bytes of the service type hash.
  * \param[in] record the typed server record the dispatches receive.
@@ -115,22 +118,25 @@ void unregister_server(uint8_t index);
  * \return The server's index, or 0xFF on refusal.
  */
 uint8_t register_server(
-  const char *service_name, const char *type_name, const uint8_t *type_hash,
-  void *record,
+  const void *owner, const char *service_name, const char *type_name,
+  const uint8_t *type_hash, void *record,
   void (*dispatch_request)(void *, uint8_t, uint8_t, const uint8_t *, uint16_t),
   void (*dispatch_flush)(void *));
 /// Registers one client, binding the core table.
 /**
  * Hands back the client's index, or 0xFF under the same refusals as the
- * server registration.
+ * server registration. The name is kept by reference and re-read at
+ * every announce; the Client constructors enforce the lifetime.
  *
- * \param[in] service_name what to call.
+ * \param[in] owner the declaring node's address, compared by address only.
+ * \param[in] service_name what to call, kept by reference.
  * \param[in] type_name the announced service type name.
  * \param[in] type_hash the first eight bytes of the service type hash.
  * \return The client's index, or 0xFF on refusal.
  */
 uint8_t register_client(
-  const char *service_name, const char *type_name, const uint8_t *type_hash);
+  const void *owner, const char *service_name, const char *type_name,
+  const uint8_t *type_hash);
 /// True when the firmware asked for something the registry refused.
 /**
  * A table the session would not bind, more services than the core holds,
@@ -148,11 +154,6 @@ bool registration_error(void);
  * \return The channel's scratch buffer, R2S_MAX_FRAME bytes.
  */
 uint8_t * scratch_buffer(void);
-/// Closes the table with the first spin, as the topic table does.
-/**
- * A registration after this is refused instead of announced.
- */
-void note_bound(void);
 /// Serves the services once: flushes pending answers, then takes requests.
 /**
  * Runs inside the node's spin, so sketches keep serving while they call.
@@ -181,6 +182,10 @@ template<typename Svc>
  * one registry record, so copies and moves would share it: both are
  * deleted. Destroying it clears its record; after the first spin that
  * also sets the registration error. Sketches declare it at file scope.
+ * The callback must not spin the node or make a blocking call: the pump
+ * runs inside the node's spin, so a nested spin would dispatch further
+ * frames re-entrantly, and a blocking call never returns. A spin_some
+ * from inside one returns at once, and a blocking service call refuses.
  *
  * \tparam Svc the service type this server serves.
  */
@@ -194,21 +199,60 @@ public:
 
   /// Registers the service against the core table.
   /**
-   * A registration past the first spin is refused, like a topic: the
-   * index reads 0xFF then.
+   * A literal or a static array binds directly; any other pointer needs
+   * an r2s::static_name, so a name built in a shorter-lived buffer is
+   * refused instead of dangling across reconnects. A registration past
+   * the first spin is refused, like a topic, as is one against a node
+   * that does not own the session: ok() reads false then.
    *
+   * \param[in] N the size of the name array, including its terminator.
    * \param[in] owner the node whose session the declaration belongs to.
-   * \param[in] name what to serve.
+   * \param[in] name what to serve, kept by reference.
    * \param[in] cb the callback answering each request.
    */
-  Service(Node & owner, const char *name, void (*cb)(const Request &, Response &))
+  template<size_t N>
+  Service(Node & owner, const char (& name)[N], void (*cb)(const Request &, Response &))
+  : Service(owner, static_name(name), cb)
+  {
+  }
+  /// Registers the service against the core table from a static pointer.
+  /**
+   * The escape hatch for a name the caller keeps alive another way,
+   * such as a static pointer: the wrapper records that promise at the
+   * call site. A registration past the first spin is refused, like a
+   * topic, as is one against a node that does not own the session:
+   * ok() reads false then.
+   *
+   * \param[in] owner the node whose session the declaration belongs to.
+   * \param[in] name what to serve, kept by reference.
+   * \param[in] cb the callback answering each request.
+   */
+  Service(Node & owner, static_name name, void (*cb)(const Request &, Response &))
   : m_callback(cb), m_index(0xFFu), m_pending(false), m_pending_status(R2S_SVC_OK),
     m_pending_req(0xFFu)
   {
-    (void)owner;
-    m_index = service::detail::register_server(name, srv_traits<Svc>::service_name(),
-        srv_traits<Svc>::type_hash(), this, &dispatch_request, &dispatch_flush);
+    /* A call the frame cannot hold fails here instead of dropping every
+     * request at run time. A call frame is the payload with its four
+     * header bytes and four framing bytes (FRM-2, SVR-1). */
+    static_assert(srv_traits<Request>::max_payload() + 8u <= R2S_MAX_FRAME,
+      "r2s::Service payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
+    m_index = service::detail::register_server(&owner, name.value,
+        srv_traits<Svc>::service_name(), srv_traits<Svc>::type_hash(), this,
+        &dispatch_request, &dispatch_flush);
   }
+  /// Any other name form serves nothing: wrap it before announcing.
+  /**
+   * This overload refuses the call, so only a literal, a static array
+   * or an r2s::static_name reaches the constructors above. It is a
+   * template because a plain pointer overload would also catch literals.
+   *
+   * \tparam U the rejected name type.
+   * \param[in] owner the node whose session the declaration belongs to.
+   * \param[in] name the rejected name.
+   * \param[in] cb the callback answering each request.
+   */
+  template<typename U>
+  Service(Node & owner, U name, void (*cb)(const Request &, Response &)) = delete;
 
   /// No copies: one server answers one service.
   Service(const Service &) = delete;
@@ -232,13 +276,17 @@ public:
     }
   }
 
-  /// The registry index of this server, or 0xFF when registration failed.
+  /// True when the registry accepted the service.
   /**
-   * \return The server's registry index.
+   * A post-bind or foreign-owner registration refuses, and so does a
+   * full table or a name the frame cannot carry: ok() then reads false,
+   * and the node carries the registration error.
+   *
+   * \return True when the service registered.
    */
-  uint8_t index() const
+  bool ok() const
   {
-    return m_index;
+    return m_index != 0xFFu;
   }
 
 private:
@@ -249,22 +297,48 @@ private:
     Service<Svc> *self = static_cast<Service<Svc> *>(record);
     uint8_t field = 0xFFu;
 
+    /* An answer the link has not taken stays: the new request answers busy
+     * instead of replacing it, and a wedged link counts the loss. */
+    if (self->m_pending) {
+      if (r2s_service_send_response(req_id, R2S_SVC_BUSY, NULL, 0u) != R2S_OK) {
+        r2s_error_note(R2S_ERROR_TX_BUSY, 7u, index, 1u);
+      }
+      return;
+    }
+
+    /* Each request starts from a fresh slot: the same object serves every
+     * callback, so bytes a shorter request leaves alone would otherwise
+     * carry the previous one. */
+    self->m_req = Request();
     switch (r2s_codec_decode(msg_traits<Request>::table(), msg_traits<Request>::type_index(),
         payload, len, R2S_SERVICE_NARROW, &self->m_req, &field))
     {
       case R2S_OK:
         break;
+        /* GCOVR_EXCL_START: Trigger and SetBool requests are fixed size; a
+         * bad bool fails as DECODE, and only a counted overflow is BOUNDS.
+         * A future counted request must cover this arm. */
       case R2S_ERR_BOUNDS:
         r2s_error_note(R2S_ERROR_BOUND, 7u, index, 1u);
         r2s_framer_count_refused();
         self->stage_answer(req_id, R2S_SVC_BAD_PAYLOAD);
         return;
+        /* GCOVR_EXCL_STOP */
       default:
         r2s_framer_count_refused();
         self->stage_answer(req_id, R2S_SVC_BAD_PAYLOAD);
         return;
     }
-    self->m_callback(self->m_req, self->m_res);
+    /* Each request starts from a fresh answer: the same object serves
+     * every callback, so fields the callback leaves alone would carry
+     * the previous answer. */
+    self->m_res = Response{};
+    /* The flag covers the callback alone: the decode above reaches no
+     * user code, so a spin or a blocking call it makes refuses. */
+    {
+      r2s::detail::dispatch_guard guard;
+      self->m_callback(self->m_req, self->m_res);
+    }
     self->stage_answer(req_id, R2S_SVC_OK);
   }
 
@@ -320,6 +394,9 @@ private:
     rc = r2s_service_send_response(m_pending_req, status, payload, len);
     if (rc == R2S_OK || rc == R2S_ERR_NOT_CONNECTED || rc == R2S_ERR_BOUNDS) {
       m_pending = false;
+    } else if (rc == R2S_ERR_TX_BUSY) {
+      /* The wedge is counted, so the host sees why the answer waits. */
+      r2s_error_note(R2S_ERROR_TX_BUSY, 7u, m_index, 1u);
     }
   }
 
@@ -353,18 +430,55 @@ public:
 
   /// Registers the call against the core table.
   /**
-   * A registration past the first spin is refused, like a topic: the
-   * index reads 0xFF then.
+   * A literal or a static array binds directly; any other pointer needs
+   * an r2s::static_name, so a name built in a shorter-lived buffer is
+   * refused instead of dangling across reconnects. A registration past
+   * the first spin is refused, like a topic, as is one against a node
+   * that does not own the session: ok() reads false then.
+   *
+   * \param[in] N the size of the name array, including its terminator.
+   * \param[in,out] owner the node to spin while the call waits.
+   * \param[in] name what to call, kept by reference.
+   */
+  template<size_t N>
+  Client(Node & owner, const char (& name)[N])
+  : Client(owner, static_name(name))
+  {
+  }
+  /// Registers the call against the core table from a static pointer.
+  /**
+   * The escape hatch for a name the caller keeps alive another way,
+   * such as a static pointer: the wrapper records that promise at the
+   * call site. A registration past the first spin is refused, like a
+   * topic, as is one against a node that does not own the session:
+   * ok() reads false then.
    *
    * \param[in,out] owner the node to spin while the call waits.
-   * \param[in] name what to call.
+   * \param[in] name what to call, kept by reference.
    */
-  Client(Node & owner, const char *name)
+  Client(Node & owner, static_name name)
   : m_owner(&owner), m_index(0xFFu)
   {
-    m_index = service::detail::register_client(name, srv_traits<Svc>::service_name(),
-        srv_traits<Svc>::type_hash());
+    /* A call the frame cannot hold fails here instead of dropping every
+     * call at run time. A call frame is the payload with its four
+     * header bytes and four framing bytes (FRM-2, SVR-1). */
+    static_assert(srv_traits<Request>::max_payload() + 8u <= R2S_MAX_FRAME,
+      "r2s::Client payload exceeds R2S_MAX_FRAME: raise the frame or shrink the type");
+    m_index = service::detail::register_client(&owner, name.value,
+        srv_traits<Svc>::service_name(), srv_traits<Svc>::type_hash());
   }
+  /// Any other name form calls nothing: wrap it before announcing.
+  /**
+   * This overload refuses the call, so only a literal, a static array
+   * or an r2s::static_name reaches the constructors above. It is a
+   * template because a plain pointer overload would also catch literals.
+   *
+   * \tparam U the rejected name type.
+   * \param[in,out] owner the node to spin while the call waits.
+   * \param[in] name the rejected name.
+   */
+  template<typename U>
+  Client(Node & owner, U name) = delete;
 
   /// No copies: one client owns one registry entry.
   Client(const Client &) = delete;
@@ -375,27 +489,35 @@ public:
   /// No moves: one client owns one registry entry.
   Client & operator=(Client &&) = delete;
 
-  /// The registry index of this client, or 0xFF when registration failed.
+  /// True when the registry accepted the call.
   /**
-   * \return The client's registry index.
+   * A post-bind or foreign-owner registration refuses, and so does a
+   * full table or a name the frame cannot carry: ok() then reads false,
+   * and the node carries the registration error.
+   *
+   * \return True when the call registered.
    */
-  uint8_t index() const
+  bool ok() const
   {
-    return m_index;
+    return m_index != 0xFFu;
   }
 
   /// Calls the service once, waiting for its answer.
   /**
    * Spins the node while it waits, so the sketch keeps serving its own
-   * services meanwhile. Fails without sending when the message does not
+   * services meanwhile. Never call it from inside a callback: the
+   * dispatch releases its frame only after the handler returns, so a
+   * blocking call there would spin on the same frame. Such a call
+   * refuses without sending and reports the busy service on the error
+   * channel. Otherwise fails without sending when the message does not
    * encode, the link is down, or another call is still outstanding.
    *
    * \param[in] req the request to send.
    * \param[out] res the answer, valid only when the call returns true.
-   * \return True with the host's ok answer, false on refusal, timeout or
-   * disconnect.
+   * \return True with the host's ok answer, false on refusal, timeout,
+   * disconnect, or a call from inside a callback.
    */
-  bool call(const Request & req, Response & res)
+  R2S_NODISCARD bool call(const Request & req, Response & res)
   {
     uint8_t payload[R2S_MAX_FRAME];
     r2s_codec_out_t out = {payload, R2S_MAX_FRAME, 0u, 0u};
@@ -405,11 +527,21 @@ public:
     uint8_t status = 0xFFu;
     uint16_t len = 0u;
 
+    if (detail::in_dispatch()) {
+      /* A blocking call from inside a callback would spin on the frame
+       * being dispatched, redelivering it: refuse without sending and
+       * report the busy service, the way the core reports a call the
+       * channel cannot take. */
+      r2s_error_note(R2S_ERROR_TX_BUSY, 7u, m_index, 1u);
+      return false;
+    }
+    /* GCOVR_EXCL_START: Trigger requests are empty and always encode. */
     if (r2s_codec_encode(msg_traits<Request>::table(), msg_traits<Request>::type_index(), &req,
                             R2S_SERVICE_NARROW, &out, &field) != R2S_OK)
     {
       return false;
     }
+    /* GCOVR_EXCL_STOP */
     if (r2s_service_call(m_index, payload, out.len, &req_id) != R2S_OK) {
       return false;
     }
@@ -425,12 +557,22 @@ public:
       if (rc == R2S_SVC_EMPTY) {
         continue;
       }
+      /* GCOVR_EXCL_START: the core stages a RESPONSE only under the
+       * outstanding call's req id and the timeout path reports that same
+       * id, so a staged mismatch is unreachable through the API. The check
+       * stays so a future core change surfaces here instead of decoding
+       * another call's answer. */
       if (take_req != req_id) {
         continue;
       }
+      /* GCOVR_EXCL_STOP */
       if (status != R2S_SVC_OK) {
         return false;
       }
+      /* The answer decodes into the caller's object, so it starts fresh:
+       * bytes a shorter answer leaves alone would otherwise carry older
+       * stack contents. The object is valid only on a true return. */
+      res = Response();
       return r2s_codec_decode(msg_traits<Response>::table(), msg_traits<Response>::type_index(),
                  payload, len, R2S_SERVICE_NARROW, &res, &field) == R2S_OK;
     }

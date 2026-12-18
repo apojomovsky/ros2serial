@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 from r2s_gen import cli
-from r2s_gen import types
+from r2s_gen import typelib
 from support import checkout_tree
 
 pytestmark = pytest.mark.skipif(
@@ -30,7 +30,7 @@ pytestmark = pytest.mark.skipif(
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / 'examples'
 SKETCH = EXAMPLES / 'arduino_xmacro_custom'
-TYPE = 'custom_interfaces/msg/SensorReading'
+TYPE = 'r2s_examples/msg/SensorReading'
 
 # The runtime a sketch includes but the type list does not name: the core, its
 # headers, the C++ layer and the Arduino port, exactly what the release archive
@@ -38,6 +38,7 @@ TYPE = 'custom_interfaces/msg/SensorReading'
 RUNTIME = (
     'src/r2s/r2s.h',
     'src/r2s/runtime.hpp',
+    'src/r2s/dispatch.hpp',
     'src/session.c',
     'src/runtime.cpp',
     'src/r2s_arduino_port.cpp',
@@ -57,7 +58,7 @@ def jazzy(monkeypatch):
 
 def planned():
     """The library the type list resolves to, the archive's expected content."""
-    return types.plan([types.Entry(TYPE)], msg_paths=[str(EXAMPLES)], distro='jazzy')
+    return typelib.plan([typelib.Entry(TYPE)], msg_paths=[str(EXAMPLES)], distro='jazzy')
 
 
 def zipped(tmp_path, *extra):
@@ -163,7 +164,7 @@ def test_the_archive_sizes_the_frame_from_the_type_list_under_a_guard(tmp_path):
 
     with zipfile.ZipFile(archive) as opened:
         config = opened.read(f'{library.name}/src/r2s_config.h').decode('utf-8')
-    assert config == types.emit(library, 'arduino')['src/r2s_config.h']
+    assert config == typelib.emit(library, 'arduino')['src/r2s_config.h']
     assert '#ifndef R2S_MAX_FRAME\n#define R2S_MAX_FRAME ' in config
 
 

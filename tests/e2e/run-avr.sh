@@ -3,16 +3,18 @@
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 # The avr end-to-end suite: scenarios 1 to 4 against the slice sketch,
-# scenario 12 against the flood sketch, scenario 14 against the service
-# example, scenario 16 against the action slice, and scenarios 17 to 19
-# against the custom-interface firmware, its runtime counterpart and the
-# custom X-macro sketch, on an emulated Uno and Mega, plus the baud matrix
-# (the scenario 2 flow gates per baud per board) under the first RMW only. It
-# stages the Arduino library at build time, compiles the sketches for both
-# boards with burst-sized serial rings, and runs every scenario under each
-# RMW. Builds go under R2S_BUILD_DIR, so the tree stays clean; the suite runs
-# this script for E2E=avr. R2S_RMWS, R2S_E2E_BOARDS and R2S_E2E_BAUDS narrow
-# their loops for a quicker iteration.
+# scenarios 6, 7, 9 and 10 on one board under the first RMW only, scenario
+# 12 against the flood sketch, scenario 14 against the service example,
+# scenario 16 against the action slice, and scenarios 17 to 19 against the
+# custom-interface firmware, its runtime counterpart and the custom X-macro
+# sketch, on an emulated Uno and Mega, plus the baud matrix (the scenario 2
+# flow gates per baud per board) under the first RMW only. It stages the
+# Arduino library at build time, compiles the sketches for both boards with
+# burst-sized serial rings, and runs every scenario under each RMW. Builds
+# go under R2S_BUILD_DIR, so the tree stays clean; the suite runs this
+# script for E2E=avr. R2S_RMWS, R2S_E2E_BOARDS and R2S_E2E_BAUDS narrow their
+# loops for a quicker iteration, and R2S_E2E_AVR_SHARD=i/n runs one CI leg's
+# share of the scenario files (tests/e2e/avr-shard.sh).
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$root" || exit 2
@@ -43,6 +45,9 @@ flakes_log=$build/flakes.txt
 build_only=0
 if [ "${1:-}" = --build-only ]; then build_only=1; shift; fi
 [ "$#" -eq 0 ] || { echo "usage: tests/e2e/run-avr.sh [--build-only]" >&2; exit 2; }
+# shellcheck source=tests/e2e/avr-shard.sh
+source "$root/tests/e2e/avr-shard.sh"
+r2s_avr_shard_check || exit 2
 
 # The harness binary the scenarios spawn: the simavr script builds it with
 # --build-only and skips its own tests, which the suite runs separately.
@@ -64,7 +69,8 @@ cp ports/arduino/r2s_arduino_port.cpp ports/arduino/r2s_arduino_port.h "$stage/s
 # The action registry joins the staged library: the slice serves spin, so it
 # needs the layer beside the core. Without the actions flag the source stays
 # an empty translation unit, so the flood sketch below links unchanged.
-cp cpp/include/r2s/action.hpp "$stage/src/r2s/" || exit 1
+cp cpp/include/r2s/action.hpp cpp/include/r2s/dispatch.hpp cpp/include/r2s/registry.hpp \
+  "$stage/src/r2s/" || exit 1
 cp cpp/src/action.cpp "$stage/src/" || exit 1
 # The example sketches build against their own runtime library stage: the
 # bundle plus the core, the port glue and the runtime layers, staged the
@@ -79,8 +85,8 @@ cp core/include/r2s/*.h "$exstage/src/r2s/" || exit 1
 cp core/src/*.c "$exstage/src/" || exit 1
 rm -f "$exstage/src/test_reset.c"
 cp ports/arduino/r2s_arduino_port.cpp ports/arduino/r2s_arduino_port.h "$exstage/src/" || exit 1
-cp cpp/include/r2s/runtime.hpp cpp/include/r2s/service.hpp \
-  "$exstage/src/r2s/" || exit 1
+cp cpp/include/r2s/runtime.hpp cpp/include/r2s/dispatch.hpp cpp/include/r2s/service.hpp \
+  cpp/include/r2s/registry.hpp "$exstage/src/r2s/" || exit 1
 cp cpp/src/runtime.cpp cpp/src/service.cpp "$exstage/src/" || exit 1
 # The core never includes the bundled header, so the limits travel as -D
 # flags read from it: the same set the cmake layout passes as definitions.
@@ -149,7 +155,10 @@ for baud in $build_bauds; do
     # traffic needs: the LookupTransform result is the largest frame it
     # sends, far below the bundle's joint-heavy worst case, which the slice
     # never announces. One action is all the slice serves.
-    slice_flags="-DR2S_WITH_ACTIONS -DR2S_MAX_FRAME=128 -DR2S_ACTION_MAX_COUNT=1"
+    # Scenario 9 reads the slice's log lines on /rosout, so the slice
+    # builds with the log channel; the other scenarios never observe
+    # /rosout, so the lines ride alongside their traffic unnoticed.
+    slice_flags="-DR2S_WITH_ACTIONS -DR2S_WITH_LOG -DR2S_MAX_FRAME=128 -DR2S_ACTION_MAX_COUNT=1"
     arduino-cli compile --fqbn "arduino:avr:$board" \
       --build-property "compiler.c.extra_flags=$extras $slice_flags" \
       --build-property "compiler.cpp.extra_flags=$slice_serial_flags -DR2S_BAUD=$baud $slice_flags" \
@@ -196,7 +205,7 @@ done
 # wire are the package's own. The package is a ROS package, so its colcon
 # build waits for the ROS environment below; the firmware builds here with
 # the rest.
-custom_src="$root/examples/custom_interfaces"
+custom_src="$root/examples/r2s_examples"
 for board in uno mega; do
   mcu=atmega328p
   [ "$board" = mega ] && mcu=atmega2560
@@ -224,19 +233,19 @@ runtime_custom_stage="$build/runtime_custom"
 rm -rf "$runtime_custom_stage"
 mkdir -p "$runtime_custom_stage/src/r2s" || exit 1
 PYTHONPATH="$root/gen" python3 -m r2s_gen.cli types \
-  custom_interfaces/msg/SensorReading custom_interfaces/srv/Calibrate \
-  custom_interfaces/action/Run \
+  r2s_examples/msg/SensorReading r2s_examples/srv/Calibrate \
+  r2s_examples/action/Run \
   --msg-path "$root/examples" \
-  --bound custom_interfaces/srv/Calibrate_Response.note=16 \
-  --bound custom_interfaces/action/Run_Result.note=16 \
+  --bound r2s_examples/srv/Calibrate_Response.note=16 \
+  --bound r2s_examples/action/Run_Result.note=16 \
   --layout arduino --out "$runtime_custom_stage" || exit 1
 cp core/include/r2s/*.h "$runtime_custom_stage/src/r2s/" || exit 1
 cp core/src/*.c "$runtime_custom_stage/src/" || exit 1
 rm -f "$runtime_custom_stage/src/test_reset.c"
 cp ports/arduino/r2s_arduino_port.cpp ports/arduino/r2s_arduino_port.h \
   "$runtime_custom_stage/src/" || exit 1
-cp cpp/include/r2s/runtime.hpp cpp/include/r2s/action.hpp cpp/include/r2s/service.hpp \
-  "$runtime_custom_stage/src/r2s/" || exit 1
+cp cpp/include/r2s/runtime.hpp cpp/include/r2s/dispatch.hpp cpp/include/r2s/action.hpp \
+  cpp/include/r2s/service.hpp cpp/include/r2s/registry.hpp "$runtime_custom_stage/src/r2s/" || exit 1
 cp cpp/src/runtime.cpp cpp/src/action.cpp cpp/src/service.cpp \
   "$runtime_custom_stage/src/" || exit 1
 # The library's own limits travel as -D flags, read the same way the slice's
@@ -292,7 +301,7 @@ xmstage="$build/avr_xmacro_custom"
 rm -rf "$xmstage"
 mkdir -p "$xmstage/src/r2s" || exit 1
 PYTHONPATH="$root/gen" python3 -m r2s_gen.cli types \
-  custom_interfaces/msg/SensorReading --msg-path "$root/examples" \
+  r2s_examples/msg/SensorReading --msg-path "$root/examples" \
   --layout arduino --out "$xmstage" || exit 1
 cp core/include/r2s/*.h "$xmstage/src/r2s/" || exit 1
 cp core/src/*.c "$xmstage/src/" || exit 1
@@ -412,8 +421,8 @@ EOF
 command -v colcon >/dev/null 2>&1 || { echo "colcon not found: run it in a ROS container"; exit 1; }
 : "${ROS_DISTRO:?ROS_DISTRO is not set: run it in a ROS container}"
 if [ -z "${AMENT_PREFIX_PATH:-}" ] && [ -f "/opt/ros/$ROS_DISTRO/setup.bash" ]; then
-  # shellcheck source=/dev/null
   set +u
+  # shellcheck source=/dev/null
   source "/opt/ros/$ROS_DISTRO/setup.bash"
   set -u
 fi
@@ -428,10 +437,10 @@ set -u
 # Scenario 17 imports the example interface package's message, service and
 # action classes, so the package builds here and joins the environment the
 # scenarios run in.
-custom_install="$build/custom_interfaces-install"
-colcon --log-base "$build/custom_interfaces-log" build \
-  --base-paths "$root/examples/custom_interfaces" \
-  --build-base "$build/custom_interfaces-build" \
+custom_install="$build/r2s_examples-install"
+colcon --log-base "$build/r2s_examples-log" build \
+  --base-paths "$root/examples/r2s_examples" \
+  --build-base "$build/r2s_examples-build" \
   --install-base "$custom_install" \
   --event-handlers console_direct+ || exit 1
 # shellcheck source=/dev/null
@@ -452,6 +461,7 @@ python3 tests/e2e/test_avr_support.py || exit 1
 # each other's topics: every process below inherits the same domain.
 export ROS_DOMAIN_ID=${R2S_E2E_DOMAIN_ID:?e2e-lease.sh provides it}
 echo "== e2e isolation: ROS_DOMAIN_ID=$ROS_DOMAIN_ID ZENOH_ROUTER_PORT=$R2S_ZENOH_ROUTER_PORT"
+[ -n "${R2S_E2E_AVR_SHARD:-}" ] && echo "== e2e-avr shard $R2S_E2E_AVR_SHARD"
 
 boards=${R2S_E2E_BOARDS:-"uno mega"}
 rmws=${R2S_RMWS:-rmw_fastrtps_cpp rmw_cyclonedds_cpp rmw_zenoh_cpp}
@@ -486,6 +496,7 @@ for rmw in $rmws; do
   for board in $boards; do
     export R2S_E2E_BOARD=$board
     for scenario in 1 2 3 4 12 14 16 17 18 19; do
+      r2s_avr_in_shard "test_scenario_${scenario}_avr" || continue
       # Same R2S_E2E_SKIP contract as run.sh, matched on the avr file name.
       case " ${R2S_E2E_SKIP:-} " in
         *" test_scenario_${scenario}_avr "*) echo "skip test_scenario_${scenario}_avr (R2S_E2E_SKIP)" ;;
@@ -525,6 +536,7 @@ for rmw in $rmws; do
       export R2S_E2E_BOARD=$board
       for baud in $bauds; do
         export R2S_E2E_BAUD=$baud
+        r2s_avr_in_shard test_baud_matrix_avr || continue
         case " ${R2S_E2E_SKIP:-} " in
           *" test_baud_matrix_avr "*) echo "skip test_baud_matrix_avr (R2S_E2E_SKIP)" ;;
           *)
@@ -558,6 +570,62 @@ for rmw in $rmws; do
   if [ -n "$router" ]; then kill "$router" 2>/dev/null || true; wait "$router" 2>/dev/null || true; fi
 done
 
+# Scenarios 6, 7, 9 and 10 carry the reconnect, reset, log and
+# fault-injection coverage onto simavr (#847): the first board under the
+# first RMW only, so the added wall clock stays a few minutes and the
+# e2e-avr job keeps its budget (#742). Like the baud matrix, this is one
+# representative leg per scenario, not the full board and RMW product.
+first_rmw=${rmws%% *}
+export RMW_IMPLEMENTATION=$first_rmw
+router=""
+if [ "$first_rmw" = rmw_zenoh_cpp ]; then
+  router=$(find "/opt/ros/$ROS_DISTRO" -name rmw_zenohd -type f 2>/dev/null | head -n 1)
+  [ -n "$router" ] || { echo "rmw_zenohd not found for $ROS_DISTRO"; status=1; }
+  if [ -n "$router" ]; then
+    router_config=$build/zenoh-router-$R2S_ZENOH_ROUTER_PORT.json5
+    session_config=$build/zenoh-session-$R2S_ZENOH_ROUTER_PORT.json5
+    printf '{\n  mode: "router",\n  scouting: { multicast: { enabled: false } },\n  listen: {\n    endpoints: ["tcp/127.0.0.1:%s"],\n  },\n}\n' "$R2S_ZENOH_ROUTER_PORT" >"$router_config"
+    printf '{\n  scouting: { multicast: { enabled: false } },\n  connect: {\n    endpoints: ["tcp/127.0.0.1:%s"],\n  },\n}\n' "$R2S_ZENOH_ROUTER_PORT" >"$session_config"
+    export ZENOH_ROUTER_CONFIG_URI=$router_config
+    export ZENOH_SESSION_CONFIG_URI=$session_config
+    "$router" >/dev/null 2>&1 &
+    router=$!
+    sleep 2
+    kill -0 "$router" 2>/dev/null || { echo "rmw_zenohd on port $R2S_ZENOH_ROUTER_PORT died"; status=1; router=""; }
+  fi
+fi
+export R2S_E2E_BOARD=${boards%% *}
+for scenario in 6 7 9 10; do
+    r2s_avr_in_shard "test_scenario_${scenario}_avr" || continue
+    # Same R2S_E2E_SKIP contract as the main loop, matched on the avr file name.
+    case " ${R2S_E2E_SKIP:-} " in
+      *" test_scenario_${scenario}_avr "*) echo "skip test_scenario_${scenario}_avr (R2S_E2E_SKIP)" ;;
+      *)
+        scenario_log=$build/scenario-logs/${R2S_E2E_BOARD}.${first_rmw}.test_scenario_${scenario}_avr.log
+        # A first-attempt failure reruns the scenario once inside the
+        # helper; a recovery warns and lands in the flakes record, so a
+        # second failure still reads as a regression.
+        if r2s_rerun_scenario "test_scenario_${scenario}_avr board=$R2S_E2E_BOARD rmw=$first_rmw" "$scenario_log" "$flakes_log" timeout 300 launch_test "tests/e2e/test_scenario_${scenario}_avr.py"; then
+          code=0
+        else
+          code=$?
+          status=1
+          # One line per failed scenario file, so a nonzero exit always
+          # names its cause even when the failure scrolled out of the tail.
+          line="e2e-failure: test_scenario_${scenario}_avr board=$R2S_E2E_BOARD rmw=$first_rmw exit=$code"
+          [ "$code" -eq 124 ] && line="$line (timeout)"
+          echo "$line"
+          grep -E "^(FAIL|ERROR): |Processes under test stopped before tests completed|Process '.+' exited with [0-9]+" "$scenario_log" | head -20
+          echo "--- test_scenario_${scenario}_avr tail (board=$R2S_E2E_BOARD rmw=$first_rmw) ---"
+          tail -30 "$scenario_log"
+          failures="$failures$line
+"
+        fi
+        ;;
+    esac
+  done
+if [ -n "$router" ]; then kill "$router" 2>/dev/null || true; wait "$router" 2>/dev/null || true; fi
+
 # The hardware check runs here beside the scenarios: its emulated case drives
 # the tool a person runs on a board, and the harness and the bridge install it
 # needs are built above. It stays out of the RMW and board loops, since it
@@ -566,6 +634,7 @@ done
 # killed, so both are cleared first: the check's two nodes must discover each
 # other on the distro default.
 unset RMW_IMPLEMENTATION ZENOH_ROUTER_CONFIG_URI ZENOH_SESSION_CONFIG_URI
+r2s_avr_in_shard test_hardware_check_avr &&
 case " ${R2S_E2E_SKIP:-} " in
   *" test_hardware_check_avr "*)
     echo "skip test_hardware_check_avr (R2S_E2E_SKIP)"

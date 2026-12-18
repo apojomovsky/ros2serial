@@ -5,11 +5,13 @@
  * plus the shared handshake conformance through the core. Fails unless the
  * glue computes the USART divisor, converts the timer count to
  * milliseconds, enables the port on init, moves bytes both ways through
- * the faked UART, and carries a full handshake. */
+ * the faked UART, masks the timer interrupt around the tick read, and
+ * carries a full handshake. */
 #include <stdint.h>
 #include <stdio.h>
 
 #include "r2s/r2s_port.h"
+#include "r2s/r2s_rx.h"
 #include "r2s_template_port.h"
 #include "r2s_template_regs.h"
 #include "r2s_handshake_conformance.h"
@@ -25,6 +27,16 @@
 static void reset_all(void)
 {
   r2s_template_test_regs_reset();
+  r2s_rx_test_reset();
+}
+
+/* Delivers one byte the way hardware does: the byte waits in DATA with
+ * RXNE set, then the receive interrupt moves it to the ring. */
+static void deliver_byte(uint8_t byte)
+{
+  R2S_TEMPLATE_TEST_uart.DATA = (uint32_t)byte;
+  R2S_TEMPLATE_TEST_uart.STAT |= R2S_TEMPLATE_STAT_RXNE;
+  r2s_template_isr();
 }
 
 static int check_brr_truncates(void)
@@ -64,6 +76,8 @@ static int check_init_enables_uart(void)
   CHECK((R2S_TEMPLATE_TEST_uart.CTL & R2S_TEMPLATE_CTL_UE) != 0u);
   CHECK((R2S_TEMPLATE_TEST_uart.CTL & R2S_TEMPLATE_CTL_TE) != 0u);
   CHECK((R2S_TEMPLATE_TEST_uart.CTL & R2S_TEMPLATE_CTL_RE) != 0u);
+  /* The receive interrupt feeds the ring, so it leaves reset enabled. */
+  CHECK((R2S_TEMPLATE_TEST_uart.CTL & R2S_TEMPLATE_CTL_RXNEIE) != 0u);
   return 0;
 }
 
@@ -85,12 +99,36 @@ static int check_read_stops_at_empty(void)
   uint8_t buf[8];
 
   reset_all();
-  R2S_TEMPLATE_TEST_uart.DATA = (uint32_t)'a';
-  R2S_TEMPLATE_TEST_uart.STAT = R2S_TEMPLATE_STAT_RXNE;
+  deliver_byte('a');
   CHECK(r2s_port_read(buf, sizeof buf) == 1u);
   CHECK(buf[0] == (uint8_t)'a');
   CHECK(r2s_port_read(buf, sizeof buf) == 0u);
   CHECK(r2s_port_read(buf, 0u) == 0u);
+  return 0;
+}
+
+/* Bytes arriving while the transmitter is busy still reach the core:
+ * the interrupt rings each one, so the blocking write loses none. */
+static int check_rx_while_tx_busy_loses_nothing(void)
+{
+  const uint8_t out[] = {'o', 'k'};
+  uint8_t buf[8];
+
+  reset_all();
+  /* The transmitter is busy: TXE stays clear, so a write would block. */
+  R2S_TEMPLATE_TEST_uart.STAT = 0u;
+  deliver_byte('a');
+  deliver_byte('b');
+  deliver_byte('c');
+  /* The line frees and the write leaves; all three bytes are still here. */
+  R2S_TEMPLATE_TEST_uart.STAT = R2S_TEMPLATE_STAT_TXE;
+  r2s_port_write(out, sizeof out);
+  CHECK(R2S_TEMPLATE_TEST_tx_count == 2u);
+  CHECK(r2s_port_read(buf, sizeof buf) == 3u);
+  CHECK(buf[0] == (uint8_t)'a');
+  CHECK(buf[1] == (uint8_t)'b');
+  CHECK(buf[2] == (uint8_t)'c');
+  CHECK(r2s_port_read(buf, sizeof buf) == 0u);
   return 0;
 }
 
@@ -111,9 +149,41 @@ static int check_init_starts_the_tick(void)
 {
   reset_all();
   r2s_template_init(48000000u, 115200u);
-  /* The tick source runs free from init, which the port claims. */
+  /* The tick source counts from init, which the port claims. */
   CHECK((R2S_TEMPLATE_TEST_timer.CTL & R2S_TEMPLATE_TIMER_STE) != 0u);
   CHECK(r2s_port_tick() == 0u);
+  return 0;
+}
+
+static int check_tick_masks_the_interrupt(void)
+{
+  uint16_t masks;
+
+  reset_all();
+  /* The interrupt runs and the counter holds a value. */
+  R2S_TEMPLATE_TEST_gie = 1u;
+  R2S_TEMPLATE_TEST_timer.CNT = 60000u;
+  masks = R2S_TEMPLATE_TEST_mask_count;
+  CHECK(r2s_port_tick() == 60000u);
+  /* The read masked the interrupt around the load and restored it. */
+  CHECK(R2S_TEMPLATE_TEST_mask_count == (uint16_t)(masks + 1u));
+  CHECK(R2S_TEMPLATE_TEST_gie == 1u);
+  /* A masked reader still reads the counter and leaves the mask alone. */
+  R2S_TEMPLATE_TEST_gie = 0u;
+  R2S_TEMPLATE_TEST_timer.CNT = 60001u;
+  masks = R2S_TEMPLATE_TEST_mask_count;
+  CHECK(r2s_port_tick() == 60001u);
+  CHECK(R2S_TEMPLATE_TEST_mask_count == (uint16_t)(masks + 1u));
+  CHECK(R2S_TEMPLATE_TEST_gie == 0u);
+  return 0;
+}
+
+static int check_tick_isr_advances_the_counter(void)
+{
+  reset_all();
+  r2s_template_tick_isr();
+  r2s_template_tick_isr();
+  CHECK(r2s_port_tick() == 2u);
   return 0;
 }
 
@@ -134,8 +204,9 @@ void r2s_conformance_hw_reset(void)
 
 void r2s_conformance_rx_push(uint8_t byte)
 {
-  R2S_TEMPLATE_TEST_uart.DATA = (uint32_t)byte;
-  R2S_TEMPLATE_TEST_uart.STAT |= R2S_TEMPLATE_STAT_RXNE;
+  /* The ring owns the receive path, so the byte arrives through the
+   * interrupt the way hardware delivers it. */
+  deliver_byte(byte);
 }
 
 uint16_t r2s_conformance_tx_drain(uint8_t *out, uint16_t max)
@@ -178,8 +249,11 @@ int main(void)
   failures += check_init_enables_uart();
   failures += check_write_sends_bytes_in_order();
   failures += check_read_stops_at_empty();
+  failures += check_rx_while_tx_busy_loses_nothing();
   failures += check_tick_reads_the_timer();
   failures += check_init_starts_the_tick();
+  failures += check_tick_masks_the_interrupt();
+  failures += check_tick_isr_advances_the_counter();
   failures += check_tx_reports_blocking();
   failures += check_handshake_through_the_core();
   if (failures != 0) {

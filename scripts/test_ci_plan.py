@@ -68,9 +68,10 @@ def needs(job):
 
 
 # The matrix jobs, whose expanded names the ruleset requires (`bridge (jazzy)`,
-# `scripts (1)`, `e2e-posix (jazzy, rmw_cyclonedds_cpp)`). A job-level skip on
-# one of them expands no matrix, so GitHub reports the unexpanded name instead.
-MATRIX_JOBS = ('scripts', 'bridge', 'e2e-posix')
+# `scripts (1)`, `e2e-posix (jazzy, rmw_cyclonedds_cpp)`, `e2e-avr (0)`). A
+# job-level skip on one of them expands no matrix, so GitHub reports the
+# unexpanded name instead.
+MATRIX_JOBS = ('scripts', 'bridge', 'e2e-posix', 'e2e-avr')
 
 # A docs-only change: the prose gates select, no matrix job does.
 DOCS_ONLY = ('docs/00-design.md', 'README.md', 'CHANGELOG.md')
@@ -79,9 +80,10 @@ DOCS_ONLY = ('docs/00-design.md', 'README.md', 'CHANGELOG.md')
 # What every step of a gated matrix job carries: the plan output reaches the
 # steps through the job's R2S_SELECTED, which the job's env sets once. An
 # artifact upload stays gated but also rides through a failed run, so its
-# flakes record uploads on any outcome.
+# flakes record uploads on any outcome and its scenario logs on a red job.
 GATED_STEP = "env.R2S_SELECTED == '1'"
 ALWAYS_GATED_STEP = "always() && env.R2S_SELECTED == '1'"
+FAILURE_GATED_STEP = "failure() && env.R2S_SELECTED == '1'"
 
 
 def matrix_jobs():
@@ -167,7 +169,7 @@ def test_a_matrix_job_carries_its_gate_on_the_steps_not_the_job():
             for step in job['steps']
             if step.get('if') != GATED_STEP
             and not (
-                step.get('if') == ALWAYS_GATED_STEP
+                step.get('if') in (ALWAYS_GATED_STEP, FAILURE_GATED_STEP)
                 and 'upload-artifact' in str(step.get('uses', ''))
             )
         ]

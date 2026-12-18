@@ -24,6 +24,8 @@ static struct
   r2s_rcobs_encoder_t enc;
   uint8_t chunk[R2S_TX_CHUNK];
   uint8_t chunk_len;
+  uint8_t spin_used;      /* frames begun since the spin window opened */
+  uint8_t spin_armed;     /* nonzero while a spin bounds transmits */
 } tx;
 
 static void flush(void)
@@ -69,8 +71,18 @@ r2s_status_t r2s_tx_begin(uint8_t topic_id, uint8_t seq, uint16_t payload_len)
   uint16_t bound;
   uint16_t free_bytes;
 
-  if (tx.active != 0u || payload_len > max_payload) {
+  if (tx.active != 0u) {
+    return R2S_ERR_TX_BUSY;
+  }
+  if (payload_len > max_payload) {
     return R2S_ERR_BOUNDS;
+  }
+  /* A spin shares one transmit budget across its answers, retries and
+   * reports, so a flooding host cannot keep a blocking port writing. The
+   * busy paths already cover a momentarily full link, so they cover the
+   * spent budget the same way. Outside a spin every begin stands alone. */
+  if (tx.spin_armed != 0u && tx.spin_used >= R2S_SPIN_MAX_TX) {
+    return R2S_ERR_TX_BUSY;
   }
   /* The whole frame is reserved before the first byte moves: a port that
    * cannot take all of it now gets nothing, so no frame is left half-sent
@@ -79,6 +91,9 @@ r2s_status_t r2s_tx_begin(uint8_t topic_id, uint8_t seq, uint16_t payload_len)
   free_bytes = r2s_port_tx_free();
   if (free_bytes != TX_FREE_BLOCKING && free_bytes < bound) {
     return R2S_ERR_TX_BUSY;
+  }
+  if (tx.spin_armed != 0u) {
+    tx.spin_used++;
   }
   tx.active = 1u;
   tx.payload_len = payload_len;
@@ -143,6 +158,22 @@ r2s_status_t r2s_tx_flush_line(void)
   return R2S_OK;
 }
 
+void r2s_tx_note_spin_start(void)
+{
+  tx.spin_used = 0u;
+  tx.spin_armed = 1u;
+}
+
+void r2s_tx_note_spin_end(void)
+{
+  tx.spin_armed = 0u;
+}
+
+uint8_t r2s_tx_spin_used(void)
+{
+  return tx.spin_used;
+}
+
 #ifdef R2S_TESTING
 void r2s_tx_test_reset(void)
 {
@@ -151,6 +182,8 @@ void r2s_tx_test_reset(void)
   tx.fed = 0u;
   tx.crc = R2S_CRC16_INIT;
   tx.chunk_len = 0u;
+  tx.spin_used = 0u;
+  tx.spin_armed = 0u;
   r2s_rcobs_encoder_init(&tx.enc);
 }
 #endif

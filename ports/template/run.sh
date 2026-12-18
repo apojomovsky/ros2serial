@@ -31,8 +31,11 @@ if [ "${1:-}" = --build-only ]; then build_only=1; shift; fi
 [ "$#" -eq 0 ] || { echo "usage: $self [--build-only]" >&2; exit 2; }
 
 cc=${CC:-gcc}
-# The core the handshake conformance runs through, without its host test
-# reset: each binary runs the handshake once, so no reset is needed.
+# The port feeds the core's receive ring from its RX interrupt, so the
+# host test builds the ring with the same switch the firmware build carries,
+# plus R2S_TESTING for the ring reset. The handshake conformance runs through
+# the whole core except its aggregate test reset, which a binary that runs
+# the handshake once never needs.
 cores=()
 for src in "$root"/core/src/*.c; do
   case "$src" in */test_reset.c) continue ;; esac
@@ -40,7 +43,7 @@ for src in "$root"/core/src/*.c; do
 done
 "$cc" -std=c99 -Werror -Wall -Wextra -Wconversion -Wshadow \
   -Wstrict-prototypes -Wmissing-prototypes -Wundef \
-  "-DR2S_${port_upper}_HOST_TEST" \
+  "-DR2S_${port_upper}_HOST_TEST" -DR2S_WITH_RX_RING -DR2S_TESTING \
   -DR2S_MAX_FRAME=512 \
   -I"$port_dir" \
   -I"$root/core/include" \

@@ -90,20 +90,19 @@ struct RouterParams
   int tx_budget_pct = 50;  ///< The link share for host-to-MCU traffic.
   std::size_t qos_depth = 10;  ///< The endpoint queue depth.
   int baud = 115200;  ///< Bits per second.
+  /// MCU parameter declares over the life of the bridge; the cap stops new ones.
+  std::size_t max_mcu_params = 255;
 };
 
 /// Parses "<topic>=<hz>" entries.
 /**
- * A malformed entry is reported through the sink and skipped, and a
- * negative rate is malformed too.
- *
  * \param[in] entries the "<topic>=<hz>" lines to parse.
- * \param[in] sink where to report malformed entries.
  * \return The parsed per-topic rates.
+ * \throws std::invalid_argument naming a malformed entry, a duplicate
+ * topic or a negative rate.
  */
 std::map<std::string, double> parse_rate_overrides(
-  const std::vector<std::string> & entries,
-  const LogSink & sink);
+  const std::vector<std::string> & entries);
 
 /// Parses "<topic>=reliable|best_effort[,transient_local]" entries ([SES-31]).
 /**
@@ -128,8 +127,10 @@ std::vector<NameAllowEntry> parse_names_allow(
 
 /// Routes one link.
 /**
- * Single-threaded apart from the subscription callbacks, so one mutex
- * guards the pacer and the routes; the converter is thread-safe.
+ * Safe under multi-threaded executors: one recursive mutex guards the
+ * session, the pacer and the routes, held across every session call so
+ * the session's event handlers reenter on the same thread; the converter
+ * is thread-safe on its own lock.
  */
 class Router
 {
@@ -176,9 +177,9 @@ public:
    * The readiness wakeup's entry: the receive half alone, so a byte on a
    * quiet line costs its frames and nothing of the pacer, the repairs or
    * the diagnostics. One pass moves at most the session's bounded frames,
-   * bytes and time, then reports the remainder below. It shares the lock
-   * discipline of poll(), and both run on the executor's thread, never
-   * together.
+   * bytes and time, then reports the remainder below. It takes the same
+   * lock as poll(), so the two never interleave even on separate
+   * executor threads.
    *
    * \return Whether the link produced work; false means the executor may
    * sleep until the next readiness or timer.
@@ -200,8 +201,8 @@ public:
    * The ROS-side wakeup's entry: the takes, the pumps and the pacer drain,
    * so a message, call or goal on an idle link leaves on the kick instead
    * of the next timer pass. The timer still runs it as a backstop. It
-   * shares the lock discipline of poll(), and both run on the executor's
-   * thread, never together.
+   * takes the same lock as poll(), so the two never interleave even on
+   * separate executor threads.
    */
   void transmit();
 
@@ -365,6 +366,14 @@ public:
      */
     std::uint32_t control_coalesced = 0;
     std::uint8_t protocol_version = 0;  ///< The negotiated wire version.
+    /// Currently tracked MCU parameters, stale read-only names included.
+    std::size_t mcu_params = 0;
+    /// MCU parameter declares over the life of the bridge.
+    std::size_t mcu_params_lifetime = 0;
+    /// The lifetime cap MCU parameter declares stop at.
+    std::size_t max_mcu_params = 0;
+    /// Whether the lifetime cap has refused a name yet.
+    bool mcu_params_capped = false;
     /// The full text of the latest refused HELLO, empty when none is active.
     std::string handshake_refused;
     McuCounters mcu_counters;  ///< The heartbeat counters [HB-2].

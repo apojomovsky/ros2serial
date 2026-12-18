@@ -43,7 +43,7 @@ from r2s_gen.reference import messages
 from test_announce import read_string
 from test_echo import Harness
 
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 RUN_MS = ('--run-ms', '60000')
 ACTION_NODE = 'base_controller'
 ACTION_CHANNEL = 8
@@ -182,7 +182,10 @@ def solicit_hello(port, seq):
     assert int.from_bytes(payload[3:7], 'little') == 0, 'no token before the first READY'
     assert payload[15] == 0x98, f'action firmware without the action features: {payload[15]:#04x}'
     assert payload[16] == 0, 'the action sketch announces no topics'
-    name, _ = read_string(payload, 17)
+    assert payload[17] == 0, 'the action sketch announces no parameters'
+    assert payload[18] == 0, 'the action sketch announces no services'
+    assert payload[19] == 1, 'the action sketch announces one action'
+    name, _ = read_string(payload, 20)
     assert name == ACTION_NODE
 
 
@@ -214,7 +217,10 @@ def resolicit_hello(port, seq):
     assert payload[2] == 0x00  # full handshake mode
     assert payload[15] == 0x98, f'action firmware without the action features: {payload[15]:#04x}'
     assert payload[16] == 0, 'the action sketch announces no topics'
-    name, _ = read_string(payload, 17)
+    assert payload[17] == 0, 'the action sketch announces no parameters'
+    assert payload[18] == 0, 'the action sketch announces no services'
+    assert payload[19] == 1, 'the action sketch announces one action'
+    name, _ = read_string(payload, 20)
     assert name == ACTION_NODE
 
 
@@ -242,7 +248,7 @@ def test_goal_runs_to_succeeded_result():
             while True:
                 topic_id, payload = read_controlled(port, deadline)
                 if topic_id == ACK_CHANNEL:
-                    # The MCU acks the GOAL on the ack channel (REL-3).
+                    # The MCU acks the GOAL on the ack channel (REL-8).
                     assert bytes(payload) == bytes((ACTION_CHANNEL, 0x00)), (
                         f'unexpected ack {payload.hex()}'
                     )

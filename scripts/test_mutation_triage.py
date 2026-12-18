@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TRIAGE = ROOT / 'scripts' / 'mutation_triage.py'
 
 
-def run_triage(directory, mull, mutmut, equivalent=(), extra=(), bridge=None):
+def run_triage(directory, mull, mutmut, equivalent=(), extra=(), bridge=None, cpp=None):
     (directory / 'mull.json').write_text(json.dumps(mull), encoding='utf-8')
     (directory / 'mutmut.json').write_text(json.dumps(mutmut), encoding='utf-8')
     body = ''.join(f'- mutant: {mutant!r}\n  reason: {reason}\n' for mutant, reason in equivalent)
@@ -43,6 +43,9 @@ def run_triage(directory, mull, mutmut, equivalent=(), extra=(), bridge=None):
     if bridge is not None:
         (directory / 'bridge.json').write_text(json.dumps(bridge), encoding='utf-8')
         args += ['--bridge', str(directory / 'bridge.json')]
+    if cpp is not None:
+        (directory / 'cpp.json').write_text(json.dumps(cpp), encoding='utf-8')
+        args += ['--cpp', str(directory / 'cpp.json')]
     result = subprocess.run(
         args,
         capture_output=True,
@@ -112,7 +115,7 @@ def test_the_report_scores_each_component_against_its_floor(tmp_path):
     mull, mutmut = weakened_crc_results()
     result, report = run_triage(tmp_path, mull, mutmut)
     assert result.returncode == 0, result.stderr
-    for component, floor in (('core', '76'), ('cpp', '75'), ('gen', '80'), ('bridge', '68')):
+    for component, floor in (('core', '85'), ('cpp', '75'), ('gen', '80'), ('bridge', '70')):
         assert component in report
         assert floor in report
 
@@ -193,7 +196,7 @@ def test_the_gate_fails_a_measured_score_below_its_floor(tmp_path):
     assert result.returncode != 0
     assert 'core' in result.stderr
     assert '50%' in result.stderr
-    assert '76%' in result.stderr
+    assert '85%' in result.stderr
     assert report.strip() != ''
 
 
@@ -273,7 +276,7 @@ def test_the_gate_fails_a_bridge_score_below_its_floor(tmp_path):
     assert result.returncode != 0
     assert 'bridge' in result.stderr
     assert '50%' in result.stderr
-    assert '68%' in result.stderr
+    assert '70%' in result.stderr
     assert report.strip() != ''
 
 
@@ -301,3 +304,93 @@ def test_a_bridge_survivor_needs_triage_like_a_core_one(tmp_path):
     assert result.returncode == 0, result.stderr
     assert 'bridge/r2s_bridge/src/scheduler.cpp:1' in report
     assert 'needs triage' in report.lower()
+
+
+def cpp_results(killed, total):
+    mutants = [
+        {
+            'id': f'cpp:cpp/src/runtime.cpp:{i}:cxx_add_to_sub',
+            'file': 'cpp/src/runtime.cpp',
+            'line': i,
+            'mutator': 'cxx_add_to_sub',
+            'outcome': 'killed' if i <= killed else 'survived',
+        }
+        for i in range(1, total + 1)
+    ]
+    return {'component': 'cpp', 'mutants': mutants}
+
+
+def test_the_report_scores_cpp_from_its_own_results(tmp_path):
+    mull = {'component': 'core', 'mutants': []}
+    mutmut = {'component': 'gen', 'mutants': []}
+    result, report = run_triage(tmp_path, mull, mutmut, cpp=cpp_results(3, 4))
+    assert result.returncode == 0, result.stderr
+    cpp_row = next(line for line in report.splitlines() if line.startswith('| cpp '))
+    assert '| 3 ' in cpp_row
+    assert '| 4 ' in cpp_row
+    assert '75%' in cpp_row
+    assert 'no data' not in cpp_row
+
+
+def test_the_gate_fails_a_cpp_score_below_its_floor(tmp_path):
+    mull = {'component': 'core', 'mutants': []}
+    mutmut = {'component': 'gen', 'mutants': []}
+    result, report = run_triage(tmp_path, mull, mutmut, cpp=cpp_results(1, 2), extra=('--gate',))
+    assert result.returncode != 0
+    assert 'cpp' in result.stderr
+    assert '50%' in result.stderr
+    assert '75%' in result.stderr
+    assert report.strip() != ''
+
+
+def test_the_gate_passes_a_cpp_score_at_its_floor(tmp_path):
+    mull = {'component': 'core', 'mutants': []}
+    mutmut = {'component': 'gen', 'mutants': []}
+    result, _ = run_triage(tmp_path, mull, mutmut, cpp=cpp_results(3, 4), extra=('--gate',))
+    assert result.returncode == 0, result.stderr
+
+
+def test_an_unmeasured_cpp_never_fails_the_gate(tmp_path):
+    mull = {'component': 'core', 'mutants': []}
+    mutmut = {'component': 'gen', 'mutants': []}
+    result, report = run_triage(
+        tmp_path, mull, mutmut, cpp={'component': 'cpp', 'mutants': []}, extra=('--gate',)
+    )
+    assert result.returncode == 0, result.stderr
+    assert 'no data' in report
+
+
+def test_a_cpp_survivor_needs_triage_like_a_core_one(tmp_path):
+    mull = {'component': 'core', 'mutants': []}
+    mutmut = {'component': 'gen', 'mutants': []}
+    result, report = run_triage(tmp_path, mull, mutmut, cpp=cpp_results(0, 1))
+    assert result.returncode == 0, result.stderr
+    assert 'cpp/src/runtime.cpp:1' in report
+    assert 'needs triage' in report.lower()
+
+
+def test_the_report_lists_scores_per_file(tmp_path):
+    mull = {'component': 'core', 'mutants': []}
+    mutmut = {'component': 'gen', 'mutants': []}
+    result, report = run_triage(
+        tmp_path, mull, mutmut, bridge=bridge_results(3, 4), cpp=cpp_results(1, 2)
+    )
+    assert result.returncode == 0, result.stderr
+    assert 'scores per file' in report.lower()
+    per_file = report.lower().split('scores per file', 1)[1]
+    bridge_row = next(
+        line for line in per_file.splitlines() if 'bridge/r2s_bridge/src/scheduler.cpp' in line
+    )
+    assert '75%' in bridge_row
+    cpp_row = next(line for line in per_file.splitlines() if 'cpp/src/runtime.cpp' in line)
+    assert '50%' in cpp_row
+
+
+def test_a_file_below_its_floor_reads_below_floor(tmp_path):
+    mull = {'component': 'core', 'mutants': []}
+    mutmut = {'component': 'gen', 'mutants': []}
+    result, report = run_triage(tmp_path, mull, mutmut, cpp=cpp_results(0, 1))
+    assert result.returncode == 0, result.stderr
+    per_file = report.lower().split('scores per file', 1)[1]
+    cpp_row = next(line for line in per_file.splitlines() if 'cpp/src/runtime.cpp' in line)
+    assert 'below floor' in cpp_row

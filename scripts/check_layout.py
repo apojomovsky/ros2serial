@@ -22,6 +22,7 @@ REQUIRED_DIRS = [
     'spec/vectors/messages',
     'spec/vectors/session',
     'spec/vectors/time',
+    'ros2serial',
     'core/include/r2s',
     'core/src',
     'core/tests',
@@ -60,18 +61,20 @@ REQUIRED_FILES = [
     '.gitignore',
     'docs/00-design.md',
     'docs/01-testing.md',
+    'docs/security.md',
 ]
 GITIGNORED = ['scratch/', '.worktrees/']
 # The alias is a link, so a copy cannot drift from the rulebook it stands for.
 RULEBOOK_ALIAS = 'CLAUDE.md'
 RULEBOOK = 'AGENTS.md'
 # common/ stages shared sources into firmware builds instead of being a
-# port. stm32 and rp2040 predate the host-test prong and carry no run.sh,
-# so their CI check stays the firmware build.
+# port, so the host-test check below skips it too.
 PORTS_SHARED = 'ports/common'
-PORTS_WITHOUT_HOST_TEST = {'ports/stm32', 'ports/rp2040'}
 PORT_BUILD_SCRIPTS = ('build.sh', 'run.sh')
 PORT_CONTRACT_SYMBOLS = ('r2s_port_read', 'r2s_port_tick')
+# An interrupt-fed port carries no r2s_port_read: the core provides it from
+# the ring, and the port feeds the ring from its receive interrupt.
+PORT_RING_SYMBOLS = ('r2s_rx_push', 'r2s_port_tick')
 PORT_SOURCE_SUFFIXES = ('.c', '.h', '.cpp', '.hpp')
 
 
@@ -121,7 +124,9 @@ def is_port_placeholder(port: Path) -> bool:
 def port_has_implementation(port: Path) -> bool:
     """One port source outside tests/ names both contract symbols. Tests
     name them too, and so does the template build script that checks for
-    them, so neither counts as the implementation."""
+    them, so neither counts as the implementation. A port with
+    R2S_WITH_RX_RING has no r2s_port_read to name; pushing to the ring
+    from its interrupt counts instead."""
     for path in sorted(port.rglob('*')):
         if not path.is_file() or path.suffix not in PORT_SOURCE_SUFFIXES:
             continue
@@ -132,6 +137,8 @@ def port_has_implementation(port: Path) -> bool:
         except (OSError, UnicodeDecodeError):
             continue
         if all(symbol in text for symbol in PORT_CONTRACT_SYMBOLS):
+            return True
+        if all(symbol in text for symbol in PORT_RING_SYMBOLS):
             return True
     return False
 
@@ -148,13 +155,12 @@ def port_problems(root: Path) -> list[str]:
             continue
         if not any((port / script).is_file() for script in PORT_BUILD_SCRIPTS):
             problems.append(f'{name} has no build script (build.sh or run.sh)')
-        if name not in PORTS_WITHOUT_HOST_TEST and not (
-            (port / 'run.sh').is_file() or (port / 'tests').is_dir()
-        ):
+        if not ((port / 'run.sh').is_file() or (port / 'tests').is_dir()):
             problems.append(f'{name} has no host test (run.sh or tests/)')
         if not port_has_implementation(port):
             problems.append(
-                f'{name} has no implementation (a source naming r2s_port_read and r2s_port_tick)'
+                f'{name} has no implementation (a source naming r2s_port_read and '
+                'r2s_port_tick, or r2s_rx_push and r2s_port_tick)'
             )
     return problems
 
@@ -236,8 +242,15 @@ def check(root: Path) -> list[str]:
     if lic.is_file() and not lic.read_text().startswith('MIT License'):
         problems.append('LICENSE is not the MIT license')
     readme = root / 'README.md'
-    if readme.is_file() and 'SECURITY.md' not in readme.read_text():
-        problems.append('README.md does not link SECURITY.md')
+    if readme.is_file():
+        readme_text = readme.read_text()
+        if 'SECURITY.md' not in readme_text:
+            problems.append('README.md does not link SECURITY.md')
+        if 'docs/security.md' not in readme_text:
+            problems.append('README.md does not link docs/security.md')
+    policy = root / 'SECURITY.md'
+    if policy.is_file() and 'docs/security.md' not in policy.read_text():
+        problems.append('SECURITY.md does not link docs/security.md')
     quality = root / 'QUALITY_DECLARATION.md'
     if quality.is_file():
         text = quality.read_text()

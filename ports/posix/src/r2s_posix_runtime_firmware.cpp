@@ -83,7 +83,8 @@ void on_cmd_vel(const geometry_msgs::msg::Twist & msg)
   /* Best effort echo for scenario 3: five messages on an idle link never
    * fill the port, so the return carries no signal the test would use. */
   if (s_echo != NULL) {
-    (void)s_echo->publish(msg);
+    r2s_status_t echo_rc = s_echo->publish(msg);
+    (void)echo_rc;
   }
 }
 
@@ -325,32 +326,44 @@ int main(int argc, char **argv)
     return 1;
   }
   /* Function-local objects, so the command line is parsed before anything
-   * registers: a dropped topic is never constructed. */
-  static r2s::Node node(opts.node);
+   * registers: a dropped topic is never constructed. The names below are
+   * literals or argv entries, so they outlive the firmware; the wrapper
+   * records that promise at each call site. */
+  static r2s::Node node(r2s::static_name(opts.node));
   r2s::Publisher<std_msgs::msg::Float32> *battery_pub = NULL;
   r2s::Publisher<std_msgs::msg::String> *log_pub = NULL;
   r2s::Publisher<builtin_interfaces::msg::Time> *time_pub = NULL;
   if (opts.pub != NULL) {
-    static r2s::Publisher<std_msgs::msg::Float32> pub(node, opts.pub);
+    static r2s::Publisher<std_msgs::msg::Float32> pub(node, r2s::static_name(opts.pub));
     battery_pub = &pub;
   }
   if (opts.sub != NULL) {
-    static r2s::Subscription<geometry_msgs::msg::Twist> sub(node, opts.sub, on_cmd_vel);
+    static r2s::Subscription<geometry_msgs::msg::Twist> sub(
+      node, r2s::static_name(opts.sub), on_cmd_vel);
   }
   if (opts.echo != NULL) {
-    static r2s::Publisher<geometry_msgs::msg::Twist> echo(node, opts.echo);
+    static r2s::Publisher<geometry_msgs::msg::Twist> echo(node, r2s::static_name(opts.echo));
     s_echo = &echo;
   }
   if (opts.log_text != NULL) {
-    static r2s::Publisher<std_msgs::msg::String> log_text(node, opts.log_text);
+    static r2s::Publisher<std_msgs::msg::String> log_text(
+      node, r2s::static_name(opts.log_text));
     log_pub = &log_text;
   }
   if (opts.time_now != NULL) {
-    static r2s::Publisher<builtin_interfaces::msg::Time> time_now(node, opts.time_now);
+    static r2s::Publisher<builtin_interfaces::msg::Time> time_now(
+      node, r2s::static_name(opts.time_now));
     time_pub = &time_now;
   }
   if (opts.joints != NULL) {
-    static r2s::Subscription<sensor_msgs::msg::JointState> joints(node, opts.joints, on_joints);
+    static r2s::Subscription<sensor_msgs::msg::JointState> joints(
+      node, r2s::static_name(opts.joints), on_joints);
+  }
+  /* The parameter table the bridge walks after the topics: configured
+   * before the first spin, so the first HELLO already announces it. */
+  if (r2s_posix_params_init() != 0) {
+    fprintf(stderr, "r2s_posix: cannot configure parameters\n");
+    return 2;
   }
   /* The first spin binds the table the objects registered: a name the
    * announce cannot hold refuses here, before the ready line, instead of
@@ -358,11 +371,6 @@ int main(int argc, char **argv)
   node.spin_some();
   if (node.registration_error() != 0) {
     fprintf(stderr, "r2s_posix: cannot configure node '%s'\n", opts.node);
-    return 2;
-  }
-  /* The parameter table the bridge walks after the topics. */
-  if (r2s_posix_params_init() != 0) {
-    fprintf(stderr, "r2s_posix: cannot configure parameters\n");
     return 2;
   }
   fprintf(stderr, "r2s_posix: ready node=%s rate=%u\n", opts.node, opts.rate);

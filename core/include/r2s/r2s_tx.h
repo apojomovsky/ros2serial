@@ -29,6 +29,49 @@ extern "C" {
 #define R2S_TX_CHUNK 8
 #endif
 
+/// Frames sent per r2s_spin_some() call.
+/**
+ * The solicited answers, the retries, the heartbeat and the error reports of
+ * one spin share this budget, so a host in a retry loop cannot keep a
+ * blocking port writing for the whole receive budget. Frames a spin cannot
+ * send wait for later spins, and the host retry rules already cover the
+ * wait. Two answers fit one spin, so one request that earns a pair, an ack
+ * with its reply, still goes out together.
+ */
+#ifndef R2S_SPIN_MAX_TX
+#define R2S_SPIN_MAX_TX 2u
+#endif
+
+#if R2S_SPIN_MAX_TX < 1 || R2S_SPIN_MAX_TX > 255
+#error "R2S_SPIN_MAX_TX is a per-spin frame count from 1 to 255"
+#endif
+
+/// Opens the per-spin transmit window.
+/**
+ * Resets the count of frames begun in this spin and arms the
+ * R2S_SPIN_MAX_TX bound, so r2s_spin_some() shares one budget across its
+ * answers, retries, heartbeat and error reports. Firmware never calls it;
+ * the spin owns the window it measures.
+ */
+void r2s_tx_note_spin_start(void);
+
+/// Closes the per-spin transmit window.
+/**
+ * Disarms the R2S_SPIN_MAX_TX bound, so publishes and logs outside the spin
+ * stand alone again. Firmware never calls it; the spin owns the window it
+ * measures.
+ */
+void r2s_tx_note_spin_end(void);
+
+/// Frames begun since the spin window opened.
+/**
+ * The spin reads it to leave RX bytes queued once the budget is spent, so
+ * the rest waits for later spins instead of writing on a blocking port.
+ *
+ * \return How many frames began since r2s_tx_note_spin_start().
+ */
+uint8_t r2s_tx_spin_used(void);
+
 #if R2S_TX_CHUNK < 1 || R2S_TX_CHUNK > 255
 #error "R2S_TX_CHUNK is a byte count from 1 to 255"
 #endif
@@ -55,9 +98,10 @@ uint16_t r2s_tx_wire_bound(uint16_t payload_len);
  * \param[in] topic_id the frame's topic.
  * \param[in] seq the frame's sequence number.
  * \param[in] payload_len how many payload bytes will follow.
- * \return R2S_OK, R2S_ERR_TX_BUSY when the port cannot take the frame now so
- * the caller may try later, or R2S_ERR_BOUNDS, writing nothing, when the
- * frame would be longer than R2S_MAX_FRAME (FRM-11) or one is already active.
+ * \return R2S_OK, R2S_ERR_TX_BUSY, writing nothing, when a frame is
+ * already active or the port cannot take the frame now, or R2S_ERR_BOUNDS,
+ * writing nothing, when the frame would be longer than R2S_MAX_FRAME
+ * (FRM-11).
  */
 r2s_status_t r2s_tx_begin(uint8_t topic_id, uint8_t seq, uint16_t payload_len);
 

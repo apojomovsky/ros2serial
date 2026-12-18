@@ -14,8 +14,10 @@ and the bootloader timing.
 | ESP32-S3 (UART) | build in CI | The sketch and the library compile for UART0 through the bridge chip |
 | ESP32-S3 (USB CDC) | build in CI | The sketch and the library compile for the native USB port |
 | ESP32-C3 (USB CDC) | build in CI | The sketch and the library compile for the native USB port |
-| CH32V003, STM32F103, RP2040 | build in CI | The core and port compile for the target |
-| PIC18F4550 | build in CI, advisory | The port compiles with epic-cc; the simulator run is advisory |
+| CH32V003 | build in CI | The core and port compile for the target |
+| CH32V002 | build in CI | The core and port compile for the target |
+| STM32F103, RP2040 | build in CI | The core and port compile for the target |
+| PIC18F4550 | epic-cc canary advisory, simulator run nightly | The canary compiles the core and the static sketch with epic-cc; `make pic-sim` compiles the port with them and replays the frozen handshake vector in MPLAB SIM |
 | A real Uno and a real Mega | Board run by the maintainer | Everything above plus the adapter, the reset and the bootloader |
 
 Compiling for a board is not a promise about its hardware. Only the rows marked
@@ -78,8 +80,11 @@ a USB-Serial/JTAG board re-enumerates after the reset.
 Two things differ on real hardware:
 
 - Opening an Uno's or Mega's port resets the board through DTR, and the
-  bootloader runs for about two seconds. The bridge waits `boot_wait_ms` (2500
-  by default) before it talks, which also covers an ESP32 reset on open.
+  bootloader runs for about two seconds. The bridge stays silent for
+  `boot_wait_ms` (2500 ms by default) after the open, recording HELLOs until
+  the wait expires: input buffered across the reset, such as HELLOs from the
+  previous boot, never starts a walk into the bootloader, which also covers
+  an ESP32 reset on open.
 - The adapters differ. A clone board may carry a CH340, whose port name and
   reset behavior differ from the 16U2 on an official board.
 - Boards with native USB reset differently again. A 32u4 or SAMD board
@@ -101,6 +106,12 @@ simulation.
 | --- | --- | --- | --- | --- |
 | 0.5.0 board run | Uno | - | not run for 0.5.0 | Board unavailable |
 | 0.5.0 board run | Mega | `master` before the 0.5.0 cut | PASS | `make hardware-check` on 2026-11-18, Arduino AVR core 1.8.6; no figures recorded |
+| 20x handshake reconnect | Genuine Mega 2560 (16U2) | `5e9aad5` | PASS | 20 consecutive connects on 2026-12-13 against the tutorial firmware already on the board (no flash): `ros2 launch r2s_bridge r2s_bridge.launch.py port:=/dev/ttyACM2` through the dev image, `connected: MCU node 'tutorial'` at 3.1-3.2 s every time, 15 s budget each |
+| S3 hand run (COM port) | ESP32-S3-WROOM-1 devkit, COM port (CH343) | - | PASS | 2026-11-20, ticket #710, hand run before #705 and #674: `arduino_button_led` with `esp32:esp32:esp32s3`, core 3.3.12, 309574 B flash, 23392 B RAM; handshake 2.6 s and 1.6 s on two runs, `/button` 10.0 Hz, longest gap 103 ms, zero CRC errors, overflows, drops and sequence gaps; driving `/led` true lit the onboard RGB LED white through `LED_BUILTIN` |
+| S3 hand run (native USB) | ESP32-S3-WROOM-1 devkit, native USB (USB-Serial/JTAG) | - | PASS | 2026-11-20, ticket #710, hand run before #705 and #674: `arduino_button_led` with `esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc`, core 3.3.12, 304954 B flash, 23568 B RAM; upload over the same port worked and the port came back after the reset; handshake 1.6 s, `/button` 10.0 Hz from 310 messages, longest gap 103 ms, zero errors; `/led` true lit the RGB LED |
+| S3 automated run (native USB) | ESP32-S3-WROOM-1 devkit, native USB (USB-Serial/JTAG) | - | - | Later automated run over native USB, as reported in #1094: same handshake and `/button` numbers (handshake 3.6 s, 10.0 Hz from 306 messages, zero errors); the LED step was not observed, so no verdict is recorded |
+| Mega board run | Mega 2560 | `be8f4acb` | PASS | 2026-12-02, ticket #95, `make hardware-check BOARD=mega`, Arduino AVR core 1.8.6: flash 12406 B, ram 1181 B, handshake 1.8 s, button rate 10.0 Hz from 300 messages, longest gap 103 ms, crc errors 0, rx overflows 0, dropped frames 0, sequence gaps 0, dropped topic frames 0, led lit |
+| Uno board run | Uno | pending | pending | Simulation in CI (simavr); real-board run pending |
 
 A row is filled in with the firmware commit, the Arduino core version and the
 verdict, or with the failure and the ticket it became.

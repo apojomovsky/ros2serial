@@ -85,8 +85,8 @@ def node_name_limit(max_frame):
     """Longest --node name fitting the HELLO entry: the same sum the core
     gate refuses, from the frame limit the firmware announces."""
     budget = max_frame - 4
-    limit = budget - 17 - 1
-    while limit > 0 and 17 + varint_len(limit) + limit > budget:
+    limit = budget - 20 - 1
+    while limit > 0 and 20 + varint_len(limit) + limit > budget:
         limit -= 1
     return limit
 

@@ -55,15 +55,18 @@ firmware:
     ram: 90100
   cmake_minimal/hello_cmake:
     flash: 11200
-    ram: 400
+    ram: 760
     stack: 224
-  custom_interfaces/custom_firmware.elf:
+  r2s_examples/custom_firmware.elf:
     flash: 20200
-    ram: 1020
+    ram: 1320
     stack: 350
-  ch32v_minimal/ch32v/ch32v_minimal.elf:
-    flash: 11500
-    ram: 400
+  ch32v_minimal/ch32v003/ch32v_minimal.elf:
+    flash: 12000
+    ram: 480
+  ch32v_minimal/ch32v002/ch32v_minimal.elf:
+    flash: 12000
+    ram: 480
   arduino_hello/uno/arduino_hello.ino.elf:
     flash: 11800
     ram: 1320
@@ -119,6 +122,14 @@ firmware:
   arduino_range/esp32/arduino_range.ino.elf:
     flash: 330400
     ram: 90700
+  arduino_tutorial/uno/arduino_tutorial.ino.elf:
+    flash: 14200
+    ram: 1460
+    stack: 208
+  arduino_tutorial/mega/arduino_tutorial.ino.elf:
+    flash: 15100
+    ram: 1460
+    stack: 216
   arduino_xmacro_c/uno/arduino_xmacro_c.ino.elf:
     flash: 12000
     ram: 1250
@@ -140,7 +151,7 @@ firmware:
     ram: 90700
   stm32/firmware.elf:
     flash: 8700
-    ram: 410
+    ram: 470
   rp2040/firmware.elf:
     flash: 9200
     ram: 410

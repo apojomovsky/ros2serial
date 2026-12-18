@@ -30,6 +30,10 @@
 #define RATE_MIN 1u
 #define RATE_MAX 100u
 
+/* A millisecond in ticks at the announced rate: the pacing below counts
+ * ticks, which run finer than a millisecond, so every period converts. */
+#define MS_TO_TICKS(ms) ((uint32_t)(ms) * (uint32_t)R2S_TICK_HZ / 1000u)
+
 /* A flood pass publishes at most this many samples before returning to the
  * tick, and reports its cumulative totals at most this often in ms. */
 #define FLOOD_MAX_PER_PASS 64u
@@ -457,9 +461,7 @@ void r2s_on_joints(const sensor_msgs__msg__JointState *msg)
   fprintf(stderr, "r2s_posix: joints n=%lu\n", (unsigned long)s_joints_count);
 }
 
-/* The reset answer: success with "ok". A fieldless request decodes to
- * nothing, so the take buffer only needs the frame headroom. */
-#define SVC_TAKE_CAP 8u
+/* The reset answer: success with "ok". */
 
 /* A response whose send found the reliable stream busy stays pending under
  * its req_id and goes out on a later tick; the take freed its slot, so no
@@ -467,6 +469,11 @@ void r2s_on_joints(const sensor_msgs__msg__JointState *msg)
 static r2s_status_t publish_log_text(uint32_t value);
 
 static uint8_t s_answer_req = 0xFFu;
+
+/* The big_request answer: an empty parameter list, two empty sequences on
+ * the wire. The request can fill the frame, so the take buffer spans it. */
+static const uint8_t s_empty_list[2] = {0x00u, 0x00u};
+static uint8_t s_big_answer_req = 0xFFu;
 
 /* The trigger call goes out once per connection; the outcome marker goes
  * out on log_text once the answer arrives. 0xFF means nothing outstanding. */
@@ -492,7 +499,17 @@ static r2s_status_t send_reset_answer(uint8_t req_id)
   return r2s_service_send_response(req_id, R2S_SVC_OK, payload, out.len);
 }
 
-static void answer_reset(void)
+/* The big_request answer: an empty parameter list, two empty sequences. */
+static r2s_status_t send_big_answer(uint8_t req_id)
+{
+  return r2s_service_send_response(req_id, R2S_SVC_OK, s_empty_list,
+           (uint16_t)sizeof s_empty_list);
+}
+
+/* Answers the served services: reset with success and "ok", big_request with
+ * an empty parameter list. The take slot holds one waiting call for every
+ * served service, so one loop dispatches both by index. */
+static void answer_servers(void)
 {
   if (s_answer_req != 0xFFu) {
     if (send_reset_answer(s_answer_req) != R2S_ERR_TX_BUSY) {
@@ -500,23 +517,35 @@ static void answer_reset(void)
     }
     return;
   }
+  if (s_big_answer_req != 0xFFu) {
+    if (send_big_answer(s_big_answer_req) != R2S_ERR_TX_BUSY) {
+      s_big_answer_req = 0xFFu;
+    }
+    return;
+  }
   for (;; ) {
     uint8_t index;
     uint8_t req;
-    uint8_t payload[SVC_TAKE_CAP];
+    uint8_t payload[R2S_MAX_FRAME];
     uint16_t len = 0u;
 
-    if (r2s_service_take_request(&index, &req, payload, (uint16_t)sizeof payload, &len) != R2S_OK) {
+    if (r2s_service_take_request(&index, &req, payload, (uint16_t)sizeof payload, &len) !=
+      R2S_OK)
+    {
       return;
-    }
-    if (index != R2S_SERVICE_RESET_ID) {
-      continue;
     }
     /* A busy stream retries on a later tick; any other failure drops
      * the answer, since retrying it could never succeed. */
-    if (send_reset_answer(req) == R2S_ERR_TX_BUSY) {
-      s_answer_req = req;
-      return;
+    if (index == R2S_SERVICE_RESET_ID) {
+      if (send_reset_answer(req) == R2S_ERR_TX_BUSY) {
+        s_answer_req = req;
+        return;
+      }
+    } else if (index == R2S_SERVICE_BIG_REQUEST_ID) {
+      if (send_big_answer(req) == R2S_ERR_TX_BUSY) {
+        s_big_answer_req = req;
+        return;
+      }
     }
   }
 }
@@ -565,12 +594,12 @@ static void report_trigger_outcomes(void)
   }
 }
 
-/* Serves reset, calls trigger once per connection, and reports the call's
- * outcome on log_text, so the end-to-end service scenario observes the
- * round trip in both directions. */
+/* Serves reset and big_request, calls trigger once per connection, and
+ * reports the call's outcome on log_text, so the end-to-end service
+ * scenario observes the round trip in both directions. */
 static void service_tick(void)
 {
-  answer_reset();
+  answer_servers();
   call_trigger();
   report_trigger_outcomes();
 }
@@ -578,6 +607,7 @@ static void service_tick(void)
 static void service_reset_link(void)
 {
   s_answer_req = 0xFFu;
+  s_big_answer_req = 0xFFu;
   s_trigger_req = 0xFFu;
   s_trigger_called = 0u;
   s_marker_pending = 0xFFFFFFFFu;
@@ -697,7 +727,7 @@ static void action_tick(uint32_t now)
     }
     return;
   }
-  if ((uint32_t)(now - s_last_feedback) < ACTION_FEEDBACK_PERIOD_MS) {
+  if ((uint32_t)(now - s_last_feedback) < MS_TO_TICKS(ACTION_FEEDBACK_PERIOD_MS)) {
     return;
   }
   s_last_feedback = now;
@@ -815,7 +845,7 @@ int main(int argc, char **argv)
   }
   r2s_init();
   fprintf(stderr, "r2s_posix: ready node=%s topics=%u rate=%u\n", opts.node, count, opts.rate);
-  interval = (uint32_t)(1000u / opts.rate);
+  interval = (uint32_t)R2S_TICK_HZ / opts.rate;
   last_pub = r2s_port_tick();
   last_time = last_pub;
   for (;; ) {
@@ -847,7 +877,7 @@ int main(int argc, char **argv)
     r2s_posix_params_report();
     service_tick();
     action_tick(now);
-    if (opts.log_lines != 0u && (uint32_t)(now - last_log) >= LOG_PERIOD_MS) {
+    if (opts.log_lines != 0u && (uint32_t)(now - last_log) >= MS_TO_TICKS(LOG_PERIOD_MS)) {
       emit_log_lines();
       last_log = now;
     }
@@ -882,7 +912,7 @@ int main(int argc, char **argv)
           }
           break;
         }
-        if ((uint32_t)(now - last_flood) >= FLOOD_REPORT_MS) {
+        if ((uint32_t)(now - last_flood) >= MS_TO_TICKS(FLOOD_REPORT_MS)) {
           fprintf(stderr, "r2s_posix: flood sent=%lu busy=%lu\n", (unsigned long)sent,
             (unsigned long)busy);
           last_flood = now;

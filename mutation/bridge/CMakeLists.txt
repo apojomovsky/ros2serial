@@ -2,10 +2,12 @@
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 # The bridge mutation harness: the ROS-free bridge classes (scheduler,
-# time sync, framing and the core port slot) with the gtest binaries that
-# drive them, so the nightly mutation run needs no ROS. The rclcpp shell
-# around these classes has no harness yet. Built with the Mull frontend
-# flags on the cmake command line, like the core in run-mutation.sh.
+# time sync, framing, the core port slot, the verdict cache and the
+# session) with the gtest binaries that drive them, so the nightly
+# mutation run needs no ROS. The rclcpp shell around these classes has no
+# harness yet, and the session's converter arrives as a stub for the same
+# reason. Built with the Mull frontend flags on the cmake command line,
+# like the core in run-mutation.sh.
 cmake_minimum_required(VERSION 3.16)
 project(r2s_bridge_mutation_harness LANGUAGES C CXX)
 
@@ -28,6 +30,13 @@ add_compile_definitions(R2S_MAX_FRAME=65277 R2S_MAX_LINKS=16)
 find_package(GTest REQUIRED)
 find_package(yaml-cpp REQUIRED)
 
+# The session transcript vectors live at the repository root; an isolated
+# harness without the checkout cannot run the session test. CI always
+# configures from a checkout.
+if(NOT EXISTS "${R2S_REPO_ROOT}/spec/vectors/session")
+  message(FATAL_ERROR "mutation/bridge: no checkout vectors; the session test needs them")
+endif()
+
 add_library(r2s_core_framing STATIC
   "${R2S_CORE_DIR}/src/crc.c"
   "${R2S_CORE_DIR}/src/framer.c"
@@ -38,11 +47,23 @@ add_library(r2s_bridge_under_test STATIC
   "${R2S_BRIDGE_DIR}/src/scheduler.cpp"
   "${R2S_BRIDGE_DIR}/src/time_sync.cpp"
   "${R2S_BRIDGE_DIR}/src/framing.cpp"
-  "${R2S_BRIDGE_DIR}/src/core_port.cpp")
+  "${R2S_BRIDGE_DIR}/src/core_port.cpp"
+  "${R2S_BRIDGE_DIR}/src/session.cpp"
+  "${R2S_BRIDGE_DIR}/src/verdict_cache.cpp"
+  "${R2S_BRIDGE_DIR}/src/sanitize.cpp")
 target_include_directories(r2s_bridge_under_test PUBLIC
   "${R2S_BRIDGE_DIR}/include"
   "${R2S_BRIDGE_DIR}/src"
   "${R2S_CORE_DIR}/include")
+
+# The session's converter without its ROS introspection libraries: only
+# the constructor and field_path the session names. The library under
+# test links it so the stub resolves after the session's own objects.
+add_library(r2s_bridge_harness_stubs STATIC
+  "${CMAKE_CURRENT_SOURCE_DIR}/support/converter_stub.cpp")
+target_include_directories(r2s_bridge_harness_stubs PUBLIC
+  "${R2S_BRIDGE_DIR}/include")
+target_link_libraries(r2s_bridge_under_test PUBLIC r2s_bridge_harness_stubs)
 target_link_libraries(r2s_bridge_under_test PUBLIC r2s_core_framing)
 
 add_library(r2s_bridge_test_support STATIC
@@ -80,3 +101,19 @@ target_compile_definitions(test_framing PRIVATE
   R2S_FRAMES_VECTOR_DIR="${R2S_REPO_ROOT}/spec/vectors/frames")
 target_link_libraries(test_framing PRIVATE r2s_bridge_test_support yaml-cpp::yaml-cpp GTest::gtest GTest::gtest_main)
 add_test(NAME test_framing COMMAND test_framing)
+
+# The session replays the transcript vectors through the fake link and the
+# manual clock, the same shape as the bridge's own test_session. The one
+# field-path test needs the ROS libraries behind the real converter, so it
+# stays in the bridge suite.
+add_executable(test_sanitize "${R2S_BRIDGE_DIR}/test/test_sanitize.cpp")
+target_link_libraries(test_sanitize PRIVATE r2s_bridge_test_support GTest::gtest GTest::gtest_main)
+add_test(NAME test_sanitize COMMAND test_sanitize)
+
+add_executable(test_session "${R2S_BRIDGE_DIR}/test/test_session.cpp")
+target_compile_definitions(test_session PRIVATE
+  R2S_SESSION_VECTOR_DIR="${R2S_REPO_ROOT}/spec/vectors/session"
+  R2S_FRAMES_VECTOR_DIR="${R2S_REPO_ROOT}/spec/vectors/frames"
+  R2S_HARNESS_STUB_CONVERTER=1)
+target_link_libraries(test_session PRIVATE r2s_bridge_test_support yaml-cpp::yaml-cpp GTest::gtest GTest::gtest_main)
+add_test(NAME test_session COMMAND test_session)

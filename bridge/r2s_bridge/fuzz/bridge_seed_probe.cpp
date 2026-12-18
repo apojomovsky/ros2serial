@@ -5,11 +5,15 @@
 // libFuzzer runs accept a refusal as a legal outcome, so a transcript that
 // never reaches the connected state or a converter seed that never
 // converts would pass the seeds stage silently; this turns that drift
-// into a failure, per transcript and per converter seed. Two transcripts
-// legitimately never connect, because their vectors end mid-walk or with
-// the topic retries exhausted; they are named below and must keep not
-// connecting. It also decodes the hand Int32MultiArray seeds to their
-// documented layout, since no message vector carries that type.
+// into a failure, per transcript and per converter seed, and per router
+// transcript through a real node. Two transcripts legitimately never
+// connect, because their vectors end mid-walk or with the topic retries
+// exhausted; they are named below and must keep not connecting. It also
+// decodes the hand seeds to their documented layout: the Int32MultiArray
+// pair, since no message vector carries that type, and the narrow Imu NaN
+// seed the converter oracle takes its CDR stability path on.
+#include <cmath>
+
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -23,6 +27,7 @@
 #include <std_msgs/msg/int32_multi_array.hpp>
 #include <tf2_msgs/msg/tf_message.hpp>
 
+#include "bridge_router_harness.hpp"
 #include "bridge_session_harness.hpp"
 #include "r2s_bridge/converter.hpp"
 
@@ -56,6 +61,17 @@ const char * type_name(std::uint8_t type)
 
 bool hand_seed_matches(r2s_bridge::Converter & converter, const std::vector<std::uint8_t> & seed)
 {
+  if (seed[0] == 0u) {
+    sensor_msgs::msg::Imu msg;
+    const r2s_bridge::ConvertResult result = converter.unpack_to_struct(
+      "sensor_msgs/msg/Imu", (seed[1] & 1u) != 0u, seed.data() + 2u, seed.size() - 2u,
+      &msg);
+    if (result.fail != r2s_bridge::ConvertFail::kNone) {
+      return false;
+    }
+    return std::isnan(msg.orientation.x) && msg.orientation.y == 0.0 &&
+           msg.header.frame_id.empty();
+  }
   std_msgs::msg::Int32MultiArray msg;
   const r2s_bridge::ConvertResult result = converter.unpack_to_struct(
     "std_msgs/msg/Int32MultiArray", (seed[1] & 1u) != 0u, seed.data() + 2u, seed.size() - 2u,
@@ -107,8 +123,8 @@ bool never_connects(const std::string & name)
 
 int main(int argc, char ** argv)
 {
-  if (argc != 3) {
-    std::fprintf(stderr, "usage: bridge_seed_probe SESSION_DIR CONVERTER_DIR\n");
+  if (argc != 4) {
+    std::fprintf(stderr, "usage: bridge_seed_probe SESSION_DIR CONVERTER_DIR ROUTER_DIR\n");
     return 2;
   }
   int failures = 0;
@@ -178,6 +194,33 @@ int main(int argc, char ** argv)
       std::fprintf(stderr, "bridge_seed_probe: no seed converts for %s\n", type_name(type));
       ++failures;
     }
+  }
+
+  std::size_t router_connected = 0;
+  std::size_t router_transcripts = 0;
+  for (const auto & entry : std::filesystem::directory_iterator(argv[3])) {
+    const std::string name = entry.path().filename().string();
+    if (!starts_with(name, "transcript_")) {
+      continue;
+    }
+    ++router_transcripts;
+    const std::vector<std::uint8_t> seed = read_file(entry.path());
+    const bool reaches = r2s_bridge::fuzz::drive_bridge_router(seed.data(), seed.size());
+    if (reaches) {
+      ++router_connected;
+    }
+    if (reaches == never_connects(name)) {
+      std::fprintf(stderr, "bridge_seed_probe: router %s %s\n", name.c_str(),
+        reaches ? "connects but is allowlisted as never connecting" :
+        "never reaches connected");
+      ++failures;
+    }
+  }
+  std::printf("bridge_seed_probe: %zu of %zu router transcripts reach connected\n",
+    router_connected, router_transcripts);
+  if (router_transcripts == 0u) {
+    std::fprintf(stderr, "bridge_seed_probe: no router transcripts found\n");
+    ++failures;
   }
   return failures == 0 ? 0 : 1;
 }

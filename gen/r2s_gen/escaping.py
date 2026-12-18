@@ -67,10 +67,11 @@ def c_comment_text(text: str) -> str:
     """Make external text safe to interpolate into a C comment.
 
     Newlines fold to spaces so a name cannot break the comment's line, and
-    the comment close becomes harmless. Valid names pass through unchanged.
+    the comment open and close become harmless. Valid names pass through
+    unchanged.
 
     :param text: the text to sanitize.
-    :return: the text with no line breaks and no comment close.
+    :return: the text with no line breaks and no comment open or close.
     """
     folded = text.replace('\r\n', ' ').replace('\r', ' ').replace('\n', ' ')
-    return folded.replace('*/', '* /')
+    return folded.replace('*/', '* /').replace('/*', '/ *')

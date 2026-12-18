@@ -76,7 +76,7 @@ if [ "$stage_only" = 0 ]; then
     *)
       # The dev image carries the pinned core, so a present core stays
       # untouched and no network is needed.
-      if arduino-cli core list | grep -q "arduino:avr"; then
+      if grep -q "arduino:avr" < <(arduino-cli core list); then
         echo "arduino build: arduino:avr core already installed"
       else
         arduino-cli core install arduino:avr || exit 1
@@ -93,7 +93,8 @@ if [ "$no_bundle" = 0 ]; then
   cp core/src/*.c "$lib/src/" || exit 1
   rm -f "$lib/src/test_reset.c"
   cp ports/arduino/r2s_arduino_port.cpp ports/arduino/r2s_arduino_port.h "$lib/src/" || exit 1
-  cp cpp/include/r2s/runtime.hpp "$lib/src/r2s/" || exit 1
+  cp cpp/include/r2s/runtime.hpp cpp/include/r2s/dispatch.hpp cpp/include/r2s/registry.hpp \
+  "$lib/src/r2s/" || exit 1
   cp cpp/src/runtime.cpp "$lib/src/" || exit 1
   cp cpp/include/r2s/action.hpp "$lib/src/r2s/" || exit 1
   cp cpp/src/action.cpp "$lib/src/" || exit 1

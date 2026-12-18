@@ -39,6 +39,10 @@ namespace
 // Selected stream, null until attached; the accessors then serve Serial, so
 // a sketch that never selects still talks on the default port.
 Stream *s_selected;
+// A short Stream::write drops the frame's tail, delimiter included. The
+// next write then starts with a delimiter, so the cut frame ends where it
+// was cut instead of gluing to the next frame.
+bool s_short_write = false;
 
 #if R2S_ARDUINO_RX_BUFFERED_ON
 // Bytes read ahead from the stream, served before the next refill.
@@ -152,7 +156,18 @@ void r2s_port_write(const uint8_t *buf, uint16_t len)
     s_tx_left = 0u;
   }
 #endif
-  (void)selected().write(buf, (size_t)len);
+  if (s_short_write) {
+    /* The delimiter ends the cut frame; a short write of the delimiter
+     * itself keeps the flag, so the next write retries it. */
+    uint8_t delim = 0u;
+
+    if (selected().write(&delim, 1u) == 1u) {
+      s_short_write = false;
+    }
+  }
+  if (selected().write(buf, (size_t)len) < (size_t)len) {
+    s_short_write = true;
+  }
 }
 
 /* Serial.write blocks for space, so the port never refuses a byte: it reports
@@ -190,6 +205,7 @@ uint32_t r2s_port_tick(void)
 void r2s_arduino_port_test_reset(void)
 {
   s_selected = nullptr;
+  s_short_write = false;
 #if R2S_ARDUINO_RX_BUFFERED_ON
   drop_buffered();
 #endif

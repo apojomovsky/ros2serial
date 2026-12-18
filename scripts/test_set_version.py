@@ -28,6 +28,7 @@ def tree(tmp_path: Path) -> Path:
     (root / 'gen' / 'r2s_gen').mkdir(parents=True)
     (root / 'bridge' / 'r2s_bridge').mkdir(parents=True)
     (root / 'bridge' / 'r2s_bridge_tests').mkdir(parents=True)
+    (root / 'ros2serial').mkdir(parents=True)
     (root / 'VERSION').write_text('0.1.0\n')
     (root / 'gen' / 'r2s_gen' / 'version.py').write_text(
         "__version__ = '0.1.0'\nPROTOCOL_VERSION = 1\n"
@@ -57,7 +58,58 @@ def tree(tmp_path: Path) -> Path:
         '<package format="3">\n  <name>r2s_bridge_tests</name>\n  '
         '<version>0.1.0</version>\n</package>\n'
     )
+    (root / 'ros2serial' / 'package.xml').write_text(
+        '<package format="3">\n  <name>ros2serial</name>\n  <version>0.1.0</version>\n</package>\n'
+    )
     return root
+
+
+# Packages the release never ships keep their own version, so the cut must
+# name each one instead of bumping it.
+NEVER_SHIPPED = {
+    Path('benchmark') / 'bridge' / 'bench_pkg' / 'package.xml',
+}
+
+
+def bumped_manifests() -> set[Path]:
+    """Every manifest scripts/set_version.py writes, relative to the tree."""
+    return {
+        value
+        for name, value in vars(set_version_module).items()
+        if name.endswith('_MANIFEST') and isinstance(value, Path)
+    }
+
+
+# Whole-workspace and README builds copy every manifest into build/ and
+# install/, so a raw walk would mistake ament installs for tree packages.
+# The guard counts tracked manifests instead, the same set the release cut
+# bumps; outside a checkout it skips the colcon output directories.
+GENERATED_DIRS = ('build', 'install', 'log')
+
+
+def tree_manifests() -> set[Path]:
+    """Every tracked package.xml in the tree, relative to it."""
+    try:
+        listing = subprocess.run(
+            ['git', '-C', str(ROOT), 'ls-files', '-z'],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return {
+            path.relative_to(ROOT)
+            for path in ROOT.rglob('package.xml')
+            if path.is_file()
+            and not any(part in GENERATED_DIRS for part in path.relative_to(ROOT).parts[:-1])
+        }
+    return {Path(entry) for entry in listing.split('\0') if entry.endswith('package.xml')}
+
+
+def test_every_tree_package_is_bumped_or_declared_never_shipped():
+    manifests = tree_manifests()
+    assert manifests, 'the tree holds no package.xml at all'
+    assert sorted(manifests - bumped_manifests() - NEVER_SHIPPED) == []
 
 
 def set_version(root: Path, *args: str) -> subprocess.CompletedProcess:
@@ -87,6 +139,7 @@ def test_every_carrier_gets_the_version(tmp_path):
         '<version>0.2.0</version>'
         in (root / 'bridge' / 'r2s_bridge_tests' / 'package.xml').read_text()
     )
+    assert '<version>0.2.0</version>' in (root / 'ros2serial' / 'package.xml').read_text()
 
 
 def test_the_protocol_version_is_left_alone(tmp_path):

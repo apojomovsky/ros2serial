@@ -6,7 +6,13 @@ through `core/include/r2s/r2s_port.h`, resolved at link time, so a port
 compiles its glue against the headers and links it with the core. The
 worked examples are `ports/posix/`, `ports/arduino/`, `ports/ch32v/`,
 `ports/stm32/`, `ports/rp2040/` and `ports/epic-hal/`; the starting point
-for a new one is `ports/template/`, which this guide copies.
+for a new one is `ports/template/`, which this guide copies. Which CH32V
+parts are supported, and what runs in CI for each, lives in the
+[CH32V family design](05-ch32v-family.md). Which RP2040 and RP2350 routes
+are supported, and what runs in CI for each, lives in the
+[RP2040 and RP2350 design](06-rp2040-rp2350.md). Which STM32 parts the HAL
+route covers, and what runs in CI for each, lives in the
+[STM32 HAL design](06-stm32-hal.md).
 
 ## The contract
 
@@ -46,18 +52,62 @@ core opts in by defining `R2S_ARDUINO_RX_BUFFERED`, with
 Attaching a new stream drops buffered bytes, and AVR keeps the
 single-byte path.
 
+A port that reads RXNE only inside `r2s_spin_some()` goes blind while
+the core transmits: a blocking write holds the line for the wire time
+of a full frame, and a byte arriving meanwhile overflows a shallow
+FIFO. Polled receive is acceptable only when the FIFO holds every byte
+that can arrive in that window, which is the wire form of one maximum
+frame at the build's baud rate. The template's one-deep UART fails it:
+a 128-byte frame takes about 11 ms at 115200 baud, far past one byte.
+Those ports enable `R2S_WITH_RX_RING` and drain RXNE from the receive
+interrupt into the ring, the way the template, STM32 and CH32V ports
+show; the core then provides `r2s_port_read()` itself and the port must
+not define it. Ports with smaller maximum frames size
+`R2S_RX_RING_SIZE` to the wire form of one frame instead of carrying
+the default 256 slots, as the STM32 and CH32V firmware builds do.
+
 ## What the tick may do
 
 The core reads time only through `r2s_port_tick()`: it never waits,
 sleeps, or busy-loops. The tick is a free-running counter that wraps at
-2^32 with no interrupt needed; a 32-bit aligned read is atomic on most
-cores, so the reader needs no lock. It must never block or sleep, and
-it should stay near 1 ms accuracy, since the host estimates the MCU
-clock from it during time sync. The rate is announced in the handshake.
-The template runs its timer at 1 kHz and reads the counter as the tick; ch32v
-accumulates the SysTick count into a millisecond tick; Arduino reads `millis()`,
-whose 32-bit millisecond counter already wraps where the core expects it;
-the posix port reads `CLOCK_MONOTONIC`.
+2^32. An unlocked 32-bit read is safe only on 32-bit cores: on an 8-bit
+core it tears while the timer interrupt writes, so the port masks that
+interrupt around the read, as the template shows. It must never block or
+sleep, and it should stay near 1 ms accuracy, since the host estimates
+the MCU clock from it during time sync. The rate is announced in the
+handshake. The template advances its counter from the timer interrupt
+and reads it masked; ch32v accumulates the SysTick count into a
+millisecond tick; Arduino reads `millis()`, whose 32-bit millisecond
+counter already wraps where the core expects it and which masks
+internally; the posix port reads `CLOCK_MONOTONIC`.
+
+## The CH32V base layer and its pin
+
+The CH32V port builds its static route on ch32fun, vendored at a pinned
+upstream commit. `ports/ch32v/ch32fun/` holds the upstream `ch32fun/`
+sources, the linker template and the family headers, plus the upstream
+`LICENSE` kept verbatim. The pin lives as `CH32FUN_COMMIT` in
+`ci/versions.env`, beside the toolchain pins. `scripts/ch32fun-drift.sh`
+diffs the vendored copy against the upstream tree at that commit and
+fails on any difference, so an edit to a vendored source is always a
+deliberate pin bump, never silent bit rot. The firmware builds on the
+vendored tree: startup, clock init and register definitions come from
+ch32fun, one linker script per part is generated at build time from the
+vendored template, and only the USART1 plus SysTick glue stays ours.
+
+Bumping the pin is its own pull request, carrying the size report:
+
+```sh
+# Set CH32FUN_COMMIT in ci/versions.env to the new upstream commit, then
+# replace ports/ch32v/ch32fun/ with the upstream ch32fun/ contents and
+# LICENSE at that commit, and run the drift gate plus the budgets:
+bash scripts/ch32fun-drift.sh
+make size-report
+```
+
+The PlatformIO route builds the same firmware through the community
+platform instead: [CH32V on PlatformIO](ch32v-platformio.md) installs
+that platform at its pinned commit and builds one env per part.
 
 ## Transport and budgets
 
@@ -82,11 +132,13 @@ targets only, as in `ports/arduino/`.
 Every port tests its contract on the host, in the `core` scope. The
 pattern is a fake peripheral plus a `run.sh` pair:
 
-- Fake registers behind the port init, as in
-  `ports/ch32v/r2s_ch32v_regs.h`: a struct per peripheral, real base
-  addresses on target, test structs under `R2S_CH32V_HOST_TEST` on host.
-  The test primes status and data bits and reads back the order bytes
-  left the capture buffer in.
+- Fake registers behind the port init, as in `ports/ch32v/`: the
+  register types come from the port's base (there the vendored ch32fun
+  headers), real base addresses on target, test structs under
+  `R2S_CH32V_HOST_TEST` on host. The test primes status and data bits
+  and reads back the order bytes left the capture buffer in. Ports with
+  more than one part compile one binary per part, as `ports/ch32v/run.sh`
+  shows.
 - A test binary in `tests/` in the repo C style: one `check_*` function
   per behavior, a `main` that sums failures, no sleeps, state reset
   before each check.
@@ -156,10 +208,13 @@ placeholder, not a port yet.
 ## Checklist
 
 - The four functions behave as the table above says, including the
-  empty-read and zero-length cases.
-- The tick runs free at 1000 Hz, wraps at 2^32, and never blocks.
+  empty-read and zero-length cases. A port with `R2S_WITH_RX_RING`
+  proves its receive interrupt instead of `r2s_port_read()`: bytes
+  delivered while TXE is polled still read back in order.
+- The tick runs free at 1000 Hz, wraps at 2^32, never blocks, and reads
+  atomically on the port's core: masked on 8-bit, plain on 32-bit.
 - The host test passes, and `build.sh` compiles the port against the
-  real core and proves its four symbols.
+  real core and proves its symbols, the interrupt entry included.
 - The shared handshake conformance passes through the new port, covering
   the boot HELLO, the timer wrap, READY and the heartbeat.
 - The firmware meets its tier budget under `make size-report`.

@@ -16,6 +16,7 @@
 
 #include "r2s/service.hpp"
 
+#include "r2s/registry.hpp"
 #include "r2s/r2s_services.h"
 
 /* The RAM the services cost, named so a size report can find it: the table
@@ -38,12 +39,12 @@ service_server_record r2s_service_servers[R2S_SERVICE_MAX_COUNT];
 
 namespace
 {
-/* The registry: the entries the table holds, whether the first spin closed
- * it, and the flag the firmware asks about. */
+/* The registry: the entries the table holds and the flag the firmware
+ * asks about. The bound lives in the shared helper, so every channel
+ * refuses post-bind registration through the same flag. */
 struct registry
 {
   uint8_t count;
-  uint8_t bound;
   uint8_t error;
 };
 
@@ -62,15 +63,18 @@ namespace service
 namespace detail
 {
 uint8_t register_server(
-  const char *service_name, const char *type_name, const uint8_t *type_hash,
-  void *record,
+  const void *owner, const char *service_name, const char *type_name,
+  const uint8_t *type_hash, void *record,
   void (*dispatch_request)(void *, uint8_t, uint8_t, const uint8_t *, uint16_t),
   void (*dispatch_flush)(void *))
 {
   uint8_t i;
   r2s_service_t entry;
 
-  if (reg.bound != 0u || reg.count >= R2S_SERVICE_MAX_COUNT) {
+  if (!r2s::detail::registry_admit(owner, reg.error)) {
+    return 0xFFu;
+  }
+  if (reg.count >= R2S_SERVICE_MAX_COUNT) {
     reg.error = 1u;
     return 0xFFu;
   }
@@ -105,18 +109,22 @@ void unregister_server(uint8_t index)
   r2s_service_servers[index].server = NULL;
   r2s_service_servers[index].dispatch_request = NULL;
   r2s_service_servers[index].dispatch_flush = NULL;
-  if (reg.bound != 0u) {
+  if (r2s::detail::registry_is_bound()) {
     reg.error = 1u;
   }
 }
 
 uint8_t register_client(
-  const char *service_name, const char *type_name, const uint8_t *type_hash)
+  const void *owner, const char *service_name, const char *type_name,
+  const uint8_t *type_hash)
 {
-  uint8_t i;
-  r2s_service_t entry;
+  uint8_t i = 0u;
+  r2s_service_t entry = {};
 
-  if (reg.bound != 0u || reg.count >= R2S_SERVICE_MAX_COUNT) {
+  if (!r2s::detail::registry_admit(owner, reg.error)) {
+    return 0xFFu;
+  }
+  if (reg.count >= R2S_SERVICE_MAX_COUNT) {
     reg.error = 1u;
     return 0xFFu;
   }
@@ -149,11 +157,6 @@ bool registration_error(void)
 uint8_t * scratch_buffer(void)
 {
   return scratch;
-}
-
-void note_bound(void)
-{
-  reg.bound = 1u;
 }
 
 void pump_services(void)
@@ -206,8 +209,8 @@ extern "C" void r2s_service_test_reset(void)
     r2s_service_servers[i].dispatch_flush = NULL;
   }
   reg.count = 0u;
-  reg.bound = 0u;
   reg.error = 0u;
+  r2s::detail::registry_test_reset();
 }
 #endif
 

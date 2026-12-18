@@ -21,7 +21,7 @@ REP-2004 sets no version requirements for Level 4, while still
 recommending a policy such as semver, even before the version is stable.
 
 The repository carries one version for all packages in `VERSION`,
-currently `0.3.0`, and follows semver: breaking changes carry `!` in the
+currently `0.6.0`, and follows semver: breaking changes carry `!` in the
 commit subject, as `AGENTS.md` requires. There is no API or ABI stability
 promise before `1.0`.
 

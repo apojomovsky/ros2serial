@@ -7,14 +7,14 @@ C emission: the topic table, publish wrappers, dispatch and limits.
 `emit` holds the structs and `descriptors` the codec tables; this module holds
 everything the topic list adds. User topic IDs run from 16 in configuration
 order, each topic names its type by the descriptor index the depth-first walk
-fixed, and the frame limit covers the largest user payload plus the HELLO and
-TOPIC announcements the configuration sends. `generate` composes all three
-into the firmware's header and source pair.
+fixed, and the frame limit is the wire need `generate` shares with `bundle`.
+`generate` composes all three into the firmware's header and source pair.
 """
 
 from __future__ import annotations
 
 import hashlib
+import os
 from collections.abc import Mapping
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -24,6 +24,7 @@ from r2s_gen import descriptors
 from r2s_gen import emit
 from r2s_gen import escaping
 from r2s_gen import typehash
+from r2s_gen import wire
 from r2s_gen.bounds import ResolvedMessage
 from r2s_gen.escaping import c_identifier
 from r2s_gen.msgs import MessageError
@@ -37,8 +38,6 @@ if TYPE_CHECKING:
 FIRST_USER_TOPIC_ID = 16
 LAST_USER_TOPIC_ID = 255
 MAX_USER_TOPICS = LAST_USER_TOPIC_ID - FIRST_USER_TOPIC_ID + 1
-FRAME_OVERHEAD = 4
-FRAME_LIMIT = 65277
 DEFAULT_TOPIC_MAX_COUNT = 16
 
 _DIRECTION_FLAGS = {'pub': 0x00, 'sub': 0x01}
@@ -208,7 +207,13 @@ def build(
         )
         for position, topic in enumerate(config.topics)
     )
-    need = _frame_need(config, resolved, entries)
+    need = wire.frame_need(
+        config.node,
+        [(entry.type_name, entry.name, entry.flags & _NARROW_FLAG != 0) for entry in entries],
+        [(canonical_type_name(service.type_name), service.name) for service in config.services],
+        [(canonical_type_name(action.type_name), action.name) for action in config.actions],
+        resolved,
+    )
     return TopicTable(
         node=config.node,
         entries=entries,
@@ -231,78 +236,22 @@ def _hash(repository: MessageRepository, type_name: str) -> bytes:
     return bytes.fromhex(digest[len('RIHS01_') :])[:8]
 
 
-def _varint_len(value: int) -> int:
-    if value < 128:
-        return 1
-    if value < 16384:
-        return 2
-    return 3
-
-
-def _payload(resolved: Mapping[str, ResolvedMessage], name: str, narrow: bool, memo: dict) -> int:
-    """Return the largest wire payload of `name`: bounds, not values, set the size."""
-    key = (name, narrow)
-    if key not in memo:
-        memo[key] = sum(
-            _field_wire(resolved, field, narrow, memo) for field in resolved[name].fields
-        )
-    return memo[key]
-
-
-def _field_wire(resolved: Mapping[str, ResolvedMessage], field, narrow: bool, memo: dict) -> int:
-    if field.type_name == 'string':
-        element = _varint_len(field.string_bound) + field.string_bound
-    elif field.type_name in descriptors._ELEMENT_BYTES:
-        element = descriptors._ELEMENT_BYTES[field.type_name]
-        if field.type_name == 'float64' and narrow:
-            element = 4
-    else:
-        element = _payload(resolved, field.type_name, narrow, memo)
-    if not field.is_array:
-        return element
-    if not field.is_sequence:
-        return field.array_bound * element
-    return _varint_len(field.array_bound) + field.array_bound * element
-
-
-def _string_wire(text: str) -> int:
-    return _varint_len(len(text)) + len(text)
-
-
-def _frame_need(config: Config, resolved: Mapping[str, ResolvedMessage], entries: tuple) -> int:
-    """Return the minimum frame limit the configuration needs, overhead included."""
-    memo: dict = {}
-    configured = {
-        entry.name: (entry.type_name, entry.flags & _NARROW_FLAG != 0) for entry in entries
-    }
-    user = 0
-    for name in configured:
-        type_name, narrow = configured[name]
-        user = max(user, _payload(resolved, type_name, narrow, memo))
-    hello = 17 + _string_wire(config.node)
-    announced = max(
-        [hello]
-        + [12 + _string_wire(entry.type_name) + _string_wire(entry.name) for entry in entries]
-    )
-    return max(user, announced) + FRAME_OVERHEAD
-
-
 def _max_frame(config: Config, need: int, source: str) -> int:
     """Return the build's frame limit: the override wins once it covers the need."""
-    if need > FRAME_LIMIT:
+    if need > wire.FRAME_LIMIT:
         raise MessageError(
             f'{source}: topics',
             f'the configuration needs a max_frame of {need}, past the protocol limit '
-            f'of {FRAME_LIMIT}',
+            f'of {wire.FRAME_LIMIT}',
             'shrink a bound or split the topics',
         )
     override = config.max_frame
     if override is None:
         return need
-    if override > FRAME_LIMIT:
+    if override > wire.FRAME_LIMIT:
         raise MessageError(
             f'{source}: limits.max_frame',
-            f'max_frame {override} exceeds the protocol limit of {FRAME_LIMIT}',
+            f'max_frame {override} exceeds the protocol limit of {wire.FRAME_LIMIT}',
             'lower it',
         )
     if override < need:
@@ -416,7 +365,12 @@ def _call_lines(first: str, args: list, last: str, limit: int = 100, cont=None) 
     if len(single) <= limit:
         return [single]
     if len(first) > limit:
-        assert first.endswith('(')
+        if not first.endswith('('):
+            raise MessageError(
+                'topics._call_lines',
+                'the overflowing head does not end with an opening paren',
+                'regenerate the sources',
+            )
         new_first = _indent_of(first) + '('
         return [first[:-1], *_fill(new_first, cont, args, last, limit)]
     return [first, *_fill(cont, cont, args, last, limit)]
@@ -464,6 +418,24 @@ def _assign_lines(indent: str, lhs: str, head: str, arg: str, last: str, limit: 
         return [f'{indent}{lhs} = {head}{arg}{last}']
     cont = indent + '  '
     return [f'{indent}{lhs} =', *_call_lines(f'{cont}{head}', [arg], last, limit, cont)]
+
+
+def _reset_lines(c_name: str, ctype: str, limit: int = 100) -> list[str]:
+    """
+    Wrap a dispatch slot reset the way uncrustify wraps one.
+
+    A single line when it fits, else the member access split after its
+    dot with the equals sign and the value one level past the line.
+    """
+    single = f'        r2s_rx_buf.{c_name} = ({ctype}) {{0}};'
+    if len(single) <= limit:
+        return [single]
+    return [
+        '        r2s_rx_buf.',
+        f'        {c_name}',
+        '          =',
+        f'          ({ctype}) {{0}};',
+    ]
 
 
 def _member_lines(indent: str, kind: str, name: str, last: str = ';', limit: int = 100) -> list:
@@ -664,6 +636,7 @@ def emit_c(table: TopicTable) -> str:
         '',
         '#include <float.h>',
         '',
+        '#include "r2s/r2s.h"',
         '#include "r2s/r2s_error.h"',
         '#include "r2s/r2s_framer.h"',
         '#include "r2s/r2s_session.h"',
@@ -727,7 +700,10 @@ def emit_c(table: TopicTable) -> str:
                 '    r2s_error_note(R2S_ERROR_NOT_CONNECTED, topic_id, 0xFFu, 1u);',
                 '    return R2S_ERR_NOT_CONNECTED;',
                 '  }',
-                '  if (index == 0xFFu || r2s_session_topic_status(index) != 0u) {',
+                '  if (index == 0xFFu) {',
+                '    return R2S_ERR_NOT_REGISTERED;',
+                '  }',
+                '  if (r2s_session_topic_status(index) != 0u) {',
                 '    return R2S_ERR_TOPIC_REJECTED;',
                 '  }',
                 '  narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);',
@@ -800,7 +776,8 @@ def emit_c(table: TopicTable) -> str:
                 'static r2s_rx_buf_t r2s_rx_buf;',
                 '',
                 '/* Decodes the subscribed topics into the buffer above and calls the',
-                " * handler of the frame's topic; anything else is refused and counted. */",
+                " * handler of the frame's topic; the slot resets before each decode,",
+                ' * so a shorter message reads clean; anything else is refused and counted. */',
                 'void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t '
                 '*payload, uint16_t len)',
                 '{',
@@ -835,6 +812,7 @@ def emit_c(table: TopicTable) -> str:
                     '        }',
                     '        narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);',
                     '        (void)r2s_session_note_rx_seq(index, seq);',
+                    *_reset_lines(entry.c_name, emit._c_name(entry.type_name)),
                     *_switch_call_lines(
                         '        switch (r2s_codec_decode(',
                         [
@@ -857,11 +835,13 @@ def emit_c(table: TopicTable) -> str:
                     '            r2s_framer_count_refused();',
                     '            return;',
                     '        }',
+                    '        r2s_dispatch_enter();',
                     *_call_lines(
                         f'        r2s_on_{entry.c_name}(',
                         [f'&r2s_rx_buf.{entry.c_name}'],
                         ');',
                     ),
+                    '        r2s_dispatch_exit();',
                     '        return;',
                     '      }',
                 ]
@@ -922,6 +902,30 @@ def config_hash(loaded: Config) -> str:
     return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()[:16]
 
 
+def display_source(
+    source: str, source_root: str | None = None, source_label: str | None = None
+) -> str:
+    """Name the config for a banner: the label, a root-relative path, or the basename.
+
+    Banners carry no absolute checkout layout, so the same config generates
+    byte-identical files from any directory. A label wins verbatim as the
+    caller's explicit choice; a root names the config relative to it, falling
+    back to the basename outside it.
+
+    :param source: the config path the errors name.
+    :param source_root: the directory the banner shows the config relative to.
+    :param source_label: the name the banner shows for the config.
+    :return: the text the banner names.
+    """
+    if source_label:
+        return source_label
+    if source_root:
+        relative = os.path.relpath(source, source_root)
+        if relative != os.pardir and not relative.startswith(os.pardir + os.sep):
+            return relative
+    return os.path.basename(source)
+
+
 def banner(prefix: str, source: str, digest: str) -> str:
     """Render the file banner naming the generator version, the source config and its hash."""
     safe = escaping.c_comment_text(source)
@@ -933,7 +937,12 @@ def banner(prefix: str, source: str, digest: str) -> str:
 def _stamped(text: str, source: str, digest: str) -> str:
     """Stamp the emitted file with its banner naming the config it came from."""
     first, rest = text.split('\n', 1)
-    assert first.startswith('/* Generated by r2s-gen ')
+    if not first.startswith('/* Generated by r2s-gen '):
+        raise MessageError(
+            source,
+            'the stamped text does not start with the generated banner',
+            'regenerate the sources',
+        )
     return banner('/*', source, digest) + ' */\n' + rest
 
 
@@ -942,8 +951,18 @@ def generate(
     resolved: Mapping[str, ResolvedMessage],
     repository: MessageRepository,
     source: str = 'r2s.yaml',
+    *,
+    source_root: str | None = None,
+    source_label: str | None = None,
 ) -> tuple[str, str]:
-    """Generate the firmware's header and source pair for `config`, descriptors first."""
+    """Generate the firmware's header and source pair for `config`, descriptors first.
+
+    The banner names the display form of the config path, so the same config
+    generates byte-identical files from any directory; errors name the path.
+
+    :param source_root: the directory the banner shows the config relative to.
+    :param source_label: the name the banner shows for the config.
+    """
     from r2s_gen import actions
     from r2s_gen import services
 
@@ -961,13 +980,25 @@ def generate(
         action_table = actions.build(config, resolved, repository, table, source)
         action_h, action_c = actions.emit_h(action_table), actions.emit_c(action_table)
     digest = config_hash(config)
-    base = _stamped(emit.emit_types(resolved, max_nest=table.max_nest), source, digest)
+    display = display_source(source, source_root, source_label)
+    base = _stamped(emit.emit_types(resolved, max_nest=table.max_nest), display, digest)
     closing = '#endif\n'
-    assert base.endswith(closing)
+    if not base.endswith(closing):
+        raise MessageError(
+            source,
+            "the emitted header does not end with the '#endif' closing",
+            'regenerate the sources',
+        )
     # A C++ sketch includes this header plainly: the guard below gives the
     # declarations C linkage, so no sketch writes its own extern "C" block.
     anchor = '#include <stdint.h>\n'
-    assert base.count(anchor) == 1
+    anchors = base.count(anchor)
+    if anchors != 1:
+        raise MessageError(
+            source,
+            f'the anchor splice found {anchors} stdint includes, expected 1',
+            'regenerate the sources',
+        )
     guard_open = anchor + '\n#ifdef __cplusplus\nextern "C" {\n#endif\n'
     close = '\n#ifdef __cplusplus\n}\n#endif\n'
     middle = emit_h(topic_table)
@@ -984,6 +1015,6 @@ def generate(
         body_c += '\n' + action_c
     return header, _stamped(
         body_c,
-        source,
+        display,
         digest,
     )

@@ -96,6 +96,18 @@ def test_vendored_sources_are_skipped(tmp_path):
     assert check_headers.check(tmp_path) == []
 
 
+def test_vendored_ch32fun_sources_are_skipped(tmp_path):
+    write(
+        tmp_path / 'ports' / 'ch32v' / 'ch32fun' / 'ch32fun.c',
+        '/* Copyright (c) 2023 CNLohr, MIT. */\n',
+    )
+    write(
+        tmp_path / 'ports' / 'ch32v' / 'ch32fun' / 'ch32v003hw.h',
+        '/* Copyright (c) 2021 WCH, MIT. */\n',
+    )
+    assert check_headers.check(tmp_path) == []
+
+
 def test_scripts_are_scoped(tmp_path):
     file = write(tmp_path / 'scripts' / 'helper.py', 'x = 1\n')
     assert check_headers.check(tmp_path) == [f'{file}: missing the SPDX licence header']

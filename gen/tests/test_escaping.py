@@ -64,6 +64,10 @@ def test_c_comment_text_neutralises_comment_close():
     assert escaping.c_comment_text('a*/b') == 'a* /b'
 
 
+def test_c_comment_text_neutralises_comment_open():
+    assert escaping.c_comment_text('a/*b') == 'a/ *b'
+
+
 def test_c_comment_text_folds_newlines():
     assert escaping.c_comment_text('a\nb') == 'a b'
     assert escaping.c_comment_text('a\rb') == 'a b'

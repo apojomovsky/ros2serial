@@ -11,8 +11,13 @@ if(NOT CMAKE_CXX_STANDARD_REQUIRED)
   set(CMAKE_CXX_STANDARD_REQUIRED ON)
 endif()
 
-option(R2S_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
-if(R2S_SANITIZE)
+option(R2S_SANITIZE "Build with sanitizers: ON for AddressSanitizer and UndefinedBehaviorSanitizer, thread for ThreadSanitizer" OFF)
+if(R2S_SANITIZE STREQUAL "thread")
+  # ThreadSanitizer shares no runtime with the address build, so the TSan
+  # bridge leg configures this tree separately (scripts/bridge-test.sh).
+  add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=thread)
+elseif(R2S_SANITIZE)
   add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
   add_link_options(-fsanitize=address,undefined)
 endif()
@@ -49,12 +54,14 @@ add_library(r2s_bridge_component SHARED
   src/link_waitable.cpp
   src/ros_clock.cpp
   src/router.cpp
+  src/sanitize.cpp
   src/scheduler.cpp
   src/service_types.cpp
   src/session.cpp
   src/termios_transport.cpp
   src/time_sync.cpp
-  src/type_support.cpp)
+  src/type_support.cpp
+  src/verdict_cache.cpp)
 target_include_directories(r2s_bridge_component PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
@@ -110,6 +117,17 @@ if(R2S_BRIDGE_FUZZ)
     r2s_bridge_component r2s_core::r2s_core_framing)
   target_compile_options(fuzz_bridge_session PRIVATE -Wall -Wextra -Wpedantic -Werror)
   target_link_options(fuzz_bridge_session PRIVATE -fsanitize=fuzzer,address,undefined)
+
+  add_executable(fuzz_bridge_router
+    fuzz/fuzz_bridge_router.cpp
+    test/support/fake_transport.cpp
+    test/support/manual_clock.cpp)
+  target_include_directories(fuzz_bridge_router PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
+  target_link_libraries(fuzz_bridge_router
+    r2s_bridge_component r2s_core::r2s_core_framing)
+  target_compile_options(fuzz_bridge_router PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_link_options(fuzz_bridge_router PRIVATE -fsanitize=fuzzer,address,undefined)
 
   add_executable(bridge_seed_probe
     fuzz/bridge_seed_probe.cpp
@@ -176,7 +194,7 @@ if(BUILD_TESTING)
   target_compile_options(r2s_bridge_test_support PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
   ament_add_gtest(test_parameters test/test_parameters.cpp)
-  target_link_libraries(test_parameters r2s_bridge_component)
+  target_link_libraries(test_parameters r2s_bridge_component r2s_bridge_test_support)
 
   ament_add_gtest(test_component_load test/test_component_load.cpp)
   target_compile_definitions(test_component_load PRIVATE
@@ -185,13 +203,19 @@ if(BUILD_TESTING)
     class_loader::class_loader
     diagnostic_msgs::diagnostic_msgs__rosidl_typesupport_cpp
     rclcpp_components::component
-    rclcpp::rclcpp)
+    rclcpp::rclcpp
+    r2s_bridge_test_support)
 
   ament_add_gtest(test_fake_transport test/test_fake_transport.cpp)
   target_link_libraries(test_fake_transport r2s_bridge_test_support)
 
   ament_add_gtest(test_manual_clock test/test_manual_clock.cpp)
   target_link_libraries(test_manual_clock r2s_bridge_test_support)
+
+  # The sanitiser and the drop throttle are plain C++ with no clock or ROS
+  # context, so their tests need neither.
+  ament_add_gtest(test_sanitize test/test_sanitize.cpp)
+  target_link_libraries(test_sanitize r2s_bridge_test_support)
 
   # The scheduler is plain C++ over a nanosecond clock, so its tests need no
   # ROS context.
@@ -201,6 +225,21 @@ if(BUILD_TESTING)
   # need no ROS context.
   ament_add_gtest(test_time_sync test/test_time_sync.cpp)
   target_link_libraries(test_time_sync r2s_bridge_test_support)
+
+  # The handshake walk is header-private plain C++ with no clock or link, so
+  # its test includes the bridge sources directly and needs no ROS context.
+  ament_add_gtest(test_handshake_walk test/test_handshake_walk.cpp)
+  target_include_directories(test_handshake_walk PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_compile_options(test_handshake_walk PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+  # The reliable stream is header-private plain C++ with no clock or link,
+  # like the handshake walk, so its test includes the bridge sources directly
+  # and needs no ROS context.
+  ament_add_gtest(test_reliable_stream test/test_reliable_stream.cpp)
+  target_include_directories(test_reliable_stream PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_compile_options(test_reliable_stream PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
   ament_add_gtest(test_session_without_executor test/test_session_without_executor.cpp)
   target_link_libraries(test_session_without_executor r2s_bridge_test_support)
@@ -283,6 +322,8 @@ if(BUILD_TESTING)
   # The server waker watches raw rcl servers by hand, so a wakeup is what
   # it asserts, not a take a poll loop could have produced.
   ament_add_gtest(test_server_waker test/test_server_waker.cpp)
+  target_include_directories(test_server_waker PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
   target_link_libraries(test_server_waker
     r2s_bridge_component
     action_msgs::action_msgs__rosidl_typesupport_cpp
@@ -304,20 +345,55 @@ if(BUILD_TESTING)
   target_link_libraries(test_ros_clock r2s_bridge_component)
 
   # The router drives a real node with a scripted link and real type support,
-  # covering remapping, QoS and both traffic directions end to end.
+  # covering remapping, QoS and both traffic directions end to end. The raw
+  # rcl clients craft hostile ids, so the test also links the C type support.
   find_package(rclcpp_action REQUIRED)
   ament_add_gtest(test_router test/test_router.cpp)
   target_link_libraries(test_router
     r2s_bridge_component
     r2s_bridge_test_support
     r2s_core::r2s_core_framing
+    action_msgs::action_msgs__rosidl_typesupport_c
     action_msgs::action_msgs__rosidl_typesupport_cpp
     geometry_msgs::geometry_msgs__rosidl_typesupport_cpp
     rclcpp_action::rclcpp_action
     sensor_msgs::sensor_msgs__rosidl_typesupport_cpp
     std_msgs::std_msgs__rosidl_typesupport_cpp
+    std_srvs::std_srvs__rosidl_typesupport_c
     std_srvs::std_srvs__rosidl_typesupport_cpp
+    tf2_msgs::tf2_msgs__rosidl_typesupport_c
     tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
+
+  # The topic family behind the router: the topic router tests live here,
+  # proving the same routes the router test proves for the other families.
+  ament_add_gtest(test_router_topics test/test_router_topics.cpp)
+  target_link_libraries(test_router_topics
+    r2s_bridge_component
+    r2s_bridge_test_support
+    r2s_core::r2s_core_framing
+    action_msgs::action_msgs__rosidl_typesupport_c
+    action_msgs::action_msgs__rosidl_typesupport_cpp
+    geometry_msgs::geometry_msgs__rosidl_typesupport_cpp
+    rclcpp_action::rclcpp_action
+    sensor_msgs::sensor_msgs__rosidl_typesupport_cpp
+    std_msgs::std_msgs__rosidl_typesupport_cpp
+    std_srvs::std_srvs__rosidl_typesupport_c
+    std_srvs::std_srvs__rosidl_typesupport_cpp
+    tf2_msgs::tf2_msgs__rosidl_typesupport_c
+    tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
+
+  # One hostile device per test, each asserting a documented resource
+  # bound under attack. The "hostile" label names the suite; isolation
+  # comes from the leased DDS domain per suite run in bridge-test.sh,
+  # so one run never sees another run's graph.
+  ament_add_gtest(test_hostile_device test/test_hostile_device.cpp)
+  target_link_libraries(test_hostile_device
+    r2s_bridge_component
+    r2s_bridge_test_support
+    r2s_core::r2s_core_framing
+    geometry_msgs::geometry_msgs__rosidl_typesupport_cpp
+    std_msgs::std_msgs__rosidl_typesupport_cpp)
+  set_tests_properties(test_hostile_device PROPERTIES LABELS "hostile")
 
   # A publish that fails on the ROS graph (a context shutting down under
   # the poll loop) is logged, counted and survived, never an abort.
@@ -351,8 +427,22 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
   target_link_libraries(test_bridge_diagnostics
     r2s_bridge_component
+    r2s_bridge_test_support
     r2s_core::r2s_core_framing
     diagnostic_msgs::diagnostic_msgs__rosidl_typesupport_cpp)
+
+  # The bridge under a multi-threaded executor, proven against a pty: one
+  # shared callback group and intact traffic both ways.
+  ament_add_gtest(test_bridge_threading test/test_bridge_threading.cpp)
+  target_include_directories(test_bridge_threading PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
+  target_link_libraries(test_bridge_threading
+    r2s_bridge_component
+    r2s_bridge_test_support
+    r2s_core::r2s_core_framing
+    geometry_msgs::geometry_msgs__rosidl_typesupport_cpp
+    std_msgs::std_msgs__rosidl_typesupport_cpp
+    util)
 endif()
 
 ament_export_targets(export_r2s_bridge HAS_LIBRARY_TARGET)

@@ -233,6 +233,27 @@ def test_every_report_lands_in_the_report_directory(tmp_path):
     assert stray.exists() == existed, f'the run wrote {stray}'
 
 
+def test_the_cpp_report_lands_in_the_report_directory(tmp_path):
+    """The C++ layer loop normalizes into cpp.json beside the other rows."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    pkg = tmp_path / 'pypkg'
+    pkg.mkdir()
+    write_mutmut_pkg(pkg)
+    pythonpath = str(pkg) + os.pathsep + os.environ.get('PYTHONPATH', '')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
+    assert result.returncode == 0, result.stderr + result.stdout
+    landed = sorted(path.name for path in report_dir.glob('mull-cpp*')) + sorted(
+        path.name for path in report_dir.glob('cpp.json')
+    )
+    assert 'mull-cpp.sqlite' in landed, landed
+    assert 'mull-cpp.json' in landed, landed
+    assert 'cpp.json' in landed, landed
+
+
 def test_the_generator_stage_reaches_its_end(tmp_path):
     """Every mutmut call the runner makes must succeed in the staged workspace.
 
@@ -276,6 +297,88 @@ def test_a_below_floor_score_fails_the_run_after_printing_the_report(tmp_path):
     result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
     assert result.returncode != 0, result.stdout
     assert f'report: {report_dir}/report.md' in result.stdout, result.stdout
+
+
+# A ctest listing with a script test beside the binaries: the core build
+# registers params_const_rejected with no executable behind it, while every
+# binary group the cmake stub builds keeps its test_foo stand-in. Every
+# enumerated tree (core, bridge, cpp) lists the extra entry, so the run
+# proves the shared script-test list filters it in all three loops.
+SCRIPT_CTEST = """#!/bin/bash
+echo 'Test project /tmp/build'
+echo '  Test   #1: test_foo.test_bar'
+echo '  Test   #2: __EXTRA__'
+"""
+
+
+def write_ctest_with_extra(bindir, extra):
+    (bindir / 'ctest').write_text(SCRIPT_CTEST.replace('__EXTRA__', extra))
+    (bindir / 'ctest').chmod(0o755)
+
+
+def test_the_mutation_run_accepts_a_script_test_without_a_binary(tmp_path):
+    """params_const_rejected is a script test with no built binary on
+    purpose: every enumeration must skip it instead of failing the
+    nightly on `binary not built`."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    write_ctest_with_extra(bindir, 'params_const_rejected')
+    pkg = tmp_path / 'pypkg'
+    pkg.mkdir()
+    write_mutmut_pkg(pkg)
+    pythonpath = str(pkg) + os.pathsep + os.environ.get('PYTHONPATH', '')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert 'binary not built' not in result.stderr
+
+
+def test_the_mutation_run_still_fails_on_a_missing_binary(tmp_path):
+    """A test that should have a binary and has none fails loudly: the
+    script-test list must not swallow a genuinely missing executable."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    write_ctest_with_extra(bindir, 'test_ghost.test_probe')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls)
+    assert result.returncode != 0
+    assert 'binary not built: test_ghost' in result.stderr, result.stderr
+
+
+def test_the_bridge_mutation_runs_name_an_explicit_timeout(tmp_path):
+    """Mull times out a run past 3 s by default, and a warmup or baseline
+    timeout is fatal: the runner exits before any mutant runs. The bridge
+    test_session binary holds hundreds of gtest cases and needs longer
+    even unmutated, so every bridge mull-runner call names a timeout with
+    room for a loaded runner."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    pkg = tmp_path / 'pypkg'
+    pkg.mkdir()
+    write_mutmut_pkg(pkg)
+    pythonpath = str(pkg) + os.pathsep + os.environ.get('PYTHONPATH', '')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
+    assert result.returncode == 0, result.stderr + result.stdout
+    bridge_calls = []
+    for line in calls.read_text().splitlines():
+        if not line.startswith('mull-runner'):
+            continue
+        fields = line.split()
+        name = fields[fields.index('--report-name') + 1]
+        if name == 'mull-bridge':
+            bridge_calls.append(fields)
+    assert bridge_calls, calls.read_text()
+    for fields in bridge_calls:
+        assert '--timeout' in fields, ' '.join(fields)
+        timeout_ms = int(fields[fields.index('--timeout') + 1])
+        assert timeout_ms >= 30000, ' '.join(fields)
 
 
 def test_the_mutation_run_refuses_a_report_dir_that_is_a_file(tmp_path):

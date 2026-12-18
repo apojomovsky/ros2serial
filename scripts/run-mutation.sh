@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-# Nightly mutation testing: Mull over the core and the ROS-free bridge
-# harness, mutmut over the generator. Runs inside the docker/mutation
+# Nightly mutation testing: Mull over the core, the ROS-free bridge
+# harness and the C++ layer harness, mutmut over the generator. Runs inside the docker/mutation
 # image, never in a pull request check, and always ends with a triage
 # report in $R2S_MUTATION_OUT. A measured score below its floor in
 # tools/robustness.yaml fails the run once the report is written, so the
@@ -56,8 +56,12 @@ cmake --build "$build" >"$out/core-build.log" 2>&1 || { tail -20 "$out/core-buil
 # design, so Mull's baseline run would reject them: they test the Unity
 # support macros, not product code, and stay out.
 skip="bytes_mismatch|overrun_unnoticed|selftest_mismatch"
+# ctest entries with no built binary on purpose: script-driven checks, not
+# executables. A test missing its binary that is not on this list still
+# fails loudly below, so a new script test lands here and nowhere else.
+script_tests="params_const_rejected"
 binaries=$(ctest --test-dir "$build" -N 2>/dev/null | sed -n 's/^ *Test *#*[0-9][0-9]*: //p' | cut -d. -f1 | sort -u \
-  | grep -Ev "^($skip)$" || true)
+  | grep -Ev "^($skip)$" | grep -Ev "^($script_tests)$" || true)
 [ -n "$binaries" ] || { echo "run-mutation.sh: no test binaries found in $build" >&2; exit 1; }
 # Mull discovers its configuration as mull.yml in the working directory,
 # which is the repository root here (the vector checks name their files
@@ -123,7 +127,8 @@ cmake -S mutation/bridge -B "$bridge_build" -G Ninja -DCMAKE_C_COMPILER=clang-18
   -DCMAKE_C_FLAGS="$plugin" -DCMAKE_CXX_FLAGS="$plugin" \
   >"$out/bridge-configure.log" 2>&1 || { cat "$out/bridge-configure.log"; exit 1; }
 cmake --build "$bridge_build" >"$out/bridge-build.log" 2>&1 || { tail -20 "$out/bridge-build.log"; exit 1; }
-bridge_binaries=$(ctest --test-dir "$bridge_build" -N 2>/dev/null | sed -n 's/^ *Test *#*[0-9][0-9]*: //p' | cut -d. -f1 | sort -u || true)
+bridge_binaries=$(ctest --test-dir "$bridge_build" -N 2>/dev/null | sed -n 's/^ *Test *#*[0-9][0-9]*: //p' | cut -d. -f1 | sort -u \
+  | grep -Ev "^($script_tests)$" || true)
 [ -n "$bridge_binaries" ] || { echo "run-mutation.sh: no test binaries found in $bridge_build" >&2; exit 1; }
 rm -f "$out/mull-bridge.sqlite"
 (
@@ -131,7 +136,11 @@ rm -f "$out/mull-bridge.sqlite"
   for binary in $bridge_binaries; do
     path=$(find "$bridge_build" -name "$binary" -type f -executable | head -1)
     [ -n "$path" ] || { echo "run-mutation.sh: binary not built: $binary" >&2; exit 1; }
-    mull-runner --allow-surviving --reporters SQLite --report-dir "$out" --report-name mull-bridge "$path" \
+    # A warmup or baseline run past Mull's 3 s default timeout aborts the
+    # whole stage before any mutant runs; test_session holds hundreds of
+    # gtest cases and needs longer under instrumentation, so the bridge
+    # runs carry a 60 s timeout while core and cpp keep the default.
+    mull-runner --allow-surviving --timeout 60000 --reporters SQLite --report-dir "$out" --report-name mull-bridge "$path" \
       >"$out/mull-bridge-$binary.log" 2>&1 || { tail -20 "$out/mull-bridge-$binary.log"; exit 1; }
   done
   mull-reporter --allow-surviving --reporters Elements --report-dir "$out" --report-name mull-bridge \
@@ -175,6 +184,71 @@ for path, data in elements.get("files", {}).items():
         )
 json.dump({"component": "bridge", "mutants": mutants}, open(os.path.join(out, "bridge.json"), "w"), indent=2)
 print(f"mull-bridge: {len(mutants)} mutants from {candidates[0]}")
+EOF
+
+# The C++ layer, from mutation/cpp: Mull runs one binary per Unity test
+# group, the same shape as the bridge loop. The run happens with
+# mutation/cpp as the working directory, so its own mull.yml (which keeps
+# the core sources, the test support and the system headers out of the
+# score) applies instead of the root one.
+cpp_build="$out/cpp-build"
+cmake -S mutation/cpp -B "$cpp_build" -G Ninja -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
+  -DCMAKE_C_FLAGS="$plugin" -DCMAKE_CXX_FLAGS="$plugin" \
+  >"$out/cpp-configure.log" 2>&1 || { cat "$out/cpp-configure.log"; exit 1; }
+cmake --build "$cpp_build" >"$out/cpp-build.log" 2>&1 || { tail -20 "$out/cpp-build.log"; exit 1; }
+cpp_binaries=$(ctest --test-dir "$cpp_build" -N 2>/dev/null | sed -n 's/^ *Test *#*[0-9][0-9]*: //p' | cut -d. -f1 | sort -u \
+  | grep -Ev "^($script_tests)$" || true)
+[ -n "$cpp_binaries" ] || { echo "run-mutation.sh: no test binaries found in $cpp_build" >&2; exit 1; }
+rm -f "$out/mull-cpp.sqlite"
+(
+  cd mutation/cpp || exit 2
+  for binary in $cpp_binaries; do
+    path=$(find "$cpp_build" -name "$binary" -type f -executable | head -1)
+    [ -n "$path" ] || { echo "run-mutation.sh: binary not built: $binary" >&2; exit 1; }
+    mull-runner --allow-surviving --reporters SQLite --report-dir "$out" --report-name mull-cpp "$path" \
+      >"$out/mull-cpp-$binary.log" 2>&1 || { tail -20 "$out/mull-cpp-$binary.log"; exit 1; }
+  done
+  mull-reporter --allow-surviving --reporters Elements --report-dir "$out" --report-name mull-cpp \
+    "$out/mull-cpp.sqlite" \
+    >"$out/mull-cpp-reporter.log" 2>&1 || { tail -20 "$out/mull-cpp-reporter.log"; exit 1; }
+) || exit 1
+python3 - "$out" <<'EOF'
+import glob
+import json
+import os
+import sys
+
+out = sys.argv[1]
+candidates = sorted(glob.glob(os.path.join(out, "mull-cpp*.json")))
+if not candidates:
+    sys.exit("run-mutation.sh: mull-reporter wrote no cpp Elements report")
+elements = json.load(open(candidates[0]))
+surviving = {"Survived", "Timeout", "NoCoverage", "RuntimeError"}
+mutants = []
+for path, data in elements.get("files", {}).items():
+    for mutant in data.get("mutants", {}):
+        status = mutant.get("status")
+        if status == "Ignored":
+            continue
+        if status == "Killed":
+            outcome = "killed"
+        elif status in surviving:
+            outcome = "survived"
+        else:
+            sys.exit(f"run-mutation.sh: unknown Mull status: {status}")
+        line = mutant["location"]["start"]["line"]
+        mutator = mutant.get("mutatorName", "unknown")
+        mutants.append(
+            {
+                "id": f"cpp:{path}:{line}:{mutator}",
+                "file": path,
+                "line": line,
+                "mutator": mutator,
+                "outcome": outcome,
+            }
+        )
+json.dump({"component": "cpp", "mutants": mutants}, open(os.path.join(out, "cpp.json"), "w"), indent=2)
+print(f"mull-cpp: {len(mutants)} mutants from {candidates[0]}")
 EOF
 
 # The generator: mutmut runs the gen suite once per mutant, from a workspace
@@ -255,7 +329,7 @@ EOF
 ) || exit 1
 
 python3 scripts/mutation_triage.py --mull "$out/mull.json" --mutmut "$out/mutmut.json" \
-  --bridge "$out/bridge.json" \
+  --bridge "$out/bridge.json" --cpp "$out/cpp.json" \
   --equivalent mutation/equivalent.yaml --out "$out/report.md" --gate
 status=$?
 echo "report: $out/report.md"

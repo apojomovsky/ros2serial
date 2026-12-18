@@ -1,33 +1,145 @@
 # Changelog
 
-## Unreleased
-
-### Features
-
-- **core:** New `r2s_core`, `r2s_cpp` and `r2s_arduino` packages, so the
-  bridge and the generator build from their own directories
+## 0.6.0 (2026-12-12)
 
 ### Breaking
 
-- **bridge:** Refuse absolute announced names, reserved graph names, and
-  endpoints outside `names.allow`, with the kind's STATUS verdict, an error
-  log, and the verdict in `/diagnostics`; announce relative names and remap
-  to expose them elsewhere (#903)
-- **cpp:** Remove the rosserial compatibility layer; the native API is the only
-  C++ API, and the
-  [migration guide](https://apojomovsky.github.io/ros2serial/port-guide.html)
-  ports a sketch from it
+- **cpp:** Remove the rosserial compatibility layer (#714)
+- **cpp:** Give the static and runtime r2s::Node distinct symbols (#920)
+- **cpp:** Unregister a destroyed declaration and forbid copies (#913)
+- **bridge:** Add a name policy for announced topics, services and actions (#931)
+- **spec:** Resynchronise reliable rel_seq streams after a sender gives up (#937)
+- **bridge:** Refuse a topic id announced twice in one handshake (#946)
+- **bridge:** Bound the parameter, service and action walks (#945)
+- **examples:** Give the custom_interfaces package a project prefix (r2s_examples) (#970)
+
+### Features
+
+- **gen:** R2s-gen types --zip writes the Arduino IDE archive (#688)
+- **docs:** An Arduino IDE walkthrough from a custom message to a board (#699)
+- **ci:** Run only the jobs a pull request's files can affect (#694)
+- **ports:** Read the Arduino tick from millis and run button_led on ESP32 (#713)
+- **core:** Flush the line before the boot HELLO (#715)
+- **ports:** ESP32 boards in the Arduino build script, from one board list (#716)
+- **ci:** Run e2e-isolation on PRs only when the plan selects it (#739)
+- **ports:** Make hardware-check validates a real ESP32 (#743)
+- **ci:** Build the ESP32 examples for S3 and C3 (#746)
+- **bridge:** Surface the MCU node name and drop stale make stubs (#756)
+- **bridge:** Per-topic QoS overrides, and document the best-effort mismatch (#750)
+- **core:** Add an r2s_core package, so r2s_bridge and r2s_gen build from their own directories (#761)
+- **gen:** Enable services, parameters and actions from the Arduino IDE (#721)
+- **ci:** Build every released package from its own directory (#762)
+- **gen:** Bundle the common scalar, geometry and std_srvs types (#776)
+- **cpp:** A ROS-time stamp helper and a synced flag on the node (#777)
+- **cpp:** Tell the action server when its running goal is lost (#928)
+- **spec:** Add rejection and custom-type message vectors (#940)
+- **ci:** Require the workflow gates as required checks (#949)
+- **examples:** Add a 15 minute first-connection tutorial (#980)
+- **ci:** Block docs drift on pull requests and gate the release on a docs sign-off (#985)
+
+### Chores
+
+- **ci:** Raise ch32v minimal RAM budget to 440 for the RX ring (#939)
+- **budgets:** Raise the hello_cmake and custom_firmware RAM budgets for the RX ring (#955)
+
+### Fixes
+
+- **ci:** A version bump alone must not stale the capacity digest (#693)
+- **ci:** Run the generator mutation stage where mutmut can find it (#696)
+- **ci:** A matrix job gates its steps so every required check reports (#704)
+- **docs:** Reach an action through a service relay, and stop calling the board heap-less (#700)
+- **bridge:** Start each sample where the wire did, not where the poll ran (#698)
+- **e2e:** Run arduino_button_led on Espressif QEMU against the bridge (#741)
+- **bridge:** Bound a sequence by the remaining payload, and run bridge tests under ASan and UBSan (#747)
+- **bridge:** A version mismatch says so once, in the log and in diagnostics (#755)
+- **spec:** Cover DSC-27, float64 on 32-bit-double builds (#752)
+- **bridge:** Wake on serial readability instead of a timer (#717)
+- **tree:** Indent comments with the code they describe (#759)
+- **bridge:** Tickless timed work, a one-shot timer armed for the next real deadline (#758)
+- **bridge:** Guard the link slot table and keep a slot failure in the poll (#763)
+- **bridge:** Open the serial port exclusively (#764)
+- **bridge:** Adopt EventsCBGExecutor after fixing the transmit stall (#769)
+- **bridge:** Reuse the one-shot timer instead of replacing it (#773)
+- **e2e:** Retry the scenario 8 window and the strict suite once (#775)
+- **bridge:** Drop and count host-to-MCU frames while the session is not connected (#780)
+- **gen:** Fail the build when R2S_MAX_FRAME is below the need (#882)
+- **bridge:** Publish diagnostics on link state transitions (#883)
+- **gen:** Reject service and action names that collide as C identifiers (#884)
+- **core:** Do not spend reliable retries while the transmitter is busy (#891)
+- **ci:** Make the example build matrix a blocking check (#889)
+- **ports:** Make the PIC18 port send frames and keep its tick across Timer1 wraps (#892)
+- **e2e:** Count and log relay drops and never close fds under a live relay thread (#894)
+- **gen:** Cover services and actions in the config hash (#921)
+- **e2e:** Soak the nightly posix leg under seeded faults (#916)
+- **bridge:** Wake the receive path on a hangup instead of spinning (#922)
+- **core:** Fuzz the services, parameters and actions channels (#914)
+- **bridge:** Back off on reset storms and cache type verdicts (#917)
+- **rosidl:** Regenerate on srv and action changes and allow two firmwares per package (#915)
+- **core:** Reset every per-handshake counter through one function (#923)
+- **ci:** Fail the nightly mutation job when a score is under its floor (#927)
+- **ci:** Run cppcheck on every shipped core configuration (#925)
+- **e2e:** Rerun one scenario, not the suite, and report every recovered flake (#929)
+- **gen:** Harden output escaping and name validation (#930)
+- **ci:** Restrict secrets to trusted workflow contexts (#932)
+- **core:** Pin the core configure step to one interpreter (#935)
+- **ci:** Give release workflow jobs least-privilege scopes (#934)
+- **ci:** Make the publish step accept only release commits (#941)
+- **gen:** Size R2S_MAX_FRAME for service and action frames from one wire module (#918)
+- **cpp:** Fail the build when a declared type cannot fit the frame (#944)
+- **bridge:** Make the bridge safe under multi-threaded executors (#947)
+- **ci:** Scope the release credential to an approved release environment (#951)
+- **cpp:** Refuse spins and blocking calls from inside a dispatch (#893)
+- **gen:** Make check run the full generation pipeline (#953)
+- **core:** Answer busy when the MCU cannot hold a reliable frame (#886)
+- **examples:** Receive through the RX interrupt and ring in the AVR CMake examples (#919)
+- **ci:** Keep and upload fuzz crashers and print the fuzz seed (#962)
+- **bridge:** Sanitise and rate-limit device-supplied text (#956)
+- **cpp:** Reset the service response for each request (#963)
+- **gen:** Report unreadable and deeply nested definitions (#968)
+- **bridge:** Repair the nightly bridge-tsan failures (#969)
+- **gen:** Scale the session model nightly and start it near the tick wrap (#971)
+- Ratchet the nightly mutation floors back to 85/70 (#973)
+- Bridge mutation score and the nightly mutation and big-endian jobs (#974)
+- **ci:** The nightly mutation and big-endian jobs cannot regenerate the checked-in sources (#967)
+- **gen:** Keep config paths out of generated banners (#979)
+- **bridge:** Cap and prune parameters the MCU declares on the node (#978)
+- **ci:** Gate the release on the isolated package build, not pic-sim (#984)
+- **cpp:** Never overwrite a service answer that has not been sent (#977)
+
+### Performance
+
+- **ports:** Buffer the arduino port's serial reads on ESP32 (#781)
+- **cpp:** Share one scratch buffer per channel and refuse unsafe AVR frames (#890)
+- **bridge:** Buffer serial reads and bound the work of one receive pass (#933)
+- **core:** Read inbound bytes in chunks at the framer level (#975)
+
+### Refactoring
+
+- **ports:** One ARM toolchain fetch for the STM32 and RP2040 builds (#740)
 
 ### Documentation
 
-- **docs:** ESP32, S3 and C3 built versus validated, and how to pick the
-  board and port (#709)
+- The IDE route says what the release ZIP ships (#687)
+- **ports:** ESP32 boards, built versus validated, and how to pick board and port (#753)
+- **ports:** Record Uno and Mega as the supported Arduino boards (#770)
+- **security:** Add a security policy with private reporting (#887)
+- Write the release policy page (#950)
+- Audit every page against the 0.6.0 release candidate (#983)
+
+### Tests
+
+- **bridge:** Fuzz the bridge session and converter (#754)
+- **e2e:** Pin the scenario 8 stamp judge at its call site (#749)
+- **bridge:** Keep the loaded node alive and prove it publishes (#767)
+- **bridge:** Idle floor, profile, executor and USB-serial spike (#768)
+- **ports:** Run a shared handshake conformance test through the core (#924)
+- **bridge:** Run the threaded bridge tests under ThreadSanitizer (#943)
+- **e2e:** Reconnect, reset, log and fault-injection scenarios on simavr (#954)
 
 ### Build
 
-- **gen:** Move `r2s_rosidl` beside `r2s_gen` under `rosidl/`, so a plain
-  colcon build discovers it without an extra base path
-
+- **gen:** Move r2s_rosidl beside r2s_gen so colcon discovers it (#751)
+- **release:** Ship licence texts and third-party notices in every artifact (#986)
 ## 0.5.0 (2026-11-19)
 
 ### Breaking

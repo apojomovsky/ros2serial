@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ROBUSTNESS = ROOT / 'tools' / 'robustness.yaml'
 DOCS = ROOT / 'docs' / 'robustness.md'
 
-SECTION_6_FLOORS = {'core': 76, 'cpp': 75, 'gen': 80, 'bridge': 68}
+SECTION_6_FLOORS = {'core': 85, 'cpp': 75, 'gen': 80, 'bridge': 70}
 
 
 def robustness():
@@ -141,3 +141,12 @@ def test_the_docs_page_names_the_bridge_measurement_pipeline():
     bridge_rows = [line for line in text.splitlines() if 'bridge' in line and floor in line]
     assert bridge_rows, f'no bridge row carries the {floor} floor'
     assert not any('no data' in line for line in bridge_rows), 'the bridge row still reads no data'
+
+
+def test_the_docs_page_names_the_cpp_measurement_pipeline():
+    text = DOCS.read_text(encoding='utf-8')
+    assert 'mutation/cpp' in text, 'docs/robustness.md names no cpp pipeline'
+    floor = f'{SECTION_6_FLOORS["cpp"]}%'
+    cpp_rows = [line for line in text.splitlines() if 'cpp' in line and floor in line]
+    assert cpp_rows, f'no cpp row carries the {floor} floor'
+    assert not any('no data' in line for line in cpp_rows), 'the cpp row still reads no data'

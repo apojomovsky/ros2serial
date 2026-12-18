@@ -6,8 +6,9 @@
 Each target in core/fuzz/corpus/ holds whole inputs: rCOBS encodings for the
 decoder, wire units for the framer, wire units and transcripts for the
 session, and headed payloads for the codec interpreter. The bridge targets
-in bridge/r2s_bridge/fuzz/corpus/ hold decoded-frame records for the session
-and headed payloads for the converter. The generator keeps the committed
+in bridge/r2s_bridge/fuzz/corpus/ hold decoded-frame records for the
+session, headed payloads for the converter, and the connecting transcripts
+again for the router. The generator keeps the committed
 seeds byte-identical to the vectors; `make vectors` reruns it.
 """
 
@@ -47,6 +48,20 @@ CODEC_TYPE = {
     'sensor_msgs/msg/JointState': 18,
     'geometry_msgs/msg/TransformStamped': 19,
     'tf2_msgs/msg/TFMessage': 20,
+}
+
+# Custom vectors head the record their payload decodes as, which the seed
+# probe checks: the integers vectors head their own record, and a rejects
+# payload heads the same-length record of plain integers that decodes it.
+VECTOR_HEAD = {
+    'bool_reject': 12,
+    'trailing_reject': 13,
+    'truncated_reject': 13,
+    'string_nul_reject': 11,
+    'bounded_over_reject': 6,
+    'sequence_256': 8,
+    'integers_min': 21,
+    'integers_max': 21,
 }
 
 
@@ -95,24 +110,38 @@ def _codec_payloads():
     payloads = []
     for path in sorted((VECTORS / 'messages').glob('*.yaml')):
         doc = yaml.safe_load(path.read_text())
-        payloads.append((doc['type'], doc['profile']['narrow_float64'], _hex(doc['payload'])))
+        payloads.append(
+            (path.stem, doc['type'], doc['profile']['narrow_float64'], _hex(doc['payload']))
+        )
     for stem in ('twist_full', 'twist_narrow', 'float32_full', 'float32_narrow'):
         doc = yaml.safe_load((VECTORS / 'frames' / f'{stem}.yaml').read_text())
         kind = 'geometry_msgs/msg/Twist' if stem.startswith('twist') else 'std_msgs/msg/Float32'
-        payloads.append((kind, 'narrow' in stem, _hex(doc['payload'])))
+        payloads.append((stem, kind, 'narrow' in stem, _hex(doc['payload'])))
     return payloads
 
 
 def _codec():
     seeds = {}
     counts: dict[str, int] = {}
-    for type_name, narrow, payload in _codec_payloads():
-        if type_name not in CODEC_TYPE:
+    for stem, type_name, narrow, payload in _codec_payloads():
+        if stem in VECTOR_HEAD:
+            index = VECTOR_HEAD[stem]
+        elif type_name in CODEC_TYPE:
+            index = CODEC_TYPE[type_name]
+        else:
             raise KeyError(f'no codec seed type for {type_name}')
-        stem = type_name.split('/')[-1].lower() + ('_narrow' if narrow else '')
-        head = bytes((CODEC_TYPE[type_name], 1 if narrow else 0))
-        seeds[f'vector_{stem}_{counts.get(stem, 0)}'] = head + payload
-        counts[stem] = counts.get(stem, 0) + 1
+        name = type_name.split('/')[-1].lower() + ('_narrow' if narrow else '')
+        head = bytes((index, 1 if narrow else 0))
+        seeds[f'vector_{name}_{counts.get(name, 0)}'] = head + payload
+        counts[name] = counts.get(name, 0) + 1
+    # A narrow Twist whose first float is a non-canonical NaN: the decode
+    # widens it and the re-encode canonicalizes it, so the fuzz oracle takes
+    # its fixpoint path instead of the byte equality one.
+    seeds['hand_twist_narrow_nan_0'] = (
+        bytes((CODEC_TYPE['geometry_msgs/msg/Twist'], 1))
+        + bytes.fromhex('01 00 c0 7f')
+        + bytes(20)
+    )
     return seeds
 
 
@@ -140,6 +169,16 @@ def _bridge_session():
     return seeds
 
 
+def _bridge_router():
+    seeds = {}
+    for name, seed in _bridge_session().items():
+        # The router target replays the connecting transcripts through a
+        # real node: the same HELLO-first records the session target drives.
+        if name.startswith('transcript_'):
+            seeds[name] = seed
+    return seeds
+
+
 def _bridge_converter():
     seeds = {}
     counts: dict[str, int] = {}
@@ -161,6 +200,15 @@ def _bridge_converter():
     index = BRIDGE_CONVERTER_TYPE['std_msgs/msg/Int32MultiArray']
     seeds['hand_int32multiarray_0'] = bytes((index, 0)) + hand
     seeds['hand_int32multiarray_narrow_0'] = bytes((index, 1)) + hand
+    # A narrow Imu with a non-canonical NaN as orientation.x: the converter
+    # widens it to CDR and narrows it back canonicalized, so the fuzz oracle
+    # takes its CDR stability path instead of the packed equality one. The
+    # stamp is zero, the frame id empty, every other float 0.0.
+    nan = (
+        bytes(8) + b'\x00' + bytes.fromhex('01 00 c0 7f') + bytes(16 + 36 + 12 + 36 + 12 + 36 - 4)
+    )
+    assert len(nan) == 8 + 1 + 16 + 36 + 12 + 36 + 12 + 36
+    seeds['hand_imu_narrow_nan_0'] = bytes((BRIDGE_CONVERTER_TYPE['sensor_msgs/msg/Imu'], 1)) + nan
     return seeds
 
 
@@ -172,6 +220,7 @@ def generate():
         'codec': _codec(),
         'bridge_session': _bridge_session(),
         'bridge_converter': _bridge_converter(),
+        'bridge_router': _bridge_router(),
     }
 
 
@@ -192,7 +241,7 @@ def check(generated):
             if committed.get(name) != want:
                 problems.append(f'{target}/{name}: not the generated bytes')
         managed = ('vector_', 'step_', 'transcript_')
-        if target.startswith('bridge_'):
+        if target.startswith('bridge_') or target == 'codec':
             managed += ('hand_',)
         for name in committed:
             if name.startswith(managed) and name not in seeds:

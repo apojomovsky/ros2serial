@@ -13,6 +13,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -20,8 +21,11 @@
 #include <utility>
 #include <vector>
 
+#include "handshake_walk.hpp"
+#include "reliable_stream.hpp"
 #include "r2s_bridge/converter.hpp"
 #include "r2s_bridge/framing.hpp"
+#include "r2s_bridge/sanitize.hpp"
 #include "r2s_bridge/time_sync.hpp"
 extern "C" {
 #include "r2s/r2s.h"
@@ -58,10 +62,9 @@ constexpr std::uint8_t kParamDeclare = 0x02u;
 constexpr std::uint8_t kParamSet = 0x03u;
 constexpr std::uint8_t kParamStatus = 0x04u;
 
-// The reliable engine ([REL-2]): one payload outstanding per direction,
-// resent every 500 ms, dropped and counted after 3 retries.
-constexpr std::int64_t kRelRetryMs = 500;
-constexpr int kRelRetries = 3;
+// A stream emission that needs no bookkeeping: the parameters channel
+// tracks no call, so its emissions pass this in place of a note.
+const auto kIgnoreFrame = [](const std::vector<std::uint8_t> &) {};
 
 // The parameter walk ([PAR-7]) mirrors the topic walk ([SES-16]): one REQ
 // per index, a 200 ms timeout, at most 3 retries. Bit 2 of the HELLO
@@ -115,6 +118,11 @@ constexpr int kTopicRetries = 3;
 constexpr std::int64_t kResetWindowMs = 60000;
 constexpr std::int64_t kResetHoldBaseMs = 1000;
 constexpr std::int64_t kResetHoldCapMs = 30000;
+
+// The total handshake deadline ([SES-45]): 10000 ms from the HELLO that
+// started it. A walk that answers every REQ still ends, since a faulty
+// device that never sends STATUS 1 cannot hold the handshake past this.
+constexpr std::int64_t kHandshakeTimeoutMs = 10000;
 
 // The services channel id and its opcodes (spec/protocol.md, 7.8).
 constexpr std::uint8_t kServicesTopic = 7u;
@@ -220,7 +228,7 @@ QueuedFrame control_slot(std::uint8_t topic_id, const std::vector<std::uint8_t> 
 // The protocol's own frame limit ([FRM-9]).
 constexpr std::uint32_t kMaxFrameLimit = 65277u;
 
-// The payload a HELLO carries, after its opcode ([CTL-16]).
+// The payload a HELLO carries, after its opcode ([CTL-16], [CTL-18]).
 struct HelloFacts
 {
   std::uint8_t version = 0;
@@ -231,6 +239,9 @@ struct HelloFacts
   std::uint32_t tick_hz = 0;
   std::uint8_t features = 0;
   std::uint8_t topic_count = 0;
+  std::uint8_t param_count = 0;
+  std::uint8_t service_count = 0;
+  std::uint8_t action_count = 0;
   std::string node_name;
 };
 
@@ -348,15 +359,20 @@ bool tick_hz_is_valid(std::uint32_t tick_hz)
 
 struct Session::Impl
 {
+  // One lock around every entry point: the router holds its own lock across
+  // every call below, and the event handlers reenter through it, so this
+  // stays recursive. The ordering is always router first, session second.
+  mutable std::recursive_mutex mutex;
+
   Impl(
     SessionConfig in_config, const Clock & in_clock, const Clock & in_ros_clock,
     TransportFactory in_open,
     TopicResolver in_resolve, SessionEvents in_events, ServiceResolver in_resolve_service,
-    ActionResolver in_resolve_action)
+    ActionResolver in_resolve_action, NameExpander in_expand = NameExpander())
   : config(in_config), clock(in_clock), ros_clock(in_ros_clock), open(std::move(in_open)),
     resolve(std::move(in_resolve)), events(std::move(in_events)),
     resolve_service(std::move(in_resolve_service)),
-    resolve_action(std::move(in_resolve_action))
+    resolve_action(std::move(in_resolve_action)), expand(std::move(in_expand))
   {
     if (config.reconnect_period_ms <= 0 || config.boot_wait_ms <= 0 ||
       config.heartbeat_period_ms <= 0 ||
@@ -371,6 +387,16 @@ struct Session::Impl
       throw std::invalid_argument(
           "r2s_bridge: time_sync.period_ms must be between 1 and 5000, got " +
                                         std::to_string(config.time_sync_period_ms));
+    }
+    if (config.max_params < 1 || config.max_params > 255 || config.max_services < 1 ||
+      config.max_services > 255 || config.max_actions < 1 || config.max_actions > 255)
+    {
+      throw std::invalid_argument(
+        "r2s_bridge: max_params, max_services and max_actions must each be between 1 "
+        "and 255");
+    }
+    if (config.mcu_log_max_lines_per_sec < 0) {
+      throw std::invalid_argument("r2s_bridge: mcu_log.max_lines_per_sec must be 0 or more");
     }
     next_open_ms = now_ms();
     try_open();
@@ -391,24 +417,74 @@ struct Session::Impl
     return std::chrono::duration_cast<std::chrono::nanoseconds>(ros_clock.now()).count();
   }
 
+  // Every bridge line passes the sanitiser ([LOG-5]): fixed host text is
+  // printable ASCII, so only device bytes change shape.
   void log(SessionLog level, const std::string & text)
   {
     if (events.log) {
-      events.log(level, text);
+      events.log(level, sanitize_device_text(text));
     }
   }
 
+  // An MCU line, rate-limited to the configured lines per second ([LOG-6]).
+  // Past the cap the lines drop and count, and the next second's first line
+  // carries the suppression summary, so a flooding sketch fills no log.
   void mcu_log(SessionLog level, const std::string & text)
   {
-    if (events.mcu_log) {
-      events.mcu_log(level, text);
+    if (!events.mcu_log) {
+      return;
     }
+    const std::string safe = sanitize_device_text(text);
+    if (config.mcu_log_max_lines_per_sec <= 0) {
+      events.mcu_log(level, safe);
+      return;
+    }
+    const std::int64_t now = now_ms();
+    if (mcu_window_start_ms_ < 0 || now - mcu_window_start_ms_ >= 1000) {
+      if (mcu_suppressed_ > 0u) {
+        events.mcu_log(SessionLog::kWarning,
+          "mcu log rate limit: suppressed " + std::to_string(mcu_suppressed_) +
+          " lines in the last second (" +
+          std::to_string(config.mcu_log_max_lines_per_sec) + "/s max)");
+      }
+      mcu_window_start_ms_ = now;
+      mcu_count_ = 0u;
+      mcu_suppressed_ = 0u;
+    }
+    if (mcu_count_ < static_cast<std::size_t>(config.mcu_log_max_lines_per_sec)) {
+      ++mcu_count_;
+      events.mcu_log(level, safe);
+      return;
+    }
+    ++mcu_suppressed_;
   }
 
-  void refuse_hello(const std::string & text)
+  // A repeated drop warning, throttled per key ([SES-46]). The first passes,
+  // repeats hold for the interval, and the re-emitted line accounts the
+  // suppressed ones, while every counter below still increments per drop.
+  void log_drop(const std::string & key, SessionLog level, const std::string & text)
   {
-    log(hello_refusals_seen_.insert(text).second ? SessionLog::kError : SessionLog::kDebug,
-        text);
+    const std::size_t missed = drop_throttle_.suppressed(key);
+    if (!drop_throttle_.allow(key, now_ms())) {
+      return;
+    }
+    std::string line = text;
+    if (missed > 0u) {
+      line += " (" + std::to_string(missed) + " similar dropped)";
+    }
+    log(level, line);
+  }
+
+  // A refused HELLO logs at error once per reason and at debug after
+  // that. The key is the reason (version, mode, features, tick_hz,
+  // max_frame, name, payload): the text embeds device values, so keying
+  // on it would grow without bound. The latest text still lands in
+  // handshake_refused_ every time, so /diagnostics names the last refusal.
+  void refuse_hello(const std::string & reason, const std::string & text)
+  {
+    log(
+      hello_refusal_reasons_seen_.insert(reason).second ? SessionLog::kError : SessionLog::kDebug,
+      text);
     handshake_refused_ = text;
   }
 
@@ -446,10 +522,13 @@ struct Session::Impl
     reader->clear_link_fault();
     slot_full_logged_ = false;
     handshake_refused_.clear();
-    hello_refusals_seen_.clear();
+    hello_refusal_reasons_seen_.clear();
     open_failures_seen_.clear();
     clear_queue();
     reset_hold_until_ms_ = 0;
+    // A fresh open has no usable HELLO yet: the previous connection's
+    // announcement must not start this walk at the window's expiry.
+    seen_hello = false;
     state = SessionState::kBootWait;
     boot_wait_deadline_ms = now_ms() + config.boot_wait_ms;
     boot_wait_expired_ = false;
@@ -469,10 +548,10 @@ struct Session::Impl
     }
     transport.reset();
     handshake_refused_.clear();
-    hello_refusals_seen_.clear();
+    hello_refusal_reasons_seen_.clear();
     reset_hold_until_ms_ = 0;
     clear_queue();
-    awaiting_topic = false;
+    stop_walks();
     reset_time();
     state = SessionState::kDisconnected;
     next_open_ms = now_ms() + config.reconnect_period_ms;
@@ -628,8 +707,8 @@ struct Session::Impl
 
   void send_topic_req()
   {
-    send_control({kTopicReq, static_cast<std::uint8_t>(requested_index)});
-    topic_deadline_ms = now_ms() + kTopicTimeoutMs;
+    send_control(topic_walk_.request());
+    topic_walk_.sent(now_ms());
   }
 
   // One PARAM_REQ for the walk's current index ([PAR-7]). The REQ joins
@@ -637,25 +716,24 @@ struct Session::Impl
   // first seq; a timer retry is a new emission with the next seq.
   void send_param_req()
   {
-    queue_frame(kParamsTopic, seq_params_, {kParamReq, param_index_});
+    queue_frame(kParamsTopic, seq_params_, param_walk_.request());
     ++seq_params_;
-    param_deadline_ms_ = now_ms() + kParamTimeoutMs;
+    param_walk_.sent(now_ms());
   }
 
-  // The walk after the topic walk ([PAR-7]): REQ per index while the MCU
-  // announced parameters, the service walk at once when it did not.
+  // The walk after the topic walk ([PAR-7], [PAR-11]): REQ per index
+  // while the MCU announced parameters, the service walk at once when it
+  // did not or announced none.
   void start_param_walk()
   {
-    awaiting_topic = false;
-    awaiting_param_ = false;
-    collected_params.clear();
-    if ((hello.features & kParamFeaturesBit) == 0u) {
+    topic_walk_.stop();
+    param_walk_.stop();
+    param_walk_.clear();
+    if ((hello.features & kParamFeaturesBit) == 0u || hello.param_count == 0u) {
       start_service_walk();
       return;
     }
-    awaiting_param_ = true;
-    param_index_ = 0;
-    param_retries_ = 0;
+    param_walk_.start(hello.param_count, static_cast<std::size_t>(config.max_params));
     send_param_req();
   }
 
@@ -665,26 +743,25 @@ struct Session::Impl
   // next seq.
   void send_svc_query()
   {
-    queue_frame(kServicesTopic, seq_svc_, {kSvcQuery, svc_index_});
+    queue_frame(kServicesTopic, seq_svc_, svc_walk_.request());
     ++seq_svc_;
     flush();
-    svc_deadline_ms_ = now_ms() + kSvcTimeoutMs;
+    svc_walk_.sent(now_ms());
   }
 
-  // The walk after the parameter walk ([SVR-7]): QUERY per index while the
-  // MCU announced services, the action walk at once when it did not.
+  // The walk after the parameter walk ([SVR-7], [SVR-11]): QUERY per
+  // index while the MCU announced services, the action walk at once when
+  // it did not or announced none.
   void start_service_walk()
   {
-    awaiting_param_ = false;
-    awaiting_svc_ = false;
-    collected_services.clear();
-    if ((hello.features & kSvcFeaturesBit) == 0u) {
+    param_walk_.stop();
+    svc_walk_.stop();
+    svc_walk_.clear();
+    if ((hello.features & kSvcFeaturesBit) == 0u || hello.service_count == 0u) {
       start_action_walk();
       return;
     }
-    awaiting_svc_ = true;
-    svc_index_ = 0;
-    svc_retries_ = 0;
+    svc_walk_.start(hello.service_count, static_cast<std::size_t>(config.max_services));
     send_svc_query();
   }
 
@@ -694,43 +771,95 @@ struct Session::Impl
   // next seq.
   void send_act_query()
   {
-    queue_frame(kActionsTopic, seq_act_, {kActQuery, act_index_});
+    queue_frame(kActionsTopic, seq_act_, act_walk_.request());
     ++seq_act_;
     flush();
-    act_deadline_ms_ = now_ms() + kActTimeoutMs;
+    act_walk_.sent(now_ms());
   }
 
-  // The walk after the service walk ([ACT-7]): QUERY per index while the
-  // MCU announced actions, READY at once when it did not.
+  // The walk after the service walk ([ACT-7], [ACT-10]): QUERY per
+  // index while the MCU announced actions, READY at once when it did not
+  // or announced none.
   void start_action_walk()
   {
-    awaiting_svc_ = false;
-    awaiting_act_ = false;
-    collected_actions.clear();
-    if ((hello.features & kActFeaturesBit) == 0u) {
+    svc_walk_.stop();
+    act_walk_.stop();
+    act_walk_.clear();
+    if ((hello.features & kActFeaturesBit) == 0u || hello.action_count == 0u) {
       finish_handshake();
       return;
     }
-    awaiting_act_ = true;
-    act_index_ = 0;
-    act_retries_ = 0;
+    act_walk_.start(hello.action_count, static_cast<std::size_t>(config.max_actions));
     send_act_query();
   }
 
-  // One PARAM_SET emission with a fresh rel_seq: the index and the value
-  // travel after the opcode and rel_seq ([PAR-1]). Plain queueing, never
-  // a slot: pending SETs replace at the API level instead ([REL-7]).
-  void emit_set(std::uint8_t index, const std::vector<std::uint8_t> & value, std::uint8_t rel_seq)
+  // Emits one stream payload on its channel: the channel's frame seq, the
+  // link, then the channel's bookkeeping. Reliable frames never coalesce
+  // ([SES-33]): pending payloads replace at the stream level instead
+  // ([REL-7]).
+  template<typename Note>
+  void emit_reliable(
+    std::uint8_t topic, std::uint8_t & seq,
+    std::optional<std::vector<std::uint8_t>> emission, Note note)
   {
-    std::vector<std::uint8_t> payload;
-    payload.reserve(value.size() + 3u);
-    payload.push_back(kParamSet);
-    payload.push_back(rel_seq);
-    payload.push_back(index);
-    payload.insert(payload.end(), value.begin(), value.end());
-    queue_frame(kParamsTopic, seq_params_, payload, false);
-    ++seq_params_;
+    if (!emission) {
+      return;
+    }
+    queue_frame(topic, seq, *emission, false);
+    ++seq;
     flush();
+    note(*emission);
+  }
+
+  // Tracks whose call an emitted service frame carries: a REQUEST opens
+  // the host's call under its req_id, a RESPONSE retires the MCU's
+  // ([SVR-5]).
+  void note_svc_emitted(const std::vector<std::uint8_t> & frame)
+  {
+    if (frame[0] == kSvcRequest) {
+      svc_host_req_active_ = true;
+      svc_host_req_ = frame[2];
+    } else {
+      svc_mcu_req_active_ = false;
+    }
+  }
+
+  // Tracks whose goal an emitted action frame carries: the answer names
+  // the wire goal_seq it lands on ([ACT-3]).
+  void note_act_emitted(const std::vector<std::uint8_t> & frame)
+  {
+    if (frame[0] == kActGoal) {
+      act_host_goals_.insert(frame[2]);
+    } else {
+      act_host_cancels_.insert(frame[2]);
+    }
+  }
+
+  // A dropped frame ends that wire goal: a late answer names a seq nothing
+  // tracks anymore and is ignored as stale ([ACT-3]).
+  void note_act_dropped(const std::vector<std::uint8_t> & frame)
+  {
+    if (frame[0] == kActGoal) {
+      act_host_goals_.erase(frame[2]);
+    } else {
+      act_host_cancels_.erase(frame[2]);
+    }
+  }
+
+  // One stream's timer pass ([REL-2]): a due retry goes out under the next
+  // frame seq, a spent frame drops and counts, and the drop runs the
+  // channel's hook before the promotion goes out.
+  template<typename Note, typename Drop>
+  void poll_stream(
+    ReliableStream & stream, std::uint8_t topic, std::uint8_t & seq, const char * drop_key,
+    const char * drop_text, std::int64_t now, Note note, Drop on_drop)
+  {
+    ReliableStream::PollResult result = stream.poll(now, queue_.empty());
+    if (result.dropped) {
+      log_drop(drop_key, SessionLog::kWarning, drop_text);
+      on_drop(*result.dropped);
+    }
+    emit_reliable(topic, seq, std::move(result.emit), note);
   }
 
   // One ack naming the channel and rel_seq of a reliable frame ([REL-1]).
@@ -743,43 +872,19 @@ struct Session::Impl
     flush();
   }
 
-  // The oldest pending SET becomes outstanding with the next rel_seq and
-  // goes out at once ([REL-7]).
-  void promote_pending()
-  {
-    if (rel_pending_.empty()) {
-      return;
-    }
-    const auto next = rel_pending_.begin();
-    const std::uint8_t rel_seq = rel_next_++;
-    emit_set(next->first, next->second, rel_seq);
-    rel_out_active_ = true;
-    rel_out_rel_ = rel_seq;
-    rel_out_index_ = next->first;
-    rel_out_value_ = next->second;
-    rel_out_retries_ = 0;
-    rel_out_deadline_ms_ = now_ms() + kRelRetryMs;
-    rel_pending_.erase(next);
-  }
-
   // A re-handshake drops the reliable state ([REL-5]): the outstanding
-  // SET, the pending ones and their queued frames, even a partially
+  // frames, the pending ones and their queued frames, even a partially
   // written one. Bytes already on the wire get a closing delimiter, so
   // the next frame decodes instead of merging into the stale prefix,
-  // and a stale SET never completes under a new handshake's numbering.
+  // and a stale frame never completes under a new handshake's numbering.
   // Queued acks are control frames, dropped with the rest ([SES-33]).
   void drop_reliable()
   {
-    rel_out_active_ = false;
-    rel_pending_.clear();
-    svc_out_active_ = false;
-    svc_pending_requests_.clear();
-    svc_pending_response_ = false;
+    params_stream_.drop();
+    services_stream_.drop();
+    actions_stream_.drop();
     svc_mcu_req_active_ = false;
     svc_host_req_active_ = false;
-    act_out_active_ = false;
-    act_pending_goals_.clear();
-    act_pending_cancel_ = false;
     act_host_goals_.clear();
     act_host_cancels_.clear();
     const bool drop_front =
@@ -890,43 +995,74 @@ struct Session::Impl
     next_hello_req_ms = now_ms();
   }
 
+  // Every walk stops; what each collected stays until it starts again.
+  void stop_walks()
+  {
+    topic_walk_.stop();
+    param_walk_.stop();
+    svc_walk_.stop();
+    act_walk_.stop();
+  }
+
   void restart_handshake()
   {
-    awaiting_topic = false;
-    awaiting_param_ = false;
-    awaiting_svc_ = false;
-    awaiting_act_ = false;
-    requested_index = 0;
-    retries = 0;
-    collected.clear();
+    stop_walks();
+    handshake_start_ms_ = now_ms();
+    topic_walk_.rewind();
+    topic_walk_.clear();
     clear_pending_control();
     drop_reliable();
     reset_time();
     begin_handshake_wait();
   }
 
+  // A walk that would grow without bound ends at once: the handshake
+  // starts over instead of collecting past the cap ([SES-44], [PAR-11],
+  // [SVR-11], [ACT-10]).
+  void abandon_walk(const std::string & text)
+  {
+    log(SessionLog::kWarning, text + "; the handshake starts over");
+    restart_handshake();
+    send_hello_req();
+  }
+
+  // A walk's request that timed out goes again while retries remain; the
+  // last one spent starts the handshake over ([SES-16], [PAR-7], [SVR-7],
+  // [ACT-7]).
+  template<typename Info, typename Resend>
+  void poll_walk(HandshakeWalk<Info> & walk, std::int64_t now, const char * answer, Resend resend)
+  {
+    if (!walk.due(now)) {
+      return;
+    }
+    if (walk.retry()) {
+      resend();
+      return;
+    }
+    log(SessionLog::kWarning,
+      std::string("no ") + answer + " answered; the handshake starts over");
+    restart_handshake();
+    send_hello_req();
+  }
+
   void start_topic_walk()
   {
-    requested_index = 0;
-    retries = 0;
-    collected.clear();
-    awaiting_topic = true;
-    awaiting_param_ = false;
-    awaiting_svc_ = false;
-    awaiting_act_ = false;
+    handshake_start_ms_ = now_ms();
+    stop_walks();
+    topic_walk_.clear();
+    topic_walk_.start(hello.topic_count);
     clear_pending_control();
     drop_reliable();
     // A re-handshake drops the reliable state ([REL-5]); the walk and
-    // the connected stream number their channel frames from 0.
-    rel_next_ = 0;
-    rel_next_svc_ = 0;
-    rel_next_act_ = 0;
-    rel_expected_.clear();
+    // the connected streams number their channel frames from 0.
+    params_stream_.restart();
+    services_stream_.restart();
+    actions_stream_.restart();
     seq_params_ = 0;
     seq_svc_ = 0;
     seq_act_ = 0;
     seq_ack_ = 0;
-    if (requested_index < hello.topic_count) {
+    if (topic_walk_.pending()) {
       send_topic_req();
     } else {
       start_param_walk();
@@ -943,13 +1079,17 @@ struct Session::Impl
 
   void finish_handshake()
   {
-    awaiting_topic = false;
+    topic_walk_.stop();
     // The first handshake has no previous table, so nothing can match it.
-    const bool identical = had_handshake && collected == topics;
-    topics = collected;
-    params = collected_params;
-    services_ = collected_services;
-    actions_ = collected_actions;
+    // A changed node name is never identical: the device behind the port
+    // is a new one ([SES-48]).
+    const bool identical = had_handshake && hello.node_name == completed_node_name_ &&
+      topic_walk_.collected == topics;
+    topics = topic_walk_.collected;
+    params = param_walk_.collected;
+    services_ = svc_walk_.collected;
+    actions_ = act_walk_.collected;
+    completed_node_name_ = hello.node_name;
     had_handshake = true;
     state = SessionState::kConnected;
     hello.token = assign_token();
@@ -1016,46 +1156,71 @@ struct Session::Impl
     if (!reader.u8(facts.version) || !reader.u8(facts.mode) || !reader.u32(facts.token) ||
       !reader.u16(facts.max_frame) || !reader.u16(facts.rx_capacity) ||
       !reader.u32(facts.tick_hz) ||
-      !reader.u8(facts.features) || !reader.u8(facts.topic_count))
+      !reader.u8(facts.features) || !reader.u8(facts.topic_count) ||
+      !reader.u8(facts.param_count) || !reader.u8(facts.service_count) ||
+      !reader.u8(facts.action_count))
     {
-      refuse_hello("HELLO refused: the payload is shorter than its fields");
+      refuse_hello("payload", "HELLO refused: the payload is shorter than its fields");
       return false;
     }
     if (facts.version != R2S_PROTOCOL_VERSION) {
-      refuse_hello("HELLO refused: the MCU protocol version is " +
+      refuse_hello("version",
+        "HELLO refused: the MCU protocol version is " +
                                         std::to_string(facts.version) +
           ", the host protocol version is " +
                                         std::to_string(R2S_PROTOCOL_VERSION));
       return false;
     }
     if (facts.mode != kModeFull) {
-      refuse_hello(
-                "HELLO refused: compact mode needs a node map, which is not supported yet");
+      refuse_hello("mode",
+        "HELLO refused: compact mode needs a node map, which is not supported yet");
       return false;
     }
     if ((facts.features & kSvcActFeaturesBits) != 0u &&
       (facts.features & kReliableFeaturesBit) == 0u)
     {
-      refuse_hello("HELLO refused: services without the reliable bit");
+      refuse_hello("features", "HELLO refused: services without the reliable bit");
+      return false;
+    }
+    if (((facts.features & kParamFeaturesBit) == 0u && facts.param_count != 0u) ||
+      ((facts.features & kSvcFeaturesBit) == 0u && facts.service_count != 0u) ||
+      ((facts.features & kActFeaturesBit) == 0u && facts.action_count != 0u))
+    {
+      refuse_hello("features", "HELLO refused: a walk count is set without its feature bit");
       return false;
     }
     if (!tick_hz_is_valid(facts.tick_hz)) {
-      refuse_hello("HELLO refused: tick_hz " + std::to_string(facts.tick_hz) +
+      refuse_hello("tick_hz",
+        "HELLO refused: tick_hz " + std::to_string(facts.tick_hz) +
                                         " is not 1000 times a divisor of 10^6");
       return false;
     }
     if (facts.max_frame > kMaxFrameLimit) {
-      refuse_hello("HELLO refused: max_frame is above the protocol limit");
+      refuse_hello("max_frame", "HELLO refused: max_frame is above the protocol limit");
       return false;
     }
     if (!reader.string(facts.node_name) || !reader.at_end()) {
-      refuse_hello("HELLO refused: the node name does not match the payload");
+      refuse_hello("name", "HELLO refused: the node name does not match the payload");
+      return false;
+    }
+    if (!config.expected_node_name.empty() && facts.node_name != config.expected_node_name) {
+      refuse_hello("name",
+        "HELLO refused: unexpected node name '" + facts.node_name + "', expected '" +
+        config.expected_node_name + "'");
       return false;
     }
 
     handshake_refused_.clear();
+    if (state == SessionState::kBootWait) {
+      // The boot window is transmit-silent ([SES-13]): the HELLO is
+      // recorded with the newest winning, and the walk starts at the
+      // window's expiry instead of at once.
+      hello = facts;
+      seen_hello = true;
+      return true;
+    }
     const bool same_token = seen_hello && facts.token == hello.token;
-    if (state == SessionState::kHandshaking && awaiting_topic && same_token) {
+    if (state == SessionState::kHandshaking && topic_walk_.active() && same_token) {
       // The MCU repeats HELLO while it hears nothing; the walk under way
       // is the answer to the first one, so a repeat changes nothing.
       return true;
@@ -1108,7 +1273,7 @@ struct Session::Impl
 
   void on_topic(const std::uint8_t *payload, std::uint16_t len)
   {
-    if (!awaiting_topic || len < 1u) {
+    if (!topic_walk_.active() || len < 1u) {  // GCOVR_EXCL_BR_LINE: on_control drops short frames
       return;
     }
     Reader reader(payload + 1u, static_cast<std::uint16_t>(len - 1u));
@@ -1118,7 +1283,7 @@ struct Session::Impl
       log(SessionLog::kError, "TOPIC refused: the payload is shorter than its fields");
       return;
     }
-    if (index != requested_index || info.topic_id < 16u) {
+    if (index != topic_walk_.index() || info.topic_id < 16u) {
       log(SessionLog::kError, "TOPIC refused: index " + std::to_string(index) + " or topic id " +
                                         std::to_string(info.topic_id) +
           " is not the one requested");
@@ -1136,7 +1301,18 @@ struct Session::Impl
       log(SessionLog::kError, "TOPIC refused: the names do not match the payload");
       return;
     }
-    std::uint8_t verdict = resolve ? resolve(info) : kTopicStatusOk;
+    std::uint8_t verdict = kTopicStatusOk;
+    // A NUL byte never belongs in a string ([ENC-14], [SES-49]); the MCU
+    // holds strings NUL-terminated, so a name or type carrying one can
+    // never name what the MCU means.
+    if (info.type_name.find('\0') != std::string::npos ||
+      info.topic_name.find('\0') != std::string::npos)
+    {
+      verdict = kTopicStatusNameConflict;
+      log(SessionLog::kError, "TOPIC refused: the name or type holds a NUL byte");
+    } else {
+      verdict = resolve ? resolve(info) : kTopicStatusOk;
+    }
     // The MCU stores the verdict per topic ([SES-2]); the host logs the
     // refusals, since the wire carries only the code.
     if (verdict == kTopicStatusUnknownType) {
@@ -1147,12 +1323,23 @@ struct Session::Impl
       log(SessionLog::kError, "TOPIC refused: the hash of '" + info.type_name +
                                         "' is not the installed one, for topic '" +
           info.topic_name + "'");
-    } else {
-      // A name announced twice is one conflict, whatever the
+    } else if (verdict == kTopicStatusOk) {
+      // A name or an id announced twice is one conflict, whatever the
       // directions ([CTL-13]): with one type the MCU would get its
-      // own publications back through the bridge.
-      for (const TopicInfo & seen : collected) {
-        if (seen.topic_name == info.topic_name) {
+      // own publications back through the bridge, and with one id the
+      // router keys two types to the same route. Names compare on the
+      // resolved ROS name ([SES-51]), so two spellings of one remapped
+      // name conflict the same way.
+      const std::string claimed = claimed_name(info.topic_name, false);
+      for (const TopicInfo & seen : topic_walk_.collected) {
+        if (seen.topic_id == info.topic_id) {
+          verdict = kTopicStatusNameConflict;
+          log(SessionLog::kError,
+                        "TOPIC refused: the topic id '" + std::to_string(info.topic_id) +
+              "' is announced twice");
+          break;
+        }
+        if (claimed_name(seen.topic_name, false) == claimed) {
           verdict = kTopicStatusNameConflict;
           log(SessionLog::kError,
                         "TOPIC refused: the name '" + info.topic_name + "' is announced twice");
@@ -1161,11 +1348,9 @@ struct Session::Impl
       }
     }
     info.status = verdict;
-    collected.push_back(info);
+    topic_walk_.collected.push_back(info);
     send_control({kTopicStatus, info.topic_id, verdict});
-    ++requested_index;
-    retries = 0;
-    if (requested_index < hello.topic_count) {
+    if (topic_walk_.advance()) {
       send_topic_req();
     } else {
       start_param_walk();
@@ -1233,10 +1418,10 @@ struct Session::Impl
     }
     info.name = name;
     info.default_value = def;
-    collected_params.push_back(info);
+    param_walk_.collected.push_back(info);
   }
 
-  // The parameters channel ([PAR-7], [PAR-8], [REL-3]). Walk answers
+  // The parameters channel ([PAR-7], [PAR-8], [REL-8]). Walk answers
   // arrive while handshaking and are never acked; STATUS applies at most
   // once while connected, acked every time and reported to the
   // parameters layer through the param_status event.
@@ -1248,14 +1433,29 @@ struct Session::Impl
     switch (payload[0]) {
       case kParamDeclare: {
           // A DECLARE moves the walk to the next index and is never acked
-          // ([PAR-8]). The parameters layer keeps a parseable one.
-          if (state == SessionState::kHandshaking && awaiting_param_ && len >= 2u &&
-            payload[1] == param_index_)
-          {
+          // ([PAR-8]). The parameters layer keeps a parseable one. A
+          // repeated index is refused ([PAR-11]); anything off the
+          // requested index is ignored.
+          if (state == SessionState::kHandshaking && param_walk_.active() && len >= 2u) {
+            if (param_walk_.seen(payload[1])) {
+              log(SessionLog::kWarning, "PARAM refused: the index was already collected");
+              return;
+            }
+            if (payload[1] != param_walk_.index()) {
+              break;
+            }
+            // A walk past the cap abandons the walk instead ([SES-44]).
+            if (param_walk_.full()) {
+              abandon_walk("PARAM refused: past the max_params cap");
+              break;
+            }
             collect_declare(payload, len);
-            ++param_index_;
-            param_retries_ = 0;
-            send_param_req();
+            if (!param_walk_.advance()) {
+              param_walk_.stop();
+              start_service_walk();
+            } else {
+              send_param_req();
+            }
           }
           break;
         }
@@ -1275,18 +1475,21 @@ struct Session::Impl
     const std::uint8_t rel_seq = payload[1];
     const std::uint8_t index = payload[2];
     const std::uint8_t status = payload[3];
-    if (state == SessionState::kHandshaking && awaiting_param_) {
+    if (state == SessionState::kHandshaking && param_walk_.active()) {
       // A plain reply under the requester's retry ([PAR-8]).
-      if (index != param_index_) {
+      if (index != param_walk_.index()) {
         return;
       }
       if (status == 1u) {
-        awaiting_param_ = false;
+        param_walk_.stop();
         start_service_walk();
       } else {
-        ++param_index_;
-        param_retries_ = 0;
-        send_param_req();
+        if (!param_walk_.advance()) {
+          param_walk_.stop();
+          start_service_walk();
+        } else {
+          send_param_req();
+        }
       }
       return;
     }
@@ -1294,12 +1497,11 @@ struct Session::Impl
       return;
     }
     send_ack_frame(kParamsTopic, rel_seq);
-    std::uint8_t & expected = rel_expected_[kParamsTopic];
-    if (rel_seq == expected) {
-      ++expected;
-      if (events.param_status) {
-        events.param_status(index, status);
-      }
+    if (!params_stream_.should_apply(rel_seq)) {
+      return;
+    }
+    if (events.param_status) {
+      events.param_status(index, status);
     }
   }
 
@@ -1331,30 +1533,35 @@ struct Session::Impl
     {
       return;
     }
-    collected_services.push_back(info);
+    svc_walk_.collected.push_back(info);
   }
 
-  // One SVC_DECLARE answer ([SVR-7]): the entry is kept when it parses,
-  // named with the resolver's verdict, and answered with STATUS. The walk
-  // moves to the next index either way.
+  // One SVC_DECLARE answer ([SVR-7], [SVR-11]): the entry is kept when
+  // it parses, named with the resolver's verdict, and answered with
+  // STATUS. A walk past the cap abandons the walk instead ([SES-44]).
   void on_service_declare(const std::uint8_t *payload, std::uint16_t len)
   {
-    const std::size_t kept = collected_services.size();
+    if (svc_walk_.full()) {
+      abandon_walk("SVC refused: past the max_services cap");
+      return;
+    }
+    const std::size_t kept = svc_walk_.collected.size();
     collect_svc_declare(payload, len);
     std::uint8_t verdict = kServiceStatusUnknownType;
-    if (collected_services.size() > kept) {
-      ServiceInfo & info = collected_services.back();
-      verdict = resolve_service ? resolve_service(info) : kServiceStatusUnknownType;
-      if (verdict == kServiceStatusOk) {
-        for (const ServiceInfo & seen : collected_services) {
-          if (seen.index != info.index && seen.service_name == info.service_name) {
-            verdict = kServiceStatusNameConflict;
-            log(SessionLog::kError,
-              "SVC refused: the name '" + info.service_name + "' is announced twice");
-            break;
-          }
-        }
-      } else if (verdict == kServiceStatusUnknownType) {
+    if (svc_walk_.collected.size() > kept) {
+      ServiceInfo & info = svc_walk_.collected.back();
+      // A NUL byte never belongs in a string ([ENC-14], [SES-49]); the
+      // MCU holds strings NUL-terminated, so a name or type carrying one
+      // can never name what the MCU means.
+      if (info.type_name.find('\0') != std::string::npos ||
+        info.service_name.find('\0') != std::string::npos)
+      {
+        verdict = kServiceStatusNameConflict;
+        log(SessionLog::kError, "SVC refused: the name or type holds a NUL byte");
+      } else {
+        verdict = resolve_service ? resolve_service(info) : kServiceStatusUnknownType;
+      }
+      if (verdict == kServiceStatusUnknownType) {
         log(SessionLog::kError,
           "SVC refused: unknown type '" + info.type_name + "' for service '" +
           info.service_name + "'");
@@ -1363,6 +1570,21 @@ struct Session::Impl
           "SVC refused: the hash of '" + info.type_name +
           "' is not the installed one, for service '" +
           info.service_name + "'");
+      } else if (verdict == kServiceStatusOk) {
+        // Names compare on the resolved ROS name ([SES-51]), so two
+        // spellings of one remapped service conflict the same way.
+        const std::string claimed = claimed_name(info.service_name, true);
+        for (const ServiceInfo & seen : svc_walk_.collected) {
+          if (seen.index == info.index) {
+            continue;
+          }
+          if (claimed_name(seen.service_name, true) == claimed) {
+            verdict = kServiceStatusNameConflict;
+            log(SessionLog::kError,
+              "SVC refused: the name '" + info.service_name + "' is announced twice");
+            break;
+          }
+        }
       }
       info.status = verdict;
     }
@@ -1370,29 +1592,36 @@ struct Session::Impl
     queue_frame(kServicesTopic, seq_svc_, {kSvcStatus, 0x00u, index, verdict});
     ++seq_svc_;
     flush();
-    svc_index_ = static_cast<std::uint8_t>(index + 1u);
-    svc_retries_ = 0;
-    send_svc_query();
+    if (!svc_walk_.advance()) {
+      svc_walk_.stop();
+      start_action_walk();
+    } else {
+      send_svc_query();
+    }
   }
 
-  // The service walk's STATUS ([SVR-7]): 1 ends the walk at the index
-  // under request, anything else advances it. Plain replies under the
-  // requester's retry, never acked.
+  // The service walk's STATUS ([SVR-7], [SVR-11]): 1 ends the walk at the
+  // index under request, anything else advances it. The announced count
+  // ends the walk too. Plain replies under the requester's retry, never
+  // acked.
   void on_service_status(const std::uint8_t *payload, std::uint16_t len)
   {
     if (len != 4u) {
       return;
     }
-    if (payload[2] != svc_index_) {
+    if (payload[2] != svc_walk_.index()) {
       return;
     }
     if (payload[3] == 1u) {
-      awaiting_svc_ = false;
+      svc_walk_.stop();
       start_action_walk();
     } else {
-      ++svc_index_;
-      svc_retries_ = 0;
-      send_svc_query();
+      if (!svc_walk_.advance()) {
+        svc_walk_.stop();
+        start_action_walk();
+      } else {
+        send_svc_query();
+      }
     }
   }
 
@@ -1419,30 +1648,35 @@ struct Session::Impl
     {
       return;
     }
-    collected_actions.push_back(info);
+    act_walk_.collected.push_back(info);
   }
 
-  // One ACT_DECLARE answer ([ACT-7]): the entry is kept when it parses,
-  // named with the resolver's verdict, and answered with STATUS. The walk
-  // moves to the next index either way.
+  // One ACT_DECLARE answer ([ACT-7], [ACT-10]): the entry is kept when
+  // it parses, named with the resolver's verdict, and answered with
+  // STATUS. A walk past the cap abandons the walk instead ([SES-44]).
   void on_action_declare(const std::uint8_t *payload, std::uint16_t len)
   {
-    const std::size_t kept = collected_actions.size();
+    if (act_walk_.full()) {
+      abandon_walk("ACT refused: past the max_actions cap");
+      return;
+    }
+    const std::size_t kept = act_walk_.collected.size();
     collect_act_declare(payload, len);
     std::uint8_t verdict = kActionStatusUnknownType;
-    if (collected_actions.size() > kept) {
-      ActionInfo & info = collected_actions.back();
-      verdict = resolve_action ? resolve_action(info) : kActionStatusUnknownType;
-      if (verdict == kActionStatusOk) {
-        for (const ActionInfo & seen : collected_actions) {
-          if (seen.index != info.index && seen.action_name == info.action_name) {
-            verdict = kActionStatusNameConflict;
-            log(SessionLog::kError,
-              "ACT refused: the name '" + info.action_name + "' is announced twice");
-            break;
-          }
-        }
-      } else if (verdict == kActionStatusUnknownType) {
+    if (act_walk_.collected.size() > kept) {
+      ActionInfo & info = act_walk_.collected.back();
+      // A NUL byte never belongs in a string ([ENC-14], [SES-49]); the
+      // MCU holds strings NUL-terminated, so a name or type carrying one
+      // can never name what the MCU means.
+      if (info.type_name.find('\0') != std::string::npos ||
+        info.action_name.find('\0') != std::string::npos)
+      {
+        verdict = kActionStatusNameConflict;
+        log(SessionLog::kError, "ACT refused: the name or type holds a NUL byte");
+      } else {
+        verdict = resolve_action ? resolve_action(info) : kActionStatusUnknownType;
+      }
+      if (verdict == kActionStatusUnknownType) {
         log(SessionLog::kError,
           "ACT refused: unknown type '" + info.type_name + "' for action '" +
           info.action_name + "'");
@@ -1451,6 +1685,21 @@ struct Session::Impl
           "ACT refused: the hash of '" + info.type_name +
           "' is not the installed one, for action '" +
           info.action_name + "'");
+      } else if (verdict == kActionStatusOk) {
+        // Names compare on the resolved ROS name ([SES-51]), so two
+        // spellings of one remapped action conflict the same way.
+        const std::string claimed = claimed_name(info.action_name, false);
+        for (const ActionInfo & seen : act_walk_.collected) {
+          if (seen.index == info.index) {
+            continue;
+          }
+          if (claimed_name(seen.action_name, false) == claimed) {
+            verdict = kActionStatusNameConflict;
+            log(SessionLog::kError,
+              "ACT refused: the name '" + info.action_name + "' is announced twice");
+            break;
+          }
+        }
       }
       info.status = verdict;
     }
@@ -1458,235 +1707,99 @@ struct Session::Impl
     queue_frame(kActionsTopic, seq_act_, {kActStatus, 0x00u, index, verdict});
     ++seq_act_;
     flush();
-    act_index_ = static_cast<std::uint8_t>(index + 1u);
-    act_retries_ = 0;
-    send_act_query();
+    if (!act_walk_.advance()) {
+      act_walk_.stop();
+      finish_handshake();
+    } else {
+      send_act_query();
+    }
   }
 
-  // The action walk's STATUS ([ACT-7]): 1 ends the walk at the index
-  // under request, anything else advances it. Plain replies under the
-  // requester's retry, never acked.
+  // The action walk's STATUS ([ACT-7], [ACT-10]): 1 ends the walk at the
+  // index under request, anything else advances it. The announced count
+  // ends the walk too. Plain replies under the requester's retry, never
+  // acked.
   void on_action_status(const std::uint8_t *payload, std::uint16_t len)
   {
     if (len != 4u) {
       return;
     }
-    if (payload[2] != act_index_) {
+    if (payload[2] != act_walk_.index()) {
       return;
     }
     if (payload[3] == 1u) {
-      awaiting_act_ = false;
+      act_walk_.stop();
       finish_handshake();
     } else {
-      ++act_index_;
-      act_retries_ = 0;
-      send_act_query();
-    }
-  }
-
-  // One SVC_REQUEST emission with a fresh rel_seq: the index, the req_id
-  // and the packed request travel after the opcode ([SVR-4]). Plain
-  // queueing, never a slot: pending REQUESTs replace at the index level
-  // instead ([SVR-10]).
-  // One REQUEST emission: the frame goes out and the stream tracks it,
-  // with the host's call under its req_id for the answer ([SVR-5]).
-  void emit_svc_request(
-    std::uint8_t index, std::uint8_t req, const std::vector<std::uint8_t> & payload,
-    std::uint8_t rel_seq)
-  {
-    std::vector<std::uint8_t> frame;
-    frame.reserve(payload.size() + 4u);
-    frame.push_back(kSvcRequest);
-    frame.push_back(rel_seq);
-    frame.push_back(req);
-    frame.push_back(index);
-    frame.insert(frame.end(), payload.begin(), payload.end());
-    svc_out_payload_ = frame;
-    queue_frame(kServicesTopic, seq_svc_, frame, false);
-    ++seq_svc_;
-    flush();
-    svc_out_active_ = true;
-    svc_out_rel_ = rel_seq;
-    svc_out_retries_ = 0;
-    svc_out_deadline_ms_ = now_ms() + kRelRetryMs;
-    svc_host_req_active_ = true;
-    svc_host_req_ = req;
-  }
-
-  // One RESPONSE emission: the frame goes out and the MCU's tracked call
-  // retires with it ([SVR-5]).
-  void emit_svc_response(
-    std::uint8_t req, std::uint8_t status, const std::vector<std::uint8_t> & payload,
-    std::uint8_t rel_seq)
-  {
-    std::vector<std::uint8_t> frame;
-    frame.reserve(payload.size() + 4u);
-    frame.push_back(kSvcResponse);
-    frame.push_back(rel_seq);
-    frame.push_back(req);
-    frame.push_back(status);
-    frame.insert(frame.end(), payload.begin(), payload.end());
-    svc_out_payload_ = frame;
-    queue_frame(kServicesTopic, seq_svc_, frame, false);
-    ++seq_svc_;
-    flush();
-    svc_out_active_ = true;
-    svc_out_rel_ = rel_seq;
-    svc_out_retries_ = 0;
-    svc_out_deadline_ms_ = now_ms() + kRelRetryMs;
-    svc_mcu_req_active_ = false;
-  }
-
-  // The pending answer goes out before the pending REQUESTs: it answers a
-  // live call under its own timeout ([SVR-5]).
-  void promote_svc_pending()
-  {
-    if (svc_pending_response_) {
-      const std::uint8_t rel_seq = rel_next_svc_++;
-      const std::uint8_t req = svc_pending_response_req_;
-      const std::uint8_t status = svc_pending_response_status_;
-      const std::vector<std::uint8_t> payload = svc_pending_response_payload_;
-      svc_pending_response_ = false;
-      emit_svc_response(req, status, payload, rel_seq);
-      return;
-    }
-    if (svc_pending_requests_.empty()) {
-      return;
-    }
-    const auto next = svc_pending_requests_.begin();
-    const std::uint8_t req = next->second.req;
-    const std::uint8_t index = next->first;
-    const std::vector<std::uint8_t> payload = next->second.payload;
-    svc_pending_requests_.erase(next);
-    const std::uint8_t rel_seq = rel_next_svc_++;
-    emit_svc_request(index, req, payload, rel_seq);
-  }
-
-  // The outstanding service frame's retry ([REL-2]): the same rel_seq
-  // under the next frame seq. Nothing unsent may wait for the link: a
-  // blocked link holds the retry without spending one, like a frame the
-  // link never carried. Spent retries drop the frame, count it and
-  // promote the next.
-  void poll_svc_reliable(std::int64_t now)
-  {
-    if (!svc_out_active_ || now < svc_out_deadline_ms_) {
-      return;
-    }
-    if (!queue_.empty()) {
-      return;
-    }
-    if (svc_out_retries_ >= kRelRetries) {
-      log(SessionLog::kWarning, "no ack for the service frame; the frame is dropped");
-      ++reliable_dropped_;
-      svc_out_active_ = false;
-      promote_svc_pending();
-      return;
-    }
-    ++svc_out_retries_;
-    svc_out_deadline_ms_ = now + kRelRetryMs;
-    queue_frame(kServicesTopic, seq_svc_, svc_out_payload_, false);
-    ++seq_svc_;
-    flush();
-  }
-
-  // One ACT_GOAL emission with a fresh rel_seq: the goal_seq, the index
-  // and the packed goal travel after the opcode ([ACT-1]). Plain
-  // queueing, never a slot: pending GOALs replace at the index level.
-  void emit_act_goal(
-    std::uint8_t index, std::uint8_t goal_seq, const std::vector<std::uint8_t> & payload,
-    std::uint8_t rel_seq)
-  {
-    std::vector<std::uint8_t> frame;
-    frame.reserve(payload.size() + 4u);
-    frame.push_back(kActGoal);
-    frame.push_back(rel_seq);
-    frame.push_back(goal_seq);
-    frame.push_back(index);
-    frame.insert(frame.end(), payload.begin(), payload.end());
-    act_out_payload_ = frame;
-    queue_frame(kActionsTopic, seq_act_, frame, false);
-    ++seq_act_;
-    flush();
-    act_out_active_ = true;
-    act_out_rel_ = rel_seq;
-    act_out_retries_ = 0;
-    act_out_deadline_ms_ = now_ms() + kRelRetryMs;
-    act_host_goals_.insert(goal_seq);
-  }
-
-  // One ACT_CANCEL emission with a fresh rel_seq: the goal_seq travels
-  // after the opcode ([ACT-1]).
-  void emit_act_cancel(std::uint8_t goal_seq, std::uint8_t rel_seq)
-  {
-    act_out_payload_ = {kActCancel, rel_seq, goal_seq};
-    queue_frame(kActionsTopic, seq_act_, act_out_payload_, false);
-    ++seq_act_;
-    flush();
-    act_out_active_ = true;
-    act_out_rel_ = rel_seq;
-    act_out_retries_ = 0;
-    act_out_deadline_ms_ = now_ms() + kRelRetryMs;
-    act_host_cancels_.insert(goal_seq);
-  }
-
-  // The pending CANCEL goes out before the pending GOALs: it answers a
-  // live goal under its own retry. GOALs promote in index order.
-  void promote_act_pending()
-  {
-    if (act_pending_cancel_) {
-      const std::uint8_t goal_seq = act_pending_cancel_goal_;
-      act_pending_cancel_ = false;
-      const std::uint8_t rel_seq = rel_next_act_++;
-      emit_act_cancel(goal_seq, rel_seq);
-      return;
-    }
-    if (act_pending_goals_.empty()) {
-      return;
-    }
-    const auto next = act_pending_goals_.begin();
-    const std::uint8_t index = next->first;
-    const std::uint8_t goal_seq = next->second.goal_seq;
-    const std::vector<std::uint8_t> payload = next->second.payload;
-    act_pending_goals_.erase(next);
-    const std::uint8_t rel_seq = rel_next_act_++;
-    emit_act_goal(index, goal_seq, payload, rel_seq);
-  }
-
-  // The outstanding action frame's retry ([REL-2]): the same rel_seq
-  // under the next frame seq. Spent retries drop the frame, count it and
-  // promote the next.
-  void poll_act_reliable(std::int64_t now)
-  {
-    if (!act_out_active_ || now < act_out_deadline_ms_) {
-      return;
-    }
-    if (!queue_.empty()) {
-      return;
-    }
-    if (act_out_retries_ >= kRelRetries) {
-      log(SessionLog::kWarning, "no ack for the action frame; the frame is dropped");
-      ++reliable_dropped_;
-      act_out_active_ = false;
-      // A dropped frame ends that wire goal: a late answer names a seq
-      // nothing tracks anymore and is ignored as stale.
-      // Only GOAL and CANCEL frames retry, both carrying the goal_seq
-      // at index 2, so a drop ends that wire goal or cancel outright.
-      if (act_out_payload_[0] == kActGoal) {
-        act_host_goals_.erase(act_out_payload_[2]);
+      if (!act_walk_.advance()) {
+        act_walk_.stop();
+        finish_handshake();
       } else {
-        act_host_cancels_.erase(act_out_payload_[2]);
+        send_act_query();
       }
-      promote_act_pending();
-      return;
     }
-    ++act_out_retries_;
-    act_out_deadline_ms_ = now + kRelRetryMs;
-    queue_frame(kActionsTopic, seq_act_, act_out_payload_, false);
-    ++seq_act_;
-    flush();
   }
 
-  // One incoming service frame ([SVR-4] to [SVR-7], [REL-3]). Walk answers
+  // One incoming REQUEST ([SVR-4], [REL-8]): acked every time, applied
+  // at most once, and answered while the slot is free ([SVR-6]).
+  void on_svc_request(const std::uint8_t *payload, std::uint16_t len)
+  {
+    if (state != SessionState::kConnected || len < 4u) {
+      return;
+    }
+    send_ack_frame(kServicesTopic, payload[1]);
+    if (!services_stream_.should_apply(payload[1])) {
+      return;
+    }
+    const std::uint8_t index = payload[3];
+    const ServiceInfo * known = nullptr;
+    for (const ServiceInfo & service : services_) {
+      if (service.index == index && service.status == kServiceStatusOk) {
+        known = &service;
+        break;
+      }
+    }
+    if (known == nullptr) {
+      log_drop("svc-unserved", SessionLog::kWarning,
+        "SVC REQUEST for an unserved index is dropped");
+      return;
+    }
+    if (svc_mcu_req_active_) {
+      log_drop("svc-second", SessionLog::kWarning,
+        "a second SVC REQUEST is dropped; the first is answered");
+      return;
+    }
+    svc_mcu_req_active_ = true;
+    svc_mcu_req_ = payload[2];
+    svc_mcu_index_ = index;
+    if (events.service_request) {
+      events.service_request(index, payload[2],
+        std::vector<std::uint8_t>(payload + 4u, payload + len));
+    }
+  }
+
+  // One incoming RESPONSE ([SVR-5], [REL-8]): acked every time, applied at
+  // most once, and delivered to the host's call under its req_id.
+  void on_svc_response(const std::uint8_t *payload, std::uint16_t len)
+  {
+    if (state != SessionState::kConnected || len < 4u || payload[3] > kSvcBusy) {
+      return;
+    }
+    send_ack_frame(kServicesTopic, payload[1]);
+    if (!services_stream_.should_apply(payload[1])) {
+      return;
+    }
+    if (!svc_host_req_active_ || payload[2] != svc_host_req_) {
+      return;
+    }
+    svc_host_req_active_ = false;
+    if (events.service_response) {
+      events.service_response(payload[2], payload[3],
+        std::vector<std::uint8_t>(payload + 4u, payload + len));
+    }
+  }
+
+  // One incoming service frame ([SVR-4] to [SVR-7], [REL-8]). Walk answers
   // arrive while handshaking and are never acked; REQUEST and RESPONSE
   // frames ride the reliable channel while connected, acked every time
   // and applied at most once.
@@ -1697,76 +1810,120 @@ struct Session::Impl
     }
     switch (payload[0]) {
       case kSvcDeclare: {
-          if (state != SessionState::kHandshaking || !awaiting_svc_ || len < 2u ||
-            payload[1] != svc_index_)
-          {
+          if (state != SessionState::kHandshaking || !svc_walk_.active() || len < 2u) {
+            return;
+          }
+          // A repeated index is refused ([SVR-11]); anything off the
+          // requested index is ignored.
+          if (svc_walk_.seen(payload[1])) {
+            log(SessionLog::kWarning, "SVC refused: the index was already collected");
+            return;
+          }
+          if (payload[1] != svc_walk_.index()) {
             return;
           }
           on_service_declare(payload, len);
           return;
         }
       case kSvcStatus:
-        if (state == SessionState::kHandshaking && awaiting_svc_) {
+        if (state == SessionState::kHandshaking && svc_walk_.active()) {
           on_service_status(payload, len);
         }
         return;
-      case kSvcRequest: {
-          if (state != SessionState::kConnected || len < 4u) {
-            return;
-          }
-          send_ack_frame(kServicesTopic, payload[1]);
-          std::uint8_t & expected = rel_expected_[kServicesTopic];
-          if (payload[1] != expected) {
-            return;
-          }
-          ++expected;
-          const std::uint8_t index = payload[3];
-          const ServiceInfo * known = nullptr;
-          for (const ServiceInfo & service : services_) {
-            if (service.index == index && service.status == kServiceStatusOk) {
-              known = &service;
-              break;
-            }
-          }
-          if (known == nullptr) {
-            log(SessionLog::kWarning, "SVC REQUEST for an unserved index is dropped");
-            return;
-          }
-          if (svc_mcu_req_active_) {
-            log(SessionLog::kWarning, "a second SVC REQUEST is dropped; the first is answered");
-            return;
-          }
-          svc_mcu_req_active_ = true;
-          svc_mcu_req_ = payload[2];
-          svc_mcu_index_ = index;
-          if (events.service_request) {
-            events.service_request(index, payload[2],
-              std::vector<std::uint8_t>(payload + 4u, payload + len));
-          }
-          return;
-        }
-      case kSvcResponse: {
-          if (state != SessionState::kConnected || len < 4u || payload[3] > kSvcBusy) {
-            return;
-          }
-          send_ack_frame(kServicesTopic, payload[1]);
-          std::uint8_t & expected = rel_expected_[kServicesTopic];
-          if (payload[1] != expected) {
-            return;
-          }
-          ++expected;
-          if (!svc_host_req_active_ || payload[2] != svc_host_req_) {
-            return;
-          }
-          svc_host_req_active_ = false;
-          if (events.service_response) {
-            events.service_response(payload[2], payload[3],
-              std::vector<std::uint8_t>(payload + 4u, payload + len));
-          }
-          return;
-        }
+      case kSvcRequest:
+        on_svc_request(payload, len);
+        return;
+      case kSvcResponse:
+        on_svc_response(payload, len);
+        return;
       default:
         break;
+    }
+  }
+
+  // One incoming GOAL_RESP ([ACT-4], [REL-8]): acked every time,
+  // applied at most once, and delivered to the wire goal it answers.
+  void on_act_goal_resp(const std::uint8_t *payload, std::uint16_t len)
+  {
+    if (state != SessionState::kConnected || len != 4u || payload[3] > kActUnknownAction) {
+      return;
+    }
+    send_ack_frame(kActionsTopic, payload[1]);
+    if (!actions_stream_.should_apply(payload[1])) {
+      return;
+    }
+    if (act_host_goals_.count(payload[2]) == 0u) {
+      return;
+    }
+    act_host_goals_.erase(payload[2]);
+    if (events.action_goal_response) {
+      events.action_goal_response(payload[2], payload[3]);
+    }
+  }
+
+  // One incoming CANCEL_RESP ([ACT-5], [REL-8]): acked every time,
+  // applied at most once, and delivered to the wire cancel it answers.
+  void on_act_cancel_resp(const std::uint8_t *payload, std::uint16_t len)
+  {
+    if (state != SessionState::kConnected || len != 4u || payload[3] > kActUnknownGoal) {
+      return;
+    }
+    send_ack_frame(kActionsTopic, payload[1]);
+    if (!actions_stream_.should_apply(payload[1])) {
+      return;
+    }
+    if (act_host_cancels_.count(payload[2]) == 0u) {
+      return;
+    }
+    act_host_cancels_.erase(payload[2]);
+    if (events.action_cancel_response) {
+      events.action_cancel_response(payload[2], payload[3]);
+    }
+  }
+
+  // One incoming RESULT ([ACT-6], [REL-8]): acked every time, applied at
+  // most once, and delivered with the outcome and the packed result.
+  void on_act_result(const std::uint8_t *payload, std::uint16_t len)
+  {
+    if (state != SessionState::kConnected || len < 4u || payload[3] > kActAborted ||
+      payload[3] < kActSucceeded)
+    {
+      return;
+    }
+    send_ack_frame(kActionsTopic, payload[1]);
+    if (!actions_stream_.should_apply(payload[1])) {
+      return;
+    }
+    if (events.action_result) {
+      events.action_result(payload[2], payload[3],
+        std::vector<std::uint8_t>(payload + 4u, payload + len));
+    }
+  }
+
+  // One incoming FEEDBACK ([ACT-3]): best effort, never acked and never
+  // retried, delivered for a served index.
+  void on_act_feedback(const std::uint8_t *payload, std::uint16_t len)
+  {
+    if (state != SessionState::kConnected || len < 3u) {
+      return;
+    }
+    const std::uint8_t goal_seq = payload[1];
+    const std::uint8_t index = payload[2];
+    const ActionInfo * known = nullptr;
+    for (const ActionInfo & action : actions_) {
+      if (action.index == index && action.status == kActionStatusOk) {
+        known = &action;
+        break;
+      }
+    }
+    if (known == nullptr) {
+      log_drop("act-feedback-unserved", SessionLog::kWarning,
+        "ACT FEEDBACK for an unserved index is dropped");
+      return;
+    }
+    if (events.action_feedback) {
+      events.action_feedback(goal_seq, index,
+        std::vector<std::uint8_t>(payload + 3u, payload + len));
     }
   }
 
@@ -1781,131 +1938,67 @@ struct Session::Impl
     }
     switch (payload[0]) {
       case kActDeclare: {
-          if (state != SessionState::kHandshaking || !awaiting_act_ || len < 2u ||
-            payload[1] != act_index_)
-          {
+          if (state != SessionState::kHandshaking || !act_walk_.active() || len < 2u) {
+            return;
+          }
+          // A repeated index is refused ([ACT-10]); anything off the
+          // requested index is ignored.
+          if (act_walk_.seen(payload[1])) {
+            log(SessionLog::kWarning, "ACT refused: the index was already collected");
+            return;
+          }
+          if (payload[1] != act_walk_.index()) {
             return;
           }
           on_action_declare(payload, len);
           return;
         }
       case kActStatus:
-        if (state == SessionState::kHandshaking && awaiting_act_) {
+        if (state == SessionState::kHandshaking && act_walk_.active()) {
           on_action_status(payload, len);
         }
         return;
-      case kActGoalResp: {
-          if (state != SessionState::kConnected || len != 4u || payload[3] > kActUnknownAction) {
-            return;
-          }
-          send_ack_frame(kActionsTopic, payload[1]);
-          std::uint8_t & expected = rel_expected_[kActionsTopic];
-          if (payload[1] != expected) {
-            return;
-          }
-          ++expected;
-          if (act_host_goals_.count(payload[2]) == 0u) {
-            return;
-          }
-          act_host_goals_.erase(payload[2]);
-          if (events.action_goal_response) {
-            events.action_goal_response(payload[2], payload[3]);
-          }
-          return;
-        }
-      case kActCancelResp: {
-          if (state != SessionState::kConnected || len != 4u || payload[3] > kActUnknownGoal) {
-            return;
-          }
-          send_ack_frame(kActionsTopic, payload[1]);
-          std::uint8_t & expected = rel_expected_[kActionsTopic];
-          if (payload[1] != expected) {
-            return;
-          }
-          ++expected;
-          if (act_host_cancels_.count(payload[2]) == 0u) {
-            return;
-          }
-          act_host_cancels_.erase(payload[2]);
-          if (events.action_cancel_response) {
-            events.action_cancel_response(payload[2], payload[3]);
-          }
-          return;
-        }
-      case kActFeedback: {
-          if (state != SessionState::kConnected || len < 3u) {
-            return;
-          }
-          const std::uint8_t goal_seq = payload[1];
-          const std::uint8_t index = payload[2];
-          const ActionInfo * known = nullptr;
-          for (const ActionInfo & action : actions_) {
-            if (action.index == index && action.status == kActionStatusOk) {
-              known = &action;
-              break;
-            }
-          }
-          if (known == nullptr) {
-            log(SessionLog::kWarning, "ACT FEEDBACK for an unserved index is dropped");
-            return;
-          }
-          if (events.action_feedback) {
-            events.action_feedback(goal_seq, index,
-              std::vector<std::uint8_t>(payload + 3u, payload + len));
-          }
-          return;
-        }
-      case kActResult: {
-          if (state != SessionState::kConnected || len < 4u || payload[3] > kActAborted ||
-            payload[3] < kActSucceeded)
-          {
-            return;
-          }
-          send_ack_frame(kActionsTopic, payload[1]);
-          std::uint8_t & expected = rel_expected_[kActionsTopic];
-          if (payload[1] != expected) {
-            return;
-          }
-          ++expected;
-          if (events.action_result) {
-            events.action_result(payload[2], payload[3],
-              std::vector<std::uint8_t>(payload + 4u, payload + len));
-          }
-          return;
-        }
+      case kActGoalResp:
+        on_act_goal_resp(payload, len);
+        return;
+      case kActCancelResp:
+        on_act_cancel_resp(payload, len);
+        return;
+      case kActFeedback:
+        on_act_feedback(payload, len);
+        return;
+      case kActResult:
+        on_act_result(payload, len);
+        return;
       default:
         break;
     }
   }
 
-  // An ack for the outstanding SET clears it and promotes the oldest
+  // An ack for the outstanding frame clears it and promotes the next
   // pending one; anything else is a duplicate or a stranger ([REL-2]).
   void on_ack_frame(const std::uint8_t *payload, std::uint16_t len)
   {
     if (state != SessionState::kConnected || len != 2u) {
       return;
     }
-    if (payload[0] == kParamsTopic) {
-      if (!rel_out_active_ || payload[1] != rel_out_rel_) {
+    switch (payload[0]) {
+      case kParamsTopic:
+        emit_reliable(kParamsTopic, seq_params_,
+          params_stream_.on_ack(payload[1], now_ms()), kIgnoreFrame);
         return;
-      }
-      rel_out_active_ = false;
-      promote_pending();
-      return;
-    }
-    if (payload[0] == kServicesTopic) {
-      if (!svc_out_active_ || payload[1] != svc_out_rel_) {
+      case kServicesTopic:
+        emit_reliable(kServicesTopic, seq_svc_,
+          services_stream_.on_ack(payload[1], now_ms()),
+          [this](const std::vector<std::uint8_t> & frame) {note_svc_emitted(frame);});
         return;
-      }
-      svc_out_active_ = false;
-      promote_svc_pending();
-    }
-    if (payload[0] == kActionsTopic) {
-      if (!act_out_active_ || payload[1] != act_out_rel_) {
+      case kActionsTopic:
+        emit_reliable(kActionsTopic, seq_act_,
+          actions_stream_.on_ack(payload[1], now_ms()),
+          [this](const std::vector<std::uint8_t> & frame) {note_act_emitted(frame);});
         return;
-      }
-      act_out_active_ = false;
-      promote_act_pending();
+      default:
+        return;
     }
   }
 
@@ -2177,30 +2270,6 @@ struct Session::Impl
     }
   }
 
-  // The outstanding SET's retry ([REL-2]): the same rel_seq under the
-  // next frame seq. Nothing unsent may wait for the link: a blocked link
-  // holds the retry without spending one, like a frame the link never
-  // carried. Spent retries drop the SET, count it and promote the next.
-  void poll_reliable(std::int64_t now)
-  {
-    if (!rel_out_active_ || now < rel_out_deadline_ms_) {
-      return;
-    }
-    if (!queue_.empty()) {
-      return;
-    }
-    if (rel_out_retries_ >= kRelRetries) {
-      log(SessionLog::kWarning, "no ack for the PARAM_SET; the SET is dropped");
-      ++reliable_dropped_;
-      rel_out_active_ = false;
-      promote_pending();
-      return;
-    }
-    ++rel_out_retries_;
-    rel_out_deadline_ms_ = now + kRelRetryMs;
-    emit_set(rel_out_index_, rel_out_value_, rel_out_rel_);
-  }
-
     // Every deadline run_timers() watches, so the bridge arms one timer for
     // the earliest instead of sampling on a period. A retry whose queue the
     // link has not drained sets none: the flush on the next receive,
@@ -2219,17 +2288,17 @@ struct Session::Impl
       if (reset_hold_until_ms_ != 0) {
         return ms(reset_hold_until_ms_);
       }
-      if (awaiting_topic) {
-        return ms(topic_deadline_ms);
+      if (topic_walk_.active()) {
+        return ms(topic_walk_.deadline_ms());
       }
-      if (awaiting_param_) {
-        return ms(param_deadline_ms_);
+      if (param_walk_.active()) {
+        return ms(param_walk_.deadline_ms());
       }
-      if (awaiting_svc_) {
-        return ms(svc_deadline_ms_);
+      if (svc_walk_.active()) {
+        return ms(svc_walk_.deadline_ms());
       }
-      if (awaiting_act_) {
-        return ms(act_deadline_ms_);
+      if (act_walk_.active()) {
+        return ms(act_walk_.deadline_ms());
       }
       return ms(next_hello_req_ms);
     }
@@ -2241,14 +2310,18 @@ struct Session::Impl
       }
     };
     sooner(ms(next_heartbeat_ms));
-    if (rel_out_active_ && queue_.empty()) {
-      sooner(ms(rel_out_deadline_ms_));
-    }
-    if (svc_out_active_ && queue_.empty()) {
-      sooner(ms(svc_out_deadline_ms_));
-    }
-    if (act_out_active_ && queue_.empty()) {
-      sooner(ms(act_out_deadline_ms_));
+    // A retry whose queue the link has not drained arms nothing: the flush
+    // on the next receive moves it, not a timer ([REL-2]).
+    if (queue_.empty()) {
+      if (const auto at = params_stream_.deadline_ms()) {
+        sooner(ms(*at));
+      }
+      if (const auto at = services_stream_.deadline_ms()) {
+        sooner(ms(*at));
+      }
+      if (const auto at = actions_stream_.deadline_ms()) {
+        sooner(ms(*at));
+      }
     }
     // The estimator lives for the whole connection: it is emplaced on
     // every READY and reset only when the link leaves Connected, so no
@@ -2275,107 +2348,107 @@ struct Session::Impl
     return pending_bytes_ > 0u && pending_bytes_ >= cap;
   }
 
+  void poll_boot_wait(std::int64_t now)
+  {
+    if (now < boot_wait_deadline_ms) {
+      return;
+    }
+    if (seen_hello) {
+      // A HELLO arrived during the wait: the walk starts from the
+      // recorded one, and the wait did not run out ([SES-13]).
+      // The state leaves with the walk: staying in BOOT_WAIT would
+      // restart the walk on every poll and flood TOPIC_REQ.
+      begin_handshake_wait();
+      start_topic_walk();
+      return;
+    }
+    // The board is either done booting or not talking at all;
+    // ask for its HELLO from now on ([SES-13], [SES-14]).
+    begin_handshake_wait();
+    boot_wait_expired_ = true;
+    send_hello_req();
+  }
+
+  void poll_handshake(std::int64_t now)
+  {
+    if (now < reset_hold_until_ms_) {
+      // A reset storm holds the walk: the stored HELLO waits out its
+      // backoff instead of answering at once ([SES-37]).
+      return;
+    }
+    if (reset_hold_until_ms_ != 0) {
+      reset_hold_until_ms_ = 0;
+      log(SessionLog::kInfo, "reset hold over: the handshake starts");
+      start_topic_walk();
+      return;
+    }
+    if (now - handshake_start_ms_ >= kHandshakeTimeoutMs) {
+      // The total handshake deadline ([SES-45]): a faulty device that
+      // answers every REQ still cannot hold the handshake past this.
+      log(SessionLog::kWarning, "handshake timed out; the handshake starts over");
+      restart_handshake();
+      send_hello_req();
+      return;
+    }
+    if (topic_walk_.active()) {
+      poll_walk(topic_walk_, now, "TOPIC", [this] {send_topic_req();});
+    } else if (param_walk_.active()) {
+      poll_walk(param_walk_, now, "PARAM_DECLARE", [this] {send_param_req();});
+    } else if (svc_walk_.active()) {
+      poll_walk(svc_walk_, now, "SVC_DECLARE", [this] {send_svc_query();});
+    } else if (act_walk_.active()) {
+      poll_walk(act_walk_, now, "ACT_DECLARE", [this] {send_act_query();});
+    } else if (now >= next_hello_req_ms) {
+      send_hello_req();
+    }
+  }
+
+  void poll_connected(std::int64_t now)
+  {
+    if (now - last_rx_ms >= config.link_timeout_ms) {
+      log(SessionLog::kWarning, "no frame from the MCU within the link timeout");
+      restart_handshake();
+      send_hello_req();
+      return;
+    }
+    if (now >= next_heartbeat_ms) {
+      send_heartbeat();
+    }
+    poll_stream(params_stream_, kParamsTopic, seq_params_, "rel-param-noack",
+      "no ack for the PARAM_SET; the SET is dropped", now, kIgnoreFrame, kIgnoreFrame);
+    poll_stream(services_stream_, kServicesTopic, seq_svc_, "rel-svc-noack",
+      "no ack for the service frame; the frame is dropped", now,
+      [this](const std::vector<std::uint8_t> & frame) {note_svc_emitted(frame);}, kIgnoreFrame);
+    poll_stream(actions_stream_, kActionsTopic, seq_act_, "rel-act-noack",
+      "no ack for the action frame; the frame is dropped", now,
+      [this](const std::vector<std::uint8_t> & frame) {note_act_emitted(frame);},
+      [this](const std::vector<std::uint8_t> & frame) {note_act_dropped(frame);});
+    maybe_send_ping(now);
+    // The correction floor needs no new PONG: with the estimate
+    // standing still the timer resends it on schedule ([SES-25]).
+    if (correction_sent_) {
+      maybe_send_correction(now_ns());
+    }
+  }
+
   void run_timers()
   {
     const std::int64_t now = now_ms();
-    if (state == SessionState::kDisconnected) {
-      if (now >= next_open_ms) {
-        try_open();
-      }
-      return;
-    }
     switch (state) {
+      case SessionState::kDisconnected:
+        if (now >= next_open_ms) {
+          try_open();
+        }
+        return;
       case SessionState::kBootWait:
-        if (now >= boot_wait_deadline_ms) {
-          // The board is either done booting or not talking at all;
-          // ask for its HELLO from now on ([SES-13], [SES-14]).
-          begin_handshake_wait();
-          boot_wait_expired_ = true;
-          send_hello_req();
-        }
-        break;
+        poll_boot_wait(now);
+        return;
       case SessionState::kHandshaking:
-        if (now < reset_hold_until_ms_) {
-          // A reset storm holds the walk: the stored HELLO waits out its
-          // backoff instead of answering at once ([SES-37]).
-          break;
-        }
-        if (reset_hold_until_ms_ != 0) {
-          reset_hold_until_ms_ = 0;
-          log(SessionLog::kInfo, "reset hold over: the handshake starts");
-          start_topic_walk();
-          break;
-        }
-        if (awaiting_topic) {
-          if (now >= topic_deadline_ms) {
-            if (retries >= kTopicRetries) {
-              log(SessionLog::kWarning, "no TOPIC answered; the handshake starts over");
-              restart_handshake();
-              send_hello_req();
-            } else {
-              ++retries;
-              send_topic_req();
-            }
-          }
-        } else if (awaiting_param_) {
-          if (now >= param_deadline_ms_) {
-            if (param_retries_ >= kParamRetries) {
-              log(SessionLog::kWarning, "no PARAM_DECLARE answered; the handshake starts over");
-              restart_handshake();
-              send_hello_req();
-            } else {
-              ++param_retries_;
-              send_param_req();
-            }
-          }
-        } else if (awaiting_svc_) {
-          if (now >= svc_deadline_ms_) {
-            if (svc_retries_ >= kSvcRetries) {
-              log(SessionLog::kWarning, "no SVC_DECLARE answered; the handshake starts over");
-              restart_handshake();
-              send_hello_req();
-            } else {
-              ++svc_retries_;
-              send_svc_query();
-            }
-          }
-        } else if (awaiting_act_) {
-          if (now >= act_deadline_ms_) {
-            if (act_retries_ >= kActRetries) {
-              log(SessionLog::kWarning, "no ACT_DECLARE answered; the handshake starts over");
-              restart_handshake();
-              send_hello_req();
-            } else {
-              ++act_retries_;
-              send_act_query();
-            }
-          }
-        } else if (now >= next_hello_req_ms) {
-          send_hello_req();
-        }
-        break;
+        poll_handshake(now);
+        return;
       case SessionState::kConnected:
-        if (now - last_rx_ms >= config.link_timeout_ms) {
-          log(SessionLog::kWarning, "no frame from the MCU within the link timeout");
-          restart_handshake();
-          send_hello_req();
-        } else {
-          if (now >= next_heartbeat_ms) {
-            send_heartbeat();
-          }
-          poll_reliable(now);
-          poll_svc_reliable(now);
-          poll_act_reliable(now);
-          maybe_send_ping(now);
-          // The correction floor needs no new PONG: with the estimate
-          // standing still the timer resends it on schedule ([SES-25]).
-          if (correction_sent_) {
-            maybe_send_correction(now_ns());
-          }
-        }
-        break;
-      default:
-        break;
+        poll_connected(now);
+        return;
     }
   }
 
@@ -2445,6 +2518,17 @@ struct Session::Impl
   SessionEvents events;
   ServiceResolver resolve_service;
   ActionResolver resolve_action;
+  NameExpander expand;
+
+  // One announced name as the ROS graph sees it: expanded and remapped
+  // when the bridge installed an expander, the raw string otherwise.
+  std::string claimed_name(const std::string & name, bool is_service) const
+  {
+    if (!expand) {
+      return name;
+    }
+    return expand(name, is_service);
+  }
 
   std::unique_ptr<Transport> transport;
   std::unique_ptr<FrameReader> reader;
@@ -2465,7 +2549,7 @@ struct Session::Impl
   bool boot_wait_expired_ = false;
   std::int64_t connected_ns_ = 0;
   std::int64_t next_hello_req_ms = 0;
-  std::int64_t topic_deadline_ms = 0;
+  std::int64_t handshake_start_ms_ = 0;
   std::int64_t next_heartbeat_ms = 0;
   std::int64_t last_rx_ms = 0;
     // The PING schedule: the handshake's time for the warm window, the next
@@ -2494,117 +2578,59 @@ struct Session::Impl
   HelloFacts hello;
   bool seen_hello = false;
   std::string handshake_refused_;
-  std::set<std::string> hello_refusals_seen_;
+  // One entry per refusal reason, cleared on every open and close.
+  std::set<std::string> hello_refusal_reasons_seen_;
     // The open failure messages warned about since the last open: the
     // first sighting warns, repeats stay at debug.
   std::set<std::string> open_failures_seen_;
     // Whether a full table already logged at error: repeats stay at debug
     // until an open clears them.
   bool slot_full_logged_ = false;
-  bool awaiting_topic = false;
-  std::uint8_t requested_index = 0;
-  int retries = 0;
-    // The parameter walk ([PAR-7]): whether the topic walk handed over,
-    // the index under request, its retries and its deadline.
-  bool awaiting_param_ = false;
-  std::uint8_t param_index_ = 0;
-  int param_retries_ = 0;
-  std::int64_t param_deadline_ms_ = 0;
-    // The reliable engine ([REL-2], [REL-7]): one outstanding SET with its
-    // timer and retries, one pending SET per index, the next rel_seq and
-    // the per-channel expected rel_seq, with the giveup and replace counts.
-    // Plain fields behind an active flag: the engaged check is one branch,
-    // and every use reads the same shape the core keeps.
-  bool rel_out_active_ = false;
-  std::uint8_t rel_out_rel_ = 0;
-  std::uint8_t rel_out_index_ = 0;
-  std::vector<std::uint8_t> rel_out_value_;
-  int rel_out_retries_ = 0;
-  std::int64_t rel_out_deadline_ms_ = 0;
-  std::map<std::uint8_t, std::vector<std::uint8_t>> rel_pending_;
-    // The services walk ([SVR-7]): whether the parameter walk handed over,
-    // the index under request, its retries and its deadline.
-  bool awaiting_svc_ = false;
-  std::uint8_t svc_index_ = 0;
-  int svc_retries_ = 0;
-  std::int64_t svc_deadline_ms_ = 0;
-    // The services reliable stream ([REL-2], [SVR-4], [SVR-10]): one
-    // outstanding REQUEST or RESPONSE with its timer and retries, one
-    // pending REQUEST per index, one pending RESPONSE, and the next rel_seq
-    // of the channel's own stream. The MCU's outstanding call travels as
-    // its req_id and index, and the host's outstanding REQUEST as its req_id.
-  bool svc_out_active_ = false;
-  std::uint8_t svc_out_rel_ = 0;
-  std::vector<std::uint8_t> svc_out_payload_;
-  int svc_out_retries_ = 0;
-  std::int64_t svc_out_deadline_ms_ = 0;
-  struct SvcPendingRequest
-  {
-    std::uint8_t req = 0;
-    std::vector<std::uint8_t> payload;
-  };
-  struct ActPendingGoal
-  {
-    std::uint8_t goal_seq = 0;
-    std::vector<std::uint8_t> payload;
-  };
-  std::map<std::uint8_t, SvcPendingRequest> svc_pending_requests_;
-  bool svc_pending_response_ = false;
-  std::uint8_t svc_pending_response_req_ = 0;
-  std::uint8_t svc_pending_response_status_ = 0;
-  std::vector<std::uint8_t> svc_pending_response_payload_;
+    // The four walks in handshake order ([SES-16], [PAR-7], [SVR-7],
+    // [ACT-7]): each hands over to the next, and READY keeps what each
+    // collected for its layer.
+  HandshakeWalk<TopicInfo> topic_walk_{kTopicReq, kTopicTimeoutMs, kTopicRetries};
+  HandshakeWalk<ParamInfo> param_walk_{kParamReq, kParamTimeoutMs, kParamRetries};
+  HandshakeWalk<ServiceInfo> svc_walk_{kSvcQuery, kSvcTimeoutMs, kSvcRetries};
+  HandshakeWalk<ActionInfo> act_walk_{kActQuery, kActTimeoutMs, kActRetries};
+    // One reliable stream per channel ([REL-2], [REL-7], [REL-8]): the
+    // parameters, services and actions channels share the implementation,
+    // each with its own outstanding frame, pending slots, rel_seq
+    // numbering and receiver rule. The MCU's outstanding call travels as
+    // its req_id and index, and the host's outstanding REQUEST as its
+    // req_id; the host's outstanding GOAL and CANCEL travel with their
+    // goal_seq for the answer.
+  ReliableStream params_stream_;
+  ReliableStream services_stream_;
+  ReliableStream actions_stream_;
   bool svc_mcu_req_active_ = false;
   std::uint8_t svc_mcu_req_ = 0;
   std::uint8_t svc_mcu_index_ = 0;
   bool svc_host_req_active_ = false;
   std::uint8_t svc_host_req_ = 0;
-    // The actions walk ([ACT-7]): whether the service walk handed over,
-    // the index under request, its retries and its deadline.
-  bool awaiting_act_ = false;
-  std::uint8_t act_index_ = 0;
-  int act_retries_ = 0;
-  std::int64_t act_deadline_ms_ = 0;
-    // The actions reliable stream ([REL-2], [ACT-3]): one outstanding GOAL
-    // or CANCEL with its timer and retries, one pending GOAL per index,
-    // one pending CANCEL, and the next rel_seq of the channel's own
-    // stream. The host's outstanding GOAL and CANCEL travel with their
-    // goal_seq for the answer.
-  bool act_out_active_ = false;
-  std::uint8_t act_out_rel_ = 0;
-  std::vector<std::uint8_t> act_out_payload_;
-  int act_out_retries_ = 0;
-  std::int64_t act_out_deadline_ms_ = 0;
-  std::map<std::uint8_t, ActPendingGoal> act_pending_goals_;
-  bool act_pending_cancel_ = false;
-  std::uint8_t act_pending_cancel_goal_ = 0;
     // The host's GOALs and CANCELs awaiting the MCU's answer, by wire
     // goal_seq. Several actions may hold one each while connected, and
     // answers may arrive in any order, so one slot per kind is not enough.
   std::set<std::uint8_t> act_host_goals_;
   std::set<std::uint8_t> act_host_cancels_;
-  std::uint8_t rel_next_ = 0;
-  std::uint8_t rel_next_svc_ = 0;
-  std::uint8_t rel_next_act_ = 0;
-  std::map<std::uint8_t, std::uint8_t> rel_expected_;
-  std::uint32_t reliable_dropped_ = 0;
-  std::uint32_t reliable_replaced_ = 0;
+    // The MCU log window ([LOG-6]): the steady millisecond its second
+    // started, the lines forwarded in it, and the ones dropped for the cap.
+  std::int64_t mcu_window_start_ms_ = -1;
+  std::size_t mcu_count_ = 0u;
+  std::size_t mcu_suppressed_ = 0u;
+    // The per-key hold behind the repeated drop warnings ([SES-46]).
+  DropThrottle drop_throttle_;
 
-  std::vector<TopicInfo> collected;
+    // The tables READY kept from the last completed handshake.
   std::vector<TopicInfo> topics;
-    // The parameter walk's DECLAREs ([PAR-7]): the walk collects them and
-    // READY keeps them for the parameters layer.
-  std::vector<ParamInfo> collected_params;
   std::vector<ParamInfo> params;
-    // The service walk's DECLAREs ([SVR-7]): the walk collects them and
-    // READY keeps them for the services layer.
-  std::vector<ServiceInfo> collected_services;
   std::vector<ServiceInfo> services_;
-    // The action walk's DECLAREs ([ACT-7]): the walk collects them and
-    // READY keeps them for the actions layer.
-  std::vector<ActionInfo> collected_actions;
   std::vector<ActionInfo> actions_;
   Converter converter_;
   bool had_handshake = false;
+    // The node name of the last completed handshake: a changed name is a
+    // new device, never an identical table ([SES-48]).
+  std::string completed_node_name_;
   std::uint32_t next_token = 0u;
   McuCounters mcu;
   std::uint32_t resets = 0;
@@ -2648,10 +2674,10 @@ struct Session::Impl
 Session::Session(
   SessionConfig config, const Clock & clock, const Clock & ros_clock, TransportFactory open,
   TopicResolver resolve, SessionEvents events, ServiceResolver resolve_service,
-  ActionResolver resolve_action)
+  ActionResolver resolve_action, NameExpander expand)
 : impl_(std::make_unique<Impl>(
     config, clock, ros_clock, std::move(open), std::move(resolve), std::move(events),
-    std::move(resolve_service), std::move(resolve_action)))
+    std::move(resolve_service), std::move(resolve_action), std::move(expand)))
 {
 }
 
@@ -2659,145 +2685,190 @@ Session::~Session() = default;
 
 SessionState Session::state() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->state;
 }
 
 bool Session::seen_hello() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->seen_hello;
 }
 
 std::string Session::handshake_refused() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->handshake_refused_;
 }
 
 std::uint32_t Session::token() const
 {
-  return impl_->hello.token;
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
+  return impl_->seen_hello ? impl_->hello.token : 0u;
 }
 
 std::string Session::node_name() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->seen_hello ? impl_->hello.node_name : std::string();
 }
 
 const std::vector<TopicInfo> & Session::topics() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->topics;
 }
 
 // The parameter walk's DECLAREs, in announcement order.
 const std::vector<ParamInfo> & Session::params() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->params;
 }
 
 const std::vector<ServiceInfo> & Session::services() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->services_;
 }
 
 const std::vector<ActionInfo> & Session::actions() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->actions_;
+}
+
+Session::WalkCollected Session::walk_collected() const
+{
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
+  WalkCollected sizes;
+  sizes.topics = impl_->topic_walk_.collected.size();
+  sizes.params = impl_->param_walk_.collected.size();
+  sizes.services = impl_->svc_walk_.collected.size();
+  sizes.actions = impl_->act_walk_.collected.size();
+  return sizes;
+}
+
+std::size_t Session::hello_refusal_reasons() const
+{
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
+  return impl_->hello_refusal_reasons_seen_.size();
 }
 
 McuCounters Session::mcu_counters() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->mcu;
 }
 
 std::array<std::uint64_t, 6> Session::error_sums() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->error_sums_;
 }
 
 std::array<std::uint64_t, 6> Session::error_counts(std::uint8_t topic_id) const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   const auto found = impl_->error_by_topic_.find(topic_id);
   return found == impl_->error_by_topic_.end() ? std::array<std::uint64_t, 6>{} : found->second;
 }
 
 std::uint32_t Session::seq_gaps(std::uint8_t topic_id) const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   const auto found = impl_->gaps.find(topic_id);
   return found == impl_->gaps.end() ? 0u : found->second;
 }
 
 std::uint32_t Session::resets() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->resets;
 }
 
 bool Session::reset_hold() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->held(impl_->now_ms());
 }
 
 std::int64_t Session::reset_hold_remaining_ms() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   const std::int64_t left = impl_->reset_hold_until_ms_ - impl_->now_ms();
   return left > 0 ? left : 0;
 }
 
 bool Session::boot_wait_expired() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->boot_wait_expired_;
 }
 
 std::int64_t Session::connected_at_ns() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->connected_ns_;
 }
 
 bool Session::time_available() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->correction_sent_ && impl_->sync.has_value() && impl_->sync->has_estimate();
 }
 
 bool Session::narrow_float64() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->narrow_float64_;
 }
 
 std::int64_t Session::time_offset_ns() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return time_available() ? impl_->sync->offset_ns() : 0;
 }
 
 std::int16_t Session::time_drift_ppm() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return time_available() ? impl_->sync->drift_ppm() : 0;
 }
 
 std::int64_t Session::time_round_trip_ns() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return time_available() ? impl_->sync->round_trip_ns() : 0;
 }
 
 std::size_t Session::pending_bytes() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->pending_bytes_;
 }
 
 bool Session::send_blocked() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->send_blocked();
 }
 
 std::optional<std::chrono::nanoseconds> Session::next_deadline() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->next_deadline();
 }
 
 std::uint32_t Session::control_coalesced() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->control_coalesced_;
 }
 
 bool Session::send_param_set(std::uint8_t index, const std::vector<std::uint8_t> & value)
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   Impl & impl = *impl_;
   if (impl.state != SessionState::kConnected) {
     return false;
@@ -2806,30 +2877,23 @@ bool Session::send_param_set(std::uint8_t index, const std::vector<std::uint8_t>
   if (impl.pending_bytes_ > 0u && impl.pending_bytes_ >= cap) {
     return false;
   }
-  if (!impl.rel_out_active_) {
-    const std::uint8_t rel_seq = impl.rel_next_++;
-    impl.emit_set(index, value, rel_seq);
-    impl.rel_out_active_ = true;
-    impl.rel_out_rel_ = rel_seq;
-    impl.rel_out_index_ = index;
-    impl.rel_out_value_ = value;
-    impl.rel_out_retries_ = 0;
-    impl.rel_out_deadline_ms_ = impl.now_ms() + kRelRetryMs;
-  } else {
-    const auto found = impl.rel_pending_.find(index);
-    if (found != impl.rel_pending_.end()) {
-      found->second = value;
-      ++impl.reliable_replaced_;
-    } else {
-      impl.rel_pending_.emplace(index, value);
-    }
-  }
+  // One PARAM_SET with a fresh rel_seq: the index and the value travel
+  // after the opcode and rel_seq ([PAR-1]). The stream inserts the rel_seq,
+  // so the payload enters without it.
+  std::vector<std::uint8_t> payload;
+  payload.reserve(value.size() + 2u);
+  payload.push_back(kParamSet);
+  payload.push_back(index);
+  payload.insert(payload.end(), value.begin(), value.end());
+  impl.emit_reliable(kParamsTopic, impl.seq_params_,
+    impl.params_stream_.send(index, std::move(payload), impl.now_ms()), kIgnoreFrame);
   return true;
 }
 
 bool Session::send_service_request(
   std::uint8_t index, std::uint8_t req_id, const std::vector<std::uint8_t> & payload)
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   Impl & impl = *impl_;
   if (impl.state != SessionState::kConnected) {
     return false;
@@ -2852,24 +2916,25 @@ bool Session::send_service_request(
   if (impl.pending_bytes_ > 0u && impl.pending_bytes_ >= cap) {
     return false;
   }
-  if (!impl.svc_out_active_) {
-    const std::uint8_t rel_seq = impl.rel_next_svc_++;
-    impl.emit_svc_request(index, req_id, payload, rel_seq);
-  } else {
-    const auto found = impl.svc_pending_requests_.find(index);
-    if (found != impl.svc_pending_requests_.end()) {
-      found->second = Impl::SvcPendingRequest{req_id, payload};
-      ++impl.reliable_replaced_;
-    } else {
-      impl.svc_pending_requests_.emplace(index, Impl::SvcPendingRequest{req_id, payload});
-    }
-  }
+  // One REQUEST with a fresh rel_seq: the req_id, the index and the
+  // packed request travel after the opcode ([SVR-4]). The stream inserts
+  // the rel_seq, so the payload enters without it.
+  std::vector<std::uint8_t> frame;
+  frame.reserve(payload.size() + 3u);
+  frame.push_back(kSvcRequest);
+  frame.push_back(req_id);
+  frame.push_back(index);
+  frame.insert(frame.end(), payload.begin(), payload.end());
+  impl.emit_reliable(kServicesTopic, impl.seq_svc_,
+    impl.services_stream_.send(index, std::move(frame), impl.now_ms()),
+    [&impl](const std::vector<std::uint8_t> & emitted) {impl.note_svc_emitted(emitted);});
   return true;
 }
 
 bool Session::send_service_response(
   std::uint8_t req_id, std::uint8_t status, const std::vector<std::uint8_t> & payload)
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   Impl & impl = *impl_;
   if (impl.state != SessionState::kConnected) {
     return false;
@@ -2885,26 +2950,27 @@ bool Session::send_service_response(
   if (impl.pending_bytes_ > 0u && impl.pending_bytes_ >= cap) {
     return false;
   }
-  if (!impl.svc_out_active_) {
-    const std::uint8_t rel_seq = impl.rel_next_svc_++;
-    impl.emit_svc_response(req_id, status, payload, rel_seq);
-  } else if (impl.svc_pending_response_) {
-    impl.svc_pending_response_req_ = req_id;
-    impl.svc_pending_response_status_ = status;
-    impl.svc_pending_response_payload_ = payload;
-    ++impl.reliable_replaced_;
-  } else {
-    impl.svc_pending_response_ = true;
-    impl.svc_pending_response_req_ = req_id;
-    impl.svc_pending_response_status_ = status;
-    impl.svc_pending_response_payload_ = payload;
-  }
+  // One RESPONSE with a fresh rel_seq: the req_id, the status and the
+  // packed response travel after the opcode ([SVR-4]). The answer goes out
+  // before queued REQUESTs, answering the live call under its own retry
+  // ([SVR-5]); the stream inserts the rel_seq, so the payload enters
+  // without it.
+  std::vector<std::uint8_t> frame;
+  frame.reserve(payload.size() + 3u);
+  frame.push_back(kSvcResponse);
+  frame.push_back(req_id);
+  frame.push_back(status);
+  frame.insert(frame.end(), payload.begin(), payload.end());
+  impl.emit_reliable(kServicesTopic, impl.seq_svc_,
+    impl.services_stream_.send_priority(std::move(frame), impl.now_ms()),
+    [&impl](const std::vector<std::uint8_t> & emitted) {impl.note_svc_emitted(emitted);});
   return true;
 }
 
 bool Session::send_action_goal(
   std::uint8_t index, std::uint8_t goal_seq, const std::vector<std::uint8_t> & payload)
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   Impl & impl = *impl_;
   if (impl.state != SessionState::kConnected) {
     return false;
@@ -2927,23 +2993,24 @@ bool Session::send_action_goal(
   if (impl.pending_bytes_ > 0u && impl.pending_bytes_ >= cap) {
     return false;
   }
-  if (!impl.act_out_active_) {
-    const std::uint8_t rel_seq = impl.rel_next_act_++;
-    impl.emit_act_goal(index, goal_seq, payload, rel_seq);
-  } else {
-    const auto found = impl.act_pending_goals_.find(index);
-    if (found != impl.act_pending_goals_.end()) {
-      found->second = Impl::ActPendingGoal{goal_seq, payload};
-      ++impl.reliable_replaced_;
-    } else {
-      impl.act_pending_goals_.emplace(index, Impl::ActPendingGoal{goal_seq, payload});
-    }
-  }
+  // One GOAL with a fresh rel_seq: the goal_seq, the index and the
+  // packed goal travel after the opcode ([ACT-1]). The stream inserts the
+  // rel_seq, so the payload enters without it.
+  std::vector<std::uint8_t> frame;
+  frame.reserve(payload.size() + 3u);
+  frame.push_back(kActGoal);
+  frame.push_back(goal_seq);
+  frame.push_back(index);
+  frame.insert(frame.end(), payload.begin(), payload.end());
+  impl.emit_reliable(kActionsTopic, impl.seq_act_,
+    impl.actions_stream_.send(index, std::move(frame), impl.now_ms()),
+    [&impl](const std::vector<std::uint8_t> & emitted) {impl.note_act_emitted(emitted);});
   return true;
 }
 
 bool Session::send_action_cancel(std::uint8_t goal_seq)
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   Impl & impl = *impl_;
   if (impl.state != SessionState::kConnected) {
     return false;
@@ -2959,31 +3026,33 @@ bool Session::send_action_cancel(std::uint8_t goal_seq)
   if (impl.pending_bytes_ > 0u && impl.pending_bytes_ >= cap) {
     return false;
   }
-  if (!impl.act_out_active_) {
-    const std::uint8_t rel_seq = impl.rel_next_act_++;
-    impl.emit_act_cancel(goal_seq, rel_seq);
-  } else if (impl.act_pending_cancel_) {
-    impl.act_pending_cancel_goal_ = goal_seq;
-    ++impl.reliable_replaced_;
-  } else {
-    impl.act_pending_cancel_ = true;
-    impl.act_pending_cancel_goal_ = goal_seq;
-  }
+  // One CANCEL with a fresh rel_seq: the goal_seq travels after the
+  // opcode ([ACT-1]). The pending CANCEL goes out before the pending
+  // GOALs, answering the live goal under its own retry; the stream inserts
+  // the rel_seq, so the payload enters without it.
+  impl.emit_reliable(kActionsTopic, impl.seq_act_,
+    impl.actions_stream_.send_priority({kActCancel, goal_seq}, impl.now_ms()),
+    [&impl](const std::vector<std::uint8_t> & emitted) {impl.note_act_emitted(emitted);});
   return true;
 }
 
 std::uint32_t Session::reliable_dropped() const
 {
-  return impl_->reliable_dropped_;
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
+  return impl_->params_stream_.dropped() + impl_->services_stream_.dropped() +
+    impl_->actions_stream_.dropped();
 }
 
 std::uint32_t Session::reliable_replaced() const
 {
-  return impl_->reliable_replaced_;
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
+  return impl_->params_stream_.replaced() + impl_->services_stream_.replaced() +
+    impl_->actions_stream_.replaced();
 }
 
 bool Session::send_user(std::uint8_t topic_id, const std::vector<std::uint8_t> & payload)
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   if (impl_->state != SessionState::kConnected) {
     return false;
   }
@@ -3004,26 +3073,31 @@ bool Session::send_user(std::uint8_t topic_id, const std::vector<std::uint8_t> &
 
 std::uint16_t Session::mcu_max_frame() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->seen_hello ? impl_->hello.max_frame : 0u;
 }
 
 std::uint16_t Session::mcu_rx_capacity() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->seen_hello ? impl_->hello.rx_capacity : 0u;
 }
 
 void Session::poll()
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   impl_->poll();
 }
 
 bool Session::receive()
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->receive();
 }
 
 bool Session::receive_pending() const
 {
+  std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
   return impl_->more_pending_;
 }
 

@@ -78,7 +78,8 @@ void on_cmd_vel(const geometry_msgs::msg::Twist & msg)
   fprintf(stderr, "r2s_posix: cmd_vel n=%lu\n", (unsigned long)s_cmd_vel_count);
   /* Best effort echo for scenario 3: five messages on an idle link never
    * fill the port, so the return carries no signal the test would use. */
-  (void)echo_vel_pub.publish(msg);
+  r2s_status_t echo_rc = echo_vel_pub.publish(msg);
+  (void)echo_rc;
 }
 
 static uint32_t s_joints_count;
@@ -356,8 +357,10 @@ int main(int argc, char **argv)
   }
   /* The node names the session at runtime; the topics stay the compiled
    * rows. The option probe above refused an overlong name, so the first
-   * spin binds the static topic table instead of meeting it unconnected. */
-  static r2s::Node node(opts.node);
+   * spin binds the static topic table instead of meeting it unconnected.
+   * The name is a literal or an argv entry, so it outlives the firmware;
+   * the wrapper records that promise at the call site. */
+  static r2s::Node node(r2s::static_name(opts.node));
   node.spin_some();
   fprintf(stderr, "r2s_posix: ready node=%s rate=%u\n", opts.node, opts.rate);
   interval = (uint32_t)(1000u / opts.rate);

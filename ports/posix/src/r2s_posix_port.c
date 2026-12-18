@@ -74,16 +74,20 @@ uint16_t r2s_port_read(uint8_t *buf, uint16_t max)
 /* What r2s_port_tx_free() reports when no cap applies. */
 #define TX_FREE_UNCAPPED 0xFFFFu
 
-/* The saturation budget: bytes still writable before the tick moves. */
+/* Ticks in one millisecond: exact by [CTL-8], so the millisecond boundary
+ * the budget below refills on never drifts from the tick. */
+#define TICKS_PER_MS ((uint32_t)R2S_TICK_HZ / 1000u)
+
+/* The saturation budget: bytes still writable before the millisecond moves. */
 static uint16_t s_tx_cap = TX_FREE_UNCAPPED;
 static uint16_t s_tx_left;
-static uint32_t s_tx_tick;
+static uint32_t s_tx_ms;
 
 void r2s_posix_set_tx_cap(uint16_t cap)
 {
   s_tx_cap = cap;
   s_tx_left = cap;
-  s_tx_tick = r2s_port_tick();
+  s_tx_ms = r2s_port_tick() / TICKS_PER_MS;
 }
 
 void r2s_port_write(const uint8_t *buf, uint16_t len)
@@ -131,11 +135,11 @@ uint16_t r2s_port_tx_free(void)
      * space on this port. */
     return TX_FREE_UNCAPPED;
   }
-  /* The budget refills when the tick moves, so one tick's flood cannot
-   * borrow the next tick's bytes. */
+  /* The budget refills when the millisecond moves, so one millisecond's
+   * flood cannot borrow the next millisecond's bytes. */
   now = r2s_port_tick();
-  if (now != s_tx_tick) {
-    s_tx_tick = now;
+  if (now / TICKS_PER_MS != s_tx_ms) {
+    s_tx_ms = now / TICKS_PER_MS;
     s_tx_left = s_tx_cap;
   }
   return s_tx_left;
@@ -151,27 +155,37 @@ void r2s_posix_set_tick_skew_ppm(int32_t ppm)
 
 uint32_t r2s_port_tick(void)
 {
-  /* Whole milliseconds since the first call, scaled by the skew knob.
-   * CLOCK_MONOTONIC never steps back, and the truncation keeps the order,
-   * so the tick is monotonic. The scale stays in 64 bits: the product of
-   * a millisecond count with a factor near one cannot overflow. */
-  static uint64_t base_ms;
+  /* Microseconds since the first call, scaled by the skew knob and cut
+   * into ticks at the announced rate. CLOCK_MONOTONIC never steps back,
+   * and each truncation keeps the order, so the tick is monotonic. The
+   * microsecond base carries every rate [CTL-8] allows: the finest tick
+   * is 1 us at 1 MHz. Whole seconds scale directly and only the
+   * sub-second remainder multiplies, so the product stays in 64 bits. */
+  static uint64_t base_us;
   static uint8_t base_set;
   static uint32_t last;
   struct timespec now;
-  uint64_t ms;
+  uint64_t usec;
   uint64_t elapsed;
+  uint64_t scaled;
+  uint64_t whole;
+  uint64_t frac;
 
   if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
     return last;
   }
-  ms = (uint64_t)now.tv_sec * 1000u + (uint64_t)(now.tv_nsec / 1000000L);
+  usec = (uint64_t)now.tv_sec * 1000000u + (uint64_t)(now.tv_nsec / 1000L);
   if (base_set == 0u) {
-    base_ms = ms;
+    base_us = usec;
     base_set = 1u;
   }
-  elapsed = ms - base_ms;
-  last = (uint32_t)(((elapsed * (uint64_t)(1000000 + s_skew_ppm)) / 1000000u) *
-    (uint32_t)(R2S_TICK_HZ / 1000u));
+  elapsed = usec - base_us;
+  scaled =
+    elapsed + (uint64_t)((int64_t)elapsed * (int64_t)s_skew_ppm / 1000000L);
+  whole = scaled / 1000000u;
+  frac = scaled % 1000000u;
+  last =
+    (uint32_t)(whole * (uint64_t)R2S_TICK_HZ +
+    frac * (uint64_t)R2S_TICK_HZ / 1000000u);
   return last;
 }

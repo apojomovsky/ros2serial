@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>r2s_core</name>
-  <version>0.5.0</version>
+  <version>0.6.0</version>
   <description>Portable C99 core for ros2serial: framing, codecs and session for small MCUs, with the host framing library the bridge links.</description>
   <maintainer email="apojomovsky@gmail.com">Alexis Pojomovsky</maintainer>
   <license>MIT</license>

@@ -6,6 +6,7 @@
 # and RP2040 firmware builds link with. The caller sets root and self;
 # this sets arm_gcc from the image, an override, or a verified fetch
 # of the pinned tarball into the cache.
+# shellcheck disable=SC2154 # root and self arrive from the sourcing build script.
 versions=${R2S_VERSIONS_ENV:-"$root/ci/versions.env"}
 arm_ver=$(grep '^ARM_GCC_VERSION=' "$versions" 2>/dev/null | cut -d= -f2)
 arm_sha=$(grep '^ARM_GCC_SHA256=' "$versions" 2>/dev/null | cut -d= -f2)

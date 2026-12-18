@@ -46,27 +46,27 @@ the refresh can only correct the stamp's own banners.
 
 | frame | route | entity | RAM per entity | flash per entity |
 | --- | --- | --- | --- | --- |
-| 128 | xmacro | publisher | 12.4 | 65.4 |
-| 128 | xmacro | subscription | 12.4 | 121.2 |
-| 128 | runtime | publisher | 32.4 | 68.7 |
-| 128 | runtime | subscription | 44.4 | 46.8 |
-| 325 | xmacro | publisher | 12.4 | 65.4 |
-| 325 | xmacro | subscription | 12.4 | 121.3 |
-| 325 | runtime | publisher | 32.4 | 68.7 |
-| 325 | runtime | subscription | 44.4 | 46.8 |
+| 128 | xmacro | publisher | 12.4 | 65.2 |
+| 128 | xmacro | subscription | 12.4 | 137.4 |
+| 128 | runtime | publisher | 32.4 | 68.1 |
+| 128 | runtime | subscription | 44.4 | 44.1 |
+| 325 | xmacro | publisher | 12.4 | 65.2 |
+| 325 | xmacro | subscription | 12.4 | 137.5 |
+| 325 | runtime | publisher | 32.4 | 68.1 |
+| 325 | runtime | subscription | 44.4 | 43.9 |
 
 ### Marginal cost, Mega
 
 | frame | route | entity | RAM per entity | flash per entity |
 | --- | --- | --- | --- | --- |
 | 128 | xmacro | publisher | 12.4 | 64.4 |
-| 128 | xmacro | subscription | 12.4 | 126.1 |
-| 128 | runtime | publisher | 32.4 | 68.5 |
-| 128 | runtime | subscription | 44.4 | 50.8 |
+| 128 | xmacro | subscription | 12.4 | 142.3 |
+| 128 | runtime | publisher | 32.4 | 67.9 |
+| 128 | runtime | subscription | 44.4 | 48.1 |
 | 325 | xmacro | publisher | 12.4 | 64.5 |
-| 325 | xmacro | subscription | 12.4 | 126.2 |
-| 325 | runtime | publisher | 32.4 | 68.5 |
-| 325 | runtime | subscription | 44.4 | 50.8 |
+| 325 | xmacro | subscription | 12.4 | 142.5 |
+| 325 | runtime | publisher | 32.4 | 67.9 |
+| 325 | runtime | subscription | 44.4 | 47.9 |
 
 ### Services
 
@@ -74,17 +74,17 @@ The runtime route serving `std_srvs/srv/Trigger` at 64-byte frames, the cap the 
 
 | board | services | flash | RAM |
 | --- | --- | --- | --- |
-| Uno | 0 | 6526 | 693 |
-| Uno | 1 | 12352 | 799 |
-| Uno | 2 | 12568 | 852 |
-| Uno | 4 | 12568 | 956 |
-| Mega | 0 | 6864 | 693 |
-| Mega | 1 | 12712 | 799 |
-| Mega | 2 | 12932 | 852 |
-| Mega | 4 | 12940 | 956 |
+| Uno | 0 | 7060 | 730 |
+| Uno | 1 | 13050 | 840 |
+| Uno | 2 | 13254 | 893 |
+| Uno | 4 | 13252 | 997 |
+| Mega | 0 | 7400 | 730 |
+| Mega | 1 | 13410 | 840 |
+| Mega | 2 | 13618 | 893 |
+| Mega | 4 | 13624 | 997 |
 
-Uno: 52.3 bytes of RAM per service, and 16 fit the RAM left by the allowance (fitted, not built).
-Mega: 52.3 bytes of RAM per service, and 133 fit the RAM left by the allowance (fitted, not built).
+Uno: 52.3 bytes of RAM per service, and 15 fit the RAM left by the allowance (fitted, not built).
+Mega: 52.3 bytes of RAM per service, and 132 fit the RAM left by the allowance (fitted, not built).
 
 ### Runtime route against the X-macro route
 
@@ -92,7 +92,7 @@ The same mixed list on both routes at equal frame limits. The runtime route cost
 
 | board | frame limit | cost of the runtime route |
 | --- | --- | --- |
-| uno | 128 | 54 to 518 bytes |
-| uno | 325 | 54 to 518 bytes |
-| mega | 128 | 54 to 518 bytes |
-| mega | 325 | 54 to 518 bytes |
+| uno | 128 | 55 to 519 bytes |
+| uno | 325 | 55 to 519 bytes |
+| mega | 128 | 55 to 519 bytes |
+| mega | 325 | 55 to 519 bytes |

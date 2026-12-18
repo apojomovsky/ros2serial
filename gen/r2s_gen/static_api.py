@@ -44,6 +44,29 @@ TEXT = (
 
 namespace r2s
 {
+/* A name the caller keeps alive past the declaration: every declaration
+ * keeps its names by reference and re-reads them at every announce, so
+ * the bytes must outlive the declaring object. A literal or a static
+ * array binds directly; any other pointer needs this wrapper, which
+ * records that static lifetime at the call site. This definition twins
+ * the one in r2s/dispatch.hpp, which the bundle does not ship, behind
+ * the same guard, so a unit that includes both declares it once. */
+#ifndef R2S_STATIC_NAME_DECLARED
+#define R2S_STATIC_NAME_DECLARED
+struct static_name
+{
+  /* Remembers a name with static storage; the name is kept by
+   * reference. */
+  explicit constexpr static_name(const char * name)
+  : value(name)
+  {
+  }
+
+  /* The announced name, kept by reference. */
+  const char * value;
+};
+#endif
+
 /* What every message type must provide: the descriptor table that encodes
  * and decodes it, its index in that table, its type name and the first
  * eight bytes of its type hash. The bundled message headers specialize
@@ -70,20 +93,30 @@ static inline r2s_status_t publish_one(
     r2s_error_note(R2S_ERROR_NOT_CONNECTED, topic_id, 0xFFu, 1u);
     return R2S_ERR_NOT_CONNECTED;
   }
-  if (index == 0xFFu || r2s_session_topic_status(index) != 0u) {
+  if (index == 0xFFu) {
+    return R2S_ERR_NOT_REGISTERED;
+  }
+  if (r2s_session_topic_status(index) != 0u) {
     return R2S_ERR_TOPIC_REJECTED;
   }
   narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);
   rc = r2s_codec_encode(table, type, msg, narrow, &out, &field);
+  /* GCOVR_EXCL_START: the static battery message is 4 fixed bytes and
+   * always encodes. */
   if (rc != R2S_OK) {
     return rc;
   }
+  /* GCOVR_EXCL_STOP */
   seq = r2s_session_tx_seq(index);
   rc = r2s_tx_begin(topic_id, seq, out.len);
   if (rc != R2S_OK) {
+    /* GCOVR_EXCL_START: tx_begin fails non-busy only for payloads past the
+     * wire bound; every message this layer publishes fits with margin.
+     * The busy arm is tested by the without_space test. */
     if (rc == R2S_ERR_TX_BUSY) {
       r2s_error_note(R2S_ERROR_TX_BUSY, topic_id, 0xFFu, 1u);
     }
+    /* GCOVR_EXCL_STOP */
     return rc;
   }
   r2s_session_advance_tx_seq(index);
@@ -101,15 +134,34 @@ static inline r2s_status_t publish_one(
 inline namespace static_api
 {
 /* The firmware's node: it names the session and owns the topics the list
- * declares. One node per firmware, since the core has one session. */
+ * declares. One node per firmware, since the core has one session. The
+ * name is kept by reference and re-read at every announce. */
 class Node
 {
 public:
-  /* Names the node the session announces. */
-  explicit Node(const char *name)
-  : m_name(name), m_bound(false)
+  /* Names the node the session announces. A literal or a static array
+   * binds directly; any other pointer needs an r2s::static_name, so a
+   * name built in a shorter-lived buffer is refused instead of dangling
+   * across reconnects.
+   *
+   * N is the size of the name array, including its terminator. */
+  template<size_t N>
+  explicit Node(const char (& name)[N])
+  : Node(static_name(name))
   {
   }
+  /* Names the node the session announces from a static pointer: the
+   * escape hatch for a name the caller keeps alive another way. */
+  explicit Node(static_name name)
+  : m_name(name.value), m_bound(false), m_error(false)
+  {
+  }
+  /* Any other name form names nothing: this overload refuses the call,
+   * so only a literal, a static array or an r2s::static_name announces.
+   * It is a template because a plain pointer overload would also catch
+   * literals. */
+  template<typename T>
+  Node(T name) = delete;
 
   /* Starts the port at baud. On a board the port glue also takes the
    * stream, so the core reads it; elsewhere the port is started and
@@ -126,13 +178,14 @@ public:
   }
 
   /* Binds the static topic table on the first call, then serves the link
-   * and dispatches user frames. A configure failure leaves the node
-   * unconnected, which connected() reports. */
+   * and dispatches user frames. A configure failure sets the registration
+   * error and leaves the node unconnected, which connected() reports. */
   void spin_some()
   {
     if (!m_bound) {
       m_bound = true;
       if (r2s_session_configure(m_name, r2s_topics, R2S_TOPIC_COUNT) != R2S_OK) {
+        m_error = true;
         return;
       }
       r2s_init();
@@ -144,6 +197,13 @@ public:
   bool connected() const
   {
     return r2s_connected() != 0u;
+  }
+
+  /* True when the session bind refused the static table: a null or an
+   * oversize node name, or a table the core rejects. */
+  bool registration_error() const
+  {
+    return m_error;
   }
 
   /* Milliseconds since boot, taken from the port tick. */
@@ -164,6 +224,7 @@ private:
 
   const char *m_name;
   bool m_bound;
+  bool m_error;
 };
 
 /* Publishes messages of one type on one topic. The row expands to the
@@ -191,10 +252,11 @@ public:
   Publisher & operator=(Publisher &&) = delete;
 
   /* Sends the message on the wire. Fails with the not-connected error
-   * while the session announces, with the rejected error when the host
-   * did not accept the topic, and with the bounds error when the
+   * while the session announces, with the not-registered error when the
+   * bind never registered the topic, with the rejected error when the
+   * host did not accept it, and with the bounds error when the
    * message does not fit; each failure sends nothing. */
-  r2s_status_t publish(const T & msg)
+  R2S_NODISCARD r2s_status_t publish(const T & msg)
   {
     return detail::publish_one(m_topic_id, &msg, msg_traits<T>::table(),
         msg_traits<T>::type_index());

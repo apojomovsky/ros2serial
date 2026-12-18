@@ -38,6 +38,8 @@ void r2s_framer_init_inst(r2s_framer_t *framer, uint8_t link)
 {
   framer->link = link;
   framer->len = 0u;
+  framer->stage_pos = 0u;
+  framer->stage_len = 0u;
   framer->overflow = 0u;
   framer->ready = 0u;
   framer->ready_data = NULL;
@@ -96,9 +98,20 @@ uint8_t r2s_framer_poll_inst(r2s_framer_t *framer, r2s_frame_t *frame)
     uint16_t decoded_len = 0u;
     int8_t status;
 
-    if (r2s_port_read_link(framer->link, &byte, 1u) != 1u) {
-      return 0u;
+    /* One port call per chunk; the bytes past a ready frame stay staged for
+     * the next poll, so no byte is lost and none is pushed back. */
+    if (framer->stage_pos >= framer->stage_len) {
+      uint16_t staged =
+        r2s_port_read_link(framer->link, framer->stage, R2S_FRAMER_RX_CHUNK);
+
+      if (staged == 0u) {
+        return 0u;
+      }
+      framer->stage_pos = 0u;
+      framer->stage_len = staged;
     }
+    byte = framer->stage[framer->stage_pos];
+    framer->stage_pos++;
     if (byte != 0x00u) {
       if (framer->overflow != 0u) {
         continue;

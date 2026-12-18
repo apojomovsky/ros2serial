@@ -64,9 +64,10 @@ def model_topics(flags: list[int]) -> list[model.Topic]:
 
 
 # The build flags scripts/build-host-lib.sh compiles the C library with:
-# logging and parameters, no time sync. The model carries the same features
-# so the boot HELLO agrees.
-MODEL_FEATURES = 0x02 | 0x04 | 0x08 | 0x40
+# time, logging, parameters and the reliable channel, with services and
+# actions on top of it. The model carries the same features so the boot
+# HELLO agrees. The firmware announces no service and no action.
+MODEL_FEATURES = 0x01 | 0x02 | 0x04 | 0x08 | 0x40 | 0x80
 
 
 def model_params() -> list[model.Param]:
@@ -121,11 +122,11 @@ class Pair:
             f'{label}: state differs\nC: {host_snap}\nmodel: {model_snap}'
         )
 
-    def reset(self) -> None:
-        """Reboot both sides to tick 0 and compare the boot HELLO."""
-        self.host.reset()
-        self.model.reset(0)
-        self.tick = 0
+    def reset(self, tick: int = 0) -> None:
+        """Reboot both sides at `tick` and compare the boot HELLO."""
+        self.host.reset(tick)
+        self.model.reset(tick)
+        self.tick = tick
         self.check('reset')
 
     def feed_frame(self, topic_id: int, seq: int, payload: bytes) -> None:

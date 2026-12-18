@@ -31,7 +31,8 @@ static struct
   uint8_t goal_seq[R2S_ACTION_MAX_COUNT];
   uint8_t status[R2S_ACTION_MAX_COUNT];
   uint8_t tx_seq_act;
-  uint8_t rx_rel_expected;
+  uint8_t rx_rel_last;
+  uint8_t rx_rel_valid;
   uint8_t tx_rel_next;
   uint8_t rel_out_active;
   uint8_t rel_out_rel;
@@ -242,9 +243,27 @@ static uint8_t response_slot_free(void)
   return act.rel_out_active == 0u || act.rel_pending_active == 0u;
 }
 
+/* Whether a terminal RESULT for this goal is still in the retry stream:
+ * queued or outstanding, it holds the goal past the application's last
+ * call until the stream lets it go (ACT-8). */
+static uint8_t result_in_flight(uint8_t goal_seq)
+{
+  if (act.rel_out_active != 0u && act.rel_out_payload[0] == R2S_ACT_OP_RESULT &&
+    act.rel_out_payload[2] == goal_seq)
+  {
+    return 1u;
+  }
+  if (act.rel_pending_active != 0u && act.rel_pending_payload[0] == R2S_ACT_OP_RESULT &&
+    act.rel_pending_payload[2] == goal_seq)
+  {
+    return 1u;
+  }
+  return 0u;
+}
+
 /* Holds one reliable response for the retransmit timer: opcode, rel_seq,
  * goal seq, verdict and the optional body. The response carries the next
- * rel_seq of this direction's own stream (REL-3), stamped here instead of
+ * rel_seq of this direction's own stream (REL-8), stamped here instead of
  * in each caller. Staging into the retry buffers keeps the stack flat. */
 static void queue_response(
   uint8_t op, uint8_t goal_seq, uint8_t tail, const uint8_t *body, uint16_t body_len,
@@ -314,6 +333,11 @@ r2s_status_t r2s_actions_answer_cancel(uint8_t index, uint8_t goal_seq, uint8_t 
   if (index >= act.count || act.state[index] == R2S_ACT_IDLE || act.goal_seq[index] != goal_seq) {
     return R2S_ERR_BOUNDS;
   }
+  /* A terminal RESULT already holds this goal: the application decided,
+   * and a cancel past that decides nothing (ACT-8). */
+  if (result_in_flight(goal_seq) != 0u) {
+    return R2S_ERR_BOUNDS;
+  }
   if (response_slot_free() == 0u) {
     return R2S_ERR_TX_BUSY;
   }
@@ -339,6 +363,10 @@ r2s_status_t r2s_actions_feedback(
   if (index >= act.count || act.goal_seq[index] != goal_seq ||
     (act.state[index] != R2S_ACT_EXECUTING && act.state[index] != R2S_ACT_CANCELING))
   {
+    return R2S_ERR_BOUNDS;
+  }
+  /* Feedback past the terminal RESULT reports on a goal that is over. */
+  if (result_in_flight(goal_seq) != 0u) {
     return R2S_ERR_BOUNDS;
   }
   if (payload == NULL && len != 0u) {
@@ -377,6 +405,10 @@ r2s_status_t r2s_actions_result(
   if (index >= act.count || act.state[index] == R2S_ACT_IDLE || act.goal_seq[index] != goal_seq) {
     return R2S_ERR_BOUNDS;
   }
+  /* One terminal verdict per goal: a second RESULT decides nothing. */
+  if (result_in_flight(goal_seq) != 0u) {
+    return R2S_ERR_BOUNDS;
+  }
   if (payload == NULL && len != 0u) {
     return R2S_ERR_BOUNDS;
   }
@@ -388,9 +420,9 @@ r2s_status_t r2s_actions_result(
   if (response_slot_free() == 0u) {
     return R2S_ERR_TX_BUSY;
   }
+  /* The goal stays busy past the queueing: a terminal RESULT returns it
+   * to IDLE once the retry stream lets it go, acked or dropped (ACT-8). */
   queue_response(R2S_ACT_OP_RESULT, goal_seq, outcome, payload, len, r2s_port_tick());
-  act.state[index] = R2S_ACT_IDLE;
-  act.goal_seq[index] = 0u;
   return R2S_OK;
 }
 
@@ -536,23 +568,25 @@ static void on_exchange(const uint8_t *payload, uint16_t len, uint32_t now)
     goal_seq = payload[2];
     index = payload[3];
     /* Every reliable frame is acked, duplicates included, and the payload
-     * applies at most once: only the expected rel_seq applies and
-     * advances the counter (REL-3). */
-    if (rel != act.rx_rel_expected) {
+     * applies at most once: only a rel_seq past the last applied one
+     * applies (REL-8). */
+    if (act.rx_rel_valid != 0u && rel == act.rx_rel_last) {
       r2s_session_send_ack(8u, rel);
       return;
     }
-    /* The answer rides the same reliable stream: when both slots are
-     * full no answer can go out, so the frame stays unacked and the
-     * host's retry brings it back to a free slot (REL-2). Acking it
-     * first would consume the retry while the answer is lost. A held
-     * frame is not a refused one: only the TX_BUSY note reports it. */
+    /* Every reliable frame is acked (REL-8); when both response slots are
+     * full no answer can go out, so the frame is reported busy and dropped
+     * instead of answered, and the bridge call timeout answers the caller.
+     * A dropped frame is counted, but the last applied rel_seq is left
+     * alone so a retry can still apply (REL-9). */
+    r2s_session_send_ack(8u, rel);
     if (response_slot_free() == 0u) {
       r2s_error_note(R2S_ERROR_TX_BUSY, 8u, index, 1u);
+      r2s_framer_count_refused();
       return;
     }
-    r2s_session_send_ack(8u, rel);
-    act.rx_rel_expected++;
+    act.rx_rel_last = rel;
+    act.rx_rel_valid = 1u;
     if (index >= act.count || act.status[index] != R2S_ACT_STATUS_OK ||
       act.state[index] != R2S_ACT_IDLE)
     {
@@ -571,19 +605,21 @@ static void on_exchange(const uint8_t *payload, uint16_t len, uint32_t now)
     }
     rel = payload[1];
     goal_seq = payload[2];
-    if (rel != act.rx_rel_expected) {
+    if (act.rx_rel_valid != 0u && rel == act.rx_rel_last) {
       r2s_session_send_ack(8u, rel);
       return;
     }
-    /* As above: no answer can go out with both slots full, so the frame
-     * stays unacked for the host's retry. A held frame is not a
-     * refused one: only the TX_BUSY note reports it. */
+    /* As above: no answer can go out with both slots full, so the CANCEL
+     * is reported busy and dropped instead of dispatched, and the bridge
+     * call timeout answers the caller (REL-9). */
+    r2s_session_send_ack(8u, rel);
     if (response_slot_free() == 0u) {
       r2s_error_note(R2S_ERROR_TX_BUSY, 8u, 0xFFu, 1u);
+      r2s_framer_count_refused();
       return;
     }
-    r2s_session_send_ack(8u, rel);
-    act.rx_rel_expected++;
+    act.rx_rel_last = rel;
+    act.rx_rel_valid = 1u;
     index = find_goal(goal_seq);
     if (index == 0xFFu) {
       queue_response(R2S_ACT_OP_CANCEL_RESP, goal_seq, R2S_ACT_CANCEL_UNKNOWN_GOAL, NULL, 0u, now);
@@ -610,9 +646,24 @@ void r2s_actions_on_frame(const uint8_t *payload, uint16_t len, uint32_t now, ui
   on_exchange(payload, len, now);
 }
 
+/* A terminal RESULT leaves its goal when the retry stream lets it go:
+ * acked here, or dropped in the poll below (ACT-8). */
+static void retire_result_goal(void)
+{
+  if (act.rel_out_payload[0] == R2S_ACT_OP_RESULT) {
+    uint8_t index = find_goal(act.rel_out_payload[2]);
+
+    if (index != 0xFFu) {
+      act.state[index] = R2S_ACT_IDLE;
+      act.goal_seq[index] = 0u;
+    }
+  }
+}
+
 void r2s_actions_on_ack(uint8_t rel_seq, uint32_t now)
 {
   if (act.rel_out_active != 0u && rel_seq == act.rel_out_rel) {
+    retire_result_goal();
     act.rel_out_active = 0u;
     promote_pending(now);
   }
@@ -630,6 +681,7 @@ void r2s_actions_poll(uint32_t now)
     return;
   }
   if (act.rel_out_retries >= REL_RETRIES) {
+    retire_result_goal();
     act.rel_out_active = 0u;
     r2s_framer_count_refused();
     promote_pending(now);
@@ -651,7 +703,8 @@ void r2s_actions_note_reset(void)
     act.status[i] = R2S_ACT_WALK_UNKNOWN;
   }
   act.tx_seq_act = 0u;
-  act.rx_rel_expected = 0u;
+  act.rx_rel_last = 0u;
+  act.rx_rel_valid = 0u;
   act.tx_rel_next = 0u;
   act.rel_out_active = 0u;
   act.rel_out_retries = 0u;

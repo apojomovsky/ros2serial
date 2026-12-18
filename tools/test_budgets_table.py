@@ -60,6 +60,12 @@ def test_page_names_the_features_the_budgets_constrain():
     assert 'per-topic narrow' in page
 
 
+def test_page_states_the_worst_case_spin_duration():
+    page = budgets_table.render_page(MEASUREMENTS, STACKS, BUDGETS)
+    assert 'R2S_SPIN_MAX_TX' in page
+    assert '90 ms' in page
+
+
 def test_render_is_deterministic():
     first = budgets_table.render_page(MEASUREMENTS, STACKS, BUDGETS)
     second = budgets_table.render_page(MEASUREMENTS, STACKS, BUDGETS)

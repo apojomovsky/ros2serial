@@ -255,6 +255,88 @@ void test_topics_ram_refusals_leave_the_binding_unchanged(void)
   TEST_ASSERT_EQUAL_UINT8(0u, r2s_topic_find(R2S_HANDWRITTEN_BATTERY_ID));
 }
 
+/* A full table still binds: only one past the maximum is refused. */
+void test_topics_count_at_max_is_accepted(void)
+{
+  static r2s_topic_t max_table[R2S_TOPIC_MAX_COUNT];
+  uint8_t i;
+
+  for (i = 0u; i < R2S_TOPIC_MAX_COUNT; i++) {
+    max_table[i].topic_id = i;
+    max_table[i].flags = 0u;
+    memset(max_table[i].type_hash, 0, sizeof max_table[i].type_hash);
+    max_table[i].type_name = "t";
+    max_table[i].topic_name = "n";
+  }
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_topics_configure_ram(max_table, R2S_TOPIC_MAX_COUNT));
+  TEST_ASSERT_EQUAL_UINT8(R2S_TOPIC_MAX_COUNT, r2s_topic_count());
+  TEST_ASSERT_EQUAL_UINT8((uint8_t)(R2S_TOPIC_MAX_COUNT - 1u),
+    r2s_topic_find((uint8_t)(R2S_TOPIC_MAX_COUNT - 1u)));
+}
+
+/* A declare that fills the frame exactly still binds, while one byte more
+ * does not: the need sums the fixed bytes, both length varints and both
+ * names. */
+void test_topics_declare_length_at_the_frame_bound_binds(void)
+{
+  static char big_type[251];
+  static char big_topic[243];
+  static char over_type[251];
+  static char over_topic[244];
+  static const r2s_topic_t fitting[] = {
+    {0x10u, 0x00u, {0u}, big_type, big_topic},
+  };
+  static const r2s_topic_t over[] = {
+    {0x10u, 0x00u, {0u}, over_type, over_topic},
+  };
+
+  memset(big_type, 't', sizeof big_type - 1u);
+  big_type[sizeof big_type - 1u] = '\0';
+  memset(big_topic, 'n', sizeof big_topic - 1u);
+  big_topic[sizeof big_topic - 1u] = '\0';
+  memset(over_type, 't', sizeof over_type - 1u);
+  over_type[sizeof over_type - 1u] = '\0';
+  memset(over_topic, 'n', sizeof over_topic - 1u);
+  over_topic[sizeof over_topic - 1u] = '\0';
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_handwritten_configure());
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_topics_configure_ram(fitting, 1u));
+  TEST_ASSERT_EQUAL_UINT8(1u, r2s_topic_count());
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_handwritten_configure());
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_topics_configure_ram(over, 1u));
+  TEST_ASSERT_EQUAL_UINT8(4u, r2s_topic_count());
+}
+
+/* A flash copy stops at the entry: the byte past it still reads as fill. */
+void test_topics_flash_copy_leaves_the_byte_past_the_entry_alone(void)
+{
+  static union {
+    r2s_topic_t entry;
+    uint8_t raw[sizeof(r2s_topic_t) + 4u];
+  } padded;
+  uint8_t i;
+
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_handwritten_configure());
+  memset(padded.raw, 0xA5, sizeof padded.raw);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_topic_copy(2u, &padded.entry));
+  TEST_ASSERT_EQUAL_UINT8(R2S_HANDWRITTEN_LOG_TEXT_ID, padded.entry.topic_id);
+  for (i = 0u; i < 4u; i++) {
+    TEST_ASSERT_EQUAL_HEX8(0xA5, padded.raw[sizeof(r2s_topic_t) + i]);
+  }
+}
+
+/* Copying the entry at exactly the count fails without touching output. */
+void test_topics_copy_at_count_fails_leaving_output_untouched(void)
+{
+  r2s_topic_t copy;
+  r2s_topic_t sentinel;
+
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_handwritten_configure());
+  memset(&copy, 0xA5, sizeof copy);
+  memset(&sentinel, 0xA5, sizeof sentinel);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_topic_copy(r2s_topic_count(), &copy));
+  TEST_ASSERT_EQUAL_INT(0, memcmp(&copy, &sentinel, sizeof copy));
+}
+
 void test_topics_binding_follows_rebinds_between_flash_and_ram(void)
 {
   r2s_topic_t copy;

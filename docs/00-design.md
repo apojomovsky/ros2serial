@@ -204,7 +204,7 @@ From the topic list the static paths emit:
 - receive dispatch as a `switch (topic_id)` that calls a user-implemented handler for each subscription, for example `r2s_on_cmd_vel(const geometry_msgs__msg__Twist *)` in the generator's C naming (an X-macro row names its own callback, for example `on_cmd_vel(const geometry_msgs::msg::Twist &)`);
 - a shared receive buffer (a union of the subscribed types) and frame sizes computed from the largest message in each direction.
 
-User topic IDs run from 16 in configuration order. The flags carry direction, narrow, keep-latest and reliable, with the narrow bit forced on builds whose C `double` is 32 bits. The frame limit covers the largest user payload plus the HELLO and TOPIC announcements, and a smaller `limits.max_frame` override is a generator error. A topic name maps onto C by replacing `/` with `_`, and two names with the same mapping are a generator error.
+User topic IDs run from 16 in configuration order. The flags carry direction, narrow, keep-latest and reliable, with the narrow bit forced on builds whose C `double` is 32 bits. The frame limit covers the largest frame the configuration moves: topic payloads, the HELLO and TOPIC announces, and the service and action declares, calls, goals, results and feedbacks with their fixed per-opcode header bytes (`gen/r2s_gen/wire.py`), and a smaller `limits.max_frame` override is a generator error. A topic name maps onto C by replacing `/` with `_`, and two names with the same mapping are a generator error.
 
 Topic names still live in the firmware, and the launch file can still remap them (see User API).
 
@@ -214,7 +214,7 @@ Topic names still live in the firmware, and the launch file can still remap them
 r2s-gen types robot_interfaces/msg/Battery --msg-path src --out firmware/lib   --bound robot_interfaces/msg/Battery.cells=8
 ```
 
-A service or an action is named as itself and expands to the parts its definition splits into, and the bound names the part: `--bound robot_interfaces/action/Run_Result.note=24`. `--write-config` writes the equivalent file, so a one-off command becomes a reviewable one. The library's name carries the digest of its type list and bounds, so two libraries never share a name and Arduino cannot pick one over the other. The sketch header includes every header the library ships, so a topic row names its message type with no include of its own. Each carried type ships a payload constant, and the sketch header checks every row against the build's `R2S_MAX_FRAME`, failing the build with the offending object's name; the runtime route gets the same check as a `constexpr` over the library. `r2s.yaml` stays the input where a firmware needs what a type list cannot say: `limits.max_frame`, `features`, `tier` and the service and action indices the static C hook API switches on.
+A service or an action is named as itself and expands to the parts its definition splits into, and the bound names the part: `--bound robot_interfaces/action/Run_Result.note=24`. `--write-config` writes the equivalent file, so a one-off command becomes a reviewable one. The library's name carries the digest of its type list and bounds, so two libraries never share a name and Arduino cannot pick one over the other. The sketch header includes every header the library ships, so a topic row names its message type with no include of its own. Each carried type ships a payload constant, and the sketch header checks every row against the build's `R2S_MAX_FRAME`, failing the build with the offending object's name, with one more check per carried service against `SVC_MAX_CALL_PAYLOAD`; the runtime route gets the same check as a `constexpr` over the library. `r2s.yaml` stays the input where a firmware needs what a type list cannot say: `limits.max_frame`, `features`, `tier` and the service and action indices the static C hook API switches on.
 
 ## Wire encoding: packed, converted on the host
 
@@ -277,7 +277,7 @@ frame = rCOBS( topic_id[1] | seq[1] | payload[N] | crc16[2] ) + 0x00
 
 **Handshake.** Either side can start it. The MCU sends `HELLO` on boot, and the host sends `HELLO_REQ` when it connects or detects a problem. The MCU's reply contains a header and one entry per topic.
 
-- Header: protocol version, handshake mode, maximum frame size, RX capacity, tick rate, feature bits, node name, and a session token the host assigns (0 before the first READY).
+- Header: protocol version, handshake mode, maximum frame size, RX capacity, tick rate, feature bits, topic, parameter, service and action counts, node name, and a session token the host assigns (0 before the first READY).
 - Topic entry, full mode: ID, direction (pub or sub), type name (for example `geometry_msgs/msg/Twist`), the first 8 bytes of the REP-2011 RIHS01 type hash, profile flags (narrow), topic name, and a QoS hint (best effort or reliable, keep-latest).
 - Topic entry, compact mode (tier S): ID, direction, type hash, a hash of the topic name, and flags. Neither the generator's node map nor the bridge's loader exists yet, so compact mode is specified but refused on both sides. The names still come from the firmware's config; they just do not occupy its flash once it lands.
 
@@ -296,10 +296,10 @@ The core never registers an interrupt or touches a UART. It pulls received bytes
 ```c
 #include <stdint.h>
 void r2s_spin_some(void);   /* pull bytes, decode, dispatch, heartbeats, time */
-void r2s_rx_push(uint8_t byte);   /* ISR-safe; only with R2S_WITH_RX_RING */
+void r2s_rx_push(uint8_t byte);   /* the only ISR-safe call; only with R2S_WITH_RX_RING */
 ```
 
-**Receive.** `spin_some` reads bytes through `r2s_port_read()` (non-blocking) one at a time until a frame is complete or no data is left, then decodes and dispatches it, up to `R2S_SPIN_MAX_FRAMES` frames per call. Because the core decides how much to read, a complete frame is never overwritten by the next one: unread bytes simply stay in the port's buffer. Handlers run only from `spin_some`, never from inside a publish or an interrupt. The framer records the tick at which each frame's delimiter arrived; the time sync uses it.
+**Receive.** `spin_some` reads bytes through `r2s_port_read()` (non-blocking) one at a time until a frame is complete or no data is left, then decodes and dispatches it, up to `R2S_SPIN_MAX_FRAMES` frames per call. A spin that spends its transmit budget (`R2S_SPIN_MAX_TX`, below) stops polling early and leaves the rest queued, so answering a flooding host never starves the application loop. Because the core decides how much to read, a complete frame is never overwritten by the next one: unread bytes simply stay in the port's buffer. Handlers run only from `spin_some`, never from inside a publish or an interrupt. The framer records the tick at which each frame's delimiter arrived; the time sync uses it.
 
 Many HALs already keep their own interrupt-driven ring (Arduino's `HardwareSerial`, epic-hal's `lib/serial`). On those, `r2s_port_read` reads from it and the core keeps no second ring, which would waste RAM on a small part.
 
@@ -307,11 +307,11 @@ For ports without a ring, `R2S_WITH_RX_RING` enables a single-producer, single-c
 
 - The ring is at most 256 bytes, so head and tail are `uint8_t`. A one-byte store is atomic on every MCU we target, so no locks or disabling interrupts are needed.
 - Only the ISR writes `head` and only `spin_some` writes `tail`. Both are `volatile`.
-- An optional `R2S_MEMORY_BARRIER()` hook (empty by default) covers cores that reorder memory accesses.
+- `R2S_MEMORY_BARRIER()` defaults to a compiler barrier on GCC and Clang and to empty elsewhere; a port whose core reorders memory accesses defines its own.
 
 rCOBS decoding runs backwards in place in the frame buffer once the delimiter arrives (the decoded frame ends up right-aligned in the buffer), followed by one CRC pass. Neither step needs a second copy.
 
-**Transmit.** A publish first computes the frame's encoded size bound and asks the port for free space with `r2s_port_tx_free()`. If the frame does not fit, the publish returns `R2S_ERR_TX_BUSY` and writes nothing, so the user's loop never blocks on a slow link and a frame is never half-sent. Otherwise the codec serializes field by field into the CRC and the rCOBS encoder, which hands small chunks (`R2S_TX_CHUNK`, default 8 bytes) to `r2s_port_write`. A port with a blocking write and no TX buffer reports `0xFFFF` free space and accepts blocking.
+**Transmit.** A publish first computes the frame's encoded size bound and asks the port for free space with `r2s_port_tx_free()`. If the frame does not fit, the publish returns `R2S_ERR_TX_BUSY` and writes nothing, so the user's loop never blocks on a slow link and a frame is never half-sent. Otherwise the codec serializes field by field into the CRC and the rCOBS encoder, which hands small chunks (`R2S_TX_CHUNK`, default 8 bytes) to `r2s_port_write`. A port with a blocking write and no TX buffer reports `0xFFFF` free space and accepts blocking. One `r2s_spin_some()` call sends at most `R2S_SPIN_MAX_TX` frames (default 2) across its answers, retries, heartbeat and error reports; frames past the budget wait for later spins, and the host retry rules cover the wait. Two fit so one request that earns a pair, an ack with its reply, still goes out together.
 
 The boot HELLO goes out behind one `0x00` (`r2s_tx_flush_line()`), because a chip whose ROM loader logs on the data UART hands the line to the firmware with bytes on it and no delimiter. Without the flush those bytes prefix the first HELLO, which the host drops for a bad CRC, and the handshake waits for the 1 s repeat. The flush is the boot's alone: every later HELLO starts a line the core owns.
 
@@ -320,7 +320,8 @@ The boot HELLO goes out behind one `0x00` (`r2s_tx_flush_line()`), because a chi
 | Arduino (any core) | `r2s_port_read` reads `Serial` | `Serial.write`, which blocks, so `0xFFFF` |
 | AVR bare metal (planned) | `R2S_WITH_RX_RING` fed from `ISR(USART_RX_vect)` | Blocking write |
 | PIC with epic-hal (Phase 5) | polled EUSART1 | Blocking write |
-| STM32, RP2040 | DMA in circular mode plus an idle-line interrupt | DMA or ring |
+| STM32 | `R2S_WITH_RX_RING` fed from `USART1_IRQHandler` | Blocking write |
+| RP2040 | DMA in circular mode plus an idle-line interrupt | DMA or ring |
 
 ## Time
 
@@ -469,11 +470,11 @@ void setup() { node.begin(Serial, 115200); }
 void loop()  { battery.data = read_battery(); battery_pub.publish(battery); node.spin_some(); }
 ```
 
-**Naming rules.** The namespace is `r2s`; the classes are CamelCase (`Node`, `Publisher`, `Subscription`); the methods are snake_case as in rclcpp (`begin`, `publish`, `spin_some`, `connected`, `now`); the messages are `pkg::msg::Type` from `<pkg/msg/type.hpp>`; the objects and the callbacks are named by the user, never by convention. The static classes live in the `static_api` inline namespace and the runtime classes in `runtime_api`, so the two `Node` spellings share `r2s::Node` while their mangled names stay distinct when one binary links both.
+**Naming rules.** The namespace is `r2s`; the classes are CamelCase (`Node`, `Publisher`, `Subscription`); the methods are snake_case as in rclcpp (`begin`, `publish`, `spin_some`, `connected`, `now`); the enumerators are SCREAMING_SNAKE_CASE as in rclcpp_action (`QoS::RELIABLE`, `GoalResponse::ACCEPT_AND_EXECUTE`); the messages are `pkg::msg::Type` from `<pkg/msg/type.hpp>`; the objects and the callbacks are named by the user, never by convention. The static classes live in the `static_api` inline namespace and the runtime classes in `runtime_api`, so the two `Node` spellings share `r2s::Node` while their mangled names stay distinct when one binary links both.
 
 **What the runtime path costs in RAM.** Every topic the sketch registers takes one entry in the RAM topic table the core announces, so the marginal cost of a topic is the size of that entry: 14 bytes on an ATmega328P, where the entry holds the topic id, the flags, the first eight bytes of the type hash and the two name pointers. Beside the table, the runtime keeps one record per publisher and one per subscriber, 5 bytes each, and each subscriber also holds its own copy of the message, which lives in the sketch's `Subscription` object rather than in a runtime symbol. The table itself is sized for the worst case the build allows, so the total grows with the topic limit while the marginal cost per topic does not.
 
-**What the runtime path announces.** A runtime topic carries direction, narrow and the QoS bits the sketch selects: the third constructor argument (`r2s::QoS::KeepLatest`, `r2s::QoS::Reliable`), defaulting to best effort, which is the same announce a static topic without a `qos` line makes. The bridge honors the bits the same way for both paths.
+**What the runtime path announces.** A runtime topic carries direction, narrow and the QoS bits the sketch selects: the third constructor argument (`r2s::QoS::KEEP_LATEST`, `r2s::QoS::RELIABLE`), defaulting to best effort, which is the same announce a static topic without a `qos` line makes. The bridge honors the bits the same way for both paths.
 
 The figures come from the linked firmware, not from a note: `scripts/build-examples.sh` prints the topic table's size, the per-topic cost, the publisher and subscriber records and the sketch's own objects for every board it builds, and `make test EXAMPLES=1` runs it.
 
@@ -483,9 +484,11 @@ The core calls one C hook for the dispatch, which the C++ layer implements with 
 
 The C++ objects are globals, as in rosserial sketches, which relies on static constructors running before `setup()`. A conformance test checks construction order across source files on every supported compiler.
 
-Destroying a declaration clears its record: the dispatch slot for a subscription, the registry entry for a publisher, service or action server. A frame, request or goal that arrives after is refused instead of reaching the dead object. Destroying after the first spin also sets the registration error, since the announced table outlives the object. The declarations are neither copyable nor movable, so sharing one between owners is refused at compile time.
+Destroying a declaration clears its record: the dispatch slot for a subscription, the registry entry for a publisher, service or action server. A frame, request or goal that arrives after is refused instead of reaching the dead object. Destroying after the first spin also sets the registration error, since the announced table outlives the object. The declarations are neither copyable nor movable, so sharing one between owners is refused at compile time. Every declaration takes the node first and exposes `ok()`: a post-bind or foreign-owner registration refuses, as does a full table or a name the frame cannot carry. One shared helper owns the bound, the claim and the refusal, so every channel admits through the same rules.
 
-The message types carry their ROS 2 names only (`std_msgs::msg::Float32`); the rosserial spellings went with the compatibility layer, and the [migration guide](03-port-rosserial-sketch.md) maps each one.
+The node carries one registration flag across every channel: a refused topic, service or action each sets the same `registration_error()`, including a static bind the session would not take. A local refusal and a host rejection carry distinct codes: `R2S_ERR_NOT_REGISTERED` means the sketch never registered what the call names, while `R2S_ERR_TOPIC_REJECTED` means the host refused an announced topic. Sends that must not be silently lost are nodiscard: `publish`, `call`, `succeed`, `abort`, `canceled` and `publish_feedback` fail the `-Werror` build when their result is unchecked.
+
+The message types carry their ROS 2 names only (`std_msgs::msg::Float32`); the rosserial spellings went with the compatibility layer, and the [migration guide](03-port-rosserial-sketch.md) ports sketches onto them.
 
 ### Services and actions (P1)
 
@@ -544,7 +547,7 @@ static void on_spin_accepted(
     (void)handle;
 }
 
-r2s::action::Server<tf2_msgs::action::LookupTransform> spin("spin", on_spin_goal,
+r2s::action::Server<tf2_msgs::action::LookupTransform> spin(node, "spin", on_spin_goal,
                                                             on_spin_cancel,
                                                             on_spin_accepted);
 ```
@@ -602,18 +605,31 @@ other announced endpoint is refused with the kind's name-conflict STATUS
 verdict and an error log. Every refused name appears in `/diagnostics`
 with its verdict ([SES-43]).
 
+A name or type carrying a NUL byte is refused the same way, for every
+endpoint kind and direction ([SES-49]): a NUL truncates the MCU's own
+string, so the announcement can never name what the MCU means. Every
+announced name is then validated with the ROS name validator before any
+endpoint exists ([SES-50]): an invalid name such as `a//b` is refused
+with the kind's name-conflict STATUS verdict and an error log.
+Validation runs on the expanded name, after the node's remappings, so a
+`~` name stays allowed and a remapped name is judged by the name it
+claims. Name conflicts are detected on that resolved, remapped ROS name
+rather than on the raw announced string ([SES-51]): two announcements
+that resolve to one ROS name conflict even when their spellings differ,
+and the second announcement of a type the bridge resolves gets STATUS 3.
+
 ## Code generator and packaging
 
 *Status (0.1.0): built: `generate`, `check`, `bundle`, `vectors` and `version`, with snapshots for Jazzy, Lyrical and Rolling, plus the rosidl plugin wrapper (`rosidl/r2s_rosidl`) and `.action` support with Goal, Result and Feedback hashes in #317.*
 
 `r2s-gen` is a standalone Python tool (pip-installable, with no ROS installation required). It parses the `.msg` grammar itself, since `rosidl_parser` ships only with a ROS installation and the bundled snapshots make the ROS-free path complete. Its inputs are `.msg` files and `r2s.yaml`. Its outputs are C99 headers and sources; the C++ headers and the compact-mode node map are specified and not emitted yet, and the generator refuses both rather than writing something incomplete. It also builds the bundled Arduino library (common types with the chosen bounds in `BUNDLE_BOUNDS`) that the X-macro path uses. Outputs are laid out to be usable as:
 
-- an Arduino library (Library Manager), the default path;
+- an Arduino library, the default path;
 - a PlatformIO library;
 - a CMake or Makefile include for bare-metal and vendor toolchains;
 - an epic-hal module (serial and tick) for PIC (Phase 5).
 
-The generator targets a ROS distro explicitly (`distro:` in the config, default `jazzy`), because type hashes can differ between distros. It bundles a `common_interfaces` snapshot per supported distro. A thin rosidl plugin (`rosidl/r2s_rosidl`) wraps it for users who want generation inside `colcon build`: a firmware package calls `r2s_generate_firmware(CONFIG r2s.yaml)` and the build runs `r2s-gen generate --layout cmake`. The bridge, the generator and a bundle of the standard messages are released as ROS packages through the buildfarm.
+The generator targets a ROS distro explicitly (`distro:` in the config, default `jazzy`), because type hashes can differ between distros. It bundles a `common_interfaces` snapshot per supported distro. A thin rosidl plugin (`rosidl/r2s_rosidl`) wraps it for users who want generation inside `colcon build`: a firmware package calls `r2s_generate_firmware(CONFIG r2s.yaml)` and the build runs `r2s-gen generate --layout cmake`. A buildfarm release of the bridge, the generator and a bundle of the standard messages stays future work; until then each release ships its artifacts on GitHub (see the [release policy](releasing.md#artifacts)).
 
 ## Host bridge
 
@@ -622,7 +638,7 @@ The generator targets a ROS distro explicitly (`distro:` in the config, default 
 - C++ (rclcpp), packaged as a component so several bridges (one per serial port) can share a process. The framing gives each link its own framer instance, so one process serves up to 16 live links (#122).
 - Generic publishers and subscriptions, plus introspection-based conversion from packed to CDR.
 - Serial I/O behind a small interface; termios first (research ticket R8).
-- Board quirks handled explicitly: opening a Uno's port toggles DTR and resets the board, and the bootloader runs for up to about 2 s. The bridge waits for the MCU's unsolicited `HELLO` (up to `boot_wait_ms`) before sending `HELLO_REQ`, so it does not talk to the bootloader. `hupcl:=false` avoids the reset where the adapter allows it.
+- Board quirks handled explicitly: opening a Uno's port toggles DTR and resets the board, and the bootloader runs for up to about 2 s. The bridge stays transmit-silent for `boot_wait_ms` after opening the port, recording HELLOs until the wait expires, so it does not talk to the bootloader. `hupcl:=false` avoids the reset where the adapter allows it.
 - MCU log frames are forwarded to the bridge's logger under a child name (`<node>.mcu`), so they appear in `/rosout`.
 - Compact mode: refused for now. The node map is neither generated nor loaded, and a compact HELLO is rejected with that reason.
 - P1 parameters: the MCU declares name, type and default in the handshake. The bridge declares them as ROS parameters on its own node, so `ros2 param set` works, and pushes changes to the MCU over the reliable channel.
@@ -774,7 +790,7 @@ Decided since v2: MIT for every component, personal repository, runtime registra
 
 ## Repository layout
 
-One repository, one colcon workspace root. Every directory has its own tests next to its code.
+One repository, one colcon workspace root. Every directory has its own tests next to its code. Every directory colcon discovers is a ROS package or is ignored: a standalone CMake tree that is not meant to be built as a package carries a `COLCON_IGNORE` marker and keeps building through its own entry point. The mutation harness keeps building through `scripts/run-mutation.sh`, the example firmware through `scripts/build-examples.sh`, and the posix virtual MCU through `ports/posix/run.sh`. `scripts/test_colcon_workspace.py` pins this shape, so a new plain CMake project cannot silently join a whole-workspace build such as the build farm dev job.
 
 ```
 ros2serial/
@@ -794,7 +810,7 @@ ros2serial/
 ├── README.md                 the walkthrough
 ├── LICENSE                   MIT
 ├── ci/                        pinned versions (versions.env), the PIC canary baseline
-├── docker/                   image layers: bigendian, mutation
+├── docker/                   image layers: bigendian, esp32-qemu, mutation
 ├── mutation/                 nightly mutation inputs: the ROS-free bridge harness, equivalent.yaml
 ├── spec/
 │   ├── protocol.md           the normative protocol specification (grows from Part I + this Part II)
@@ -811,23 +827,24 @@ ros2serial/
 │   └── fuzz/                 libFuzzer targets and seed corpora
 ├── cpp/                      r2s_cpp package: C++ layer with runtime API (r2s/runtime.hpp), per-message headers and the static API (ros2serial.hpp)
 ├── gen/                      r2s-gen: Python package (pip) and ament_python package (ROS); the wheel carries no firmware trees
-│   ├── r2s_gen/              cli.py, config.py, msgs.py, bounds.py, emit.py, descriptors.py, topics.py, services.py, actions.py, cpp.py, static_api.py, layouts.py, bundle.py, types.py, limits.py, arduino.py, vectors.py, typehash.py, version.py, reference/ (Python reference codec), schema/, snapshots/
+│   ├── r2s_gen/              cli.py, config.py, msgs.py, bounds.py, emit.py, descriptors.py, topics.py, services.py, actions.py, cpp.py, static_api.py, layouts.py, bundle.py, typelib.py, limits.py, arduino.py, vectors.py, typehash.py, version.py, wire.py, docs.py, reference/ (Python reference codec), schema/, snapshots/
 │   └── tests/                pytest: unit, golden-file, property-based
 ├── rosidl/
 │   └── r2s_rosidl/           the colcon plugin wrapping the generator for firmware packages
 ├── bridge/
 │   ├── r2s_bridge/           C++ rclcpp component + executable, launch/, config/; links the installed r2s_core framing library
 │   └── r2s_bridge_tests/     launch_testing integration tests (ROS package, test-only)
+├── ros2serial/                the umbrella package: one install for the bridge, the generator and the firmware shares
 ├── ports/
 │   ├── posix/                host "virtual MCU" over a pty: used by integration tests and fuzzing
 │   ├── arduino/              r2s_arduino package: Arduino library glue (Serial, millis)
 │   ├── avr/                  planned bare-metal AVR glue (placeholder)
-│   ├── ch32v/                CH32V003 glue, host-tested, budgeted
+│   ├── ch32v/                CH32V003/CH32V002 glue on the vendored ch32fun base, host-tested, budgeted
 │   ├── stm32/                STM32F103 glue
 │   ├── rp2040/               RP2040 glue
 │   ├── common/               firmware shared by the stm32 and rp2040 ports
 │   ├── template/             the skeleton a new port copies (see docs/04-porting.md)
-│   └── epic-hal/             Phase 5: epic-hal serial and tick glue for PIC (placeholder)
+│   └── epic-hal/             PIC18F4550 serial and tick glue, host-tested in CI
 ├── examples/                 one directory per example, each built in CI
 ├── tests/
 │   ├── e2e/                  shared end-to-end scenarios, run against posix and simavr (MPLAB SIM in Phase 5)
@@ -853,7 +870,7 @@ ros2serial/
 | Python | 3.10 or newer, `ruff` (lint + format), `pytest`, `hypothesis` |
 | Commits | Conventional Commits (`feat(core): ...`, `fix(bridge): ...`, `test(gen): ...`); changelog with git-cliff; details in `AGENTS.md` |
 | Branches and PRs | `master` is the default branch; one ticket per PR in a `.worktrees/` worktree, never on `master`; branches named `<type>/<issue>-<slug>`; each PR is squashed into one commit on `master`, and the PR title is that commit's subject; no PR is stacked on another; CI must be green; the PR body carries `Closes #N` and a `## Review` section (see `docs/01-testing.md`) |
-| Versions | One semver for the whole repository (`VERSION`, bumped only by `cut-release.yml`) plus the protocol version (`R2S_PROTOCOL_VERSION`, currently 4) |
+| Versions | One semver for the whole repository (`VERSION`, bumped only by `cut-release.yml`) plus the protocol version (`R2S_PROTOCOL_VERSION`, currently 5); the [release policy](releasing.md) states the distros, cadence and version rule |
 | Licenses | MIT for everything |
 | Docs | Every public function has a doc comment; every PR that changes behavior updates `spec/protocol.md` or `docs/` in the same PR |
 
@@ -901,7 +918,7 @@ The first payload byte of IDs 0, 1, 3, 7 and 8 is an opcode.
 | Opcode | Name | Direction | Payload after the opcode |
 | --- | --- | --- | --- |
 | 0x01 | HELLO_REQ | host → MCU | `protocol_version u8` |
-| 0x02 | HELLO | MCU → host | `protocol_version u8, handshake_mode u8 (0 full, 1 compact), session_token u32, max_frame u16, rx_capacity u16, tick_hz u32, features u8, topic_count u8`, then `node_name string` (full) or `node_name_hash u32` (compact) |
+| 0x02 | HELLO | MCU → host | `protocol_version u8, handshake_mode u8 (0 full, 1 compact), session_token u32, max_frame u16, rx_capacity u16, tick_hz u32, features u8, topic_count u8, param_count u8, service_count u8, action_count u8`, then `node_name string` (full) or `node_name_hash u32` (compact) |
 | 0x03 | TOPIC_REQ | host → MCU | `index u8` (0 to topic_count − 1) |
 | 0x04 | TOPIC | MCU → host | `index u8, topic_id u8, flags u8, type_hash[8]`, then `type_name string, topic_name string` (full) or `topic_name_hash u32` (compact) |
 | 0x05 | TOPIC_STATUS | host → MCU | `topic_id u8, status u8 (0 ok, 1 unknown type, 2 hash mismatch, 3 name conflict)` |
@@ -970,14 +987,14 @@ BOOT ──init, send HELLO──► ANNOUNCING ──READY──► CONNECTED
 **Host**
 
 ```
-DISCONNECTED ──port open──► BOOT_WAIT ──HELLO or boot_wait_ms──► HANDSHAKING ──all topics resolved, READY sent──► CONNECTED
+DISCONNECTED ──port open──► BOOT_WAIT ──boot_wait_ms──► HANDSHAKING ──all topics resolved, READY sent──► CONNECTED
      ▲                                                               ▲                                               │
      └── port error ─────────────────────────────────────────────────┴──── link timeout or reset detected ────────────┘
 ```
 
 - DISCONNECTED: tries to open the port every `reconnect_period_ms` (default 1000).
-- BOOT_WAIT: after opening the port, waits for an unsolicited HELLO for up to `boot_wait_ms` (default 2500) before sending anything, so a board reset by DTR is not talking to its bootloader.
-- HANDSHAKING: sends HELLO_REQ every 500 ms until HELLO arrives. Rejects a protocol version it does not support, and logs an error naming both versions. Then, for each index, sends TOPIC_REQ with a 200 ms timeout and 3 retries. Resolves the type support, checks the hash, sends TOPIC_STATUS, creates or reuses the publisher or subscription, and finally sends READY with a nonzero token assigned for the handshake.
+- BOOT_WAIT: after opening the port, stays transmit-silent for `boot_wait_ms` (default 2500): a HELLO that arrives during the wait is recorded with the newest winning and nothing is sent, and at the wait's expiry the walk starts from the recorded HELLO, or with HELLO_REQ when none was seen, so a board reset by DTR is not talking to its bootloader.
+- HANDSHAKING: sends HELLO_REQ every 500 ms until HELLO arrives. Rejects a protocol version it does not support, and logs an error naming both versions. Then, for each index, sends TOPIC_REQ with a 200 ms timeout and 3 retries. Resolves the type support, checks the hash, sends TOPIC_STATUS, creates or reuses the publisher or subscription. Walks parameters, services and actions the same way, bounded by the HELLO counts and the `max_params`, `max_services` and `max_actions` caps, with a 10 s total handshake deadline, and finally sends READY with a nonzero token assigned for the handshake.
 - CONNECTED: heartbeat every 500 ms, time sync (see below), forwarding.
 - Reset detected: a HELLO arrives while connected, or a HELLO carries no token or a different token than the one recorded.
 - On re-handshake, publishers and subscriptions are kept if the new topic table is identical to the previous one. Otherwise they are destroyed and recreated.
@@ -1024,7 +1041,7 @@ typedef struct { int32_t sec; uint32_t nanosec; } r2s_time_t;   /* builtin_inter
 
 void r2s_init(void);
 void r2s_spin_some(void);
-void r2s_rx_push(uint8_t byte);                         /* R2S_WITH_RX_RING only, ISR-safe */
+void r2s_rx_push(uint8_t byte);           /* R2S_WITH_RX_RING only, the only ISR-safe call */
 uint8_t r2s_connected(void);
 r2s_time_t r2s_now(void);                               /* R2S_WITH_TIME only; {0,0} while unsynced */
 uint8_t r2s_time_synced(void);                          /* R2S_WITH_TIME only */
@@ -1133,7 +1150,8 @@ void r2s_on_<name>(const <Type> *msg);               /* subscribed topics: proto
 ### Command line
 
 ```
-r2s-gen generate --config r2s.yaml --out <dir> [--msg-path <dir>]... [--layout cmake|arduino|platformio] [--cpp]
+r2s-gen generate --config r2s.yaml --out <dir> [--msg-path <dir>]... [--layout cmake|arduino|platformio]
+               [--source-root <dir>] [--source-label <text>]
 r2s-gen bundle   --distro <name> --out <dir>                    # the Arduino library with bundled types
 r2s-gen types    <pkg/msg/Type>... | --types-file <yaml> --out <dir> [--msg-path <dir>]...
                  [--bound <pkg/msg/Type.field>=<n>]... [--layout arduino|platformio|cmake]
@@ -1184,7 +1202,7 @@ Generator errors are precise and actionable: file, key or field path, what is wr
 
 - `r2s_generated.h` and `r2s_generated.c`: types, descriptors, topic table, publish functions, dispatch, `R2S_MAX_FRAME` with its `R2S_FRAME_NEED` floor, `R2S_MAX_NEST` and `R2S_TOPIC_COUNT`. A build flag sizing `R2S_MAX_FRAME` below the floor fails naming `R2S_FRAME_NEED`. No feature macro and no protocol version is emitted.
 - A `layout`-specific wrapper (`library.properties`, `library.json` or `CMakeLists.txt`); the Arduino and PlatformIO layouts place the generated pair under `src/`, the cmake layout at the output root.
-- Neither `--cpp` nor the compact-mode `r2s_node_map.yaml` is emitted yet: both fail with the fix to apply, and `handshake: full` is the working mode.
+- The compact-mode `r2s_node_map.yaml` is not emitted yet: it fails with the fix to apply, and `handshake: full` is the working mode.
 - Every output file starts with a header naming the generator version and config hash. Output is deterministic: same inputs, byte-identical files.
 
 ### Type hash
@@ -1201,24 +1219,36 @@ The generator computes the REP-2011 RIHS01 hash for each type in `gen/r2s_gen/ty
 
 ### Parameters
 
+Every parameter below is a read-only construction-time parameter: it is fixed
+before the link opens, and a runtime set fails. An unsupported `baud` and a
+malformed `rate_limit.overrides` entry both fail construction naming the
+entry, the way a malformed `qos.overrides` entry already did. An override
+naming no announced topic warns once per handshake.
+
 | Parameter | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `port` | string | `/dev/ttyACM0` | Serial device |
-| `baud` | int | 115200 | Baud rate |
+| `port` | string | `/dev/ttyACM0` | Serial device; prefer a stable `/dev/serial/by-id/...` path, since a bare number can be reused after a USB renumbering and USB serial numbers can be spoofed |
+| `baud` | int | 115200 | Baud rate; one of 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 500000, 576000, 921600, 1000000, 1152000, 1500000, 2000000, 2500000, 3000000, 3500000, 4000000 |
 | `low_latency` | bool | true | Request low-latency mode on the port when supported |
 | `hupcl` | bool | true | Keep the default DTR behavior (resets a Uno on open); false avoids the reset where the adapter allows it |
-| `boot_wait_ms` | int | 2500 | How long to wait for an unsolicited HELLO after opening the port |
+| `boot_wait_ms` | int | 2500 | How long to wait for an unsolicited HELLO after opening the port; at least 1 |
 | `node_map` | string | empty | Declared for compact mode, unread until the loader lands |
-| `reconnect_period_ms` | int | 1000 | |
-| `heartbeat_period_ms` | int | 500 | |
-| `link_timeout_ms` | int | 2000 | |
+| `expected_node_name` | string | empty | The MCU node name this bridge serves; a HELLO with another name is refused with an error and reported in /diagnostics, while an empty value allows any ([SES-47]). A changed name between handshakes rebuilds every endpoint from the new announcement's defaults ([SES-48]). USB serial numbers can be spoofed, so this checks the announced name and is not authentication |
+| `reconnect_period_ms` | int | 1000 | At least 1 |
+| `heartbeat_period_ms` | int | 500 | At least 1 |
+| `link_timeout_ms` | int | 2000 | At least 1 |
 | `max_resets_per_minute` | int | 10 | Resets per rolling minute before the re-handshake holds with exponential backoff ([SES-37]); at least 1 |
+| `max_params` | int | 255 | Most parameter DECLAREs collected in one handshake ([SES-44]); 1 to 255 |
+| `max_services` | int | 255 | Most service DECLAREs collected in one handshake ([SES-44]); 1 to 255 |
+| `max_actions` | int | 255 | Most action DECLAREs collected in one handshake ([SES-44]); 1 to 255 |
+| `max_mcu_params` | int | 255 | Most MCU parameter declares over the life of the bridge; declared dynamically typed so stale names can be undeclared, names past the cap are refused with one warning, stale non-read-only names are undeclared on the next handshake, at least 1 |
+| `mcu_log.max_lines_per_sec` | int | 20 | Most MCU log lines forwarded per steady second ([LOG-6]); 0 sets no limit |
 | `time_sync.enabled` | bool | true | |
 | `time_sync.period_ms` | int | 5000 | Steady-state period, between 1 and 5000; refused outside |
-| `rate_limit.default_hz` | double | 0 (none) | Default host-to-MCU rate limit per topic |
-| `rate_limit.overrides` | string array | empty | Per-topic limits as `"<topic>=<hz>"`, naming the announced topic, for example `"cmd_vel=20"` |
-| `tx_budget_pct` | int | 50 | Cap on host-to-MCU bandwidth, as a percentage of the link |
-| `qos_depth` | int | 10 | Depth for publishers and subscriptions created for the MCU |
+| `rate_limit.default_hz` | double | 0 (none) | Default host-to-MCU rate limit per topic; 0 or more |
+| `rate_limit.overrides` | string array | empty | Per-topic limits as `"<topic>=<hz>"`, naming the announced topic, for example `"cmd_vel=20"`; a malformed entry throws at construction |
+| `tx_budget_pct` | int | 50 | Cap on host-to-MCU bandwidth, as a percentage of the link; 0 to 100 |
+| `qos_depth` | int | 10 | Depth for publishers and subscriptions created for the MCU; at least 1 |
 | `qos.overrides` | string array | empty | Per-topic host endpoint QoS as `"<topic>=reliable"` or `"<topic>=best_effort"`, optionally followed by `,transient_local`, naming the announced topic ([SES-31]); a malformed entry throws at construction |
 | `names.allow` | string array | empty | Announced endpoints the bridge serves as `"<direction>:<name>:<type>"` with direction `pub`, `sub`, `srv`, `cli` or `act`, naming the announced direction, name and type; an empty list allows everything ([SES-42]); a malformed entry throws at construction |
 
@@ -1227,9 +1257,9 @@ by `launch/r2s_bridge.launch.py` with `port`, `params_file`, `namespace` and `re
 
 ### Published by the bridge
 
-- `/diagnostics` (a `diagnostic_msgs/DiagnosticArray` the bridge publishes at 1 Hz from its one-shot timer, and within one poll of entering or leaving CONNECTED): link state, the steady-clock nanoseconds at which the link entered CONNECTED (`connected at`, `not available` off the link) so the handshake wait judges the transition instead of the report's arrival, whether the boot wait ran out with no unsolicited HELLO on this open (`boot wait expired`), session token and resets detected, whether a reset storm holds the re-handshake (`reset hold`) and for how long (`reset hold remaining ms`), lifetime endpoint creations (`endpoint creations`), coalesced control frames, protocol version, MCU counters from heartbeats, running MCU error report sums per code (`mcu error code 1` through `mcu error code 6`) and the per-topic breakdown (`topic <id> <name> mcu errors`), per-topic direction, verdict, sequence gaps, drops, drops while not connected and publish failures, each keyed `topic <id> <name> <key>` with `key` one of `direction`, `status`, `route`, `reliability`, `durability`, `seq gaps`, `dropped`, `not connected drops`, `publish failures` or `mcu errors`, per-service direction, verdict and route, each keyed `service <index> <name> <key>` with `key` one of `direction`, `status` or `route`, per-action verdict and route, each keyed `action <index> <name> <key>` with `key` one of `status` or `route`, time sync offset in nanoseconds, drift in ppm and round trip in nanoseconds.
+- `/diagnostics` (a `diagnostic_msgs/DiagnosticArray` the bridge publishes at 1 Hz from its one-shot timer, and within one poll of entering or leaving CONNECTED): link state, the steady-clock nanoseconds at which the link entered CONNECTED (`connected at`, `not available` off the link) so the handshake wait judges the transition instead of the report's arrival, whether the boot wait ran out with no unsolicited HELLO on this open (`boot wait expired`), session token and resets detected, whether a reset storm holds the re-handshake (`reset hold`) and for how long (`reset hold remaining ms`), lifetime endpoint creations (`endpoint creations`), MCU parameter totals (`mcu params`, `mcu params lifetime`, `max mcu params`, `mcu params capped`), coalesced control frames, protocol version, MCU counters from heartbeats, running MCU error report sums per code (`mcu error code 1` through `mcu error code 6`) and the per-topic breakdown (`topic <id> <name> mcu errors`), per-topic direction, verdict, sequence gaps, drops, drops while not connected and publish failures, each keyed `topic <id> <name> <key>` with `key` one of `direction`, `status`, `route`, `reliability`, `durability`, `seq gaps`, `dropped`, `not connected drops`, `publish failures` or `mcu errors`, per-service direction, verdict and route, each keyed `service <index> <name> <key>` with `key` one of `direction`, `status` or `route`, per-action verdict and route, each keyed `action <index> <name> <key>` with `key` one of `status` or `route`, time sync offset in nanoseconds, drift in ppm and round trip in nanoseconds.
 - The MCU's topics, services and actions, under the names they announced and the policy below allows, after remapping and namespacing.
-- MCU log messages and error reports through the bridge's logger (`<node_name>.mcu`), so they reach `/rosout`; a report names its code, topic, count since the previous report, and the field path for a bound violation.
+- MCU log messages and error reports through the bridge's logger (`<node_name>.mcu`), so they reach `/rosout`; a report names its code, topic, count since the previous report, and the field path for a bound violation. Device-supplied text is sanitised before it reaches a log or `/diagnostics` ([LOG-5]), MCU log lines are rate-limited with a suppression summary ([LOG-6]), and repeated per-frame drop warnings are throttled while every counter stays exact ([SES-46]).
 
 ### Implementation pointers
 
@@ -1255,21 +1285,22 @@ Scenario numbers in the tickets below refer to the key end-to-end scenarios in `
 
 | Workflow | Trigger | Jobs |
 | --- | --- | --- |
-| `ci.yml` | Push, PR and manual | `plan` (maps the pull request's changed files to the jobs they can affect through `tools/ci_jobs.py`, which reads the Taskfile's own `sources:` lists; a shared tree, a workflow or a path no section reads selects the full matrix, and master pushes and manual runs keep it); `lint` (check_layout, ruff, check_headers, uncrustify, cppcheck, actionlint, vectors_check, spec_coverage, zone_check, taskfile_coverage, rosdep_audit); `ament-lint` (advisory `ament_lint_common` on the ROS packages, `continue-on-error` until the cleanup tickets land); `scripts` (pytest over `scripts/` and `tools/`); `mermaid` (every mermaid block parsed with mermaid's own parser); `core` (gcc, clang, -m32; unit, vectors, sanitizers, coverage); `coverage` (head-vs-base per component: every changed line covered or excluded, and each package above its floors); `fuzz-smoke`; `gen` (the Python version pinned in `ci/versions.env`); `docs` (the drift gate over the prose, every code snippet in `README.md` and `docs/` extracted and compiled, and the built site's links); `readme` (every Getting started command runs on simavr, and the Arduino IDE custom-message walkthrough page runs its own blocks); `cpp`; `bridge-images` (CI setup: resolves the per-distro bridge images from `ci/versions.env`); `bridge` (colcon build and test in `ros:jazzy`, `ros:lyrical` and `ros:rolling`); `e2e-posix` (matrix: distro × `rmw_fastrtps_cpp`, `rmw_cyclonedds_cpp`, `rmw_zenoh_cpp`, with the Zenoh router started first); `e2e-avr`; `build-matrix`; `esp32` (example sketches for the ESP32 Dev Module at the pinned core); `pic-canary` (advisory, from Phase 2); `platformio` (the generated PlatformIO layout staged with the core and the port glue, built for Uno and Mega); `stm32` (STM32F103 firmware at the pinned Arm toolchain); `rp2040` (RP2040 firmware at the pinned Arm toolchain and SDK); `budgets` (size table in the job summary with base deltas, fails on breach; generated `docs/budgets.md`, fails when stale); `e2e-isolation` (two e2e sections side by side; a pull request runs them only when the plan selects `NIGHTLY`, while master pushes, manual runs and tags always run them); `nightly` (calls `nightly-jobs.yml` on schedule, on manual and master runs, and on a pull request carrying the `fuzz-long` label; the long fuzzing runs on pull requests only with that label); |
-| `nightly.yml` | Schedule | Calls `nightly-jobs.yml`; files or comments on one `needs-triage` issue when the scheduled run fails |
-| `nightly-jobs.yml` | Reusable | `fuzz-long` (30 min per target); `soak` (two hours per backend); `mutation` (mutation testing with a triage report); `big-endian` (core suite under qemu); `pic-sim` (the PIC18F4550 firmware in MPLAB SIM, pulling its private image from ghcr.io with the job token) |
-| `release.yml` | Tag | Runs `nightly-jobs.yml` and the e2e isolation pairs on a tag first, then the release with the Arduino library zip and the Python sdist and wheel attached: a full release marked Latest, or a pre-release when the tag carries a SemVer pre-release suffix; the publish job accepts only a tag on the release commit (last VERSION change, release subject) reachable from master; publishes nowhere else |
-| `isolated-package-build.yml` | Tag | Builds every released package from its own directory, once per distro: each package builds alone against the isolated installs before it, runs its tests and installed entry points, and fails on any path outside its copy; runs on version tags only |
+| `ci.yml` | Push, PR and manual | `plan` (maps the pull request's changed files to the jobs they can affect through `tools/ci_jobs.py`, which reads the Taskfile's own `sources:` lists; a shared tree, a workflow or a path no section reads selects the full matrix, and master pushes and manual runs keep it); `lint` (check_layout, ruff, check_headers, uncrustify, cppcheck, actionlint over workflows with shellcheck present, shellcheck over the composite actions' run blocks, zizmor at medium, shellcheck at warning, vectors_check, spec_coverage, zone_check, taskfile_coverage, rosdep_audit); `ament-lint` (advisory `ament_lint_common` on the ROS packages, `continue-on-error` until the cleanup tickets land); `scripts` (pytest over `scripts/` and `tools/`); `mermaid` (every mermaid block parsed with mermaid's own parser); `core` (gcc, clang, -m32; unit, vectors, sanitizers, coverage); `coverage` (head-vs-base per component: every changed line covered or excluded, and each package above its floors); `fuzz-smoke`; `gen` (the Python version pinned in `ci/versions.env`); `docs` (the drift gate over the prose, every code snippet in `README.md` and `docs/` extracted and compiled, and the built site's links); `readme` (every Getting started command runs on simavr, and the Arduino IDE custom-message walkthrough page runs its own blocks); `cpp`; `bridge-images` (CI setup: resolves the per-distro bridge images from `ci/versions.env`); `bridge` (colcon build and test in `ros:jazzy`, `ros:lyrical` and `ros:rolling`); `bridge-tsan` (the threaded bridge tests under TSan in the jazzy dev image; a pull request runs it when the plan selects `bridge`, while master pushes and manual runs keep it); `e2e-posix` (matrix: distro × `rmw_fastrtps_cpp`, `rmw_cyclonedds_cpp`, `rmw_zenoh_cpp`, with the Zenoh router started first); `e2e-avr` (matrix: one shard per leg, each running the scenario files `tests/e2e/avr-shard.sh` assigns it); `build-matrix`; `esp32` (example sketches for the ESP32 Dev Module at the pinned core); `pic-canary` (advisory, from Phase 2); `platformio` (the generated PlatformIO layout staged with the core and the port glue, built for Uno and Mega); `stm32` (STM32F103 firmware at the pinned Arm toolchain); `rp2040` (RP2040 firmware at the pinned Arm toolchain and SDK); `budgets` (size table in the job summary with base deltas, fails on breach; generated `docs/budgets.md`, fails when stale); `e2e-isolation` (two e2e sections side by side; a pull request runs them only when the plan selects `NIGHTLY`, while master pushes, manual runs and tags always run them); `nightly` (calls `nightly-jobs.yml` on schedule, on manual and master runs, and on a pull request carrying the `fuzz-long` label; the long fuzzing runs on pull requests only with that label); |
+| `nightly.yml` | Schedule | Calls `nightly-jobs.yml`; files or comments on one `needs-triage` issue per failed job when the scheduled run fails, quoting that job's failure lines beside the run link; the e2e jobs upload their per-scenario logs on failure, named per leg |
+| `nightly-jobs.yml` | Reusable | `fuzz-long` (30 min per target); `soak` (two hours per backend); `mutation` (mutation testing with a triage report); `big-endian` (core suite under qemu); `pic-sim` (the PIC18F4550 firmware in MPLAB SIM, pulling its private image from ghcr.io with the job token); `model` (the session model at 100 times the PR example count with a fresh seed, printed for replay) |
+| `release.yml` | Tag | Runs `nightly-jobs.yml` (with the long legs off, including pic-sim, which needs a private image and an external package grant), the e2e isolation pairs, and the reusable `isolated-package-build.yml` once per distro on a tag first, then the release with the Arduino library zip, the Python sdist and wheel, and a `SHA256SUMS` over them attached, each asset carrying a build provenance attestation (`actions/attest-build-provenance`): a full release marked Latest, or a pre-release when the tag carries a SemVer pre-release suffix; the publish job needs the build and the isolated build and accepts only a tag on the release commit (last VERSION change, release subject) reachable from master, and runs in the approval-gated `release` environment on a per-run App installation token scoped to this repository; publishes nowhere else |
+| `isolated-package-build.yml` | Reusable | Builds every released package from its own directory, once per distro: each package builds alone against the isolated installs before it, runs its tests and installed entry points, and fails on any path outside its copy; called from `release.yml` on a version tag, so the tag run gates the publish |
+| `cut-release.yml` | Manual and push | `prepare` (computes the next version, updates the version files and the changelog, and opens the release pull request, or prints the version on a dry run); `docs-gate` (refuses the tag without a docs sign-off naming the release commit, then runs the link check and the example builds on that commit); `tag` (tags the signed commit once the gate passes) |
 | `ci-infra-retry.yml` | Completed `ci` run | Reruns the failed jobs once when a failed `master` push run's every failed job died of an infrastructure error (an HTTP 5xx in its log, before the tests ran); keeps the conclusion on any test failure |
 
 Rules:
-- Every job runs in a pinned container image or pinned action versions. Toolchain versions (avr-gcc, arduino-cli core, ROS images, epic-cc bundle) are pinned in one file, `ci/versions.env`. A required check's image is pinned by digest as well as tag: the bridge job's per-distro images (`ROS_<distro>_IMAGE`) carry both, so an upstream rebuild cannot change that job's toolchain without a commit here.
+- Every job runs in a pinned container image or pinned action versions. Toolchain versions (avr-gcc, arduino-cli core, ROS images, epic-cc bundle) are pinned in one file, `ci/versions.env`. A required check's image is pinned by digest as well as tag: the bridge job's per-distro images (`ROS_<distro>_IMAGE`) carry both, so an upstream rebuild cannot change that job's toolchain without a commit here. The dev image base (`ROS_IMAGE`) tracks the jazzy bridge digest, and the nightly-only bases (`UBUNTU_IMAGE`) carry a digest too; `tools/docker_pins.py` fails a tag-only FROM. Every download the images fetch is hash-verified: the CLI, Mull, RISC-V, Arm and Task tarballs against `*_SHA256` pins, and every Python package against a checked-in lock file installed with `--require-hashes`.
 - The ROS jobs run in the official `ros:<distro>` images resolved from `ci/versions.env`, and the farm and isolated-build checks resolve dependencies through rosdep.
 - The `workflow_run` workflow (`ci-infra-retry.yml`) reruns a failed `master` run once when every failed job died of an infrastructure error.
 - A reusable workflow's permissions are capped by its caller, and GitHub rejects the caller at startup, before any `if` runs, when a called job asks for more than the call grants. A job added to `nightly-jobs.yml` therefore comes with the same scope on all three calls (`ci.yml`, `nightly.yml`, `release.yml`), even the ones whose inputs turn it off; `scripts/test_nightly_workflow.py` fails on any shortfall.
 - Every job runs on GitHub-hosted `ubuntu-24.04` runners; hardware validation stays a manual checklist tracked in #95.
 - Pull request runs supersede each other; `master` runs never cancel, so every merged commit keeps its own conclusion.
-- Required checks on `master`: everything in `ci.yml` except advisory jobs and jobs whose prerequisites haven't landed yet; each such job is marked `continue-on-error` with a link to its ticket until it lands. A matrix job's required names are its expanded ones (`bridge (jazzy)`, `scripts (0)`), and GitHub reports a job-level skip of a matrix job under the bare job name without expanding the matrix, so a matrix job gates its steps and never the job (#702).
+- Required checks on `master`: everything in `ci.yml` except advisory jobs and jobs whose prerequisites haven't landed yet, plus `commits` and `merge-settings` (`pr-title.yml`), `newlines` and `docs-surface` (`pr-body.yml`) and `pins` (`farm.yml`); each advisory job is marked `continue-on-error` with a link to its ticket until it lands, and the `farm` matrix stays advisory by decision on #900. A matrix job's required names are its expanded ones (`bridge (jazzy)`, `scripts (0)`), and GitHub reports a job-level skip of a matrix job under the bare job name without expanding the matrix, so a matrix job gates its steps and never the job (#702). `scripts/required-checks.sh` compares the ruleset against these names from the base commit and fails on drift.
 
 ## Research tickets
 
@@ -1412,7 +1443,7 @@ Tickets T1 to T8 are specified in `docs/01-testing.md`, section 11, with their d
 | P12 | Link saturation and TX_BUSY | C6, V1 | Scenario 12 |
 | P13 | Baud-rate matrix: 115200, 250000, 500000, 1000000 in simavr and on hardware | V4 | Results documented; default confirmed or changed |
 | P14 | PIC canary job with epic-cc (advisory) | C9, V5 | Core and static C++ compile for PIC16F1938 and PIC18F4550 |
-| P15 | The rosserial migration guide: an exhaustive mapping table, the non-mechanical rules, and a sketch before and after | P11 | Reviewed by the maintainer; the after sketch compiles in the docs snippet check |
+| P15 | The rosserial migration guide: the common renames, the non-mechanical rules, and a sketch before and after | P11 | Reviewed by the maintainer; the after sketch compiles in the docs snippet check |
 | P16 | Protocol spec v1.0 freeze | P1 to P5, P12, S8 | Tagged; vectors frozen |
 
 ### E7: 32-bit ports and P1 (Phase 3)

@@ -54,6 +54,8 @@ STAGED_FILES = (
     'ports/arduino/r2s_arduino_port.cpp',
     'ports/arduino/r2s_arduino_port.h',
     'cpp/include/r2s/runtime.hpp',
+    'cpp/include/r2s/dispatch.hpp',
+    'cpp/include/r2s/registry.hpp',
     'cpp/src/runtime.cpp',
     'cpp/include/r2s/service.hpp',
     'cpp/src/service.cpp',
@@ -174,7 +176,8 @@ def sketch(route: str, shape: str, count: int) -> str:
             pubdecl.append(
                 f'r2s::Publisher<std_msgs::msg::Float32> cap_p{index}(node, "cap_p{index}");'
             )
-            body.append(f'    (void)cap_p{index}.publish(p{index});\n')
+            body.append(f'    r2s_status_t cap_rc{index} = cap_p{index}.publish(p{index});\n')
+            body.append(f'    (void)cap_rc{index};\n')
     for index in range(subscriptions):
         kind = 'geometry_msgs::msg::Twist' if index < twists else 'std_msgs::msg::Float32'
         callbacks.append(

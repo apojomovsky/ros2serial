@@ -37,7 +37,7 @@ $(if $(_SCOPE_ERROR),$(error $(_SCOPE_ERROR)))
 
 .PHONY: help bootstrap doctor check test test-core test-gen test-bridge test-cpp test-scripts \
 	test-all e2e-posix e2e-avr pytest ctest fmt shell image exec ci-local fuzz size-report \
-	capacity-report bench-bridge vectors regen bounds-table rosdoc2 lint check-warnings setup-hooks pre-pr-check guard-main-clone cache-dir pic-sim hardware-check
+	capacity-report bench-bridge vectors regen bounds-table rosdoc2 lint check-warnings setup-hooks pre-pr-check guard-main-clone cache-dir pic-sim hardware-check capture-tutorial-shots
 
 ##@Everyday
 
@@ -112,8 +112,11 @@ ci-local: guard-main-clone cache-dir image ## The exact CI run, unscoped, in the
 hardware-check: cache-dir ## Check a real board end to end: PORT=/dev/ttyACM0 BOARD=name in ports/arduino/boards.list
 	@bash scripts/hardware-check.sh '$(PORT)' '$(BOARD)'
 
+capture-tutorial-shots: cache-dir ## Capture the tutorial screenshots headless: PORT=/dev/ttyACM1
+	@bash scripts/capture-tutorial-shots.sh '$(PORT)'
+
 fuzz: guard-main-clone cache-dir ## Fuzz each target for 60 s (TARGET=name and R2S_FUZZ_SECONDS=n narrow it)
-	@$(call in_image,env TARGET='$(TARGET)' R2S_FUZZ_SECONDS='$(R2S_FUZZ_SECONDS)' bash scripts/fuzz.sh)
+	@$(call in_image,env TARGET='$(TARGET)' R2S_FUZZ_SECONDS='$(R2S_FUZZ_SECONDS)' R2S_FUZZ_SEED='$(R2S_FUZZ_SEED)' R2S_FUZZ_ARTIFACTS_DIR='$(R2S_FUZZ_ARTIFACTS_DIR)' R2S_FUZZ_CORPUS_CACHE='$(R2S_FUZZ_CORPUS_CACHE)' bash scripts/fuzz.sh)
 
 size-report: guard-main-clone cache-dir ## Regenerate the flash, RAM and stack report
 	@$(call in_image,bash scripts/budgets-check.sh --report)

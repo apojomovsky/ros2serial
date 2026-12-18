@@ -165,6 +165,21 @@ for sketch in examples/arduino_minimal/arduino_minimal.ino examples/arduino_xmac
     status=1
   fi
 done
+# Whether the ELF's symbol table names a symbol: reads the whole table
+# first, since grep -q quits on its first match and the closed pipe fails
+# the producer under pipefail. Defined before the first firmware build,
+# since the ring gates below already ask it.
+elf_has_symbol() {
+    local elf=$1
+    local want=$2
+    local symbols
+
+    symbols=$(avr-nm "$elf" 2>/dev/null || true)
+    case $symbols in
+        *"$want"*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
 if ! skip_example cmake_minimal; then
   cmake -S examples/cmake_minimal -B "$build/cmake_minimal" \
     --toolchain "$root/examples/cmake_minimal/avr-toolchain.cmake" \
@@ -172,6 +187,12 @@ if ! skip_example cmake_minimal; then
   cmake --build "$build/cmake_minimal" || status=1
   if [ "$status" -eq 0 ]; then
     avr-size "$build/cmake_minimal/hello_cmake" || status=1
+    # The receive path runs through the RX-complete interrupt into the core
+    # ring: without R2S_WITH_RX_RING the core compiles no r2s_rx_push.
+    if ! elf_has_symbol "$build/cmake_minimal/hello_cmake" r2s_rx_push; then
+      echo "cmake_minimal: the firmware links no receive ring (want R2S_WITH_RX_RING)" >&2
+      status=1
+    fi
   fi
 fi
 
@@ -181,17 +202,23 @@ fi
 # The generated pair is emitted into the build tree, never checked in, and
 # the firmware target sits outside any `build/` directory so the budget
 # scanners find it.
-if ! skip_example custom_interfaces; then
-  custom_gen="$build/custom_interfaces-gen"
+if ! skip_example r2s_examples; then
+  custom_gen="$build/r2s_examples-gen"
   PYTHONPATH="$root/gen" python3 -m r2s_gen.cli generate \
-    --config "$root/examples/custom_interfaces/custom_firmware/r2s.yaml" \
+    --config "$root/examples/r2s_examples/custom_firmware/r2s.yaml" \
     --msg-path "$root/examples" --out "$custom_gen" --layout cmake || status=1
-  cmake -S examples/custom_interfaces/custom_firmware -B "$build/custom_interfaces" \
-    --toolchain "$root/examples/custom_interfaces/custom_firmware/avr-toolchain.cmake" \
+  cmake -S examples/r2s_examples/custom_firmware -B "$build/r2s_examples" \
+    --toolchain "$root/examples/r2s_examples/custom_firmware/avr-toolchain.cmake" \
     -DR2S_GENERATED_DIR="$custom_gen" -DCMAKE_C_FLAGS="-fstack-usage" || status=1
-  cmake --build "$build/custom_interfaces" || status=1
+  cmake --build "$build/r2s_examples" || status=1
   if [ "$status" -eq 0 ]; then
-    avr-size "$build/custom_interfaces/custom_firmware.elf" || status=1
+    avr-size "$build/r2s_examples/custom_firmware.elf" || status=1
+    # The receive path runs through the RX-complete interrupt into the core
+    # ring: without R2S_WITH_RX_RING the core compiles no r2s_rx_push.
+    if ! elf_has_symbol "$build/r2s_examples/custom_firmware.elf" r2s_rx_push; then
+      echo "custom_firmware: the firmware links no receive ring (want R2S_WITH_RX_RING)" >&2
+      status=1
+    fi
   fi
 fi
 
@@ -208,7 +235,8 @@ cp core/include/r2s/*.h "$stage/src/r2s/" || status=1
 cp core/src/*.c "$stage/src/" || status=1
 rm -f "$stage/src/test_reset.c"
 cp ports/arduino/r2s_arduino_port.cpp ports/arduino/r2s_arduino_port.h "$stage/src/" || status=1
-cp cpp/include/r2s/runtime.hpp "$stage/src/r2s/" || status=1
+cp cpp/include/r2s/runtime.hpp cpp/include/r2s/dispatch.hpp cpp/include/r2s/registry.hpp \
+  "$stage/src/r2s/" || status=1
 cp cpp/src/runtime.cpp "$stage/src/" || status=1
 # The action registry joins the runtime library: without the actions flag
 # the source stays an empty translation unit, so the task sketches link
@@ -246,20 +274,7 @@ case "$extras" in
         exit 1
         ;;
 esac
-# Whether the ELF's symbol table names a symbol: reads the whole table
-# first, since grep -q quits on its first match and the closed pipe fails
-# the producer under pipefail.
-elf_has_symbol() {
-    local elf=$1
-    local want=$2
-    local symbols
-
-    symbols=$(avr-nm "$elf" 2>/dev/null || true)
-    case $symbols in
-        *"$want"*) return 0 ;;
-        *) return 1 ;;
-    esac
-}
+# The symbol helper lives before the first firmware build above.
 if ! skip_example arduino_minimal; then
   for board in uno mega; do
     out="$build/arduino_minimal/$board"
@@ -336,7 +351,7 @@ ide_channel_stage() {
   local channel=$1 frame=$2
   local dest="$ide_scratch/ide_$channel"
   rm -rf "$dest"
-  cp -r "$stage" "$dest" || return 1
+  cp -R "$stage" "$dest" || return 1
   sed -i -e "s|^/\* #define $channel \*/$|#define $channel|" \
     -e "s/^#define R2S_MAX_FRAME [0-9]*u$/#define R2S_MAX_FRAME ${frame}u/" \
     "$dest/src/r2s_config.h" || return 1
@@ -386,7 +401,7 @@ rm -rf "$ide_scratch"
 # their topics while they run, so the staged bundle above serves them all
 # with no new stage. Each firmware links the runtime topic table, which a
 # static sketch would not.
-for sketch in arduino_hello arduino_blink arduino_button arduino_button_led arduino_servo arduino_range; do
+for sketch in arduino_hello arduino_blink arduino_button arduino_button_led arduino_servo arduino_range arduino_tutorial; do
   skip_example "$sketch" && continue
   for board in uno mega; do
     out="$build/$sketch/$board"
@@ -573,7 +588,7 @@ custstage="$build/arduino_xmacro_custom"
 rm -rf "$custstage"
 mkdir -p "$custstage/src/r2s" || status=1
 PYTHONPATH="$root/gen" python3 -m r2s_gen.cli types \
-  custom_interfaces/msg/SensorReading --msg-path "$root/examples" \
+  r2s_examples/msg/SensorReading --msg-path "$root/examples" \
   --layout arduino --out "$custstage" || exit 1
 cp core/include/r2s/*.h "$custstage/src/r2s/" || status=1
 cp core/src/*.c "$custstage/src/" || status=1
@@ -606,7 +621,7 @@ if ! skip_example arduino_xmacro_custom; then
     arduino-cli compile --fqbn "arduino:avr:$board" --build-property "compiler.c.extra_flags=$custextras" \
       --build-property "compiler.cpp.extra_flags=$custextras" \
       --library "$custstage" --build-path "$out/build" --output-dir "$out" examples/arduino_xmacro_custom || status=1
-    if ! elf_has_symbol "$out/arduino_xmacro_custom.ino.elf" r2s_bundled_entries_custom_interfaces_SensorReading; then
+    if ! elf_has_symbol "$out/arduino_xmacro_custom.ino.elf" r2s_bundled_entries_r2s_examples_msg_SensorReading; then
       echo "arduino_xmacro_custom ($board): the firmware links no descriptor for the custom type" >&2
       status=1
     fi
@@ -623,7 +638,7 @@ fi
 # differs, and the deeper non-LTO paths overestimate rather than hide.
 if [ -n "${R2S_STACK_BUILD:-}" ]; then
   for sketch in arduino_minimal arduino_action arduino_service arduino_hello arduino_blink arduino_button \
-    arduino_button_led arduino_servo arduino_range arduino_xmacro arduino_static arduino_xmacro_c \
+    arduino_button_led arduino_servo arduino_range arduino_tutorial arduino_xmacro arduino_static arduino_xmacro_c \
     arduino_xmacro_custom; do
     skip_example "$sketch" && continue
     # The runtime sketches share the minimal stage; the static C++ and C
@@ -803,6 +818,14 @@ if [ -z "${R2S_STACK_BUILD:-}" ] && [ -z "${R2S_EXAMPLES_NO_SIMAVR:-}" ]; then
   if [ "$action_built" = 1 ]; then
     R2S_SIMAVR_BIN="$sim_harness/r2s_simavr" R2S_SIMAVR_FW="$sim_fw" \
       python3 -m pytest "$root/examples/tests/test_examples_simavr_action.py" -q || status=1
+  fi
+  # The cmake firmware proves the interrupt-fed ring: host frames arrive
+  # while its publishes busy-wait on the transmitter, so a polled reader
+  # would lose bytes and the heartbeat counters would fail the test.
+  if ! skip_example cmake_minimal; then
+    cp "$build/cmake_minimal/hello_cmake" "$sim_fw/cmake-atmega328p.elf" || status=1
+    R2S_SIMAVR_BIN="$sim_harness/r2s_simavr" R2S_SIMAVR_FW="$sim_fw" \
+      python3 -m pytest "$root/examples/tests/test_cmake_rx_ring_simavr.py" -q || status=1
   fi
   rm -rf "$sim_fw" || status=1
 fi

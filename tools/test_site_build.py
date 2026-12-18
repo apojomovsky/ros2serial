@@ -190,6 +190,41 @@ def test_build_publishes_readme_artwork(tmp_path):
     ).read_bytes()
 
 
+def test_build_publishes_tutorial_images(tmp_path):
+    root = write_tree(
+        tmp_path,
+        {
+            'README.md': '# ros2serial\n\n![a step](images/tutorial/01-zip-menu.png)\n',
+        },
+    )
+    image = b'\x89PNG\r\n\x1a\n'
+    (root / 'docs/images/tutorial/01-zip-menu.png').parent.mkdir(parents=True, exist_ok=True)
+    (root / 'docs/images/tutorial/01-zip-menu.png').write_bytes(image)
+    pages = (site_build.Page('README.md', 'walkthrough.html', 'Walkthrough', 'Start here.'),)
+    out = tmp_path / 'site'
+
+    assert site_build.build_site(root, out, pages) == []
+    assert 'src="images/tutorial/01-zip-menu.png"' in (out / 'walkthrough.html').read_text()
+    assert (out / 'docs/images/tutorial/01-zip-menu.png').read_bytes() == image
+
+
+def test_build_publishes_coverage_badges(tmp_path):
+    root = write_tree(
+        tmp_path,
+        {
+            'README.md': '# T\n',
+            'docs/coverage/coverage.json': '{"version": 1}\n',
+            'docs/coverage/coverage-core.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>\n',
+        },
+    )
+    pages = (site_build.Page('README.md', 'walkthrough.html', 'Walkthrough', 'Start here.'),)
+    out = tmp_path / 'site'
+
+    assert site_build.build_site(root, out, pages) == []
+    assert (out / 'coverage/coverage.json').read_text() == '{"version": 1}\n'
+    assert (out / 'coverage/coverage-core.svg').is_file()
+
+
 def test_build_missing_source_is_a_problem(tmp_path):
     root = write_tree(tmp_path, {'README.md': '# T\n'})
     pages = (
@@ -218,3 +253,76 @@ def test_build_dead_link_is_a_problem(tmp_path):
 
 def test_real_tree_builds_without_problems():
     assert site_build.build_site(site_build.ROOT, site_build.ROOT / 'build' / 'site') == []
+
+
+def test_signoff_page_is_listed_linked_and_built(tmp_path):
+    page = next(p for p in site_build.PAGES if p.source == 'docs/release-signoff.md')
+    assert page.output == 'release-signoff.html'
+    out = tmp_path / 'site'
+    assert site_build.build_site(site_build.ROOT, out) == []
+    assert (out / 'release-signoff.html').is_file()
+    assert 'href="release-signoff.html"' in (out / 'index.html').read_text()
+
+
+def test_ch32v_family_page_is_listed_linked_and_built(tmp_path):
+    page = next(p for p in site_build.PAGES if p.source == 'docs/05-ch32v-family.md')
+    assert page.output == 'ch32v-family.html'
+    out = tmp_path / 'site'
+    assert site_build.build_site(site_build.ROOT, out) == []
+    assert (out / 'ch32v-family.html').is_file()
+    assert 'href="ch32v-family.html"' in (out / 'index.html').read_text()
+    assert 'href="ch32v-family.html"' in (out / 'porting.html').read_text()
+
+
+def test_stm32_hal_page_is_listed_linked_and_built(tmp_path):
+    page = next(p for p in site_build.PAGES if p.source == 'docs/06-stm32-hal.md')
+    assert page.output == 'stm32-hal.html'
+    out = tmp_path / 'site'
+    assert site_build.build_site(site_build.ROOT, out) == []
+    assert (out / 'stm32-hal.html').is_file()
+    assert 'href="stm32-hal.html"' in (out / 'index.html').read_text()
+    assert 'href="stm32-hal.html"' in (out / 'porting.html').read_text()
+
+
+def test_ch32v_pio_page_is_listed_linked_and_built(tmp_path):
+    page = next(p for p in site_build.PAGES if p.source == 'docs/ch32v-platformio.md')
+    assert page.output == 'ch32v-platformio.html'
+    out = tmp_path / 'site'
+    assert site_build.build_site(site_build.ROOT, out) == []
+    assert (out / 'ch32v-platformio.html').is_file()
+    assert 'href="ch32v-platformio.html"' in (out / 'index.html').read_text()
+    assert 'href="ch32v-platformio.html"' in (out / 'porting.html').read_text()
+
+
+def test_pico_page_is_listed_linked_and_built(tmp_path):
+    page = next(p for p in site_build.PAGES if p.source == 'docs/06-rp2040-rp2350.md')
+    assert page.output == 'rp2040-rp2350.html'
+    out = tmp_path / 'site'
+    assert site_build.build_site(site_build.ROOT, out) == []
+    assert (out / 'rp2040-rp2350.html').is_file()
+    assert 'href="rp2040-rp2350.html"' in (out / 'index.html').read_text()
+    assert 'href="rp2040-rp2350.html"' in (out / 'porting.html').read_text()
+
+
+def test_walkthrough_page_comes_from_the_walkthrough_doc(tmp_path):
+    page = next(p for p in site_build.PAGES if p.output == 'walkthrough.html')
+    assert page.source == 'docs/walkthrough.md'
+    out = tmp_path / 'site'
+    assert site_build.build_site(site_build.ROOT, out) == []
+    assert (out / 'walkthrough.html').is_file()
+    assert 'href="walkthrough.html"' in (out / 'index.html').read_text()
+
+
+def test_site_outputs_are_unique():
+    """Two sources sharing one output would silently overwrite each other."""
+    outputs = [page.output for page in site_build.PAGES]
+    assert len(set(outputs)) == len(outputs)
+
+
+def test_docs_index_page_is_listed_linked_and_built(tmp_path):
+    page = next(p for p in site_build.PAGES if p.source == 'docs/index.md')
+    assert page.output == 'docs-index.html'
+    out = tmp_path / 'site'
+    assert site_build.build_site(site_build.ROOT, out) == []
+    assert (out / 'docs-index.html').is_file()
+    assert 'href="docs-index.html"' in (out / 'index.html').read_text()

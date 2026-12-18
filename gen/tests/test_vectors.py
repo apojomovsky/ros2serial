@@ -9,7 +9,9 @@ import sys
 import pytest
 import yaml
 from r2s_gen import cli
+from r2s_gen.msgs import MAX_DEPTH
 from support import vector_files
+from support import write_definitions
 from support import write_message
 
 HEX = re.compile(r'^$|^[0-9a-f]{2}( [0-9a-f]{2})*$')
@@ -32,11 +34,18 @@ def message_text(vector) -> str:
 
 
 # The S4a hand vectors: the subcommand reproduces the payload of each one.
+# A reject vector carries no message, so only the accept vectors run here.
 @pytest.mark.parametrize('vector', vector_files('messages'))
-def test_vectors_reproduces_every_hand_message_vector(capsys, vector):
+def test_vectors_reproduces_every_hand_message_vector(capsys, tmp_path, vector):
+    if 'rejects' in vector:
+        pytest.skip('a reject vector carries no message to encode')
     extra = ['--narrow'] if vector['profile']['narrow_float64'] else []
+    msg_path = []
+    if vector.get('definitions'):
+        root = write_definitions(tmp_path / 'definitions', vector['definitions'])
+        msg_path = ['--msg-path', str(root)]
     code, out, err = run(
-        capsys, '--type', vector['type'], '--message', message_text(vector), *extra
+        capsys, '--type', vector['type'], '--message', message_text(vector), *extra, *msg_path
     )
     assert code == 0, err
     assert out == vector['payload'] + '\n'
@@ -142,6 +151,26 @@ def test_an_unknown_type_names_itself_and_suggests_msg_path(capsys):
     )
 
 
+def test_a_file_msg_path_is_an_error(capsys, tmp_path):
+    package = tmp_path / 'package.msg'
+    package.write_text('int32 value\n')
+    code, out, err = run(
+        capsys,
+        '--type',
+        'std_msgs/msg/Float32',
+        '--message',
+        '{data: 1.5}',
+        '--msg-path',
+        str(package),
+    )
+    assert code == 1
+    assert out == ''
+    assert err == (
+        f"r2s-gen: error: --msg-path: '{package}' is not a directory; "
+        'pass a directory holding message packages\n'
+    )
+
+
 def test_a_type_without_a_package_names_the_expected_shapes(capsys):
     code, out, err = run(capsys, '--type', 'Float32', '--message', '{data: 1.5}')
     assert code == 1
@@ -215,6 +244,44 @@ def test_a_missing_message_file_names_the_path(capsys, tmp_path):
     )
 
 
+def _write_raw_definition(root, kind, type_name, data):
+    """Write `data` bytes as the definition file of `type_name`, returning its path."""
+    package, _, name = type_name.partition(f'/{kind}/')
+    path = root / package / kind / f'{name}.{kind}'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+@pytest.mark.parametrize(
+    ('kind', 'file_name', 'type_name'),
+    [
+        ('msg', 'demo_msgs/msg/Note', 'demo_msgs/msg/Note'),
+        ('srv', 'demo_srvs/srv/Spin', 'demo_srvs/srv/Spin_Request'),
+        ('action', 'demo_actions/action/Spin', 'demo_actions/action/Spin_Goal'),
+    ],
+)
+def test_a_non_utf8_definition_reports_one_line(capsys, tmp_path, kind, file_name, type_name):
+    path = _write_raw_definition(
+        tmp_path / 'messages', kind, file_name, b'\xff\xfe not utf-8 \x00\n'
+    )
+    code, out, err = run(
+        capsys,
+        '--type',
+        type_name,
+        '--message',
+        '{}',
+        '--msg-path',
+        str(tmp_path / 'messages'),
+    )
+    assert code == 1
+    assert out == ''
+    assert err.count('\n') == 1
+    assert 'Traceback' not in err
+    assert str(path) in err
+    assert 'UTF-8' in err
+
+
 def test_without_pyyaml_names_the_missing_dependency(capsys, monkeypatch):
     monkeypatch.setitem(sys.modules, 'yaml', None)
     code, out, err = run(capsys, '--type', 'std_msgs/msg/Float32', '--message', '{data: 1.5}')
@@ -237,7 +304,10 @@ def test_a_cyclic_alias_reports_the_error_without_a_traceback(capsys, tmp_path):
     )
     assert code == 1
     assert out == ''
-    assert err == 'r2s-gen: error: maximum recursion depth exceeded\n'
+    assert err == (
+        'r2s-gen: error: demo_msgs/msg/B: '
+        f'nested deeper than {MAX_DEPTH} levels; flatten the chain of nested types\n'
+    )
 
 
 def test_a_cyclic_alias_in_an_array_reports_the_error_without_a_traceback(capsys, tmp_path):
@@ -253,7 +323,10 @@ def test_a_cyclic_alias_in_an_array_reports_the_error_without_a_traceback(capsys
     )
     assert code == 1
     assert out == ''
-    assert err == 'r2s-gen: error: maximum recursion depth exceeded\n'
+    assert err == (
+        'r2s-gen: error: demo_msgs/msg/A: '
+        f'nested deeper than {MAX_DEPTH} levels; flatten the chain of nested types\n'
+    )
 
 
 def test_a_scalar_for_an_array_field_is_an_error(capsys, tmp_path):

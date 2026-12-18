@@ -12,7 +12,16 @@ name: release
 # v0.2.0-rc.1) becomes a pre-release. Only the publish job needs write
 # access, and only for a version tag: the build job stays read-only, so
 # pull requests touching this workflow or the artifact script, and manual
-# dispatches, run the same build without publishing. The tag is pushed by
+# dispatches, run the same build without publishing. A rehearsal dispatch
+# walks the same job graph a tag run walks, up to and including the publish
+# job's guard, without minting the App token or creating a release: the
+# gates run, the build runs, and the publish job starts and stops before
+# the mint step. A rehearsal never pushes a tag, so a skipped or
+# unreachable publish shows up as a red run before the tag, not after it.
+# The publish job alone
+# runs in the release environment, whose approval gate and secrets hold the
+# release credential: a GitHub App installation token minted per run for
+# this repository, so no other job can read it. The tag is pushed by
 # hand once the milestone closes, never by this workflow.
 # Nothing is published elsewhere: no PyPI, no Arduino Library Manager, no
 # buildfarm.
@@ -25,6 +34,10 @@ on:
         description: Build the artifacts without publishing
         type: boolean
         default: true
+      rehearsal:
+        description: Walk the tag run without publishing
+        type: boolean
+        default: false
   pull_request:
     paths:
       - .github/workflows/release.yml
@@ -41,7 +54,7 @@ jobs:
   # below without publishing, and so does a manual dispatch. The long
   # fuzzing stays on the schedule: its findings land in the seed corpus.
   nightly:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true'
     uses: ./.github/workflows/nightly-jobs.yml
     # The called workflow's pic-sim job asks for packages: read, and a call
     # granting less makes this whole workflow invalid before any job runs.
@@ -57,19 +70,27 @@ jobs:
       # is triaged through the scheduled failure reporter, not a blocked
       # publish.
       bigendian: false
+      # Pic-sim stays off too: it needs a private image and an external
+      # package grant, so a first-run failure is triaged through the
+      # scheduled failure reporter, not a blocked publish. The isolated
+      # package build below is the gate that replaces it.
+      pic_sim: false
+      # The scaled session model is schedule-only too: the tag already runs
+      # the 30-example PR run through the full suite.
+      model: false
 
   # The e2e isolation pairs in full: pull requests run them only when the
   # plan selects the nightly scope, so the tag runs the whole pairs here
   # before anything is published (#728). Skipped off a tag, like the
   # nightly caller.
   e2e-isolation:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
       - uses: ./.github/actions/dev-image
@@ -80,11 +101,26 @@ jobs:
       - if: always()
         run: bash scripts/collect-isolation-logs.sh "$HOME/.cache/ros2serial" isolation-logs
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: e2e-isolation-logs
           path: isolation-logs/
           if-no-files-found: warn
+
+  # The bloom-shaped isolated package build in full: every released
+  # package builds alone from its own directory, once per distro, in a
+  # clean ROS image per distro. Pull requests never run it, so the tag
+  # runs it here before anything is published, and the publish job below
+  # waits for it. Skipped off a tag, like the nightly caller. A reusable
+  # workflow call takes no timeout-minutes; the called jobs carry theirs.
+  isolated:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true'
+    uses: ./.github/workflows/isolated-package-build.yml
+    # The called workflow only reads the checkout, so the call grants no
+    # more, and a call granting less makes this whole workflow invalid
+    # before any job runs.
+    permissions:
+      contents: read
 
   # The read-only build: pull requests touching this file and manual
   # dispatches run it without publishing, and a tag runs it after the
@@ -100,7 +136,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
       - uses: ./.github/actions/dev-image
@@ -125,7 +161,7 @@ jobs:
           ' CHANGELOG.md >notes.md
           [ -s notes.md ] || { echo "CHANGELOG.md has no section for $version"; exit 1; }
       - name: Upload the built artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           # Several paths, so the artifact roots at the checkout: the
           # download restores dist/ and notes.md side by side.
@@ -135,22 +171,42 @@ jobs:
             notes.md
           if-no-files-found: warn
 
-  # The only job with a write scope: it downloads what the build uploaded
-  # and attaches it to the release, running no repository script, so branch
-  # code never runs beside the token that can publish. It binds to a
-  # version tag with a green build, and a dry run never reaches it. Its
-  # first step refuses a tag off the release commit, before anything builds
-  # the release: the tag must name the release commit, an ancestor of
-  # origin/master that last changed VERSION with the release subject.
+  # The only job with a write scope: it runs in the release environment,
+  # whose approval gate guards the App credential, mints a per-run
+  # installation token for this repository, downloads what the build
+  # uploaded, and attaches it to the release, running no repository
+  # script, so branch code never runs beside the token that can publish.
+  # It binds to a version tag with a green build, and a dry run never
+  # reaches it. Its first step refuses a tag off the release commit,
+  # before anything mints a token: the tag must name the release commit,
+  # an ancestor of origin/master that last changed VERSION with the
+  # release subject.
   publish:
-    needs: [build]
-    if: startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run == false)
+    needs: [build, isolated]
+    # `always()` lifts the implicit success check over the needs chain:
+    # without it the nightly caller concluding skipped (every leg off on
+    # a tag) skips this job even with a green build, the way the build
+    # job's own `always()` already handles. The explicit result checks
+    # below keep every guard: a red build or isolated build still skips.
+    # A rehearsal dispatch starts the job without a tag and stops before
+    # the mint step, so the run proves the graph reaches the publish.
+    if: always() && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true') && needs.build.result == 'success' && needs.isolated.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run == false || github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # The release environment holds the App credential, so the tag run
+    # deploys into it and the approval gate guards the publish. A
+    # rehearsal spends no credential, so it deploys into no environment:
+    # an empty name means no environment, and the branch policy would
+    # otherwise reject the rehearsal before the verdict runs.
+    environment: ${{ (startsWith(github.ref, 'refs/tags/v') && github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true') && 'release' || '' }}
+    # id-token and attestations let the attest step sign provenance with
+    # this run's OIDC identity; no other job holds either.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
           # The guard reads ancestry and the VERSION history, so it needs
@@ -159,6 +215,7 @@ jobs:
       # Inline on purpose: a repository script here would run branch code
       # beside the write token.
       - name: Refuse a tag off the release commit
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           tagged=$(git rev-parse "$GITHUB_REF_NAME^{commit}")
           git merge-base --is-ancestor "$tagged" origin/master || {
@@ -179,14 +236,52 @@ jobs:
               exit 1
               ;;
           esac
+      # The rehearsal verdict runs only on a rehearsal: the job started,
+      # so its guard held and the same needs results would publish on a
+      # tag. The steps below stay skipped, so the run spends no App
+      # credential and creates no release. Off a dispatch the inputs
+      # object is missing, which reads as not a rehearsal.
+      - name: Confirm the publish guard on a rehearsal
+        if: github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true'
+        run: |
+          echo "rehearsal: publish started with build ${{ needs.build.result }} and isolated ${{ needs.isolated.result }}"
+          echo 'rehearsal: on a version tag these results keep the publish on its path to the mint and the release'
+      # Minted after the guard refuses a bad tag, so a bad tag never
+      # spends the App credential. The owner and repositories default to
+      # this repository, so the token never reaches past it. The App ID
+      # and private key are release environment secrets, readable only
+      # by this job.
+      - name: Mint the release installation token
+        if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
+        id: release-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.R2S_RELEASE_APP_ID }}
+          private-key: ${{ secrets.R2S_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
       - name: Download the built artifacts
-        uses: actions/download-artifact@v4
+        if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release-artifacts
           path: .
+      # Inline, like the guard: checksums a user verifies a download
+      # against, attached beside the assets they cover.
+      - name: Write the checksums
+        if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
+        working-directory: dist
+        run: sha256sum -- * >SHA256SUMS
+      # Provenance for every asset, SHA256SUMS included, which a user
+      # checks with gh attestation verify (docs/installation.md).
+      - name: Attest the build provenance
+        if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
       - name: Create the release
+        if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
         run: |
           case "$GITHUB_REF_NAME" in
             *"-"*) flag=--prerelease ;;

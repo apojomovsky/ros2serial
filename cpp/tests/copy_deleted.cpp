@@ -62,6 +62,19 @@ struct msg_traits<Ping>
 
     return hash;
   }
+  static constexpr uint16_t max_payload()
+  {
+    return 1u;
+  }
+};
+
+template<>
+struct srv_traits<Ping>
+{
+  static constexpr uint16_t max_payload()
+  {
+    return 1u;
+  }
 };
 
 namespace action
@@ -78,6 +91,10 @@ struct traits<PingAction>
     static const uint8_t hash[8] = {0x11u, 0x12u, 0x13u, 0x14u, 0x15u, 0x16u, 0x17u, 0x18u};
 
     return hash;
+  }
+  static constexpr uint16_t max_payload()
+  {
+    return 1u;
   }
 };
 } // namespace action
@@ -131,10 +148,10 @@ void r2s_copy_deleted_pins_the_error(void)
   r2s::Client<PingSvc> cli_third(node, "pong_cli");
   r2s::Client<PingSvc> cli_fourth(static_cast<r2s::Client<PingSvc>&&>(cli_first));
   r2s::action::Server<PingAction> act_first(
-    "ping_act", &on_ping_goal, &on_ping_cancel, &on_ping_accepted);
+    node, "ping_act", &on_ping_goal, &on_ping_cancel, &on_ping_accepted);
   r2s::action::Server<PingAction> act_second(act_first);
   r2s::action::Server<PingAction> act_third(
-    "pong_act", &on_ping_goal, &on_ping_cancel, &on_ping_accepted);
+    node, "pong_act", &on_ping_goal, &on_ping_cancel, &on_ping_accepted);
   r2s::action::Server<PingAction> act_fourth(
     static_cast<r2s::action::Server<PingAction>&&>(act_first));
 

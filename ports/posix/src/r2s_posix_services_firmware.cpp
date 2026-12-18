@@ -87,7 +87,8 @@ void on_cmd_vel(const geometry_msgs::msg::Twist & msg)
   fprintf(stderr, "r2s_posix: cmd_vel n=%lu\n", (unsigned long)s_cmd_vel_count);
   /* Best effort echo, as in the runtime firmware. */
   if (s_echo != NULL) {
-    (void)s_echo->publish(msg);
+    r2s_status_t echo_rc = s_echo->publish(msg);
+    (void)echo_rc;
   }
 }
 
@@ -311,14 +312,16 @@ int main(int argc, char **argv)
   }
   /* Function-local objects, so the command line is parsed before anything
    * registers: a dropped topic is never constructed. The services carry
-   * their own records, so they live as long as the node spins. */
-  static r2s::Node node(opts.node);
+   * their own records, so they live as long as the node spins. The names
+   * below are literals or argv entries, so they outlive the firmware; the
+   * wrapper records that promise at each call site. */
+  static r2s::Node node(r2s::static_name(opts.node));
   r2s::Publisher<std_msgs::msg::Float32> *battery_pub = NULL;
   r2s::Publisher<std_msgs::msg::UInt16> *counter_pub = NULL;
   r2s::Publisher<std_msgs::msg::String> *log_pub = NULL;
   r2s::Publisher<builtin_interfaces::msg::Time> *time_pub = NULL;
   if (opts.pub != NULL) {
-    static r2s::Publisher<std_msgs::msg::Float32> pub(node, opts.pub);
+    static r2s::Publisher<std_msgs::msg::Float32> pub(node, r2s::static_name(opts.pub));
     battery_pub = &pub;
   }
   {
@@ -326,36 +329,40 @@ int main(int argc, char **argv)
     counter_pub = &counter16;
   }
   if (opts.sub != NULL) {
-    static r2s::Subscription<geometry_msgs::msg::Twist> sub(node, opts.sub, on_cmd_vel);
+    static r2s::Subscription<geometry_msgs::msg::Twist> sub(
+      node, r2s::static_name(opts.sub), on_cmd_vel);
   }
   if (opts.echo != NULL) {
-    static r2s::Publisher<geometry_msgs::msg::Twist> echo(node, opts.echo);
+    static r2s::Publisher<geometry_msgs::msg::Twist> echo(node, r2s::static_name(opts.echo));
     s_echo = &echo;
   }
   if (opts.log_text != NULL) {
-    static r2s::Publisher<std_msgs::msg::String> log_text(node, opts.log_text);
+    static r2s::Publisher<std_msgs::msg::String> log_text(
+      node, r2s::static_name(opts.log_text));
     log_pub = &log_text;
   }
   if (opts.time_now != NULL) {
-    static r2s::Publisher<builtin_interfaces::msg::Time> time_now(node, opts.time_now);
+    static r2s::Publisher<builtin_interfaces::msg::Time> time_now(
+      node, r2s::static_name(opts.time_now));
     time_pub = &time_now;
   }
   static r2s::Service<std_srvs::srv::Trigger> reset_srv(node, "reset", on_reset);
   static r2s::Service<std_srvs::srv::SetBool> set_bool_srv(node, "set_bool", on_set_bool);
   static r2s::Client<std_srvs::srv::Trigger> trigger_cli(node, "trigger");
+  /* The parameter table the bridge walks after the topics: configured
+   * before the first spin, so the first HELLO already announces it. */
+  if (r2s_posix_params_init() != 0) {
+    fprintf(stderr, "r2s_posix: cannot configure parameters\n");
+    return 2;
+  }
   /* The first spin binds the table the objects registered: a name the
    * announce cannot hold refuses here, before the ready line, instead of
    * failing the handshake with no detail. */
   node.spin_some();
-  if (node.registration_error() != 0 || reset_srv.index() == 0xFFu ||
-    set_bool_srv.index() == 0xFFu || trigger_cli.index() == 0xFFu)
+  if (node.registration_error() != 0 || !reset_srv.ok() ||
+    !set_bool_srv.ok() || !trigger_cli.ok())
   {
     fprintf(stderr, "r2s_posix: cannot configure node '%s'\n", opts.node);
-    return 2;
-  }
-  /* The parameter table the bridge walks after the topics. */
-  if (r2s_posix_params_init() != 0) {
-    fprintf(stderr, "r2s_posix: cannot configure parameters\n");
     return 2;
   }
   fprintf(stderr, "r2s_posix: ready node=%s rate=%u\n", opts.node, opts.rate);
@@ -427,7 +434,8 @@ int main(int argc, char **argv)
         }
         count.data = static_cast<uint16_t>(sent & 0xFFFFu);
         if (counter_pub != NULL) {
-          (void)counter_pub->publish(count);
+          r2s_status_t counter_rc = counter_pub->publish(count);
+          (void)counter_rc;
         }
         sent++;
         last_pub += interval;

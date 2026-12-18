@@ -41,13 +41,146 @@ WIDE_TYPES = frozenset({'wchar', 'wstring'})
 
 SNAPSHOTS = Path(__file__).resolve().parent / 'snapshots'
 
-_TYPE = re.compile(
-    r'^(?P<base>[A-Za-z][A-Za-z0-9_]*(?:/[A-Za-z][A-Za-z0-9_]*){0,2})'
-    r'(?:<=(?P<string_bound>\d+))?'
-    r'(?:\[(?P<array>[^\]]*)\])?$'
-)
+# The definition walkers recurse once per nesting level, so deeper than this
+# is refused with a MessageError instead of a RecursionError.
+MAX_DEPTH = 100
+
 _CONSTANT = re.compile(r'^(?P<type>\S+)\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?P<value>.*)$')
 _FIELD_NAME = re.compile(r'^(?!.*__)(?!.*_$)[a-z][a-z0-9_]*$')
+_PACKAGE_NAME = re.compile(r'^(?!.*__)(?!.*_$)[a-z][a-z0-9_]*$')
+_MESSAGE_NAME = re.compile(r'^[A-Z][A-Za-z0-9]*$')
+_CONSTANT_NAME = re.compile(r'^[A-Z]([A-Z0-9_]?[A-Z0-9]+)*$')
+_LENGTH = re.compile(r'[0-9]+')
+_INT_DECIMAL = re.compile(r'[+-]?[0-9]+')
+_INT_BASED = re.compile(r'[+-]?(0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+|0[0-7]*)')
+
+# A field becomes a C and a C++ member, so a keyword of either language is
+# refused: the C99 keywords with the C11 additions, and the C++ keywords.
+_RESERVED = frozenset(
+    {
+        'alignas',
+        'alignof',
+        'and',
+        'and_eq',
+        'asm',
+        'auto',
+        'bitand',
+        'bitor',
+        'bool',
+        'break',
+        'case',
+        'catch',
+        'char',
+        'char16_t',
+        'char32_t',
+        'char8_t',
+        'class',
+        'compl',
+        'concept',
+        'const',
+        'consteval',
+        'constexpr',
+        'constinit',
+        'const_cast',
+        'continue',
+        'co_await',
+        'co_return',
+        'co_yield',
+        'decltype',
+        'default',
+        'delete',
+        'do',
+        'double',
+        'dynamic_cast',
+        'else',
+        'enum',
+        'explicit',
+        'export',
+        'extern',
+        'false',
+        'float',
+        'for',
+        'friend',
+        'goto',
+        'if',
+        'inline',
+        'int',
+        'long',
+        'mutable',
+        'namespace',
+        'new',
+        'noexcept',
+        'not',
+        'not_eq',
+        'nullptr',
+        'operator',
+        'or',
+        'or_eq',
+        'private',
+        'protected',
+        'public',
+        'register',
+        'reinterpret_cast',
+        'requires',
+        'restrict',
+        'return',
+        'short',
+        'signed',
+        'sizeof',
+        'static',
+        'static_assert',
+        'static_cast',
+        'struct',
+        'switch',
+        'template',
+        'this',
+        'thread_local',
+        'throw',
+        'true',
+        'try',
+        'typedef',
+        'typeid',
+        'typename',
+        'union',
+        'unsigned',
+        'using',
+        'virtual',
+        'void',
+        'volatile',
+        'wchar_t',
+        'while',
+        'xor',
+        'xor_eq',
+        '_Alignas',
+        '_Alignof',
+        '_Atomic',
+        '_Bool',
+        '_Complex',
+        '_Generic',
+        '_Imaginary',
+        '_Noreturn',
+        '_Pragma',
+        '_Static_assert',
+        '_Thread_local',
+    }
+)
+
+# The suffixes a message name may carry: a service or action part reads as its
+# bare name with the suffix stripped, the way rosidl_adapter checks it.
+_PART_SUFFIXES = ('_Request', '_Response', '_Goal', '_Result', '_Feedback')
+
+_INTEGER_RANGES = {
+    'byte': (0, 255),
+    'char': (0, 255),
+    'int8': (-128, 127),
+    'uint8': (0, 255),
+    'int16': (-32768, 32767),
+    'uint16': (0, 65535),
+    'int32': (-2147483648, 2147483647),
+    'uint32': (0, 4294967295),
+    'int64': (-9223372036854775808, 9223372036854775807),
+    'uint64': (0, 18446744073709551615),
+}
 
 
 class MessageError(Exception):
@@ -130,6 +263,42 @@ class Action:
 ACTION_SUFFIXES = ('_Goal', '_Result', '_Feedback')
 
 
+def read_definition(path: Path) -> str:
+    """
+    Read one definition file as UTF-8 text.
+
+    :param path: the definition file to read.
+    :return: the file text.
+    :raises MessageError: if the file is not UTF-8 or cannot be read.
+    """
+    try:
+        return Path(path).read_text(encoding='utf-8')
+    except UnicodeDecodeError as error:
+        raise MessageError(
+            str(path), f'cannot read the definition ({error})', 'save the file as UTF-8'
+        ) from error
+    except OSError as error:
+        raise MessageError(
+            str(path), f'cannot read the definition ({error})', 'check the path'
+        ) from error
+
+
+def check_depth(depth: int, where: str) -> None:
+    """
+    Refuse a walk that nested past MAX_DEPTH levels.
+
+    :param depth: how many message levels the walk has descended.
+    :param where: the type the walk reached at that depth.
+    :raises MessageError: if the depth is past the limit.
+    """
+    if depth > MAX_DEPTH:
+        raise MessageError(
+            where,
+            f'nested deeper than {MAX_DEPTH} levels',
+            'flatten the chain of nested types',
+        )
+
+
 @dataclass(frozen=True)
 class Service:
     type_name: str
@@ -148,18 +317,59 @@ def _action_base(type_name: str) -> str | None:
     return None
 
 
+def _check_package_name(package: str, where: str) -> None:
+    """Refuse a package name rosidl would refuse, naming the name itself."""
+    if _PACKAGE_NAME.fullmatch(package) is None:
+        raise MessageError(
+            where,
+            f"'{package}' is not a package name",
+            'use lowercase letters, digits and single underscores, starting with a letter',
+        )
+
+
+def _check_message_name(name: str, where: str) -> None:
+    """Refuse a type short name rosidl would refuse, after its part suffix."""
+    short = name
+    # rosidl_adapter strips its own Sample_ test prefix before checking.
+    if short.startswith('Sample_'):
+        short = short[len('Sample_') :]
+    for suffix in _PART_SUFFIXES:
+        if short.endswith(suffix):
+            short = short[: -len(suffix)]
+    if _MESSAGE_NAME.fullmatch(short) is None:
+        raise MessageError(
+            where,
+            f"'{name}' is not a message name",
+            'start with an uppercase letter and use letters and digits only',
+        )
+
+
+def _check_constant_name(name: str, where: str) -> None:
+    """Refuse a constant name rosidl would refuse, naming the name itself."""
+    if _CONSTANT_NAME.fullmatch(name) is None:
+        raise MessageError(
+            where,
+            f"'{name}' is not a constant name",
+            'use uppercase letters, digits and single underscores, starting with a letter',
+        )
+
+
 def canonical_type_name(type_name: str) -> str:
     """
     Return the canonical `package/msg/Type`, `package/srv/Name` or `package/action/Name` form.
 
     :param type_name: the type in any accepted form.
     :return: the canonical form.
-    :raises MessageError: if the type has no accepted form.
+    :raises MessageError: if the type has no accepted form, or a name breaks the rosidl rules.
     """
     parts = type_name.split('/')
     if len(parts) == 2:
+        _check_package_name(parts[0], type_name)
+        _check_message_name(parts[1], type_name)
         return f'{parts[0]}/msg/{parts[1]}'
     if len(parts) == 3 and parts[1] in ('msg', 'action', 'srv'):
+        _check_package_name(parts[0], type_name)
+        _check_message_name(parts[2], type_name)
         return type_name
     raise MessageError(
         type_name,
@@ -170,19 +380,34 @@ def canonical_type_name(type_name: str) -> str:
 
 
 def _canonical_reference(reference: str, package: str, where: str) -> str:
-    if '/' not in reference:
+    # A canonical spelling in field position names the same type, even though
+    # rosidl_adapter wants the short form there.
+    parts = reference.split('/')
+    if len(parts) == 1:
+        _check_message_name(reference, where)
         return f'{package}/msg/{reference}'
-    try:
-        return canonical_type_name(reference)
-    except MessageError:
+    if len(parts) == 2:
+        _check_package_name(parts[0], where)
+        _check_message_name(parts[1], where)
+        return f'{parts[0]}/msg/{parts[1]}'
+    if len(parts) == 3 and parts[1] in ('msg', 'srv', 'action'):
+        _check_package_name(parts[0], where)
+        _check_message_name(parts[2], where)
+        return reference
+    raise MessageError(
+        where,
+        f"'{reference}' is not a type",
+        "write a primitive type, a same-package type, or 'package/Type'",
+    )
+
+
+def _length(text: str, where: str) -> int:
+    # ASCII digits only: int() would also take underscores, signs and
+    # non-ASCII digits, and a bound never spells those.
+    if _LENGTH.fullmatch(text) is None:
         raise MessageError(
-            where,
-            f"'{reference}' is not a type",
-            "write a primitive type, a same-package type, or 'package/Type'",
-        ) from None
-
-
-def _count(text: str, where: str) -> int:
+            where, f"'{text}' is not a length", 'write a whole number of at least 1'
+        )
     try:
         value = int(text)
     except ValueError:
@@ -197,26 +422,37 @@ def _count(text: str, where: str) -> int:
 
 
 def _parse_type(token: str, package: str, where: str) -> dict:
-    match = _TYPE.fullmatch(token)
-    if match is None:
+    rest = token
+    array: str | None = None
+    if rest.endswith(']'):
+        open_index = rest.rfind('[')
+        if open_index == -1:
+            raise MessageError(
+                where, f"'{token}' is not a type", 'write a primitive type or package/Type'
+            )
+        array, rest = rest[open_index + 1 : -1], rest[:open_index]
+    string_bound = None
+    if '<=' in rest:
+        base, _, bound_text = rest.partition('<=')
+        string_bound = _length(bound_text, where)
+    else:
+        base = rest
+    if not base or '[' in base or ']' in base:
         raise MessageError(
             where, f"'{token}' is not a type", 'write a primitive type or package/Type'
         )
-    base = match['base']
-    string_bound = (
-        _count(match['string_bound'], where) if match['string_bound'] is not None else None
-    )
-    array = match['array']
     if string_bound is not None and base not in ('string', 'wstring'):
         raise MessageError(where, f"'<=' bound on '{base}'", 'bound only a string this way')
     is_array = array is not None
     array_length = None
     array_bound = None
     if array is not None:
-        if array.startswith('<='):
-            array_bound = _count(array[2:], where)
-        elif array:
-            array_length = _count(array, where)
+        if array == '':
+            pass
+        elif array.startswith('<='):
+            array_bound = _length(array[2:], where)
+        else:
+            array_length = _length(array, where)
     type_name = base if base in PRIMITIVES else _canonical_reference(base, package, where)
     return {
         'type_name': type_name,
@@ -225,6 +461,201 @@ def _parse_type(token: str, package: str, where: str) -> dict:
         'array_bound': array_bound,
         'string_bound': string_bound,
     }
+
+
+def _check_scalar(base: str, value: str, where: str, string_bound: int | None) -> None:
+    """Refuse a default or constant value rosidl would refuse, naming the value."""
+    if base == 'bool':
+        if value.lower() not in ('true', 'false', '1', '0'):
+            raise MessageError(
+                where, f"'{value}' is not a valid bool value", 'write true, false, 1 or 0'
+            )
+        return
+    if base in _INTEGER_RANGES:
+        low, high = _INTEGER_RANGES[base]
+        number: int | None = None
+        if '_' not in value:
+            if _INT_DECIMAL.fullmatch(value) is not None:
+                try:
+                    number = int(value)
+                except ValueError:
+                    number = None
+            elif _INT_BASED.fullmatch(value) is not None:
+                try:
+                    number = int(value, 0)
+                except ValueError:  # pragma: no cover - prefixed forms skip the digit limit
+                    number = None  # pragma: no cover - unreachable with the guard above
+        if number is None or not low <= number <= high:
+            raise MessageError(
+                where,
+                f"'{value}' is not a valid {base} value",
+                f'write a whole number from {low} to {high}',
+            )
+        return
+    if base in ('float32', 'float64'):
+        valid = '_' not in value
+        if valid:
+            try:
+                float(value)
+            except ValueError:
+                valid = False
+        if not valid:
+            raise MessageError(
+                where, f"'{value}' is not a valid {base} value", 'write a decimal number'
+            )
+        return
+    if base in ('string', 'wstring'):
+        _check_string(base, value, where, string_bound)
+        return
+    raise MessageError(  # pragma: no cover - message and wchar types are refused above
+        where, f"'{value}' is not a valid {base} value", 'write a number, bool or string'
+    )
+
+
+def _check_string(base: str, value: str, where: str, string_bound: int | None) -> None:
+    """Refuse a string value with a bad quote or past its bound, naming the value."""
+    text = value
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in ('"', "'"):
+        quote = text[0]
+        inner = text[1:-1]
+        if re.search(r'(?<!\\)' + quote, inner):
+            raise MessageError(
+                where, f"'{value}' is not a valid {base} value", 'escape the inner quotes'
+            )
+        text = inner.replace('\\' + quote, quote)
+    elif value[:1] in ('"', "'") or value[-1:] in ('"', "'"):
+        # A leading quote without its closing quote is a typo, not a value.
+        raise MessageError(
+            where, f"'{value}' is not a valid {base} value", 'escape the inner quotes'
+        )
+    if string_bound is not None and len(text) > string_bound:
+        raise MessageError(
+            where,
+            f"'{value}' is not a valid {base} value",
+            f'shorten it to at most {string_bound} characters',
+        )
+
+
+def _matching_quote(text: str, quote: str) -> int:
+    """Return the index of the closing quote of an element, or -1."""
+    # A backslash escapes the quote after it, the way rosidl reads it,
+    # so the scan skips the pair and keeps looking for the closing quote.
+    # A trailing quote after an even backslash run still closes, the way
+    # the scalar reads it, so both positions agree on the same spelling.
+    offset = 0
+    rest = text
+    while True:
+        end = rest[1:].find(quote)
+        if end == -1:
+            break
+        if rest[end : end + 2] != '\\' + quote:
+            return offset + end + 1
+        rest = rest[end + 2 :]
+        offset += end + 2
+    if len(text) >= 2 and text.endswith(quote):
+        run = len(text) - 1 - len(text[: len(text) - 1].rstrip('\\'))
+        if run % 2 == 0:
+            return len(text) - 1
+    return -1
+
+
+def _split_strings(inner: str, default: str, label: str, where: str) -> list[str]:
+    """Split a string array default into elements, honouring quotes and commas."""
+    elements: list[str] = []
+    rest = inner.strip(' ')
+    while rest:
+        rest = rest.lstrip(' ')
+        if rest.startswith(','):
+            raise MessageError(
+                where,
+                f"'{default}' is not a valid {label} value",
+                'write the elements in [a, b] form',
+            )
+        quoted = False
+        for quote in ('"', "'"):
+            if rest.startswith(quote):
+                quoted = True
+                end = _matching_quote(rest, quote)
+                if end == -1:
+                    raise MessageError(
+                        where,
+                        f"'{default}' is not a valid {label} value",
+                        'write the elements in [a, b] form',
+                    )
+                elements.append(rest[1:end].replace('\\' + quote, quote))
+                rest = rest[end + 1 :]
+        if not quoted:
+            comma = rest.find(',')
+            if comma == -1:
+                elements.append(rest)
+                rest = ''
+            else:
+                elements.append(rest[:comma])
+                rest = rest[comma:]
+        rest = rest.lstrip(' ')
+        if rest.startswith(','):
+            rest = rest[1:]
+    return elements
+
+
+def _check_default(parsed: dict, default: str, where: str) -> None:
+    """Refuse a field default rosidl would refuse, naming the value and the rule."""
+    base = parsed['type_name']
+    if '/' in base or base == 'wchar':
+        raise MessageError(
+            where,
+            f"a default for '{base}' is not supported",
+            'write the field without a default',
+        )
+    if not parsed['is_array']:
+        _check_scalar(base, default, where, parsed['string_bound'])
+        return
+    if parsed['array_length'] is not None:
+        label = f'{base}[{parsed["array_length"]}]'
+        limit: int | None = parsed['array_length']
+        exact = True
+    elif parsed['array_bound'] is not None:
+        label = f'{base}[<={parsed["array_bound"]}]'
+        limit = parsed['array_bound']
+        exact = False
+    else:
+        label = f'{base}[]'
+        limit = None
+        exact = False
+    if not (default.startswith('[') and default.endswith(']')):
+        raise MessageError(
+            where,
+            f"'{default}' is not a valid {label} value",
+            'write the elements in [a, b] form',
+        )
+    inner = default[1:-1]
+    if base in ('string', 'wstring'):
+        raw = _split_strings(inner, default, label, where)
+    else:
+        raw = inner.split(',') if inner else []
+    elements = [element.strip() for element in raw]
+    if limit is not None:
+        if exact and len(elements) != limit:
+            raise MessageError(
+                where,
+                f"'{default}' is not a valid {label} value",
+                f'write exactly {limit} elements',
+            )
+        if not exact and len(elements) > limit:
+            raise MessageError(
+                where,
+                f"'{default}' is not a valid {label} value",
+                f'write at most {limit} elements',
+            )
+    for index, element in enumerate(elements):
+        try:
+            _check_scalar(base, element, where, parsed['string_bound'])
+        except MessageError as error:
+            raise MessageError(
+                where,
+                f"'{element}' is not a valid {base} value in element {index}",
+                error.fix,
+            ) from None
 
 
 def _parse_section(text: str, type_name: str, path: Path, base: int) -> Message:
@@ -248,11 +679,20 @@ def _parse_section(text: str, type_name: str, path: Path, base: int) -> Message:
                     'a constant cannot be an array or a bounded string',
                     'declare it without a bound',
                 )
+            if '/' in parsed['type_name'] or parsed['type_name'] == 'wchar':
+                raise MessageError(
+                    where,
+                    f"a constant of type '{parsed['type_name']}' is not supported",
+                    'use a number, bool or string',
+                )
             name = constant['name']
+            _check_constant_name(name, where)
             if name in names:
                 raise MessageError(where, f"'{name}' is declared twice", 'rename one of them')
             names.add(name)
-            constants.append(Constant(name, parsed['type_name'], constant['value'].strip()))
+            value = constant['value'].strip()
+            _check_scalar(parsed['type_name'], value, where, None)
+            constants.append(Constant(name, parsed['type_name'], value))
             continue
         tokens = line.split(maxsplit=2)
         if len(tokens) < 2:
@@ -267,10 +707,17 @@ def _parse_section(text: str, type_name: str, path: Path, base: int) -> Message:
                 f"'{name}' is not a field name",
                 'use lowercase letters, digits and single underscores, starting with a letter',
             )
+        if name in _RESERVED:
+            raise MessageError(
+                where, f"'{name}' is a reserved word in C or C++", 'rename the field'
+            )
         if name in names:
             raise MessageError(where, f"'{name}' is declared twice", 'rename one of them')
         names.add(name)
-        fields.append(Field(name=name, default=tokens[2] if len(tokens) == 3 else None, **parsed))
+        default = tokens[2] if len(tokens) == 3 else None
+        if default is not None:
+            _check_default(parsed, default, where)
+        fields.append(Field(name=name, default=default, **parsed))
     return Message(
         type_name=type_name, fields=tuple(fields), constants=tuple(constants), path=path
     )
@@ -278,6 +725,8 @@ def _parse_section(text: str, type_name: str, path: Path, base: int) -> Message:
 
 def parse_action(text: str, type_name: str, path: Path) -> Action:
     """Parse one .action file into its goal, result and feedback messages."""
+    # Refuse a name rosidl would refuse before reading the body.
+    canonical_type_name(type_name)
     package, _, name = type_name.partition('/action/')
     lines = text.splitlines()
     marks = [index for index, raw in enumerate(lines, start=1) if raw.strip() == '---']
@@ -300,6 +749,8 @@ def parse_action(text: str, type_name: str, path: Path) -> Action:
 
 def parse_message(text: str, type_name: str, path: Path) -> Message:
     """Parse one .msg file into its fields and constants; the first malformed line is the error."""
+    # Refuse a name rosidl would refuse before reading the body.
+    canonical_type_name(type_name)
     return _parse_section(text, type_name, path, 1)
 
 
@@ -312,6 +763,8 @@ def _service_base(type_name: str) -> str | None:
 
 def parse_service(text: str, type_name: str, path: Path) -> Service:
     """Parse one .srv file into its request and response messages."""
+    # Refuse a name rosidl would refuse before reading the body.
+    canonical_type_name(type_name)
     package, _, name = type_name.partition('/srv/')
     lines = text.splitlines()
     marks = [index for index, raw in enumerate(lines, start=1) if raw.strip() == '---']
@@ -415,7 +868,7 @@ class MessageRepository:
         for path in self._service_files(package, name):
             if path.is_file():
                 self._note(path)
-                service = parse_service(path.read_text(encoding='utf-8'), service_name, path)
+                service = parse_service(read_definition(path), service_name, path)
                 self._services[service_name] = service
                 self._cache[service.request.type_name] = service.request
                 self._cache[service.response.type_name] = service.response
@@ -440,7 +893,7 @@ class MessageRepository:
         for path in self._action_files(package, name):
             if path.is_file():
                 self._note(path)
-                action = parse_action(path.read_text(encoding='utf-8'), action_name, path)
+                action = parse_action(read_definition(path), action_name, path)
                 self._actions[action_name] = action
                 self._cache[action.goal.type_name] = action.goal
                 self._cache[action.result.type_name] = action.result
@@ -500,7 +953,7 @@ class MessageRepository:
         for path in self._files(package, name):
             if path.is_file():
                 self._note(path)
-                message = parse_message(path.read_text(encoding='utf-8'), canonical, path)
+                message = parse_message(read_definition(path), canonical, path)
                 self._cache[canonical] = message
                 return message
         raise MessageError(

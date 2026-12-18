@@ -3,16 +3,19 @@
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 # Build and test the C++ layer on the host in each configuration CI checks:
-# gcc at -O0 and -Os under C++11 and C++17, clang optimized, and clang with
-# the sanitizers. The -O0 legs use the Debug build type and the -Os legs the
-# MinSizeRel one, so the names name the optimization the suite runs at.
-# Builds go under R2S_BUILD_DIR. Usage: cpp-test.sh [--build-only] [CONFIG...]
-#   (default: every config)
+# gcc at -O0 and -Os under C++11 and C++17, clang optimized, clang with
+# the sanitizers, and gcc with coverage held to the floors in
+# docs/01-testing.md, section 6. The -O0 legs use the Debug build type and
+# the -Os legs the MinSizeRel one, so the names name the optimization the
+# suite runs at. Builds go under R2S_BUILD_DIR.
+# Usage: cpp-test.sh [--build-only] [CONFIG...]   (default: every config)
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root" || exit 2
 build=${R2S_BUILD_DIR:-$HOME/.cache/ros2serial/build$(echo "$root" | tr / -)}/cpp
-all=(gcc11-O0 gcc11-Os gcc17-O0 gcc17-Os clang sanitize)
+all=(gcc11-O0 gcc11-Os gcc17-O0 gcc17-Os clang sanitize coverage)
+LINE_FLOOR=90
+BRANCH_FLOOR=85
 
 # One lock for the whole cpp build directory, held for the entire run.
 if [ -z "${R2S_CPP_LOCKED:-}" ]; then
@@ -34,8 +37,17 @@ flags() {
     gcc17-Os) echo "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=MinSizeRel -DR2S_CXX_STANDARD=17 -DCMAKE_C_FLAGS=-Os -DCMAKE_CXX_FLAGS=-Os" ;;
     clang) echo "-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release" ;;
     sanitize) echo "-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DR2S_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug" ;;
+    coverage) echo "-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DR2S_COVERAGE=ON -DCMAKE_BUILD_TYPE=Debug" ;;
     *) return 1 ;;
   esac
+}
+
+coverage_report() {
+  local dir=$1
+  gcovr --root "$root" --filter 'cpp/src/' --filter 'cpp/include/' --object-directory "$dir" \
+    --txt-metric branch --print-summary --exclude-unreachable-branches \
+    --exclude-throw-branches --exclude '.*/CMakeFiles/.*' \
+    --fail-under-line "$LINE_FLOOR" --fail-under-branch "$BRANCH_FLOOR" "$dir"
 }
 
 run_config() {
@@ -46,12 +58,15 @@ run_config() {
   # configure step. R2S_PYTHON_EXECUTABLE overrides the helper.
   r2s_python=${R2S_PYTHON_EXECUTABLE:-}
   [ -n "$r2s_python" ] || r2s_python=$(bash "$root/scripts/r2s-python.sh") || return 1
+  # A coverage build starts empty: notes left by a deleted source make gcovr abort.
+  if [ "$name" = coverage ]; then rm -rf "$dir"; fi
   # shellcheck disable=SC2086 # args holds several -D options.
   cmake -S cpp -B "$dir" -G Ninja -DPython3_EXECUTABLE="$r2s_python" $args >"$dir.configure.log" 2>&1 \
     || { cat "$dir.configure.log"; return 1; }
   cmake --build "$dir" || return 1
   [ "$build_only" = 1 ] && return 0
   ctest --test-dir "$dir" --output-on-failure --schedule-random || return 1
+  if [ "$name" = coverage ]; then coverage_report "$dir" || return 1; fi
 }
 
 failed=()

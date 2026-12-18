@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>ros2serial</name>
+  <version>0.6.0</version>
+  <description>Ready-to-use ros2serial: the bridge node, the generator CLI and the firmware sources, in one install.</description>
+  <maintainer email="apojomovsky@gmail.com">Alexis Pojomovsky</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>r2s_bridge</exec_depend>
+  <exec_depend>r2s_gen</exec_depend>
+  <exec_depend>r2s_arduino</exec_depend>
+  <exec_depend>r2s_core</exec_depend>
+  <exec_depend>r2s_cpp</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

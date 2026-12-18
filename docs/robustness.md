@@ -11,28 +11,32 @@ runs on every pull request.
 
 Mull mutates the core C code and runs the core unit binaries; mutmut
 mutates the generator and runs the generator suite; Mull also mutates
-the bridge's ROS-free classes and runs their harness binaries. Each run
+the bridge's ROS-free classes and runs their harness binaries, and the
+C++ layer sources with theirs. Each run
 normalizes its tool output and `scripts/mutation_triage.py` scores every
 area:
 
 | area | floor | measured by |
 | --- | --- | --- |
-| core | 76% | Mull over the core unit binaries |
-| cpp | 75% | not measured yet, reads no data |
+| core | 85% | Mull over the core unit binaries |
+| cpp | 75% | Mull over the harness in `mutation/cpp` |
 | gen | 80% | mutmut over the generator suite |
-| bridge | 68% | Mull over the harness in `mutation/bridge` |
+| bridge | 70% | Mull over the harness in `mutation/bridge` |
 
 The floors repeat `tools/robustness.yaml`, which is the single source the
 triage script reads; `scripts/test_robustness.py` fails when this page or
-the script drifts from that file. The core and bridge floors are interim
-since 2026-12-06 at the scores that nightly measured, until the ratchet
-ticket triages the survivors and restores them. Only the C++ layer still
-reads no data. The bridge harness compiles the scheduler, the time sync, the
-framing and the core port slot with their gtest binaries, all without
+the script drifts from that file. The core and bridge floors returned to 85% and 70% with #926, which
+triaged the 2026-12-06 survivors. The bridge harness compiles the scheduler,
+the time sync, the framing, the core port slot, the verdict cache and the
+session with their gtest binaries, all without
 ROS, so the existing mutation image measures them with no ROS install.
 The rclcpp shell around those classes has no harness yet and stays out
 of the score; the core framing sources the harness links stay out too,
-since the core row owns them.
+since the core row owns them. The session's converter arrives as a stub
+without the ROS introspection libraries, and the one field-path test that
+needs them stays in the bridge suite. The C++ layer harness compiles the runtime,
+action and service sources over the core with their Unity binaries, and
+the core sources and the test support stay out of its score the same way.
 
 A measured score below its floor fails the nightly job after the report
 is written, and the scheduled failure reporter files the regression.
@@ -96,15 +100,21 @@ them), plus hand-written edge cases beside them.
 
 ## Regression inputs
 
-A timed fuzz run keeps whatever libFuzzer adds beyond the copied seeds:
-crashers, timeouts and new coverage-increasing inputs, under
-`R2S_FUZZ_ARTIFACTS_DIR`. The nightly uploads them as the
-`fuzz-new-inputs` artifact. A finding becomes a permanent seed by hand:
+A timed fuzz run keeps whatever libFuzzer adds beyond the copied seeds
+under `R2S_FUZZ_ARTIFACTS_DIR`: crashers, timeouts, OOM and leak inputs
+under `crashers/<target>`, new coverage-increasing inputs under
+`new-inputs/<target>`. The nightly uploads them as the `fuzz-crashers`
+and `fuzz-new-inputs` artifacts. A finding becomes a permanent seed by
+hand:
 
 ```sh
-cp fuzz-artifacts/framer/crash-deadbeef core/fuzz/corpus/framer/regression_deadbeef
+cp fuzz-artifacts/crashers/framer/crash-deadbeef core/fuzz/corpus/framer/regression_deadbeef
 R2S_FUZZ_SECONDS=0 make test FUZZ=1
 ```
+
+Every run prints its seed as `-- fuzz: seed <n>`, and `R2S_FUZZ_SEED=<n>`
+replays it; the PR smoke fuzzes from a fixed seed, the nightly from a
+fresh one.
 
 Anything named `regression_*` is kept as committed: the corpus check only
 polices the generated `vector_*`, `step_*` and `transcript_*` names, and

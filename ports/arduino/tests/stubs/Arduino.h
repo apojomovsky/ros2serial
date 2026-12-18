@@ -60,6 +60,10 @@ public:
   unsigned read_bytes_calls;
   size_t short_read;
   bool fail_reads;
+  // Bytes a single write() call accepts at most: the model of a short
+  // Stream::write. The default takes a full buffer per call, so only a
+  // test that lowers it sees short writes.
+  size_t write_limit;
 
 private:
   static const size_t CAPACITY = 256;

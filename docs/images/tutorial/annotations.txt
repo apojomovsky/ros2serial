@@ -1,0 +1,42 @@
+# Tutorial screenshot annotations: one section per raw capture in
+# docs/images/tutorial/raw/, rendered by scripts/annotate-tutorial-shots.sh
+# into docs/images/tutorial/. Coordinates are stored-capture pixels:
+# 1280x860 for the IDE shots, 1114x689 for the terminal shots. The raws
+# carry a 20px canvas page offset that some viewers apply; the script
+# strips it with +repage, so read element bounds from stored pixels
+# (convert ... +repage -crop ...) and not from a viewer.
+
+[01-zip-menu.png]
+rect 340 325 294 30
+callout 1 655 340 Pick the zip here
+
+[02-library-listed.png]
+rect 340 410 305 24
+rect 65 673 149 23
+callout 1 668 422 Listed after install
+callout 2 234 684 Install confirmed
+
+[03-sketch-open.png]
+rect 44 64 94 38
+callout 1 160 85 Opened from File > Examples
+
+[04-board-menu.png]
+rect 121 30 237 37
+callout 1 380 48 Board picked
+
+[05-port-menu.png]
+rect 475 363 400 24
+callout 1 897 375 Port stays selected
+
+[06-upload-done.png]
+rect 983 839 257 20
+callout 1 1040 820 Board still selected
+
+[07-topic-list.png]
+rect 0 55 62 15
+rect 0 99 42 15
+callout 1 300 83 The board's /count and /led
+
+[08-host-node-led.png]
+rect 0 183 113 19
+callout 1 36 280 LED state from the host node

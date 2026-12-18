@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+# A bool followed by one byte past the last field, which a receiver must
+# drop (ENC-18).
+name: trailing_reject
+covers: [ENC-18]
+type: vec_msgs/msg/Flag
+profile: {narrow_float64: false}
+definitions:
+  vec_msgs/msg/Flag: |
+    bool flag
+payload: "01 00"
+rejects: ENC-18

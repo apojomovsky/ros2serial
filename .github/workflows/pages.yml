@@ -14,8 +14,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -25,20 +23,52 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test DOCS=1
-      - uses: actions/upload-pages-artifact@v3.0.1
+      # Fresh figures from the latest green coverage job overlay the
+      # last-good badges the site build carries. Best effort: a missing
+      # artifact keeps the old badges and the docs still deploy.
+      - name: Refresh coverage badges
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tmp="$(mktemp -d)"
+          id="$(gh run list --workflow=ci.yml --branch=master --status=success \
+            --limit=1 --json databaseId --jq '.[0].databaseId')"
+          if [ -n "$id" ] && gh run download "$id" --name coverage-badges --dir "$tmp" && \
+            python3 -c "import json,sys; d=json.load(open(sys.argv[1] + '/coverage.json')); \
+              assert d['version'] == 2 and \
+              set(d['packages']) == {'core', 'bridge', 'gen', 'cpp'}" "$tmp"; then
+            mkdir -p build/site/coverage
+            cp "$tmp/coverage.json" "$tmp/coverage.svg" "$tmp/coverage.html" \
+              "$tmp/coverage-core.svg" \
+              "$tmp/coverage-bridge.svg" "$tmp/coverage-gen.svg" "$tmp/coverage-cpp.svg" \
+              build/site/coverage/
+          else
+            echo 'keeping the last good badges'
+          fi
+          rm -rf "$tmp"
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: build/site
   deploy:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4.0.5
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5

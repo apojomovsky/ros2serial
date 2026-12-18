@@ -23,7 +23,8 @@ top=$(git rev-parse --show-toplevel 2>/dev/null || true)
 cd "$top" || { echo 'changed-format: cannot enter the tree, leaving it to CI'; exit 0; }
 
 # Added lines per pushed ref, as "absolute-path<TAB>lineno" records.
-added=$(while read -r local_ref local_oid remote_ref remote_oid || [ -n "${local_ref:-}" ]; do
+# The hook passes four fields; the remote ref names the deleted ref and stays unread.
+added=$(while read -r local_ref local_oid _remote_ref remote_oid || [ -n "${local_ref:-}" ]; do
   [ -n "${local_ref:-}" ] || continue
   [ "$local_oid" = "$zero" ] && continue
   if [ "$remote_oid" = "$zero" ]; then
@@ -45,7 +46,7 @@ added=$(while read -r local_ref local_oid remote_ref remote_oid || [ -n "${local
         n = split(range, parts, ",")
         start = parts[1] + 0
         count = (n > 1) ? parts[2] + 0 : 1
-        if (file !~ /(^|\/)vendor\//) {
+        if (file !~ /(^|\/)vendor\// && file !~ /ports\/ch32v\/ch32fun\//) {
           for (i = 0; i < count; i++) print file "\t" (start + i)
         }
       }
@@ -135,7 +136,7 @@ fi
 if [ "${#cpp[@]}" -gt 0 ]; then
   here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
   if command -v uncrustify >/dev/null 2>&1 \
-    && uncrustify --version 2>/dev/null | grep -q '0\.78\.1' \
+    && grep -q '0\.78\.1' < <(uncrustify --version 2>/dev/null) \
     && [ -f "$here/c-format.sh" ]; then
     if ! fmt_out=$(bash "$here/c-format.sh" "${cpp[@]}" 2>&1); then
       printf '%s\n' "$fmt_out"

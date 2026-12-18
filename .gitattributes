@@ -1,7 +1,12 @@
 # Vendored code is kept byte-identical to upstream, whitespace included.
 core/tests/vendor/** -whitespace
+# The vendored ch32fun copy is kept byte-identical to upstream, whitespace included.
+ports/ch32v/ch32fun/** -whitespace
 # The fuzz corpus holds raw bytes, so it is not text and has no whitespace.
 core/fuzz/corpus/** binary
+# The session model example database holds raw bytes, so it is not text and
+# has no whitespace.
+gen/tests/session_model_db/** binary
 # Structural merges: mergiraf merges order-free additions (imports, map keys)
 # where line merge would conflict. Without the driver installed git falls back
 # to its line merge, so contributors without it lose nothing.

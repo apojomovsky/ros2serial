@@ -184,7 +184,9 @@ def stub_toolbox(path: Path) -> Path:
     service sketch for the service table, and the static ones for the
     generated receive buffer, so the stub's nm prints the receive buffer
     always and the runtime symbols only for the sketches whose paths name
-    them: the static firmware must not link the runtime table.
+    them: the static firmware must not link the runtime table. The CMake
+    firmwares are checked for the ring push the receive gate requires, so
+    their paths print it too.
     """
     path.mkdir(parents=True, exist_ok=True)
     (path / 'cmake').write_text('#!/usr/bin/env bash\nexit 0\n', encoding='utf-8')
@@ -229,7 +231,7 @@ def stub_toolbox(path: Path) -> Path:
         "echo '008001eb b r2s_rx_buf'\n"
         'case "$*" in\n'
         '    *arduino_minimal*|*arduino_hello*|*arduino_blink*|*arduino_button*|'
-        '*arduino_servo*|*arduino_range*)\n'
+        '*arduino_servo*|*arduino_range*|*arduino_tutorial*)\n'
         "        echo '00800460 000000e0 b r2s_runtime_topics'\n"
         "        echo '00800410 00000050 b r2s_runtime_subscribers'\n"
         "        echo '00800540 00000050 b r2s_runtime_publishers'\n"
@@ -246,7 +248,10 @@ def stub_toolbox(path: Path) -> Path:
         "        echo '00800560 00000010 b trigger_cli'\n"
         '        ;;\n'
         '    *arduino_xmacro_custom*)\n'
-        "        echo '00000068 t r2s_bundled_entries_custom_interfaces_SensorReading'\n"
+        "        echo '00000068 t r2s_bundled_entries_r2s_examples_msg_SensorReading'\n"
+        '        ;;\n'
+        '    *hello_cmake*|*custom_firmware*)\n'
+        "        echo '00000100 t r2s_rx_push'\n"
         '        ;;\n'
         'esac\n',
         encoding='utf-8',
@@ -272,9 +277,21 @@ def stub_toolbox(path: Path) -> Path:
     ):
         (path / tool).write_text(esp32_nm, encoding='utf-8')
     # The CH32V firmware builds with the RISC-V toolchain, which the stubbed
-    # run lacks: the stubs exit 0 and the static firmware's buffer symbol
-    # stands in for the linker, the way the AVR stubs stand in.
-    (path / 'riscv-none-elf-gcc').write_text('#!/usr/bin/env bash\nexit 0\n', encoding='utf-8')
+    # run lacks: the stub compiler touches its outputs the way the Arm one
+    # does, and the static firmware's buffer symbol stands in for the
+    # linker, the way the AVR stubs stand in.
+    (path / 'riscv-none-elf-gcc').write_text(
+        '#!/usr/bin/env bash\n'
+        'out=""\n'
+        'prev=""\n'
+        'for arg in "$@"; do\n'
+        '    if [ "$prev" = "-o" ]; then out="$arg"; fi\n'
+        '    prev="$arg"\n'
+        'done\n'
+        '[ -n "$out" ] && mkdir -p "$(dirname "$out")" && : > "$out"\n'
+        'exit 0\n',
+        encoding='utf-8',
+    )
     (path / 'riscv-none-elf-size').write_text(
         '#!/usr/bin/env bash\n'
         "printf '   text\\t   data\\t    bss\\t    dec\\t    hex\\tfilename\\n"
@@ -362,12 +379,14 @@ def test_platformio_scope_runs_its_section(tmp_path, monkeypatch):
     # keeps a scratch directory instead of the shared cache.
     stub = tmp_path / 'bin'
     stub.mkdir()
-    # Mimics `pio ci`: one firmware per named board under .pio/build, so
-    # the gate's artifact check runs against the same layout as the build.
+    # Mimics `pio ci` and `pio run`: one firmware per named board or env
+    # under .pio/build, so the gate's artifact check runs against the same
+    # layout as the build.
     (stub / 'pio').write_text(
         '#!/usr/bin/env bash\n'
         'echo "$@" >> "$R2S_PIO_LOG"\n'
         'want_board=0\n'
+        'want_env=0\n'
         'lib=""\n'
         'for arg in "$@"; do\n'
         '  case "$arg" in\n'
@@ -378,6 +397,13 @@ def test_platformio_scope_runs_its_section(tmp_path, monkeypatch):
         '    mkdir -p ".pio/build/${arg#--board=}"\n'
         '    : > ".pio/build/${arg#--board=}/firmware.elf"\n'
         '    ;;\n'
+        '  -e|--environment)\n'
+        '    want_env=1\n'
+        '    ;;\n'
+        '  --environment=*)\n'
+        '    mkdir -p ".pio/build/${arg#--environment=}"\n'
+        '    : > ".pio/build/${arg#--environment=}/firmware.elf"\n'
+        '    ;;\n'
         '  --lib=*)\n'
         '    lib="${arg#--lib=}"\n'
         '    ;;\n'
@@ -386,6 +412,10 @@ def test_platformio_scope_runs_its_section(tmp_path, monkeypatch):
         '      mkdir -p ".pio/build/$arg"\n'
         '      : > ".pio/build/$arg/firmware.elf"\n'
         '      want_board=0\n'
+        '    elif [ "$want_env" = 1 ]; then\n'
+        '      mkdir -p ".pio/build/$arg"\n'
+        '      : > ".pio/build/$arg/firmware.elf"\n'
+        '      want_env=0\n'
         '    fi\n'
         '    ;;\n'
         '  esac\n'
@@ -395,6 +425,20 @@ def test_platformio_scope_runs_its_section(tmp_path, monkeypatch):
         'if [ -n "$lib" ] && [ -f "$lib/library.json" ]; then\n'
         '  grep -o \'"-D[^"]*"\' "$lib/library.json" | tr -d \'"\' | while read -r flag; do\n'
         '    echo "avr-gcc $flag -c lib.c"\n'
+        '  done\n'
+        'fi\n'
+        '# A `pio run` names no --lib: its library and defines live in the\n'
+        '# project, so echo both the project library flags and the ini\n'
+        '# defines the same way.\n'
+        'for manifest in lib/*/library.json; do\n'
+        '  [ -f "$manifest" ] || continue\n'
+        '  grep -o \'"-D[^"]*"\' "$manifest" | tr -d \'"\' | while read -r flag; do\n'
+        '    echo "riscv-none-elf-gcc $flag -c lib.c"\n'
+        '  done\n'
+        'done\n'
+        'if [ -f platformio.ini ]; then\n'
+        "  grep -o -- '-DR2S_[A-Za-z0-9_=]*' platformio.ini | while read -r flag; do\n"
+        '    echo "riscv-none-elf-gcc $flag -c main.c"\n'
         '  done\n'
         'fi\n'
         'exit 0\n'
@@ -512,7 +556,8 @@ def test_budgets_scope_runs_its_section(tmp_path, monkeypatch):
     build = tmp_path / 'build' / 'examples'
     shipped = [
         'cmake_minimal/hello_cmake',
-        'ch32v_minimal/ch32v/ch32v_minimal.elf',
+        'ch32v_minimal/ch32v002/ch32v_minimal.elf',
+        'ch32v_minimal/ch32v003/ch32v_minimal.elf',
         'arduino_minimal/uno/arduino_minimal.ino.elf',
         'arduino_minimal/mega/arduino_minimal.ino.elf',
         'arduino_xmacro/uno/arduino_xmacro.ino.elf',
@@ -577,13 +622,16 @@ def test_budgets_gate_fails_on_stale_docs(tmp_path, monkeypatch):
     fake.chmod(0o755)
     (build / 'cmake_minimal' / 'firmware.su').write_text('main:32:static\n')
     plant_port_stack(build, 'main:32:static\n')
-    # The gate builds every example, so the CH32V firmware needs its stub
+    # The gate builds every example, so the CH32V firmware needs its stubs
     # too before the run can reach the stale copy: the helper above only
-    # plants the STM32 and RP2040 stack sources.
-    ch32v = build / 'ch32v_minimal' / 'ch32v' / 'ch32v_minimal.elf'
-    ch32v.parent.mkdir(parents=True, exist_ok=True)
-    ch32v.write_bytes(b'')
-    (build / 'ch32v_minimal' / 'ch32v' / 'firmware.su').write_text('main:32:static\n')
+    # plants the STM32 and RP2040 stack sources. The stubbed build clears
+    # the shipped directories first, so the stubs live under stack/, where
+    # the analysis reads them for the skipped RISC-V firmware.
+    for part in ('ch32v002', 'ch32v003'):
+        source = build / 'stack' / 'ch32v_minimal' / part / 'ch32v_minimal.elf'
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(b'')
+        (source.parent / 'firmware.su').write_text('main:32:static\n')
     result = run_scope(
         root, 'BUDGETS', stubs=stub_toolbox(tmp_path / 'bin'), build_dir=tmp_path / 'build'
     )

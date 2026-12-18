@@ -1,6 +1,6 @@
 # Launch ros2serial with your robot
 
-After the [first connection](../README.md), place the bridge in your robot's
+After the [first connection](walkthrough.md), place the bridge in your robot's
 bringup package. Keep firmware topic names relative and configure placement on
 the host, so one sketch can serve different robots without reflashing.
 
@@ -22,6 +22,8 @@ ros2 run r2s_bridge bridge --ros-args \
 Use `/dev/serial/by-id/...` when your USB adapter provides a stable identity.
 Find it with `ls -l /dev/serial/by-id/`; use that path for upload and launch.
 Identical adapters without unique serial numbers may need a local udev rule.
+USB serial numbers can be spoofed, so set the bridge's `expected_node_name`
+to check which board answers.
 
 ## Include from a launch file
 
@@ -64,6 +66,16 @@ For two boards, include the bridge launch file twice with distinct ports and
 namespaces. Each inclusion starts one bridge process. A component-based setup
 can instead load `r2s_bridge::Bridge` instances into a component container; each
 instance still owns one serial port. Never open the same port twice.
+
+## Component containers
+
+Every entity of a bridge instance lives on the node's default mutually
+exclusive callback group, so one instance is safe in any standard container:
+single-threaded (`component_container`), multi-threaded
+(`component_container_mt`) and isolated (`component_container_isolated`).
+A multi-threaded container runs at most one bridge callback at a time per
+instance; several instances in one container keep separate links, since
+each instance owns its serial port, its router and its session.
 
 ## Endpoint names
 
