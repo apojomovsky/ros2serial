@@ -49,8 +49,8 @@ echo "check-readme: native and simulation walkthrough commands are present"
 command -v colcon >/dev/null 2>&1 || { echo "colcon not found: run it in a ROS container"; exit 1; }
 : "${ROS_DISTRO:?ROS_DISTRO is not set: run it in a ROS container}"
 if [ -z "${AMENT_PREFIX_PATH:-}" ] && [ -f "/opt/ros/$ROS_DISTRO/setup.bash" ]; then
-  # shellcheck source=/dev/null
   set +u
+  # shellcheck source=/dev/null
   source "/opt/ros/$ROS_DISTRO/setup.bash"
   set -u
 fi
@@ -148,7 +148,7 @@ done
 [ -n "$seen" ] || { echo "check-readme: /battery never appeared" >&2; exit 1; }
 # The topics the walkthrough shows: the firmware pair plus the node's own.
 for topic in /battery /cmd_vel /diagnostics /parameter_events /rosout; do
-  echo "$seen" | grep -qx "$topic" || { echo "check-readme: $topic never appeared" >&2; exit 1; }
+  grep -qx "$topic" <<<"$seen" || { echo "check-readme: $topic never appeared" >&2; exit 1; }
 done
 echo "check-readme: topics announced"
 echo "$seen"
@@ -204,7 +204,7 @@ for _ in $(seq 1 60); do
 done
 [ -n "$seen" ] || { echo "check-readme: posix /battery never appeared" >&2; exit 1; }
 for topic in /battery /cmd_vel /diagnostics /parameter_events /rosout; do
-  echo "$seen" | grep -qx "$topic" || { echo "check-readme: posix $topic never appeared" >&2; exit 1; }
+  grep -qx "$topic" <<<"$seen" || { echo "check-readme: posix $topic never appeared" >&2; exit 1; }
 done
 echo "check-readme: posix topics announced"
 # The same bounded retry as the Uno leg: one reading, three attempts.

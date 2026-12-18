@@ -11,8 +11,8 @@ cd "$root" || exit 2
 command -v colcon >/dev/null 2>&1 || { echo "colcon not found: run it in a ROS container"; exit 1; }
 : "${ROS_DISTRO:?ROS_DISTRO is not set: run it in a ROS container}"
 if [ -z "${AMENT_PREFIX_PATH:-}" ] && [ -f "/opt/ros/$ROS_DISTRO/setup.bash" ]; then
-  # shellcheck source=/dev/null
   set +u
+  # shellcheck source=/dev/null
   source "/opt/ros/$ROS_DISTRO/setup.bash"
   set -u
 fi

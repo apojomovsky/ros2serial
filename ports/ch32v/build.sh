@@ -147,7 +147,7 @@ build_part() {
       -I "$root/ports/ch32v/ch32fun" -I "$gen" \
       -c "$src" -o "$pobj/$objname.o" || status=1
   }
-  mapfile -t sources < <(ls "$root"/core/src/*.c | grep -v test_reset.c)
+  mapfile -t sources < <(printf '%s\n' "$root"/core/src/*.c | grep -v test_reset.c)
   for src in "${sources[@]}" "$gen/r2s_generated.c" \
     "$root/ports/ch32v/r2s_ch32v_port.c" "$root/examples/ch32v_minimal/main.c"; do
     compile "$src"

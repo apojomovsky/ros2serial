@@ -233,6 +233,14 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_compile_options(test_handshake_walk PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
+  # The reliable stream is header-private plain C++ with no clock or link,
+  # like the handshake walk, so its test includes the bridge sources directly
+  # and needs no ROS context.
+  ament_add_gtest(test_reliable_stream test/test_reliable_stream.cpp)
+  target_include_directories(test_reliable_stream PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_compile_options(test_reliable_stream PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
   ament_add_gtest(test_session_without_executor test/test_session_without_executor.cpp)
   target_link_libraries(test_session_without_executor r2s_bridge_test_support)
 

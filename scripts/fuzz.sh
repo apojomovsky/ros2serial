@@ -22,7 +22,7 @@ set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root" || exit 2
 build=${R2S_BUILD_DIR:-$HOME/.cache/ros2serial/build$(echo "$root" | tr / -)}/fuzz
-targets=(${TARGET:-framer rcobs_decode session codec bridge_session bridge_converter bridge_router})
+read -ra targets <<<"${TARGET:-framer rcobs_decode session codec bridge_session bridge_converter bridge_router}"
 core_targets=()
 bridge_targets=()
 for target in "${targets[@]}"; do

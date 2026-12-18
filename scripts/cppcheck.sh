@@ -25,6 +25,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root" || exit 2
 command -v cppcheck >/dev/null 2>&1 || { echo "cppcheck not found: run it in the dev image"; exit 1; }
 
+# shellcheck disable=SC2054 # cppcheck takes its checks as one comma-separated flag.
 flags=(--quiet --error-exitcode=1 --std=c99 --enable=warning,style,portability,performance
   --inline-suppr --suppress=missingIncludeSystem)
 # The firmware sources include their generated header, whose own frame floor
@@ -40,8 +41,7 @@ while IFS= read -r path; do
 done < <(find ports -name '*.c' ! -name 'r2s_generated.c' ! -path 'ports/ch32v/ch32fun/*' | sort)
 extra=()
 if [ -n "${R2S_CPPCHECK_EXTRA:-}" ]; then
-  # shellcheck disable=SC2086 # the extra paths arrive space-separated.
-  extra=($R2S_CPPCHECK_EXTRA)
+  read -ra extra <<<"$R2S_CPPCHECK_EXTRA"
 fi
 
 # The full flag set is shared with the host build and the fuzz build, so a

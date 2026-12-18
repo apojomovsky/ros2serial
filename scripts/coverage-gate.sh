@@ -105,8 +105,8 @@ measure_bridge() {
   local tree=$1 workspace=$2 out=$3 detail=$4 filters=$5
   : "${ROS_DISTRO:?ROS_DISTRO is not set: run it in a ROS container}"
   if [ -z "${AMENT_PREFIX_PATH:-}" ] && [ -f "/opt/ros/$ROS_DISTRO/setup.bash" ]; then
-    # shellcheck source=/dev/null
     set +u
+    # shellcheck source=/dev/null
     source "/opt/ros/$ROS_DISTRO/setup.bash"
     set -u
   fi
