@@ -143,19 +143,25 @@ jobs:
 
   # Nightly-only mutation testing in its own image: Mull over the core,
   # the ROS-free bridge harness and the C++ layer harness, mutmut over
-  # the generator. It
-  # publishes a triage report to the run summary and an artifact, and a
-  # measured score below its floor in tools/robustness.yaml fails this job
+  # the generator. One leg per suite: the four suites together outgrew a
+  # single two hour budget (#1125), so each leg measures its own suite and
+  # the mutation-report job merges the four into the triage report. A
+  # measured score below its floor in tools/robustness.yaml fails the merge
   # once the report is written, so the scheduled failure reporter files
   # the regression. Pull requests and the pre-PR ritual never run it: the
   # gate is nightly-only.
   mutation:
     if: ${{ inputs.mutation }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [core, bridge, cpp, gen]
     # Mull runs every unit binary once per mutant and mutmut runs the
-    # covering gen tests per mutant; both suites take seconds to minutes
-    # unmutated, so two hours leaves wide headroom. Past it, the scheduled
-    # failure reporter files the hang instead of holding a runner.
+    # covering gen tests per mutant; one suite per leg keeps the two hour
+    # ceiling the single job had, and each leg's wall seconds land in the
+    # merged report next to its score. Past it, the scheduled failure
+    # reporter files the hang instead of holding a runner.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -189,8 +195,44 @@ jobs:
           mkdir -p mutation-report
           docker run --rm -v "$PWD:/src" -w /src ros2serial-mutation:local \
             bash scripts/run-mutation.sh
-      # The report is the deliverable: best effort on a broken run, so a
-      # failure still leaves whatever the tools produced before it stopped.
+        env:
+          R2S_MUTATION_SUITE: ${{ matrix.suite }}
+      # The suite result is the deliverable: best effort on a broken leg,
+      # so a failure still leaves whatever the tools produced before it
+      # stopped, including the wall time of the suites it measured.
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutation-suite-${{ matrix.suite }}
+          path: mutation-report/
+
+  # The triage report over the four suite legs: merges their normalized
+  # results and wall times, publishes the report to the run summary and
+  # the mutation-report artifact, and fails on a measured score below its
+  # floor once the report is written. Runs even when a leg failed, so the
+  # surviving legs still score beside the failure the reporter files.
+  mutation-report:
+    if: ${{ always() && inputs.mutation }}
+    needs: [mutation]
+    runs-on: ubuntu-24.04
+    # The merge is a download, a triage run of seconds and two uploads,
+    # plus the image floor.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/dev-image
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: mutation-suite-*
+          path: mutation-parts/
+      - run: |
+          mkdir -p mutation-report
+          jq -s 'add' mutation-parts/*/timings.json > mutation-report/timings.json
+          make exec CMD='python3 scripts/mutation_triage.py --mull mutation-parts/mutation-suite-core/mull.json --mutmut mutation-parts/mutation-suite-gen/mutmut.json --bridge mutation-parts/mutation-suite-bridge/bridge.json --cpp mutation-parts/mutation-suite-cpp/cpp.json --equivalent mutation/equivalent.yaml --timings mutation-report/timings.json --out mutation-report/report.md --gate'
+      # The report is the deliverable: best effort on a broken merge, so a
+      # failure still leaves whatever the legs produced before it stopped.
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

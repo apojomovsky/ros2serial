@@ -4,13 +4,16 @@
 
 # Nightly mutation testing: Mull over the core, the ROS-free bridge
 # harness and the C++ layer harness, mutmut over the generator. Runs inside the docker/mutation
-# image, never in a pull request check, and always ends with a triage
-# report in $R2S_MUTATION_OUT. A measured score below its floor in
-# tools/robustness.yaml fails the run once the report is written, so the
-# scheduled failure reporter files it. Raw tool outputs land next to the
-# normalized inputs, so a wrong report bisects to the boundary instead of
-# the triage script. Usage, from the repository root:
+# image, never in a pull request check. The full run ends with a triage
+# report in $R2S_MUTATION_OUT; a single suite (R2S_MUTATION_SUITE) leaves
+# its normalized result and wall time behind for the report job to merge.
+# A measured score below its floor in tools/robustness.yaml fails the run
+# once the report is written, so the scheduled failure reporter files it.
+# Raw tool outputs land next to the normalized inputs, so a wrong report
+# bisects to the boundary instead of the triage script. Usage, from the
+# repository root:
 #   R2S_MUTATION_OUT=mutation-report bash scripts/run-mutation.sh
+#   R2S_MUTATION_SUITE=core R2S_MUTATION_OUT=mutation-report bash scripts/run-mutation.sh
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root" || exit 2
@@ -38,11 +41,54 @@ need mull-runner && need mull-reporter && need mutmut && need cmake && need ninj
   exit 1
 }
 
+# One suite, or all of them: the nightly matrix measures one suite per leg
+# so each leg fits its own timeout, while a local run measures all four
+# and gates on the merged triage report. The check names every suite, so a
+# misspelled one fails here instead of measuring nothing.
+suite=${R2S_MUTATION_SUITE:-all}
+case "$suite" in
+  all|core|bridge|cpp|gen) ;;
+  *)
+    echo "run-mutation.sh: unknown suite: $suite (want all, core, bridge, cpp or gen)" >&2
+    exit 2
+    ;;
+esac
+wants() { [ "$suite" = all ] || [ "$suite" = "$1" ]; }
+
+# Shared by every Mull stage: mutants are injected at IR level, so the
+# object files must carry the frontend's instrumentation.
+plugin="-O0 -fpass-plugin=/usr/lib/mull-ir-frontend-18 -g -grecord-command-line"
+# ctest entries with no built binary on purpose: script-driven checks, not
+# executables. A test missing its binary that is not on this list still
+# fails loudly below, so a new script test lands here and nowhere else.
+script_tests="params_const_rejected"
+
+# Each suite leaves its wall seconds behind as it finishes, so a leg the
+# timeout cancels still reports the suites it measured before it stopped.
+record_timing() {
+  python3 - "$out" "$1" "$2" <<'EOF'
+import json
+import os
+import sys
+
+out, name, seconds = sys.argv[1], sys.argv[2], int(sys.argv[3])
+path = os.path.join(out, "timings.json")
+try:
+    timings = json.load(open(path))
+except (FileNotFoundError, ValueError):
+    timings = {}
+timings[name] = seconds
+json.dump(timings, open(path, "w"), indent=2, sort_keys=True)
+print(f"{name}: {seconds}s")
+EOF
+}
+
+if wants core; then
 # The core, built with the Mull frontend for LLVM 18: mutants are injected
 # at IR level, so the object files must carry the frontend's instrumentation.
 # The C++ check compiles the same headers, so both frontends carry the flag.
+core_start=$SECONDS
 build="$out/core-build"
-plugin="-O0 -fpass-plugin=/usr/lib/mull-ir-frontend-18 -g -grecord-command-line"
 # The project's interpreter, named explicitly (see scripts/r2s-python.sh).
 r2s_python=$(bash "$root/scripts/r2s-python.sh") || exit 1
 cmake -S core -B "$build" -G Ninja -DPython3_EXECUTABLE="$r2s_python" \
@@ -56,10 +102,6 @@ cmake --build "$build" >"$out/core-build.log" 2>&1 || { tail -20 "$out/core-buil
 # design, so Mull's baseline run would reject them: they test the Unity
 # support macros, not product code, and stay out.
 skip="bytes_mismatch|overrun_unnoticed|selftest_mismatch"
-# ctest entries with no built binary on purpose: script-driven checks, not
-# executables. A test missing its binary that is not on this list still
-# fails loudly below, so a new script test lands here and nowhere else.
-script_tests="params_const_rejected"
 binaries=$(ctest --test-dir "$build" -N 2>/dev/null | sed -n 's/^ *Test *#*[0-9][0-9]*: //p' | cut -d. -f1 | sort -u \
   | grep -Ev "^($skip)$" | grep -Ev "^($script_tests)$" || true)
 [ -n "$binaries" ] || { echo "run-mutation.sh: no test binaries found in $build" >&2; exit 1; }
@@ -115,13 +157,17 @@ for path, data in elements.get("files", {}).items():
 json.dump({"component": "core", "mutants": mutants}, open(os.path.join(out, "mull.json"), "w"), indent=2)
 print(f"mull: {len(mutants)} mutants from {candidates[0]}")
 EOF
+record_timing core $((SECONDS - core_start))
+fi
 
+if wants bridge; then
 # The bridge's ROS-free logic classes, from mutation/bridge: Mull runs one
 # binary per harness test group, the same shape as the core loop. The run
 # happens with mutation/bridge as the working directory, so its own
 # mull.yml (which keeps the core sources and the system headers out of the
 # bridge score) applies instead of the root one. The rclcpp shell around
 # these classes has no harness yet and stays out of the score.
+bridge_start=$SECONDS
 bridge_build="$out/bridge-build"
 cmake -S mutation/bridge -B "$bridge_build" -G Ninja -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
   -DCMAKE_C_FLAGS="$plugin" -DCMAKE_CXX_FLAGS="$plugin" \
@@ -185,12 +231,16 @@ for path, data in elements.get("files", {}).items():
 json.dump({"component": "bridge", "mutants": mutants}, open(os.path.join(out, "bridge.json"), "w"), indent=2)
 print(f"mull-bridge: {len(mutants)} mutants from {candidates[0]}")
 EOF
+record_timing bridge $((SECONDS - bridge_start))
+fi
 
+if wants cpp; then
 # The C++ layer, from mutation/cpp: Mull runs one binary per Unity test
 # group, the same shape as the bridge loop. The run happens with
 # mutation/cpp as the working directory, so its own mull.yml (which keeps
 # the core sources, the test support and the system headers out of the
 # score) applies instead of the root one.
+cpp_start=$SECONDS
 cpp_build="$out/cpp-build"
 cmake -S mutation/cpp -B "$cpp_build" -G Ninja -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
   -DCMAKE_C_FLAGS="$plugin" -DCMAKE_CXX_FLAGS="$plugin" \
@@ -250,11 +300,15 @@ for path, data in elements.get("files", {}).items():
 json.dump({"component": "cpp", "mutants": mutants}, open(os.path.join(out, "cpp.json"), "w"), indent=2)
 print(f"mull-cpp: {len(mutants)} mutants from {candidates[0]}")
 EOF
+record_timing cpp $((SECONDS - cpp_start))
+fi
 
+if wants gen; then
 # The generator: mutmut runs the gen suite once per mutant, from a workspace
 # shaped the way its path-to-key mapping needs. Only the surviving and
 # otherwise undecided mutants need locating: mutmut show prints the diff,
 # whose first hunk names the line.
+gen_start=$SECONDS
 host_dir="$out/host-lib"
 bash scripts/build-host-lib.sh "$host_dir" >"$out/host-build.log" 2>&1 || { tail -20 "$out/host-build.log"; exit 1; }
 export R2S_HOST_LIB_DIR="$host_dir"
@@ -327,10 +381,31 @@ json.dump({"component": "gen", "mutants": mutants}, open(os.path.join(out, "mutm
 print(f"mutmut: {len(mutants)} mutants")
 EOF
 ) || exit 1
+record_timing gen $((SECONDS - gen_start))
+fi
 
+# A single suite leaves its normalized result and wall time behind for the
+# report job to merge; only a full run triages and gates here.
+if [ "$suite" != all ]; then
+  case "$suite" in
+    core) result="$out/mull.json" ;;
+    bridge) result="$out/bridge.json" ;;
+    cpp) result="$out/cpp.json" ;;
+    gen) result="$out/mutmut.json" ;;
+  esac
+  [ -f "$result" ] || { echo "run-mutation.sh: result missing: $result" >&2; exit 1; }
+  seconds=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], "?"))' \
+    "$out/timings.json" "$suite")
+  echo "suite: $suite measured in ${seconds}s: $result"
+  exit 0
+fi
+for name in mull bridge cpp mutmut; do
+  [ -f "$out/$name.json" ] || { echo "run-mutation.sh: result missing: $out/$name.json" >&2; exit 1; }
+done
+[ -f "$out/timings.json" ] || { echo "run-mutation.sh: timings missing: $out/timings.json" >&2; exit 1; }
 python3 scripts/mutation_triage.py --mull "$out/mull.json" --mutmut "$out/mutmut.json" \
   --bridge "$out/bridge.json" --cpp "$out/cpp.json" \
-  --equivalent mutation/equivalent.yaml --out "$out/report.md" --gate
+  --equivalent mutation/equivalent.yaml --timings "$out/timings.json" --out "$out/report.md" --gate
 status=$?
 echo "report: $out/report.md"
 exit $status

@@ -57,6 +57,7 @@ def test_the_reusable_workflow_holds_fuzzing_soak_mutation_big_endian_pic_sim_an
         'fuzz-long',
         'soak',
         'mutation',
+        'mutation-report',
         'big-endian',
         'pic-sim',
         'model',
@@ -478,6 +479,18 @@ def test_a_failed_scheduled_nightly_files_one_issue_per_failing_job():
     assert reporter['permissions'].get('issues') == 'write'
     condition = str(reporter.get('if', ''))
     assert 'failure()' in condition and 'schedule' in condition
+
+
+def test_a_cancelled_scheduled_job_files_one_issue_per_cancelled_job():
+    """A job cancelled by its timeout (#1125) must file a ticket the same
+    way a failed job does: the reporter runs on cancelled as well as on
+    failure, and the script selects cancelled conclusions beside failed."""
+    doc, reporter = nightly_reporter()
+    condition = str(reporter.get('if', ''))
+    assert 'cancelled()' in condition, f'the reporter stays quiet on a timeout: {condition}'
+    script = (ROOT / 'scripts' / 'report-nightly-failure.sh').read_text(encoding='utf-8')
+    assert 'cancelled' in script
+    assert 'Nightly $name cancelled' in script
     needs = reporter.get('needs', [])
     if isinstance(needs, str):
         needs = [needs]
@@ -500,6 +513,7 @@ def test_the_nightly_reporter_names_each_failed_job_and_quotes_its_failure_lines
     assert 'e2e-failure' in script
     assert 'Nightly' in script and 'failed' in script
     assert 'Nightly $name failed' in script
+    assert 'conclusion' in script
     assert '.title == $title' in script
     assert 'Failure lines:' in script
     assert 'needs-triage' in script
@@ -516,6 +530,81 @@ def test_the_mutation_job_runs_unless_the_caller_turns_it_off():
     mutation = triggers(doc)['workflow_call']['inputs']['mutation']
     assert (mutation['type'], mutation['default']) == ('boolean', True)
     assert doc['jobs']['mutation'].get('if') == '${{ inputs.mutation }}'
+
+
+def test_the_mutation_job_runs_one_leg_per_suite():
+    """The four suites together outgrew one two hour budget (#1125), so the
+    job is a matrix with one leg per mutation suite instead of a longer
+    timeout."""
+    matrix = mutation_job().get('strategy', {}).get('matrix', {})
+    assert set(matrix.get('suite', [])) == {'core', 'bridge', 'cpp', 'gen'}
+
+
+def test_the_mutation_legs_do_not_fail_fast():
+    """One suite failing must not cancel the other three legs: every score
+    and wall time still lands in the merged report beside the failure."""
+    assert mutation_job().get('strategy', {}).get('fail-fast') is False
+
+
+def test_each_mutation_leg_runs_only_its_own_suite():
+    steps = mutation_job()['steps']
+    runs = ' '.join(str(step.get('run', '')) for step in steps)
+    assert 'scripts/run-mutation.sh' in runs
+    envs = [step.get('env', {}) or {} for step in steps]
+    assert any(str(env.get('R2S_MUTATION_SUITE')) == '${{ matrix.suite }}' for env in envs), (
+        'no leg passes its matrix suite to scripts/run-mutation.sh'
+    )
+
+
+def test_each_mutation_leg_keeps_the_two_hour_ceiling():
+    """One suite per leg fits the ceiling the single job had; the per-suite
+    wall times in the merged report show the margin for tuning it later."""
+    assert mutation_job()['timeout-minutes'] == 120
+
+
+def test_each_mutation_leg_uploads_its_suite_artifact():
+    uploads = [
+        step for step in mutation_job()['steps'] if 'upload-artifact' in str(step.get('uses', ''))
+    ]
+    names = [str(step.get('with', {}).get('name', '')) for step in uploads]
+    assert any('matrix.suite' in name for name in names), (
+        f'no leg uploads a per-suite artifact: {names}'
+    )
+
+
+def report_job():
+    return workflow(JOBS)['jobs']['mutation-report']
+
+
+def test_the_mutation_report_job_merges_the_suite_legs():
+    job = report_job()
+    needs = job.get('needs', [])
+    if isinstance(needs, str):
+        needs = [needs]
+    assert 'mutation' in needs, f'the report job merges the matrix legs: {needs}'
+    condition = str(job.get('if', ''))
+    assert 'inputs.mutation' in condition, f'the report job skips the input: {condition}'
+
+
+def test_the_mutation_report_job_runs_the_gated_triage_over_all_four_suites():
+    runs = ' '.join(str(step.get('run', '')) for step in report_job()['steps'])
+    assert 'scripts/mutation_triage.py' in runs
+    assert '--gate' in runs
+    assert '--timings' in runs
+    assert '--mull' in runs and '--mutmut' in runs
+    assert '--bridge' in runs and '--cpp' in runs
+
+
+def test_the_mutation_report_job_publishes_the_merged_report():
+    steps = report_job()['steps']
+    downloads = [step for step in steps if 'download-artifact' in str(step.get('uses', ''))]
+    assert any(
+        'mutation-suite-' in str(step.get('with', {}).get('pattern', '')) for step in downloads
+    ), 'the report job downloads no per-suite artifacts'
+    uploads = [step for step in steps if 'upload-artifact' in str(step.get('uses', ''))]
+    names = [str(step.get('with', {}).get('name', '')) for step in uploads]
+    assert 'mutation-report' in names, f'no merged mutation-report artifact: {names}'
+    assert 'GITHUB_STEP_SUMMARY' in ' '.join(str(step.get('run', '')) for step in steps)
 
 
 def test_the_scheduled_nightly_keeps_the_mutation_job():
@@ -547,10 +636,13 @@ def test_the_mutation_job_builds_its_own_image():
 
 
 def test_the_mutation_job_runs_the_mutation_script_and_publishes_a_report():
+    """Each leg measures its suite and uploads it; the mutation-report job
+    merges the legs into the summary and the mutation-report artifact."""
     runs = ' '.join(str(step.get('run', '')) for step in mutation_job()['steps'])
     assert 'scripts/run-mutation.sh' in runs
-    assert 'GITHUB_STEP_SUMMARY' in runs
     assert any('upload-artifact' in str(step.get('uses', '')) for step in mutation_job()['steps'])
+    report_runs = ' '.join(str(step.get('run', '')) for step in report_job()['steps'])
+    assert 'GITHUB_STEP_SUMMARY' in report_runs
 
 
 def test_the_mutation_report_uses_the_triage_script():
@@ -753,7 +845,10 @@ def test_the_mutation_enumeration_handles_ctest_hash_numbering():
 
 
 def test_the_mutation_job_still_publishes_its_report_when_it_gates():
-    steps = mutation_job()['steps']
+    """The gate lives in the mutation-report merge job now: it uploads the
+    merged report and writes the summary even though the triage gate fails
+    the step, so a below-floor score still leaves its report behind."""
+    steps = report_job()['steps']
     assert any('upload-artifact' in str(step.get('uses', '')) for step in steps)
     assert 'GITHUB_STEP_SUMMARY' in ' '.join(str(step.get('run', '')) for step in steps)
 

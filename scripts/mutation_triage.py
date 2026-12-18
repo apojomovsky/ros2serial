@@ -8,7 +8,9 @@ Mull and mutmut speak different formats, so scripts/run-mutation.sh
 normalizes each into {"component", "mutants": [{id, file, line, mutator,
 outcome}]} before calling this: mull.json for the core, mutmut.json for
 the generator, bridge.json for the ROS-free bridge harness, cpp.json for
-the C++ layer harness. This script scores each component against the
+the C++ layer harness. An optional --timings file maps each component to
+the wall seconds its suite took, which the report shows beside the score.
+This script scores each component against the
 floors in tools/robustness.yaml (which repeat docs/01-testing.md,
 section 6), lists the surviving mutants that still need a test, and
 records the acknowledged equivalents with their reasons. Without --gate
@@ -50,6 +52,25 @@ def load_equivalent(path):
     for entry in entries:
         known[entry['mutant']] = entry['reason']
     return known
+
+
+def load_timings(path):
+    try:
+        timings = json.loads(Path(path).read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        sys.exit(f'mutation_triage: timings file not found: {path}')
+    except json.JSONDecodeError as exc:
+        sys.exit(f'mutation_triage: timings file is not valid JSON: {path}: {exc}')
+    if not isinstance(timings, dict):
+        sys.exit(f'mutation_triage: timings file names no suite times: {path}')
+    for component, seconds in timings.items():
+        if component not in COMPONENTS:
+            sys.exit(f'mutation_triage: timings file names no component {component!r}: {path}')
+        if not isinstance(seconds, int) or isinstance(seconds, bool) or seconds < 0:
+            sys.exit(
+                f'mutation_triage: timings file names no second count for {component}: {path}'
+            )
+    return timings
 
 
 def load_floors(path):
@@ -104,6 +125,7 @@ def main():
     parser.add_argument('--cpp', default=None)
     parser.add_argument('--equivalent', required=True)
     parser.add_argument('--out', required=True)
+    parser.add_argument('--timings', default=None)
     parser.add_argument('--gate', action='store_true')
     parser.add_argument('--floors', default=str(DEFAULT_FLOORS))
     args = parser.parse_args()
@@ -114,12 +136,16 @@ def main():
     if args.cpp is not None:
         results.append(load_json(args.cpp))
     check_results(results, floors)
+    timings = load_timings(args.timings) if args.timings is not None else {}
     known = load_equivalent(args.equivalent)
     by_component = {result['component']: result.get('mutants', []) for result in results}
+    # The wall time each suite took, when the run measured it: one suite per
+    # nightly leg, so the margin each keeps inside its timeout stays visible
+    # beside its score. An unmeasured suite reads n/a and never fails.
     lines = ['# Mutation triage', '']
     lines += [
-        '| Component | Killed | Total | Score | Floor | Status |',
-        '| --- | --- | --- | --- | --- | --- |',
+        '| Component | Killed | Total | Score | Floor | Status | Seconds |',
+        '| --- | --- | --- | --- | --- | --- | --- |',
     ]
     for component in COMPONENTS:
         killed, total, percent = score(by_component.get(component, []))
@@ -128,9 +154,9 @@ def main():
             if total and 100 * killed // total >= floors[component]
             else ('below floor' if total else 'no data')
         )
-        lines.append(
-            f'| {component} | {killed} | {total} | {percent} | {floors[component]}% | {mark} |'
-        )
+        seconds = timings.get(component, 'n/a')
+        row = [component, killed, total, percent, f'{floors[component]}%', mark, seconds]
+        lines.append('| ' + ' | '.join(str(cell) for cell in row) + ' |')
     lines += ['', '## Scores per file', '']
     lines += [
         '| Component | File | Killed | Total | Score | Status |',
