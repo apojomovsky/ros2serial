@@ -351,7 +351,7 @@ ide_channel_stage() {
   local channel=$1 frame=$2
   local dest="$ide_scratch/ide_$channel"
   rm -rf "$dest"
-  cp -r "$stage" "$dest" || return 1
+  cp -R "$stage" "$dest" || return 1
   sed -i -e "s|^/\* #define $channel \*/$|#define $channel|" \
     -e "s/^#define R2S_MAX_FRAME [0-9]*u$/#define R2S_MAX_FRAME ${frame}u/" \
     "$dest/src/r2s_config.h" || return 1

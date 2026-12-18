@@ -59,7 +59,7 @@ tar -xzf "$tarball" -C "$work" "$top/ch32fun" "$top/LICENSE" 2>/dev/null || {
   exit 1
 }
 mkdir "$work/expect" || exit 1
-cp -r "$work/$top/ch32fun/." "$work/expect/" || exit 1
+cp -R "$work/$top/ch32fun/." "$work/expect/" || exit 1
 cp "$work/$top/LICENSE" "$work/expect/LICENSE" || exit 1
 
 if out=$(diff -r "$work/expect" "$vendored"); then

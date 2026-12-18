@@ -45,8 +45,8 @@ export ROS_DOMAIN_ID=${R2S_E2E_DOMAIN_ID:?e2e-lease.sh provides it}
 echo "== isolated build isolation: ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
 echo "== isolated build: $ROS_DISTRO"
 if [ -z "${AMENT_PREFIX_PATH:-}" ] && [ -f "/opt/ros/$ROS_DISTRO/setup.bash" ]; then
-  # shellcheck source=/dev/null
   set +u
+  # shellcheck source=/dev/null
   source "/opt/ros/$ROS_DISTRO/setup.bash"
   set -u
 fi
@@ -145,7 +145,7 @@ generator=$prefix/r2s_gen/lib/r2s_gen/r2s-gen
 [ -x "$generator" ] || { echo "isolated: no installed r2s-gen at $generator"; exit 1; }
 printed=$("$generator" version) || exit 1
 echo "$printed"
-echo "$printed" | grep -q "r2s-gen $version" || { echo "isolated: installed r2s-gen is not $version"; exit 1; }
+grep -q "r2s-gen $version" <<<"$printed" || { echo "isolated: installed r2s-gen is not $version"; exit 1; }
 [ -f "$prefix/r2s_core/share/r2s_core/core/src/session.c" ] \
   || { echo "isolated: no installed core sources"; exit 1; }
 [ -f "$prefix/r2s_cpp/share/r2s_cpp/cpp/src/runtime.cpp" ] \

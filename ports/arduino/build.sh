@@ -76,7 +76,7 @@ if [ "$stage_only" = 0 ]; then
     *)
       # The dev image carries the pinned core, so a present core stays
       # untouched and no network is needed.
-      if arduino-cli core list | grep -q "arduino:avr"; then
+      if grep -q "arduino:avr" < <(arduino-cli core list); then
         echo "arduino build: arduino:avr core already installed"
       else
         arduino-cli core install arduino:avr || exit 1

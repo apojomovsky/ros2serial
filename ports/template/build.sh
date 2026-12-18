@@ -74,12 +74,12 @@ done
 # from the core's ring and must not be defined twice.
 missing=""
 for sym in r2s_port_write r2s_port_tx_free r2s_port_tick r2s_${port}_isr; do
-  nm "$out/r2s_${port}_port.o" | grep -q " T $sym$" || missing="$missing $sym"
+  grep -q " T $sym$" < <(nm "$out/r2s_${port}_port.o") || missing="$missing $sym"
 done
 [ -z "$missing" ] || { echo "$self: no defined symbol for$missing" >&2; exit 1; }
-nm "$out/rx.o" | grep -q " T r2s_port_read$" ||
+grep -q " T r2s_port_read$" < <(nm "$out/rx.o") ||
   { echo "$self: no defined symbol for r2s_port_read in rx.o" >&2; exit 1; }
-if nm "$out/r2s_${port}_port.o" | grep -q " T r2s_port_read$"; then
+if grep -q " T r2s_port_read$" < <(nm "$out/r2s_${port}_port.o"); then
   echo "$self: r2s_port_read is defined twice (port and ring)" >&2
   exit 1
 fi

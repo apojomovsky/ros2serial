@@ -101,7 +101,7 @@ def test_jobs_that_build_nothing_stay_at_five():
 
 def fuzz_targets():
     script = (ROOT / 'scripts' / 'fuzz.sh').read_text(encoding='utf-8')
-    match = re.search(r'targets=\(\$\{TARGET:-([^}]*)\}\)', script)
+    match = re.search(r'read -ra targets <<<"\$\{TARGET:-([^}]*)\}"', script)
     assert match, 'fuzz.sh no longer lists its default targets'
     return match.group(1).split()
 

@@ -21,7 +21,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 version=$(tr -d '[:space:]' <"$root/VERSION")
-printf '%s' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || {
+grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' <<<"$version" || {
   echo "build-release-artifacts: VERSION '$version' is not major.minor.patch" >&2
   exit 1
 }
