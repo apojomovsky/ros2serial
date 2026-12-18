@@ -303,12 +303,12 @@ def test_custom_xmacro_reading_counts_up():
             deadline = time.monotonic() + READ_TIMEOUT
             first = messages.decode(
                 CUSTOM_REPOSITORY,
-                'custom_interfaces/msg/SensorReading',
+                'r2s_examples/msg/SensorReading',
                 read_data(port, deadline, 16),
             )
             second = messages.decode(
                 CUSTOM_REPOSITORY,
-                'custom_interfaces/msg/SensorReading',
+                'r2s_examples/msg/SensorReading',
                 read_data(port, deadline, 16),
             )
             # The counter travels in order with the temperature derived
