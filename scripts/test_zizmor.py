@@ -50,6 +50,6 @@ def test_injected_expression_fails_the_gate(tmp_path: Path):
 
 def test_the_gate_covers_the_tree():
     """The gate defaults to `.github`, which holds workflows and actions."""
-    lines = (ROOT / 'scripts' / 'zizmor.sh').read_text().splitlines()
-    assert 'paths=(.github)' in ''.join(lines) or 'paths=(.github)' in '\n'.join(lines)
-    assert '--min-severity medium' in '\n'.join(lines)
+    text = (ROOT / 'scripts' / 'zizmor.sh').read_text()
+    assert 'paths=(.github)' in text
+    assert '--min-severity medium' in text
