@@ -500,6 +500,7 @@ TEST_F(RouterNode, TrailingBytesLogged)
     spin_node(fixture.node());
     EXPECT_TRUE(received.empty()) << "a payload with trailing bytes is dropped, never published";
     EXPECT_TRUE(logged_has(fixture.logged(), "battery")) << "the drop names the topic";
+    EXPECT_TRUE(logged_has(fixture.logged(), "#255")) << "the drop names the unknown field";
 }
 
 TEST_F(RouterNode, BadVarintLogged)
@@ -1473,6 +1474,87 @@ TEST_F(RouterNode, MissingRouteRepairIsServedOnItsDeadline)
     EXPECT_EQ(fixture.router().publisher_count(), 60u) << "no repair before the refill";
     fixture.advance(1000);
     EXPECT_EQ(fixture.router().publisher_count(), 61u) << "the repair runs on the refill";
+}
+
+// A frame for an announced topic with no route is dropped before
+// conversion: the walk reported it ok while the creation budget held its
+// endpoint back, so no publisher exists to take the payload.
+TEST_F(RouterNode, FrameForMissingRouteDropsBeforeConversion)
+{
+    RouterFixture fixture("straymissing", remapped(), RouterParams{});
+    fixture.handshake();
+    handshake_with_budget_overflow(fixture, 61);
+    EXPECT_EQ(fixture.router().publisher_count(), 60u) << "the last fill has no route";
+    std::vector<float> received;
+    auto sub = fixture.node()->create_subscription<std_msgs::msg::Float32>(
+        "fill0", rclcpp::QoS(10).best_effort(),
+    [&received](const std_msgs::msg::Float32 & msg) {received.push_back(msg.data);});
+    fixture.deliver_frame(76u, 0u, {0x00, 0x00, 0xC0, 0x3F});
+    spin_node(fixture.node());
+    EXPECT_TRUE(received.empty()) << "a frame for a missing route publishes nothing";
+    EXPECT_EQ(fixture.router().publisher_count(), 60u) << "the stray frame creates no route";
+    fixture.advance(1000);
+    EXPECT_EQ(fixture.router().publisher_count(), 61u) << "the repair still heals the route";
+}
+
+// A pacer permit and a repair due land in one deadline pass, so the
+// sooner helper compares instead of taking the first entry: the missing
+// route is due before the pacer's next permit.
+TEST_F(RouterNode, NextDeadlineTakesEarlierOfPacerAndRepair)
+{
+    RouterParams params;
+    params.rate_limits = {{"cmd_vel", 4.0}};
+    RouterFixture fixture("dl_both", remapped(), params);
+    fixture.handshake();
+    const std::array<std::uint8_t, 8> float_hash = installed_hash("std_msgs/msg/Float32");
+    const std::array<std::uint8_t, 8> twist_hash = installed_hash("geometry_msgs/msg/Twist");
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(9u, 61u));
+    fixture.advance_past_boot_wait();
+    fixture.deliver_frame(kHelperControl, 1u,
+      helper_topic(0u, 76u, 0x01u, twist_hash.data(), "geometry_msgs/msg/Twist", "cmd_vel"));
+    for (int i = 0; i < 60; ++i) {
+      fixture.deliver_frame(kHelperControl, static_cast<std::uint8_t>(2u + i),
+        helper_topic(static_cast<std::uint8_t>(1u + i), static_cast<std::uint8_t>(16u + i), 0x00u,
+          float_hash.data(), "std_msgs/msg/Float32", "fill" + std::to_string(i)));
+    }
+    fixture.drain();
+    EXPECT_EQ(fixture.router().subscription_count(), 1u) << "the subscription paces";
+    EXPECT_EQ(fixture.router().publisher_count(), 59u) << "the last fill misses the budget";
+    auto pub = fixture.node()->create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 10);
+    geometry_msgs::msg::Twist first;
+    first.linear.x = 1.0;
+    pub->publish(first);
+    bool framed = false;
+    for (int i = 0; i < 10 && !framed; ++i) {
+      spin_node(fixture.node());
+      fixture.router().transmit();
+      framed = !fixture.drain().empty();
+    }
+    ASSERT_TRUE(framed) << "the first frame leaves at once";
+    geometry_msgs::msg::Twist second;
+    second.linear.x = 2.0;
+    pub->publish(second);
+    spin_node(fixture.node());
+    fixture.router().transmit();
+    EXPECT_TRUE(fixture.drain().empty()) << "the second frame waits for its permit";
+    const auto deadline = fixture.router().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(100)) << "the repair beats the pacer";
+}
+
+// Two missing routes share one refill-spaced due date, so one deadline
+// pass evaluates the sooner helper twice: the second missing route
+// compares against the first instead of an empty deadline.
+TEST_F(RouterNode, NextDeadlineTakesEarliestRepair)
+{
+    RouterFixture fixture("dl_tworepair", remapped(), RouterParams{});
+    fixture.handshake();
+    handshake_with_budget_overflow(fixture, 62);
+    EXPECT_EQ(fixture.router().publisher_count(), 60u) << "two fills miss the budget";
+    const auto deadline = fixture.router().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(100))
+        << "the first missing route arms the timer";
 }
 
 // The handshake can also complete on the receive path, before any poll
