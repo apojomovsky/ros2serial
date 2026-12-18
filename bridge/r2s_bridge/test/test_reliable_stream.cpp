@@ -227,7 +227,8 @@ TEST(ReliableStream, IgnoresALateAckAfterAGiveUp)
   ReliableStream::PollResult result = stream.poll(2000, true);
   ASSERT_TRUE(result.dropped.has_value());
   ASSERT_TRUE(result.emit.has_value()) << "the pending payload goes out as rel seq 1";
-  EXPECT_FALSE(stream.on_ack(0u, 2100).has_value()) << "the spent rel seq never clears its follower";
+  EXPECT_FALSE(stream.on_ack(0u, 2100).has_value())
+    << "the spent rel seq never clears its follower";
   EXPECT_TRUE(stream.outstanding());
   EXPECT_FALSE(stream.on_ack(1u, 2200).has_value());
   EXPECT_FALSE(stream.outstanding());
