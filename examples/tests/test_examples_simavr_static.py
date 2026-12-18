@@ -24,7 +24,7 @@ frames decode through a repository pointed at the examples tree, and two
 consecutive readings prove the counter travels in order with the
 temperature derived from it.
 
-covers: SES-1, SES-2, SES-5, SES-9, FRM-4
+covers: SES-1, SES-2, SES-5, SES-9, FRM-4, CTL-18
 """
 
 import time
@@ -40,7 +40,7 @@ from test_echo import Harness
 REPOSITORY = msgs.MessageRepository()
 EXAMPLES = Path(__file__).resolve().parent.parent
 CUSTOM_REPOSITORY = msgs.MessageRepository(msg_paths=(EXAMPLES,))
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 RUN_MS = ('--run-ms', '60000')
 READ_TIMEOUT = 10.0
 ERROR_TOPIC = 5
@@ -64,7 +64,7 @@ XMACRO_TOPICS = (
 XMACRO_NODE = 'hello_xmacro'
 XMACRO_C_NODE = 'hello_xmacro_c'
 CUSTOM_NODE = 'custom_xmacro'
-CUSTOM_TOPICS = ((16, 0x02, 'custom_interfaces/msg/SensorReading', 'reading'),)
+CUSTOM_TOPICS = ((16, 0x02, 'r2s_examples/msg/SensorReading', 'reading'),)
 
 
 def next_unit(port, deadline):
@@ -99,7 +99,7 @@ def read_hello(port, deadline):
 
 
 def solicit_hello(port, seq, node, topics):
-    """The HELLO answering a HELLO_REQ, with its count and node name."""
+    """The HELLO answering a HELLO_REQ, with its features, counts and node name."""
     port.write(frames.encode_wire(0, seq, bytes((0x01, PROTOCOL_VERSION))))
     payload = read_hello(port, time.monotonic() + READ_TIMEOUT)
     assert payload[1] == PROTOCOL_VERSION
@@ -107,7 +107,10 @@ def solicit_hello(port, seq, node, topics):
     assert int.from_bytes(payload[3:7], 'little') == 0, 'no token before the first READY'
     assert payload[15] == FEATURES_BASIC, f'features {payload[15]:#04x} without the build flags'
     assert payload[16] == len(topics)
-    name, _ = read_string(payload, 17)
+    assert payload[17] == 0, 'the declare-list sketches announce no parameters'
+    assert payload[18] == 0, 'the declare-list sketches announce no services'
+    assert payload[19] == 0, 'the declare-list sketches announce no actions'
+    name, _ = read_string(payload, 20)
     assert name == node
 
 

@@ -770,6 +770,13 @@ if [ -z "${R2S_STACK_BUILD:-}" ] && [ -z "${R2S_EXAMPLES_NO_SIMAVR:-}" ]; then
       "$root/examples/tests/test_examples_simavr_runtime.py::test_range_publishes_one_metre"
     )
   fi
+  if ! skip_example arduino_tutorial; then
+    cp "$build/arduino_tutorial/uno/arduino_tutorial.ino.elf" "$sim_fw/tutorial-atmega328p.elf" || status=1
+    sim_tests+=(
+      "$root/examples/tests/test_examples_simavr_runtime.py::test_tutorial_announces_count_and_led"
+      "$root/examples/tests/test_examples_simavr_runtime.py::test_tutorial_publishes_count_and_takes_led"
+    )
+  fi
   # The service sketch serves reset and calls trigger: the walk declares
   # both, the host call reads the MCU answer, and the MCU call arrives back.
   if ! skip_example arduino_service; then

@@ -22,7 +22,7 @@ re-acked and skipped, and anything else unexpected fails. Error reports fail
 the wait naming the bound the firmware hit: the trigger call carries no
 payload the sketch could refuse.
 
-covers: SES-1, SES-5, SES-17, SVR-1, SVR-4, SVR-5, SVR-6, SVR-7
+covers: SES-1, SES-5, SES-17, SVR-1, SVR-4, SVR-5, SVR-6, SVR-7, CTL-18
 """
 
 import threading
@@ -37,7 +37,7 @@ from test_announce import read_string
 from test_echo import Harness
 
 REPOSITORY = msgs.MessageRepository()
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 RUN_MS = ('--run-ms', '60000')
 SERVICE_NODE = 'service_demo'
 SERVICE_CHANNEL = 7
@@ -128,7 +128,7 @@ def read_controlled(port, deadline):
 
 
 def solicit_hello(port, seq):
-    """The HELLO answering a HELLO_REQ: the service features, no topics."""
+    """The HELLO answering a HELLO_REQ: the service features, no topics, two services."""
     port.write(frames.encode_wire(0, seq, bytes((0x01, PROTOCOL_VERSION))))
     payload = read_hello(port, time.monotonic() + READ_TIMEOUT)
     assert payload[1] == PROTOCOL_VERSION
@@ -138,7 +138,10 @@ def solicit_hello(port, seq):
         f'service firmware without services: {payload[15]:#04x}'
     )
     assert payload[16] == 0, 'the service sketch announces no topics'
-    name, _ = read_string(payload, 17)
+    assert payload[17] == 0, 'the service sketch announces no parameters'
+    assert payload[18] == 2, 'the service sketch announces reset and trigger'
+    assert payload[19] == 0, 'the service sketch announces no actions'
+    name, _ = read_string(payload, 20)
     assert name == SERVICE_NODE
 
 

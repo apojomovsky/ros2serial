@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-"""The runtime-API examples on an emulated Uno: minimal, button, button_led, servo and range.
+"""The runtime-API examples on an emulated Uno: minimal, button, button_led,
+servo, range and tutorial.
 
 Each sketch registers its topics while it runs, so the smoke test is the
 same shape as the hello and blink one: the handshake announces exactly the
@@ -24,7 +25,7 @@ drives pin D2 through the harness pin toggle: the first toggle after READY
 publishes exactly one frame, and two consecutive frames carry opposite
 levels, which proves the press and the release both reached the link.
 
-covers: SES-1, SES-2, SES-5, SES-9, FRM-4
+covers: SES-1, SES-2, SES-5, SES-9, FRM-4, CTL-18
 """
 
 import time
@@ -37,7 +38,7 @@ from test_announce import read_string
 from test_echo import Harness
 
 REPOSITORY = msgs.MessageRepository()
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 RUN_MS = ('--run-ms', '60000')
 READ_TIMEOUT = 10.0
 ERROR_TOPIC = 5
@@ -63,6 +64,11 @@ SERVO_NODE = 'servo'
 SERVO_TOPICS = ((16, 0x03, 'std_msgs/msg/Float32', 'servo'),)
 RANGE_NODE = 'range'
 RANGE_TOPICS = ((16, 0x02, 'sensor_msgs/msg/Range', 'range'),)
+TUTORIAL_NODE = 'tutorial'
+TUTORIAL_TOPICS = (
+    (16, 0x02, 'std_msgs/msg/UInt32', 'count'),
+    (17, 0x03, 'std_msgs/msg/Bool', 'led'),
+)
 
 
 def next_unit(port, deadline):
@@ -97,7 +103,7 @@ def read_hello(port, deadline):
 
 
 def solicit_hello(port, seq, node, topics, features=FEATURES_BASIC):
-    """The HELLO answering a HELLO_REQ, with its features, count and node name."""
+    """The HELLO answering a HELLO_REQ, with its features, counts and node name."""
     port.write(frames.encode_wire(0, seq, bytes((0x01, PROTOCOL_VERSION))))
     payload = read_hello(port, time.monotonic() + READ_TIMEOUT)
     assert payload[1] == PROTOCOL_VERSION
@@ -105,7 +111,10 @@ def solicit_hello(port, seq, node, topics, features=FEATURES_BASIC):
     assert int.from_bytes(payload[3:7], 'little') == 0, 'no token before the first READY'
     assert payload[15] == features, f'features {payload[15]:#04x} without the build flags'
     assert payload[16] == len(topics)
-    name, _ = read_string(payload, 17)
+    assert payload[17] == 0, 'the runtime sketches announce no parameters'
+    assert payload[18] == 0, 'the runtime sketches announce no services'
+    assert payload[19] == 0, 'the runtime sketches announce no actions'
+    name, _ = read_string(payload, 20)
     assert name == node
 
 
@@ -295,4 +304,38 @@ def test_range_publishes_one_metre():
             # A TOPIC walk then proves the link stayed error-free: the
             # handshake spent control seqs 0 to 3, so the walk continues at 4.
             read_topic(port, 0, 4, RANGE_TOPICS, strict=True, data=(16,))
+    assert harness.stop() == 0
+
+
+def test_tutorial_announces_count_and_led():
+    with Harness('atmega328p', *RUN_MS, image='tutorial') as harness:
+        with serial.Serial(harness.pty, 115200, timeout=2) as port:
+            solicit_hello(port, 0, TUTORIAL_NODE, TUTORIAL_TOPICS)
+            read_topic(port, 0, 1, TUTORIAL_TOPICS)
+            read_topic(port, 1, 2, TUTORIAL_TOPICS)
+    assert harness.stop() == 0
+
+
+def test_tutorial_publishes_count_and_takes_led():
+    with Harness('atmega328p', *RUN_MS, image='tutorial') as harness:
+        with serial.Serial(harness.pty, 115200, timeout=2) as port:
+            complete_handshake(port, TUTORIAL_NODE, TUTORIAL_TOPICS)
+            # The counter starts at zero and climbs one step per publish,
+            # so two frames prove the count travels in order.
+            first = messages.decode(
+                REPOSITORY,
+                'std_msgs/msg/UInt32',
+                read_data(port, time.monotonic() + READ_TIMEOUT, 16),
+            )
+            second = messages.decode(
+                REPOSITORY,
+                'std_msgs/msg/UInt32',
+                read_data(port, time.monotonic() + READ_TIMEOUT, 16),
+            )
+            assert second['data'] == first['data'] + 1
+            port.write(frames.encode_wire(17, 0, bytes((0x01,))))
+            port.write(frames.encode_wire(17, 1, bytes((0x00,))))
+            # A TOPIC walk then proves the link stayed error-free: the
+            # handshake spent control seqs 0 to 5, so the walk continues at 6.
+            read_topic(port, 0, 6, TUTORIAL_TOPICS, strict=True, data=(16,))
     assert harness.stop() == 0
