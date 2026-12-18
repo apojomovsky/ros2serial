@@ -80,9 +80,12 @@ jobs:
             target=$(basename "$inputs")
             mkdir -p "fuzz-nightly-corpus/$target"
             cp "$inputs"* "fuzz-nightly-corpus/$target"/ 2>/dev/null || true
-            ls -t "fuzz-nightly-corpus/$target" | tail -n +201 | (
-              cd "fuzz-nightly-corpus/$target" && xargs -r rm --
-            )
+            # Newest 200 inputs stay: find stamps each file with its mtime
+            # and the tail drops everything past the newest 200, without
+            # parsing ls output. NUL delimiters keep odd names intact.
+            find "fuzz-nightly-corpus/$target" -maxdepth 1 -type f -printf '%T@ %p\0' |
+              sort -z -rn | tail -z -n +201 | cut -z -d' ' -f2- |
+              xargs -0 -r rm --
           done
       # Seed-corpus coverage, deterministic and quick: which lines each
       # target's seeds reach. The session floors gate the report, the rest

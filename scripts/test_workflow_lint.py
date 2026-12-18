@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-"""actionlint covers the composite actions beside the workflows.
+"""The workflow lint covers workflows and composite actions.
 
 `lint_workflows` in `scripts/ci-test.sh` runs actionlint over
-`.github/workflows/*.yml` and `.github/actions/*/action.yml`, with
-shellcheck required beside it. Dropping the composite-action glob would
-stay silently green, so this pins both.
+`.github/workflows/*.yml` with shellcheck required beside it, and
+`scripts/action-shellcheck.sh` shellchecks the composite actions' run
+blocks, which actionlint cannot read: handed a composite action it fails
+on the missing jobs section. Dropping either half would stay silently
+green, so this pins both.
 """
 
 from pathlib import Path
@@ -21,11 +23,13 @@ def lint_body() -> str:
     return text[start : text.index('\n}', start)]
 
 
-def test_actionlint_covers_the_composite_actions():
-    """The composite-action glob stays in the workflow lint."""
-    assert '.github/actions/*/action.yml' in lint_body()
-
-
-def test_actionlint_runs_beside_shellcheck():
-    """Shell expansions in actions need the shell linter present."""
+def test_actionlint_covers_the_workflows_beside_shellcheck():
+    """actionlint keeps the workflow glob and the shellcheck requirement."""
     assert 'need shellcheck' in lint_body()
+    assert 'actionlint .github/workflows/*.yml' in lint_body()
+    assert 'action.yml' not in lint_body()
+
+
+def test_the_composite_actions_keep_their_shell_gate():
+    """The run blocks stay under shellcheck through the extractor."""
+    assert 'action-shellcheck' in (ROOT / 'scripts' / 'ci-test.sh').read_text()
