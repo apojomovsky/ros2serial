@@ -364,6 +364,24 @@ if(BUILD_TESTING)
     tf2_msgs::tf2_msgs__rosidl_typesupport_c
     tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
 
+  # The topic family behind the router: the topic router tests live here,
+  # proving the same routes the router test proves for the other families.
+  ament_add_gtest(test_router_topics test/test_router_topics.cpp)
+  target_link_libraries(test_router_topics
+    r2s_bridge_component
+    r2s_bridge_test_support
+    r2s_core::r2s_core_framing
+    action_msgs::action_msgs__rosidl_typesupport_c
+    action_msgs::action_msgs__rosidl_typesupport_cpp
+    geometry_msgs::geometry_msgs__rosidl_typesupport_cpp
+    rclcpp_action::rclcpp_action
+    sensor_msgs::sensor_msgs__rosidl_typesupport_cpp
+    std_msgs::std_msgs__rosidl_typesupport_cpp
+    std_srvs::std_srvs__rosidl_typesupport_c
+    std_srvs::std_srvs__rosidl_typesupport_cpp
+    tf2_msgs::tf2_msgs__rosidl_typesupport_c
+    tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
+
   # One hostile device per test, each asserting a documented resource
   # bound under attack. The "hostile" label names the suite; isolation
   # comes from the leased DDS domain per suite run in bridge-test.sh,
