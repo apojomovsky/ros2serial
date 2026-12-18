@@ -19,38 +19,98 @@ static struct
   uint8_t count;
 } params;
 
-/* The varint length of value, so declare sizes stay exact. */
-static uint8_t varint_len(uint16_t value)
+#if DBL_MANT_DIG == FLT_MANT_DIG
+/* Widening the binary32 this build holds to the binary64 a parameter
+ * travels as ([PAR-3]), which is exact, into 8 little-endian bytes. A
+ * binary32 denormal normalizes, since the wider type holds it exactly.
+ * The widening is the codec's, assembled bytewise on any target. */
+static void widen_binary32(uint32_t bits, uint8_t out[8])
 {
-  uint8_t out[R2S_VARINT_MAX_BYTES];
+  uint32_t sign = bits >> 31u;
+  uint32_t exp = (bits >> 23u) & 0xFFu;
+  uint32_t mant = bits & 0x7FFFFFu;
+  uint32_t hi;
+  uint32_t lo;
 
-  return r2s_varint_encode(value, out);
-}
+  if (exp == 0xFFu) {
+    hi = (sign << 31u) | ((uint32_t)0x7FFu << 20u) | (mant >> 3u);
+    lo = (mant & 7u) << 29u;
+  } else if (exp == 0u) {
+    if (mant == 0u) {
+      hi = sign << 31u;
+      lo = 0u;
+    } else {
+      uint32_t places = 0u;
 
-/* The bytes the default travels as (PAR-1, PAR-3): the scalar width, or the
- * length varint and the bytes for a string. */
-static uint16_t default_len(const r2s_param_t *param)
-{
-  switch (param->type) {
-    case R2S_PARAM_BOOL:
-      return 1u;
-    case R2S_PARAM_I64:
-    case R2S_PARAM_F64:
-      return 8u;
-    default:
-      return (uint16_t)((uint32_t)varint_len((uint16_t)strlen(param->initial.s)) +
-             (uint32_t)strlen(param->initial.s));
+      while ((mant & 0x800000u) == 0u) {
+        mant <<= 1u;
+        places++;
+      }
+      mant &= 0x7FFFFFu;
+      hi = (sign << 31u) | (((uint32_t)897u - places) << 20u) | (mant >> 3u);
+      lo = (mant & 7u) << 29u;
+    }
+  } else {
+    hi = (sign << 31u) | ((exp + (uint32_t)896u) << 20u) | (mant >> 3u);
+    lo = (mant & 7u) << 29u;
   }
+  out[0] = (uint8_t)(lo & 0xFFu);
+  out[1] = (uint8_t)((lo >> 8u) & 0xFFu);
+  out[2] = (uint8_t)((lo >> 16u) & 0xFFu);
+  out[3] = (uint8_t)((lo >> 24u) & 0xFFu);
+  out[4] = (uint8_t)(hi & 0xFFu);
+  out[5] = (uint8_t)((hi >> 8u) & 0xFFu);
+  out[6] = (uint8_t)((hi >> 16u) & 0xFFu);
+  out[7] = (uint8_t)((hi >> 24u) & 0xFFu);
 }
+#endif
 
-/* The DECLARE frame's payload length: opcode, index, type, flags, the length
- * varint and name, and the default. */
-static uint32_t declare_len(const r2s_param_t *param)
+/* One DECLARE frame's fields (PAR-7): the opcode, the walk index, the type
+ * and flags, the name as its length varint and bytes, and the default the
+ * table holds: the scalar width, or the length varint and the bytes for a
+ * string. */
+void r2s_params_write_declare(
+  r2s_tx_builder_t *b, uint8_t index, const r2s_param_t *param)
 {
   size_t name_len = strlen(param->name);
+  uint16_t i;
 
-  return (uint32_t)4u + (uint32_t)varint_len((uint16_t)name_len) + (uint32_t)name_len +
-         (uint32_t)default_len(param);
+  r2s_tx_builder_byte(b, R2S_PARAM_OP_DECLARE);
+  r2s_tx_builder_byte(b, index);
+  r2s_tx_builder_byte(b, param->type);
+  r2s_tx_builder_byte(b, param->flags);
+  r2s_tx_builder_string(b, param->name, (uint16_t)name_len);
+  if (param->type == R2S_PARAM_BOOL) {
+    r2s_tx_builder_byte(b, param->initial.b);
+  } else if (param->type == R2S_PARAM_I64) {
+    /* The bits move as integers, never as float arithmetic. */
+    uint64_t bits = 0u;
+
+    memcpy(&bits, &param->initial.i, 8u);
+    for (i = 0u; i < 8u; i++) {
+      r2s_tx_builder_byte(b, (uint8_t)(bits >> (i * 8u)));
+    }
+  } else if (param->type == R2S_PARAM_F64) {
+#if DBL_MANT_DIG == FLT_MANT_DIG
+    uint32_t held = 0u;
+    uint8_t wide[8];
+
+    memcpy(&held, &param->initial.f, sizeof held);
+    widen_binary32(held, wide);
+    r2s_tx_builder_bytes(b, wide, (uint16_t)sizeof wide);
+#else
+    uint64_t bits = 0u;
+
+    memcpy(&bits, &param->initial.f, sizeof bits);
+    for (i = 0u; i < 8u; i++) {
+      r2s_tx_builder_byte(b, (uint8_t)(bits >> (i * 8u)));
+    }
+#endif
+  } else {
+    size_t text_len = strlen(param->initial.s);
+
+    r2s_tx_builder_string(b, param->initial.s, (uint16_t)text_len);
+  }
 }
 
 /* Whether the entry can be announced and answered: a name, a known type,
@@ -83,12 +143,16 @@ static r2s_status_t check_entry(const r2s_param_t *param)
       return R2S_ERR_BOUNDS;
     }
   }
-  /* 17 fixed bytes, the name length varint and the name: exact, so names
-   * of 128 bytes or more, whose varint takes two bytes, fit exactly. The
-   * sums run in 32 bits, because on a 16-bit size_t a name near 64 KB
-   * would wrap a size_t sum back under the limit. */
-  if (declare_len(param) > (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD)) {
-    return R2S_ERR_BOUNDS;
+  /* The walk answer measures the same writer, so a default that fits
+   * here fits there. */
+  {
+    r2s_tx_builder_t measure;
+
+    r2s_tx_builder_begin(&measure, 1u);
+    r2s_params_write_declare(&measure, 0u, param);
+    if (r2s_tx_builder_len(&measure) > (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD)) {
+      return R2S_ERR_BOUNDS;
+    }
   }
   return R2S_OK;
 }
@@ -337,10 +401,14 @@ void r2s_params_store(uint8_t index, const uint8_t *value, uint16_t len)
  * no buffer holds a frame. */
 uint16_t r2s_params_declare_len(uint8_t index)
 {
+  r2s_tx_builder_t measure;
+
   if (index >= params.count) {
     return 0u;
   }
-  return (uint16_t)declare_len(&params.table[index]);
+  r2s_tx_builder_begin(&measure, 1u);
+  r2s_params_write_declare(&measure, index, &params.table[index]);
+  return (uint16_t)r2s_tx_builder_len(&measure);
 }
 #endif
 

@@ -60,6 +60,7 @@ for rate in 1000 1000000; do
     "$root/core/src/tx.c" \
     "$root/core/src/crc.c" \
     "$root/core/src/rcobs.c" \
+    "$root/core/src/varint.c" \
     "$root/ports/epic-hal/tests/test_pic18f4550_tx_path.c" \
     -o "$build/test_pic18f4550_tx_path_$rate" || exit 1
   # The boot HELLO through the whole core: r2s_init() puts the flush

@@ -49,14 +49,13 @@ static void send_one(uint8_t code, uint32_t now)
   if (r2s_tx_begin(5u, error.seq, ERROR_PAYLOAD_LEN) != R2S_OK) {
     return;
   }
-  /* The reservation above holds the whole frame, so these cannot fail. */
   (void)r2s_tx_byte(code);
   (void)r2s_tx_byte(error.topic[code]);
   (void)r2s_tx_byte((uint8_t)(error.pending[code] & 0xFFu));
   (void)r2s_tx_byte((uint8_t)((error.pending[code] >> 8u) & 0xFFu));
   (void)r2s_tx_byte(error.field[code]);
-  /* GCOVR_EXCL_START: the reservation holds all five bytes, so the end
-   * cannot fail for a short frame; the check stays as defense in depth. */
+  /* GCOVR_EXCL_START: the five bytes above are the whole report, so the
+   * emit cannot fall short. */
   if (r2s_tx_end() != R2S_OK) {
     return;
   }

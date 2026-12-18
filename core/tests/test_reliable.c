@@ -718,6 +718,15 @@ void test_params_declare_len_reports_zero_past_the_table(void)
   TEST_ASSERT_EQUAL_UINT16(0u, r2s_params_declare_len(9));
 }
 
+/* covers: PAR-7 */
+void test_params_declare_len_measures_a_bound_entry(void)
+{
+  configure();
+  TEST_ASSERT_EQUAL_UINT16(9u, r2s_params_declare_len(0u));
+  TEST_ASSERT_EQUAL_UINT16(18u, r2s_params_declare_len(1u));
+  TEST_ASSERT_EQUAL_UINT16(12u, r2s_params_declare_len(2u));
+}
+
 /* covers: PAR-6 */
 void test_params_store_applies_int_value(void)
 {

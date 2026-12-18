@@ -254,10 +254,10 @@ def test_the_baseline_lists_each_known_gap(tmp_path):
     # reproducing, so the pin below tracks the known gaps without opening
     # the gate.
     expected: list[str] = [
-        'p16f1938 | core C sources | iselcore: gep offset overflow in r2s_spin_some::71',
-        'p16f1938 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::71',
-        'p18f4550 | core C sources | iselcore: gep offset overflow in r2s_spin_some::85',
-        'p18f4550 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::85',
+        'p16f1938 | core C sources | iselcore: gep offset overflow in r2s_spin_some::65',
+        'p16f1938 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::65',
+        'p18f4550 | core C sources | iselcore: gep offset overflow in r2s_spin_some::79',
+        'p18f4550 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::79',
     ]
     assert sorted(entries) == expected, entries
 

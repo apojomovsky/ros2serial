@@ -15,8 +15,9 @@
 # port, and epic-cc 0.8.0 answers that loop with a gep offset overflow in
 # iselcore. The unmodified framer fails the same way behind a port that
 # returns bytes, so the gap predates the staging and only its exposure is
-# new. Tracked for #148.
-p16f1938 | core C sources | iselcore: gep offset overflow in r2s_spin_some::71
-p16f1938 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::71
-p18f4550 | core C sources | iselcore: gep offset overflow in r2s_spin_some::85
-p18f4550 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::85
+# new. Tracked for #148. The trailing index shifts when r2s_spin_some's
+# code shape changes; the gap is the same iselcore overflow either way.
+p16f1938 | core C sources | iselcore: gep offset overflow in r2s_spin_some::65
+p16f1938 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::65
+p18f4550 | core C sources | iselcore: gep offset overflow in r2s_spin_some::79
+p18f4550 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::79
