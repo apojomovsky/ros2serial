@@ -22,8 +22,6 @@
   reason: the stale bytes are never read while the frame is not outstanding, and the next launch overwrites them
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/reliable_stream.hpp:182:cxx_remove_void_call'
   reason: the stale entries are never read while priority is inactive, and the next priority send overwrites them
-- mutant: 'bridge:/src/bridge/r2s_bridge/src/session.cpp:672:cxx_ne_to_eq'
-  reason: a failing write that moves no bytes never advances the flush offset, so the run times out instead of failing a check
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:125:cxx_gt_to_ge'
   reason: a zero rate never spends tokens, so the permit math sees a full bucket under either comparison
 - mutant: 'bridge:/src/bridge/r2s_bridge/src/scheduler.cpp:132:cxx_lt_to_le'

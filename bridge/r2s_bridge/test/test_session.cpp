@@ -594,7 +594,7 @@ TEST(SessionHandshake, RefusesAHelloWithOnlyAnOpcode)
     EXPECT_FALSE(fixture.session().seen_hello());
     EXPECT_TRUE(
       std::any_of(logged.begin(), logged.end(), [](const std::string & line) {
-        return line.find("shorter than its fields") != std::string::npos;
+        return line.find("HELLO refused: the payload is shorter") != std::string::npos;
       })) << "the short HELLO is logged";
 }
 
@@ -6825,6 +6825,38 @@ TEST(BoundWalk, CapsTheServiceWalkAndNeverReadies)
     })) << "the cap refusal is logged";
 }
 
+// covers: SVR-11, SES-44
+TEST(BoundWalk, AbandoningTheServiceWalkStopsItBeforeTheRestart)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  config.max_services = 2;
+  std::vector<std::string> logs;
+  SessionEvents events;
+  events.log = [&logs](SessionLog, const std::string & text) {logs.push_back(text);};
+  Fixture fixture{
+    [](const TopicInfo &) {return std::uint8_t{0};}, config, events,
+    [](const ServiceInfo &) {return kServiceStatusOk;}};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x48u, 1000u));
+  fixture.advance_to(2500);
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kHelperServices, 0u, svc_declare(0u, 0x00u, "a"));
+  fixture.deliver_frame(kHelperServices, 1u, svc_declare(1u, 0x00u, "b"));
+  fixture.deliver_frame(kHelperServices, 2u, svc_declare(2u, 0x00u, "c"));
+  const auto units = drain_decoded(fixture);
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back()[2], 0x01u) << "a HELLO_REQ restarts the walk past the cap";
+  EXPECT_TRUE(
+    std::any_of(logs.begin(), logs.end(), [](const std::string & line) {
+      return line.find("past the max_services cap") != std::string::npos;
+    })) << "the abandon is logged";
+  const std::size_t logged = logs.size();
+  fixture.deliver_frame(kHelperServices, 3u, svc_declare(2u, 0x00u, "c"));
+  EXPECT_EQ(logs.size(), logged) << "the stopped walk answers nothing";
+  EXPECT_TRUE(drain_decoded(fixture).empty()) << "the stopped walk sends nothing";
+}
+
 // covers: SVR-11
 TEST(BoundWalk, RefusesAServiceDeclareWithARepeatedIndex)
 {
@@ -6902,6 +6934,38 @@ TEST(BoundWalk, CapsTheActionWalkAndNeverReadies)
     std::any_of(logs.begin(), logs.end(), [](const std::string & line) {
       return line.find("max_actions") != std::string::npos;
     })) << "the cap refusal is logged";
+}
+
+// covers: ACT-10, SES-44
+TEST(BoundWalk, AbandoningTheActionWalkStopsItBeforeTheRestart)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  config.max_actions = 2;
+  std::vector<std::string> logs;
+  SessionEvents events;
+  events.log = [&logs](SessionLog, const std::string & text) {logs.push_back(text);};
+  Fixture fixture{
+    [](const TopicInfo &) {return std::uint8_t{0};}, config, events,
+    ServiceResolver(), [](const ActionInfo &) {return kActionStatusOk;}};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x88u, 1000u));
+  fixture.advance_to(2500);
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kHelperActions, 0u, act_declare(0u, "a"));
+  fixture.deliver_frame(kHelperActions, 1u, act_declare(1u, "b"));
+  fixture.deliver_frame(kHelperActions, 2u, act_declare(2u, "c"));
+  const auto units = drain_decoded(fixture);
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back()[2], 0x01u) << "a HELLO_REQ restarts the walk past the cap";
+  EXPECT_TRUE(
+    std::any_of(logs.begin(), logs.end(), [](const std::string & line) {
+      return line.find("past the max_actions cap") != std::string::npos;
+    })) << "the abandon is logged";
+  const std::size_t logged = logs.size();
+  fixture.deliver_frame(kHelperActions, 3u, act_declare(2u, "c"));
+  EXPECT_EQ(logs.size(), logged) << "the stopped walk answers nothing";
+  EXPECT_TRUE(drain_decoded(fixture).empty()) << "the stopped walk sends nothing";
 }
 
 // covers: ACT-10
