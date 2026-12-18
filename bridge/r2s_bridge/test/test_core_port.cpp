@@ -66,6 +66,22 @@ TEST(CorePort, DetachFreesTheSlotForReuse)
     detach_core_port(attach_core_port(transport, clock));
 }
 
+TEST(CorePort, LiveSlotsCountsOnlyAttachedLinks)
+{
+    FakeTransport first_transport;
+    FakeTransport second_transport;
+    ManualClock clock;
+    const std::size_t before = core_port_live_slots();
+    const std::uint8_t first = attach_core_port(first_transport, clock);
+    EXPECT_EQ(core_port_live_slots(), before + 1u);
+    const std::uint8_t second = attach_core_port(second_transport, clock);
+    EXPECT_EQ(core_port_live_slots(), before + 2u);
+    detach_core_port(first);
+    EXPECT_EQ(core_port_live_slots(), before + 1u);
+    detach_core_port(second);
+    EXPECT_EQ(core_port_live_slots(), before);
+}
+
 TEST(CorePort, AttachPastACapacityTableThrows)
 {
     FakeTransport transport;

@@ -159,7 +159,8 @@ std::vector<std::uint8_t> hello_payload(
   std::uint32_t token, std::uint8_t topics, std::uint8_t version = 5u,
   std::uint8_t features = 0u, std::uint32_t tick_hz = 1000000u,
   std::uint8_t param_count = 0xFFu, std::uint8_t service_count = 0xFFu,
-  std::uint8_t action_count = 0xFFu, const std::string & node_name = "node")
+  std::uint8_t action_count = 0xFFu, const std::string & node_name = "node",
+  std::uint16_t max_frame = 512u, std::uint16_t rx_capacity = 515u)
 {
   std::vector<std::uint8_t> p{0x02u, version, 0x00u};
   const auto put_le = [&p](std::uint32_t value, int bytes) {
@@ -168,8 +169,8 @@ std::vector<std::uint8_t> hello_payload(
       }
     };
   put_le(token, 4);
-  put_le(512, 2);   // max_frame
-  put_le(515, 2);   // rx_capacity
+  put_le(max_frame, 2);
+  put_le(rx_capacity, 2);
   put_le(tick_hz, 4);
   p.push_back(features);
   p.push_back(topics);
@@ -565,6 +566,14 @@ TEST(SessionConfig, RejectsAPeriodThatIsNotPositive)
     EXPECT_THROW(Fixture(resolve, heartbeat), std::invalid_argument);
 }
 
+TEST(SessionConfig, RejectsABootWaitOfZero)
+{
+    const auto resolve = [](const TopicInfo &) {return std::uint8_t{0};};
+    SessionConfig boot = SessionConfig();
+    boot.boot_wait_ms = 0;
+    EXPECT_THROW(Fixture(resolve, boot), std::invalid_argument);
+}
+
 TEST(SessionHandshake, RejectsATickRateBelowOneKilohertz)
 {
     Fixture fixture;
@@ -576,11 +585,18 @@ TEST(SessionHandshake, RejectsATickRateBelowOneKilohertz)
 
 TEST(SessionHandshake, RefusesAHelloWithOnlyAnOpcode)
 {
-    Fixture fixture;
+    std::vector<std::string> logged;
+    SessionEvents events;
+    events.log = [&logged](SessionLog, const std::string & text) {logged.push_back(text);};
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig{}, events};
     fixture.advance_to(10);
     fixture.deliver_frame(kControl, 0u, std::vector<std::uint8_t>{0x02u});
     EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
     EXPECT_FALSE(fixture.session().seen_hello());
+    EXPECT_TRUE(
+      std::any_of(logged.begin(), logged.end(), [](const std::string & line) {
+        return line.find("HELLO refused: the payload is shorter") != std::string::npos;
+      })) << "the short HELLO is logged";
 }
 
 TEST(SessionHandshake, RefusesAHelloCutAfterTheVersion)
@@ -614,6 +630,50 @@ TEST(SessionHandshake, RefusesAHelloCutAfterTheFeatures)
     fixture.deliver_frame(kControl, 0u, hello);
     EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
     EXPECT_FALSE(fixture.session().seen_hello());
+}
+
+// covers: VAR-4
+TEST(SessionHandshake, RefusesAHelloWithANonCanonicalNameLength)
+{
+    Fixture fixture;
+    fixture.advance_to(10);
+    std::vector<std::uint8_t> hello = hello_payload(0x1000u, 0u);
+    hello.resize(20u);
+    hello.push_back(0x80u);
+    hello.push_back(0x00u);
+    fixture.deliver_frame(kControl, 0u, hello);
+    EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
+    EXPECT_FALSE(fixture.session().seen_hello())
+      << "a non-canonical length is malformed, not zero";
+}
+
+// covers: VAR-4
+TEST(SessionHandshake, AcceptsAHelloWithAThreeByteNameLength)
+{
+    Fixture fixture;
+    fixture.advance_to(10);
+    std::vector<std::uint8_t> hello = hello_payload(0x1000u, 0u);
+    hello.resize(20u);
+    hello.push_back(0x80u);
+    hello.push_back(0x80u);
+    hello.push_back(0x01u);
+    hello.insert(hello.end(), 16384u, 0x61u);
+    fixture.deliver_frame(kControl, 0u, hello);
+    EXPECT_TRUE(fixture.session().seen_hello())
+      << "a three-byte varint length is well-formed";
+}
+
+// covers: FRM-9
+TEST(SessionHandshake, AcceptsAHelloAtExactlyTheFrameLimit)
+{
+    Fixture fixture;
+    fixture.advance_to(10);
+    std::vector<std::uint8_t> hello = hello_payload(0x1000u, 0u);
+    hello[7] = 0xFDu;  // max_frame little-endian: 0xFEFD is exactly 65277
+    hello[8] = 0xFEu;
+    fixture.deliver_frame(kControl, 0u, hello);
+    EXPECT_TRUE(fixture.session().seen_hello())
+      << "a max_frame of exactly 65277 is within the limit";
 }
 
 TEST(SessionHandshake, StartsOverOnAHelloWithANewTokenMidWalk)
@@ -701,6 +761,56 @@ TEST(SessionConnected, CallsTheUserFrameHandler)
     ASSERT_EQ(received.size(), 1u);
     EXPECT_EQ(received[0].first, 0x10u);
     EXPECT_EQ(received[0].second, (std::vector<std::uint8_t>{0x01u, 0x02u}));
+}
+
+TEST(SessionGaps, CountsAJumpFromANonzeroWant)
+{
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig()};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 1u));
+    fixture.advance_to(2500);
+    fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    fixture.deliver_frame(0x10u, 0u, {0x01u});
+    EXPECT_EQ(fixture.session().seq_gaps(0x10u), 0u);
+    fixture.deliver_frame(0x10u, 3u, {0x02u});
+    EXPECT_EQ(fixture.session().seq_gaps(0x10u), 2u) << "seq 3 past want 1 counts two gaps";
+    fixture.deliver_frame(0x10u, 4u, {0x03u});
+    EXPECT_EQ(fixture.session().seq_gaps(0x10u), 2u) << "the next in-order frame adds none";
+}
+
+TEST(SessionHandshake, NumbersReadyWithTheFullToken)
+{
+    SessionConfig config;
+    config.max_resets_per_minute = 100000;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.advance_to(100);
+    std::vector<std::uint8_t> ready;
+    int readies = 0;
+    for (int i = 0; i < 256; ++i) {
+      fixture.deliver_frame(kControl, 0u, hello_payload(0u, 1u, 5u, 0x01u));
+      if (i == 0) {
+        // Only the fresh open waits out the silent boot window; a reset
+        // HELLO restarts the walk at once, so its TOPIC follows directly.
+        fixture.advance_to(2600);
+      }
+      fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+      ASSERT_EQ(fixture.session().state(), SessionState::kConnected)
+          << "handshake " << i << " completes";
+      for (const auto & unit : fixture.drain_units()) {
+        const std::vector<std::uint8_t> decoded = decoded_of(unit);
+        if (decoded.size() >= 7u && decoded[0] == kControl && decoded[2] == 0x06u) {
+          ++readies;
+          ready = decoded;
+        }
+      }
+    }
+    EXPECT_EQ(readies, 256) << "every handshake answers its own READY";
+    ASSERT_GE(ready.size(), 7u);
+    EXPECT_EQ(ready[3], 0x00u);
+    EXPECT_EQ(ready[4], 0x01u) << "handshake 256 carries token byte 1";
+    EXPECT_EQ(ready[5], 0x00u);
+    EXPECT_EQ(ready[6], 0x00u);
 }
 
 TEST(SessionHandshake, DropsWedgedControlFramesOnRestart)
@@ -858,6 +968,31 @@ TEST(SessionHandshake, RetriesTopicReqAfter200msUpToThreeTimes)
     const auto units = fixture.drain_units();
     ASSERT_EQ(units.size(), 1u) << "after the third retry the handshake starts over";
     EXPECT_EQ(units[0][2], 0x01u) << "a HELLO_REQ, not another TOPIC_REQ";
+}
+
+// covers: SES-16
+TEST(SessionHandshake, LogsTheGiveUpAfterTheThirdRetry)
+{
+    std::vector<std::string> logged;
+    SessionEvents events;
+    events.log = [&logged](SessionLog, const std::string & text) {logged.push_back(text);};
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig{}, events};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u));
+    fixture.advance_to(2500);
+    EXPECT_EQ(fixture.drain_units().size(), 1u) << "the first TOPIC_REQ";
+    for (int retry = 1; retry <= 3; ++retry) {
+    fixture.advance_to(2500 + 200u * static_cast<std::uint32_t>(retry));
+    EXPECT_EQ(fixture.drain_units().size(), 1u) << "retry " << retry;
+    }
+    fixture.advance_to(2500 + 200u * 4u);
+    const auto units = fixture.drain_units();
+    ASSERT_EQ(units.size(), 1u) << "after the third retry the handshake starts over";
+    EXPECT_EQ(units[0][2], 0x01u) << "a HELLO_REQ, not another TOPIC_REQ";
+    EXPECT_TRUE(
+      std::any_of(logged.begin(), logged.end(), [](const std::string & line) {
+        return line.find("no TOPIC answered; the handshake starts over") != std::string::npos;
+      })) << "the give-up is logged";
 }
 
 TEST(SessionHandshake, RefusesAHelloOfAnotherProtocolVersion)
@@ -1476,7 +1611,10 @@ TEST(SessionConnected, UsesTheConfiguredHeartbeatPeriod)
 
 TEST(SessionHandshake, RefusesAMaxFrameAboveTheProtocolLimit)
 {
-    Fixture fixture;
+    std::vector<std::string> logged;
+    SessionEvents events;
+    events.log = [&logged](SessionLog, const std::string & text) {logged.push_back(text);};
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig{}, events};
     fixture.advance_to(10);
     std::vector<std::uint8_t> hello = hello_payload(0x1000u, 0u);
     hello[7] = 0xFEu;  // max_frame low byte: 65278, one above 65277
@@ -1484,16 +1622,27 @@ TEST(SessionHandshake, RefusesAMaxFrameAboveTheProtocolLimit)
     fixture.deliver_frame(kControl, 0u, hello);
     EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
     EXPECT_FALSE(fixture.session().seen_hello());
+    EXPECT_TRUE(
+      std::any_of(logged.begin(), logged.end(), [](const std::string & line) {
+        return line.find("above the protocol limit") != std::string::npos;
+      })) << "the oversize max_frame is logged";
 }
 
 TEST(SessionHandshake, RefusesACompactHandshake)
 {
-    Fixture fixture;
+    std::vector<std::string> logged;
+    SessionEvents events;
+    events.log = [&logged](SessionLog, const std::string & text) {logged.push_back(text);};
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig{}, events};
     fixture.advance_to(10);
     std::vector<std::uint8_t> hello = hello_payload(0x1000u, 0u);
     hello[2] = 0x01u;  // the handshake mode byte ([CTL-1])
     fixture.deliver_frame(kControl, 0u, hello);
     EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
+    EXPECT_TRUE(
+      std::any_of(logged.begin(), logged.end(), [](const std::string & line) {
+        return line.find("compact mode") != std::string::npos;
+      })) << "the compact HELLO is logged";
 }
 
 TEST(SessionHandshake, RefusesATruncatedHello)
@@ -1509,17 +1658,27 @@ TEST(SessionHandshake, RefusesATruncatedHello)
 
 TEST(SessionHandshake, RefusesANodeNameWithBytesLeftOver)
 {
-    Fixture fixture;
+    std::vector<std::string> logged;
+    SessionEvents events;
+    events.log = [&logged](SessionLog, const std::string & text) {logged.push_back(text);};
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig{}, events};
     fixture.advance_to(10);
     std::vector<std::uint8_t> hello = hello_payload(0x1000u, 0u);
     hello.push_back(0x00u);  // a byte after the name
     fixture.deliver_frame(kControl, 0u, hello);
     EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
+    EXPECT_TRUE(
+      std::any_of(logged.begin(), logged.end(), [](const std::string & line) {
+        return line.find("does not match the payload") != std::string::npos;
+      })) << "the trailing byte is logged";
 }
 
 TEST(SessionHandshake, RefusesAVarintThatIsNotTheShortestForm)
 {
-    Fixture fixture;
+    std::vector<std::string> logged;
+    SessionEvents events;
+    events.log = [&logged](SessionLog, const std::string & text) {logged.push_back(text);};
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig{}, events};
     fixture.advance_to(10);
     std::vector<std::uint8_t> hello = hello_payload(0x1000u, 0u);
   // The name length is one byte at the end of the fixed fields; write it as
@@ -1528,6 +1687,10 @@ TEST(SessionHandshake, RefusesAVarintThatIsNotTheShortestForm)
     hello.insert(hello.begin() + 18, 0x00u);
     fixture.deliver_frame(kControl, 0u, hello);
     EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
+    EXPECT_TRUE(
+      std::any_of(logged.begin(), logged.end(), [](const std::string & line) {
+        return line.find("without its feature bit") != std::string::npos;
+      })) << "the unset feature bit is logged";
 }
 
 TEST(SessionLink, ReopensThePortWhenItIsNotThereYet)
@@ -1689,6 +1852,22 @@ TEST(SessionLink, ReturnsToDisconnectedOnAPortError)
     transport.script_read(IoStatus::kError);
     session.poll();
     EXPECT_EQ(session.state(), SessionState::kDisconnected);
+}
+
+// A write error closes the link even when the write moved bytes first: the
+// error names a dead link, not a short write.
+TEST(SessionLink, ClosesTheLinkWhenAWriteReportsAnError)
+{
+    Fixture fixture;
+    fixture.advance_to(100);
+    fixture.block_writes();
+    fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u));
+    fixture.advance_to(2600);
+    fixture.allow_writes();
+    fixture.script_write({100u, IoStatus::kError});
+    fixture.session().poll();
+    EXPECT_EQ(fixture.session().state(), SessionState::kDisconnected)
+      << "a failing write closes the link instead of draining past it";
 }
 
 TEST(SessionLink, RefusesANonPositivePeriod)
@@ -2224,6 +2403,33 @@ TEST(SessionTimeSync, CorrectsAfterTheBurstFromPongs)
         << "the 1 ms round trip against the 1 ms answer delay leaves half a millisecond";
     EXPECT_EQ(fixture.session().time_drift_ppm(), 0);
     EXPECT_EQ(fixture.session().time_round_trip_ns(), 1000000);
+}
+
+// covers: SES-25
+TEST(SessionTimeSync, EncodesADriftingCorrectionLittleEndian)
+{
+    Fixture fixture;
+    fixture.advance_to(100);
+    connect_empty(fixture);
+    fixture.drain_units();
+  // The MCU clock runs about one percent fast: every PONG tick adds five
+  // hundred ticks on top of the arrival stamp.
+    for (std::uint8_t k = 0; k < 8; ++k) {
+    const std::uint32_t at = 2500u + 50u * k + 2u;
+    fixture.advance_to(at);
+    const std::uint32_t tick =
+      (2500u + 50u * k + 1u) * 1000u + static_cast<std::uint32_t>(k) * 500u;
+    fixture.deliver_frame(0x01u, k, pong_payload(k, tick));
+    }
+    const auto corrections = drain_time(fixture, 0x03u);
+    ASSERT_EQ(corrections.size(), 1u) << "one CORRECTION once the burst is done";
+    const TimeFrame & correction = corrections[0];
+    ASSERT_EQ(correction.payload.size(), 15u);
+    const std::uint16_t drift = static_cast<std::uint16_t>(correction.payload[13u]) |
+      (static_cast<std::uint16_t>(correction.payload[14u]) << 8u);
+    EXPECT_GT(drift, 256u) << "a one percent skew dwarfs one byte";
+    EXPECT_EQ(drift, static_cast<std::uint16_t>(fixture.session().time_drift_ppm()))
+      << "the drift field carries the estimate little-endian";
 }
 
 // The round trip starts when the port takes the PING's last byte, not when
@@ -3599,11 +3805,18 @@ TEST(ReliableWalk, DoesNotResumeALaterWalkOnAReopenedLink)
 // covers: CTL-17
 TEST(ReliableWalk, RefusesServicesWithoutTheReliableBit)
 {
-    Fixture fixture;
+    std::vector<std::string> logged;
+    SessionEvents events;
+    events.log = [&logged](SessionLog, const std::string & text) {logged.push_back(text);};
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig{}, events};
     fixture.advance_to(10);
     fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 0u, 5u, 0x40u, 1000u));
     EXPECT_EQ(fixture.session().state(), SessionState::kBootWait);
     EXPECT_FALSE(fixture.session().seen_hello());
+    EXPECT_TRUE(
+      std::any_of(logged.begin(), logged.end(), [](const std::string & line) {
+        return line.find("without the reliable bit") != std::string::npos;
+      })) << "the refusal names the missing bit";
 }
 
 // covers: CTL-2, CTL-3
@@ -3704,6 +3917,44 @@ TEST(ReliableWalk, CollectsDeclaresForTheParametersLayer)
     EXPECT_EQ(params[1].name, "hz");
     EXPECT_EQ(params[1].default_value,
               std::vector<std::uint8_t>({0x02u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u}));
+}
+
+// covers: PAR-3
+TEST(ReliableWalk, DropsAStringDeclareWithANulDefault)
+{
+    SessionConfig config;
+    config.time_sync_enabled = false;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x04u, 1000u, 1u));
+    fixture.advance_to(2500);
+    fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+    drain_decoded(fixture);
+    fixture.deliver_frame(kParams, 0u,
+    {kParamDeclare, 0x00u, 0x03u, 0x00u, 0x04u, 'm', 'o', 'd', 'e',
+      0x04u, 'a', 0x00u, 'b', 'c'});
+    EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+    EXPECT_TRUE(fixture.session().params().empty())
+      << "a NUL byte in the default refuses the DECLARE";
+}
+
+TEST(ReliableWalk, CollectsAStringDeclare)
+{
+    SessionConfig config;
+    config.time_sync_enabled = false;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x04u, 1000u, 1u));
+    fixture.advance_to(2500);
+    fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+    drain_decoded(fixture);
+    fixture.deliver_frame(kParams, 0u,
+    {kParamDeclare, 0x00u, 0x03u, 0x00u, 0x04u, 'm', 'o', 'd', 'e',
+      0x02u, 'h', 'i'});
+    EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+    const std::vector<ParamInfo> & params = fixture.session().params();
+    ASSERT_EQ(params.size(), 1u) << "a text default is a string declare";
+    EXPECT_EQ(params[0].type, 0x03u);
+    EXPECT_EQ(params[0].name, "mode");
+    EXPECT_EQ(params[0].default_value, std::vector<std::uint8_t>({0x02u, 'h', 'i'}));
 }
 
 // covers: PAR-3, ENC-12
@@ -3922,6 +4173,24 @@ TEST(ReliableReceive, AcksEveryStatusAndAppliesOnce)
 }
 
 // covers: PAR-1, PAR-5
+TEST(ReliableReceive, AcksTheLargestKnownStatus)
+{
+    std::vector<std::pair<std::uint8_t, std::uint8_t>> statuses;
+    SessionEvents events;
+    events.param_status = [&statuses](std::uint8_t index, std::uint8_t status) {
+      statuses.emplace_back(index, status);
+    };
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, SessionConfig(), events};
+    handshake_with_params(fixture);
+    fixture.deliver_frame(kParams, 0u, {kParamStatus, 0x00u, 0x00u, 0x04u});
+    const auto units = drain_decoded(fixture);
+    ASSERT_EQ(units.size(), 1u) << "status 4 is known, so it earns an ack";
+    EXPECT_EQ(units[0], with_check({kAck, 0u, kParams, 0x00u}));
+    ASSERT_EQ(statuses.size(), 1u);
+    EXPECT_EQ(statuses[0], std::make_pair(std::uint8_t{0}, std::uint8_t{4}));
+}
+
+// covers: PAR-1, PAR-5
 TEST(ReliableReceive, IgnoresMalformedStatuses)
 {
     Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, quiet_config()};
@@ -4020,6 +4289,23 @@ TEST(ReliableSend, RefusesToSendWhenTheLinkIsFull)
     EXPECT_TRUE(fixture.session().send_user(16u, std::vector<std::uint8_t>(200u, 0xABu)));
     EXPECT_FALSE(fixture.session().send_param_set(0u, {0x00u}))
         << "a queued SET would overflow the link window";
+}
+
+// covers: REL-7
+TEST(SessionSendBlocked, HoldsExactlyAtTheCapacityBoundary)
+{
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, quiet_config()};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u,
+      hello_payload(0u, 1u, 5u, 0u, 1000u, 0xFFu, 0xFFu, 0xFFu, "node", 10u, 10u));
+    fixture.advance_to(2500);
+    fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    drain_decoded(fixture);
+    fixture.block_writes();
+    EXPECT_FALSE(fixture.session().send_blocked()) << "nothing queued yet";
+    EXPECT_TRUE(fixture.session().send_user(0x10u, {0x01u, 0x02u, 0x03u, 0x04u}));
+    EXPECT_TRUE(fixture.session().send_blocked()) << "ten queued bytes meet the ten-byte cap";
 }
 
 // covers: REL-7
@@ -6539,6 +6825,36 @@ TEST(BoundWalk, CapsTheParameterWalkAndNeverReadies)
     })) << "the cap refusal is logged";
 }
 
+// covers: PAR-11, SES-44
+TEST(BoundWalk, AbandoningTheWalkStopsItBeforeTheRestart)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  config.max_params = 2;
+  std::vector<std::string> logs;
+  SessionEvents events;
+  events.log = [&logs](SessionLog, const std::string & text) {logs.push_back(text);};
+  Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config, events};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x0Cu, 1000u));
+  fixture.advance_to(2500);
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kParams, 0u, bound_param_declare(0u, "a"));
+  fixture.deliver_frame(kParams, 1u, bound_param_declare(1u, "b"));
+  fixture.deliver_frame(kParams, 2u, bound_param_declare(2u, "c"));
+  const auto units = drain_decoded(fixture);
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back()[2], 0x01u) << "a HELLO_REQ restarts the walk past the cap";
+  EXPECT_TRUE(
+    std::any_of(logs.begin(), logs.end(), [](const std::string & line) {
+      return line.find("past the max_params cap") != std::string::npos;
+    })) << "the abandon is logged";
+  const std::size_t logged = logs.size();
+  fixture.deliver_frame(kParams, 3u, bound_param_declare(2u, "c"));
+  EXPECT_EQ(logs.size(), logged) << "the stopped walk answers nothing";
+  EXPECT_TRUE(drain_decoded(fixture).empty()) << "the stopped walk sends nothing";
+}
+
 // covers: PAR-11
 TEST(BoundWalk, RefusesAParameterDeclareWithARepeatedIndex)
 {
@@ -6613,6 +6929,38 @@ TEST(BoundWalk, CapsTheServiceWalkAndNeverReadies)
     std::any_of(logs.begin(), logs.end(), [](const std::string & line) {
       return line.find("max_services") != std::string::npos;
     })) << "the cap refusal is logged";
+}
+
+// covers: SVR-11, SES-44
+TEST(BoundWalk, AbandoningTheServiceWalkStopsItBeforeTheRestart)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  config.max_services = 2;
+  std::vector<std::string> logs;
+  SessionEvents events;
+  events.log = [&logs](SessionLog, const std::string & text) {logs.push_back(text);};
+  Fixture fixture{
+    [](const TopicInfo &) {return std::uint8_t{0};}, config, events,
+    [](const ServiceInfo &) {return kServiceStatusOk;}};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x48u, 1000u));
+  fixture.advance_to(2500);
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kHelperServices, 0u, svc_declare(0u, 0x00u, "a"));
+  fixture.deliver_frame(kHelperServices, 1u, svc_declare(1u, 0x00u, "b"));
+  fixture.deliver_frame(kHelperServices, 2u, svc_declare(2u, 0x00u, "c"));
+  const auto units = drain_decoded(fixture);
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back()[2], 0x01u) << "a HELLO_REQ restarts the walk past the cap";
+  EXPECT_TRUE(
+    std::any_of(logs.begin(), logs.end(), [](const std::string & line) {
+      return line.find("past the max_services cap") != std::string::npos;
+    })) << "the abandon is logged";
+  const std::size_t logged = logs.size();
+  fixture.deliver_frame(kHelperServices, 3u, svc_declare(2u, 0x00u, "c"));
+  EXPECT_EQ(logs.size(), logged) << "the stopped walk answers nothing";
+  EXPECT_TRUE(drain_decoded(fixture).empty()) << "the stopped walk sends nothing";
 }
 
 // covers: SVR-11
@@ -6694,6 +7042,38 @@ TEST(BoundWalk, CapsTheActionWalkAndNeverReadies)
     })) << "the cap refusal is logged";
 }
 
+// covers: ACT-10, SES-44
+TEST(BoundWalk, AbandoningTheActionWalkStopsItBeforeTheRestart)
+{
+  SessionConfig config;
+  config.time_sync_enabled = false;
+  config.max_actions = 2;
+  std::vector<std::string> logs;
+  SessionEvents events;
+  events.log = [&logs](SessionLog, const std::string & text) {logs.push_back(text);};
+  Fixture fixture{
+    [](const TopicInfo &) {return std::uint8_t{0};}, config, events,
+    ServiceResolver(), [](const ActionInfo &) {return kActionStatusOk;}};
+  fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x88u, 1000u));
+  fixture.advance_to(2500);
+  fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+  drain_decoded(fixture);
+  fixture.deliver_frame(kHelperActions, 0u, act_declare(0u, "a"));
+  fixture.deliver_frame(kHelperActions, 1u, act_declare(1u, "b"));
+  fixture.deliver_frame(kHelperActions, 2u, act_declare(2u, "c"));
+  const auto units = drain_decoded(fixture);
+  ASSERT_FALSE(units.empty());
+  EXPECT_EQ(units.back()[2], 0x01u) << "a HELLO_REQ restarts the walk past the cap";
+  EXPECT_TRUE(
+    std::any_of(logs.begin(), logs.end(), [](const std::string & line) {
+      return line.find("past the max_actions cap") != std::string::npos;
+    })) << "the abandon is logged";
+  const std::size_t logged = logs.size();
+  fixture.deliver_frame(kHelperActions, 3u, act_declare(2u, "c"));
+  EXPECT_EQ(logs.size(), logged) << "the stopped walk answers nothing";
+  EXPECT_TRUE(drain_decoded(fixture).empty()) << "the stopped walk sends nothing";
+}
+
 // covers: ACT-10
 TEST(BoundWalk, RefusesAnActionDeclareWithARepeatedIndex)
 {
@@ -6746,6 +7126,25 @@ TEST(BoundWalk, RefusesWalkCapsOutside1To255)
   }
   SessionConfig good;
   EXPECT_NO_THROW(Session(good, clock, ros, open, resolve));
+}
+
+// covers: SES-44
+TEST(BoundWalk, AcceptsWalkCapsOfOne)
+{
+  ManualClock clock;
+  ManualClock ros;
+  FakeTransport transport;
+  const auto open = [&transport]() {return std::unique_ptr<Transport>(new Link(transport));};
+  const auto resolve = [](const TopicInfo &) {return std::uint8_t{0};};
+  SessionConfig params_cap;
+  params_cap.max_params = 1;
+  EXPECT_NO_THROW(Session(params_cap, clock, ros, open, resolve)) << "max_params 1";
+  SessionConfig services_cap;
+  services_cap.max_services = 1;
+  EXPECT_NO_THROW(Session(services_cap, clock, ros, open, resolve)) << "max_services 1";
+  SessionConfig actions_cap;
+  actions_cap.max_actions = 1;
+  EXPECT_NO_THROW(Session(actions_cap, clock, ros, open, resolve)) << "max_actions 1";
 }
 
 // covers: CTL-18, PAR-11, SVR-11, ACT-10
@@ -7655,6 +8054,51 @@ TEST(SessionResetStorm, RejectsANonPositiveMaxResetsPerMinute)
       Fixture([](const TopicInfo &) {return std::uint8_t{0};}, config), std::invalid_argument);
 }
 
+TEST(SessionResetStorm, EvictsAResetExactlyAtTheWindowEdge)
+{
+    SessionConfig config;
+    config.max_resets_per_minute = 1;
+    config.link_timeout_ms = 3600000;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    connect_empty(fixture);
+    fixture.drain_units();
+    fixture.advance_to(10000);
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 5u, 0x01u));
+    EXPECT_FALSE(fixture.session().reset_hold());
+    fixture.advance_to(10010);
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    fixture.advance_to(70000);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 5u, 0x01u));
+    EXPECT_FALSE(fixture.session().reset_hold())
+        << "a reset exactly one window after the last one starts at once";
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_GT(deadline->count(), fixture.now_ms() * 1000000LL)
+        << "a non-storm reset re-walks on the walk deadline, not on a hold";
+}
+
+TEST(SessionResetStorm, AddsResetTimesForTheWindowCheck)
+{
+    SessionConfig config;
+    config.max_resets_per_minute = 1;
+    config.link_timeout_ms = 3600000;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    connect_empty(fixture);
+    fixture.drain_units();
+    fixture.advance_to(50000);
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 5u, 0x01u));
+    EXPECT_FALSE(fixture.session().reset_hold());
+    fixture.advance_to(50010);
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    fixture.advance_to(55000);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 5u, 0x01u));
+    EXPECT_TRUE(fixture.session().reset_hold()) << "two resets inside one window hold";
+    EXPECT_EQ(fixture.session().reset_hold_remaining_ms(), 1000)
+        << "the first excess holds the base backoff";
+}
+
 TEST(SessionTypeCache, LoadsEachTypeOnceAcrossRehandshakes)
 {
     int loads = 0;
@@ -7851,6 +8295,28 @@ TEST(SessionMcuLog, RateLimitsAFloodingSketchWithASuppressionSummary)
     }
     EXPECT_TRUE(summary) << "the dropped lines are reported, not silent";
     EXPECT_EQ(lines.size(), 22u) << "the cap, one summary and the next line";
+}
+
+// covers: LOG-6
+TEST(SessionMcuLog, RollsTheWindowAtExactlyOneSecond)
+{
+    std::vector<std::pair<SessionLog, std::string>> lines;
+    SessionEvents events;
+    events.mcu_log = [&lines](SessionLog level, const std::string & text) {
+        lines.emplace_back(level, text);
+      };
+    SessionConfig config;
+    config.mcu_log_max_lines_per_sec = 1;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config, events};
+    fixture.deliver_frame(2u, 0u, log_payload(20u, "first"));
+    ASSERT_EQ(lines.size(), 1u);
+    fixture.advance_to(1000u);
+    fixture.deliver_frame(2u, 1u, log_payload(20u, "second"));
+    ASSERT_EQ(lines.size(), 2u) << "the window rolls over at exactly one second";
+    EXPECT_EQ(lines.back().second, "second");
+    fixture.advance_to(1500u);
+    fixture.deliver_frame(2u, 2u, log_payload(20u, "third"));
+    EXPECT_EQ(lines.size(), 2u) << "half a second later the cap still holds";
 }
 
 // covers: LOG-6

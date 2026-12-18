@@ -88,6 +88,13 @@ add_executable(test_manual_clock "${R2S_BRIDGE_DIR}/test/test_manual_clock.cpp")
 target_link_libraries(test_manual_clock PRIVATE r2s_bridge_test_support GTest::gtest GTest::gtest_main)
 add_test(NAME test_manual_clock COMMAND test_manual_clock)
 
+# The reliable stream is header-private plain C++, like the handshake walk,
+# so the harness builds its test the same way the bridge does.
+add_executable(test_reliable_stream "${R2S_BRIDGE_DIR}/test/test_reliable_stream.cpp")
+target_include_directories(test_reliable_stream PRIVATE "${R2S_BRIDGE_DIR}/src")
+target_link_libraries(test_reliable_stream PRIVATE r2s_bridge_test_support GTest::gtest GTest::gtest_main)
+add_test(NAME test_reliable_stream COMMAND test_reliable_stream)
+
 add_executable(test_fake_transport "${R2S_BRIDGE_DIR}/test/test_fake_transport.cpp")
 target_link_libraries(test_fake_transport PRIVATE r2s_bridge_test_support GTest::gtest GTest::gtest_main)
 add_test(NAME test_fake_transport COMMAND test_fake_transport)

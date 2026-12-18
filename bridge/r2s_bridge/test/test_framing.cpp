@@ -260,6 +260,22 @@ TEST(FrameReader, ReattachesAfterSixteenLifetimes)
     });
 }
 
+// A destroyed reader hands its slot back: the live count drops again, so a
+// reader that never detaches fills the table with dead links.
+TEST(FrameReader, DestructorHandsItsSlotBack)
+{
+    // First, so it is destroyed last: the reader below holds the only slot.
+    SlotLeakGuard leak_guard;
+    FakeTransport transport;
+    ManualClock clock;
+    const std::size_t before = core_port_live_slots();
+    {
+        FrameReader reader(transport, clock);
+        EXPECT_EQ(core_port_live_slots(), before + 1u);
+    }
+    EXPECT_EQ(core_port_live_slots(), before) << "the destroyed reader freed its slot";
+}
+
 TEST(FrameReader, ADelimiterBeforeAFrameIsIgnoredAndNotDelivered)
 {
     // First, so it is destroyed last: the reader below holds the only slot.
