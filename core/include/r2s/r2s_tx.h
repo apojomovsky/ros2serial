@@ -135,9 +135,9 @@ r2s_status_t r2s_tx_end(void);
  */
 typedef struct
 {
-  uint8_t measure;      /* nonzero while counting, zero while writing */
-  uint32_t count;       /* bytes counted or fed so far */
-  r2s_status_t status;  /* the first emit error, R2S_OK while clean */
+  uint8_t measure;      ///< Nonzero while counting, zero while writing.
+  uint32_t count;       ///< Bytes counted or fed so far.
+  r2s_status_t status;  ///< The first emit error, R2S_OK while clean.
 } r2s_tx_builder_t;
 
 /// Starts a builder pass over the sender's field code.
