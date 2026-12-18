@@ -109,3 +109,37 @@ void test_tx_builder_measure_rejects_a_null_read_without_counting(void)
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, b.status);
   TEST_ASSERT_EQUAL_UINT32(0u, r2s_tx_builder_len(&b));
 }
+
+void test_tx_builder_emit_failure_stops_later_fields(void)
+{
+  static const uint8_t tail[] = {0xAAu, 0xBBu};
+  r2s_tx_builder_t e;
+
+  /* One byte reserved: the second byte has nowhere to go, and the fields
+   * after the failure never reach the wire. */
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_begin(16, 0, 1u));
+  r2s_tx_builder_begin(&e, 0u);
+  r2s_tx_builder_byte(&e, 0xAAu);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, e.status);
+  r2s_tx_builder_byte(&e, 0xBBu);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, e.status);
+  r2s_tx_builder_byte(&e, 0xCCu);
+  r2s_tx_builder_bytes(&e, tail, sizeof tail);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, e.status);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_end());
+}
+
+void test_tx_builder_zero_length_read_counts_nothing(void)
+{
+  r2s_tx_builder_t m;
+  r2s_tx_builder_t e;
+
+  r2s_tx_builder_begin(&m, 1u);
+  r2s_tx_builder_bytes(&m, NULL, 0u);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, m.status);
+  TEST_ASSERT_EQUAL_UINT32(0u, r2s_tx_builder_len(&m));
+
+  r2s_tx_builder_begin(&e, 0u);
+  r2s_tx_builder_bytes(&e, NULL, 0u);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, e.status);
+}
