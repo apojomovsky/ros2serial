@@ -595,6 +595,22 @@ def test_the_mutation_report_job_runs_the_gated_triage_over_all_four_suites():
     assert '--bridge' in runs and '--cpp' in runs
 
 
+def test_the_mutation_report_merge_passes_only_the_results_it_has():
+    """A leg that times out mid-suite uploads no result file: the merge
+    passes only the files on disk, so the surviving legs still score and
+    the missing suite reads no data instead of failing the merge."""
+    runs = ' '.join(str(step.get('run', '')) for step in report_job()['steps'])
+    for flag, name in (
+        ('--mull', 'mull.json'),
+        ('--mutmut', 'mutmut.json'),
+        ('--bridge', 'bridge.json'),
+        ('--cpp', 'cpp.json'),
+    ):
+        assert flag in runs, f'the merge never passes {flag}'
+        guards = [line for line in runs.splitlines() if name in line and '-f ' in line]
+        assert guards, f'the merge passes {name} without checking it exists'
+
+
 def test_the_mutation_report_job_publishes_the_merged_report():
     steps = report_job()['steps']
     downloads = [step for step in steps if 'download-artifact' in str(step.get('uses', ''))]

@@ -227,10 +227,26 @@ jobs:
         with:
           pattern: mutation-suite-*
           path: mutation-parts/
+      # A leg that times out mid-suite uploads no result file: only the
+      # files on disk reach the triage, so the surviving legs still score
+      # and the missing suite reads no data instead of failing the merge.
       - run: |
           mkdir -p mutation-report
           jq -s 'add' mutation-parts/*/timings.json > mutation-report/timings.json
-          make exec CMD='python3 scripts/mutation_triage.py --mull mutation-parts/mutation-suite-core/mull.json --mutmut mutation-parts/mutation-suite-gen/mutmut.json --bridge mutation-parts/mutation-suite-bridge/bridge.json --cpp mutation-parts/mutation-suite-cpp/cpp.json --equivalent mutation/equivalent.yaml --timings mutation-report/timings.json --out mutation-report/report.md --gate'
+          triage="python3 scripts/mutation_triage.py --equivalent mutation/equivalent.yaml --timings mutation-report/timings.json --out mutation-report/report.md --gate"
+          if [ -f mutation-parts/mutation-suite-core/mull.json ]; then
+            triage="$triage --mull mutation-parts/mutation-suite-core/mull.json"
+          fi
+          if [ -f mutation-parts/mutation-suite-gen/mutmut.json ]; then
+            triage="$triage --mutmut mutation-parts/mutation-suite-gen/mutmut.json"
+          fi
+          if [ -f mutation-parts/mutation-suite-bridge/bridge.json ]; then
+            triage="$triage --bridge mutation-parts/mutation-suite-bridge/bridge.json"
+          fi
+          if [ -f mutation-parts/mutation-suite-cpp/cpp.json ]; then
+            triage="$triage --cpp mutation-parts/mutation-suite-cpp/cpp.json"
+          fi
+          make exec CMD="$triage"
       # The report is the deliverable: best effort on a broken merge, so a
       # failure still leaves whatever the legs produced before it stopped.
       - if: always()

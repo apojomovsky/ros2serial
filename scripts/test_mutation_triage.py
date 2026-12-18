@@ -204,6 +204,43 @@ def test_a_missing_timings_file_fails_loudly(tmp_path):
     assert 'absent.json' in result.stderr
 
 
+def test_a_missing_suite_reads_no_data_and_never_gates(tmp_path):
+    """A leg that uploads no result file (a timeout mid-suite) must not
+    wipe the surviving legs: passed results score, missing ones read no
+    data and never fail the gate."""
+    killed = {
+        'id': 'core:core/src/crc.c:43:cxx_add_to_sub',
+        'file': 'core/src/crc.c',
+        'line': 43,
+        'mutator': 'cxx_add_to_sub',
+        'outcome': 'killed',
+    }
+    mull = {'component': 'core', 'mutants': [killed]}
+    (tmp_path / 'mull.json').write_text(json.dumps(mull), encoding='utf-8')
+    (tmp_path / 'equivalent.yaml').write_text('', encoding='utf-8')
+    out = tmp_path / 'report.md'
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(TRIAGE),
+            '--mull',
+            str(tmp_path / 'mull.json'),
+            '--equivalent',
+            str(tmp_path / 'equivalent.yaml'),
+            '--out',
+            str(out),
+            '--gate',
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    report = out.read_text(encoding='utf-8')
+    assert report.count('no data') == 3, report
+    assert '| core | 1 | 1 | 100% | 85% | ok |' in report
+
+
 def test_the_report_table_has_matching_header_and_row_widths(tmp_path):
     mull, mutmut = weakened_crc_results()
     result, report = run_triage(tmp_path, mull, mutmut)

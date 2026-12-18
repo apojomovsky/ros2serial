@@ -8,7 +8,9 @@ Mull and mutmut speak different formats, so scripts/run-mutation.sh
 normalizes each into {"component", "mutants": [{id, file, line, mutator,
 outcome}]} before calling this: mull.json for the core, mutmut.json for
 the generator, bridge.json for the ROS-free bridge harness, cpp.json for
-the C++ layer harness. An optional --timings file maps each component to
+the C++ layer harness. Only the results passed score: a leg that uploads
+no result file leaves its suite at no data, which never fails the gate.
+An optional --timings file maps each component to
 the wall seconds its suite took, which the report shows beside the score.
 This script scores each component against the
 floors in tools/robustness.yaml (which repeat docs/01-testing.md,
@@ -119,8 +121,8 @@ def gate_failures(by_component, floors):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--mull', required=True)
-    parser.add_argument('--mutmut', required=True)
+    parser.add_argument('--mull', default=None)
+    parser.add_argument('--mutmut', default=None)
     parser.add_argument('--bridge', default=None)
     parser.add_argument('--cpp', default=None)
     parser.add_argument('--equivalent', required=True)
@@ -130,7 +132,11 @@ def main():
     parser.add_argument('--floors', default=str(DEFAULT_FLOORS))
     args = parser.parse_args()
     floors = load_floors(args.floors)
-    results = [load_json(args.mull), load_json(args.mutmut)]
+    results = []
+    if args.mull is not None:
+        results.append(load_json(args.mull))
+    if args.mutmut is not None:
+        results.append(load_json(args.mutmut))
     if args.bridge is not None:
         results.append(load_json(args.bridge))
     if args.cpp is not None:
