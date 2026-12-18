@@ -79,6 +79,7 @@ jobs:
       # Full history: the map diffs the pull request against its merge base.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
           fetch-depth: 0
       # The tool reads Taskfile.yml, whose parser is PyYAML: the pinned
       # interpreter keeps the install out of the system Python.
@@ -123,6 +124,7 @@ jobs:
       # Full history: the spec coverage check compares the pending list with the PR's base.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/dev-image
       - run: |
@@ -142,6 +144,8 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test AMENT_LINT=1
   # The SCRIPTS scope runs as one job per shard over the collected node
@@ -166,6 +170,8 @@ jobs:
       R2S_SELECTED: ${{ (github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.scripts == '1') && '1' || '' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
         if: env.R2S_SELECTED == '1'
       - uses: ./.github/actions/dev-image
         if: env.R2S_SELECTED == '1'
@@ -179,6 +185,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test CORE=1
 
@@ -189,6 +197,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test GEN=1
 
@@ -199,6 +209,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test CPP=1
 
@@ -209,6 +221,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test DOCS=1
 
@@ -222,6 +236,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
           path: ~/.cache/ros2serial/npm
@@ -238,6 +254,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test README=1
 
@@ -250,6 +268,7 @@ jobs:
       # Full history: the gate measures the base commit in the same run.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/dev-image
       - run: |
@@ -286,6 +305,8 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         if: env.R2S_SELECTED == '1'
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
         if: env.R2S_SELECTED == '1'
       # A failed scenario reruns once inside run-avr.sh, which warns
@@ -324,6 +345,8 @@ jobs:
       images: ${{ steps.pins.outputs.images }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - id: pins
         run: bash scripts/bridge-images.sh >> "$GITHUB_OUTPUT"
 
@@ -342,11 +365,13 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.bridge-images.outputs.matrix) }}
     container:
-      image: ${{ fromJSON(needs.bridge-images.outputs.images)[matrix.distro] }}
+      image: ${{ fromJSON(needs.bridge-images.outputs.images)[matrix.distro] }} # zizmor: ignore[unpinned-images] the bridge-images job resolves this from digest-pinned ROS_*_IMAGE pins
     env:
       R2S_SELECTED: ${{ (github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.bridge == '1') && '1' || '' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
         if: env.R2S_SELECTED == '1'
       # The distro images carry no dev image: the runner installs pinned Task.
       - name: Install Task
@@ -375,11 +400,13 @@ jobs:
         distro: ${{ fromJSON(needs.bridge-images.outputs.matrix).distro }}
         rmw: [rmw_fastrtps_cpp, rmw_cyclonedds_cpp, rmw_zenoh_cpp]
     container:
-      image: ${{ fromJSON(needs.bridge-images.outputs.images)[matrix.distro] }}
+      image: ${{ fromJSON(needs.bridge-images.outputs.images)[matrix.distro] }} # zizmor: ignore[unpinned-images] the bridge-images job resolves this from digest-pinned ROS_*_IMAGE pins
     env:
       R2S_SELECTED: ${{ (github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.e2e == 'posix' || needs.plan.outputs.e2e == 'both') && '1' || '' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
         if: env.R2S_SELECTED == '1'
       - if: env.R2S_SELECTED == '1'
         run: |
@@ -429,6 +456,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test FUZZ=1
         env:
@@ -460,6 +489,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test NIGHTLY=1
         env:
@@ -492,6 +523,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test BRIDGE=1
         env:
@@ -541,6 +574,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test EXAMPLES=1
 
@@ -555,6 +590,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
@@ -579,6 +616,8 @@ jobs:
     continue-on-error: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
@@ -597,6 +636,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test STM32=1
 
@@ -611,6 +652,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
@@ -627,6 +670,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
@@ -648,6 +693,7 @@ jobs:
       # Full history: the head numbers are judged by the base commit's tools.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/dev-image
       # The budgets build compiles the ESP32 firmware too, so it restores

@@ -407,6 +407,253 @@ std::vector<NameAllowEntry> parse_names_allow(
   return out;
 }
 
+// Which route family a created endpoint belongs to. The gate tracks one
+// claimed-name set per family, so a topic and a service may share a name
+// while two topics may not.
+enum class EndpointKind : std::uint8_t
+{
+  kTopic = 0,
+  kService = 1,
+  kAction = 2
+};
+
+// One gate in front of every endpoint creation ([SES-39] through [SES-42],
+// [SES-49] through [SES-51]): the name policy, the creation-time duplicate
+// check and the per-minute budget share one object, so topics, services
+// and actions in both directions ride the same checks. The walk resolvers
+// call check_policy for the STATUS verdict; the ensure paths call decide
+// before touching the middleware and did_create after the endpoint exists,
+// so a spent budget never counts a failed creation.
+struct EndpointGate
+{
+  EndpointGate(const RouterParams & in_params, NodeServiceInterfaces & in_services, LogSink in_emit)
+  : params(in_params), node_services(in_services), emit(std::move(in_emit)) {}
+
+  // One announced name as the ROS graph sees it: expanded against the
+  // node's namespace with its remappings ([SES-51]). Without node
+  // interfaces there is nothing to expand against, so the raw name stands
+  // in. Never throws: an unexpandable name maps to itself, so the raw
+  // comparison still decides.
+  std::string expand(const std::string & name, bool is_service) const
+  {
+    if (node_services.base == nullptr) {
+      return name;
+    }
+    try {
+      return node_services.base->resolve_topic_or_service_name(name, is_service);
+    } catch (const std::exception &) {  // GCOVR_EXCL_BR_LINE: only std::exception escapes
+      return name;
+    }
+  }
+
+  // Whether the announced name is a valid ROS name ([SES-50]): the rcl
+  // pre-expansion check first, then the full check on the expanded name,
+  // which catches what the pre-check documents it cannot, like the empty
+  // segment in "a//b". Runs before any endpoint exists, so an invalid
+  // name never reaches the middleware.
+  bool valid_name(const std::string & name, bool is_service) const
+  {
+    int result = 0;
+    std::size_t at = 0;
+    const auto pre = rcl_validate_topic_name(name.c_str(), &result, &at);
+    // GCOVR_EXCL_START: rcl fails only on null input, never passed here
+    if (pre != RCL_RET_OK) {
+      return false;
+    }
+    // GCOVR_EXCL_STOP
+    if (result != RCL_TOPIC_NAME_VALID) {
+      return false;
+    }
+    if (node_services.base == nullptr) {
+      return true;
+    }
+    const std::string expanded = expand(name, is_service);
+    int full = 0;
+    std::size_t full_at = 0;
+    const auto full_ret =
+      rmw_validate_full_topic_name(expanded.c_str(), &full, &full_at);
+    // GCOVR_EXCL_START: rmw fails only on null input, never passed here
+    if (full_ret != RMW_RET_OK) {
+      return false;
+    }
+    // GCOVR_EXCL_STOP
+    return full == RMW_TOPIC_VALID;
+  }
+
+  // One announced name against the policy ([SES-40], [SES-41], [SES-42])
+  // and the ROS validator ([SES-50]). Empty for an allowed name; the
+  // refusal verdict otherwise, after logging the reason. The verdict
+  // reuses the kind's name-conflict code, the only non-type refusal the
+  // MCU accepts, so the wire stays unchanged while the log names the
+  // real reason.
+  std::optional<std::uint8_t> check_policy(
+    const std::string & kind, const std::string & direction, const std::string & name,
+    const std::string & type, std::uint8_t refusal, bool is_service)
+  {
+    if (name.empty() || name[0] == '/') {
+      emit(SessionLog::kError,
+        kind + " '" + name + "': absolute name refused: announce a relative name and use " +
+        "a ROS remapping to expose it elsewhere");
+      return refusal;
+    }
+    if (is_reserved_name(name)) {
+      emit(SessionLog::kError,
+        kind + " '" + name + "': name refused: '" + name + "' is reserved for the ROS graph; " +
+        "announce another name");
+      return refusal;
+    }
+    if (!params.names_allow.empty()) {
+      bool allowed = false;
+      for (const NameAllowEntry & entry : params.names_allow) {
+        if (entry.direction == direction && entry.name == name && entry.type == type) {
+          allowed = true;
+          break;
+        }
+      }
+      if (!allowed) {
+        emit(SessionLog::kError,
+          kind + " '" + name + "': name refused: '" + name + "' is not in names.allow");
+        return refusal;
+      }
+    }
+    if (!valid_name(name, is_service)) {
+      emit(SessionLog::kError,
+        kind + " '" + name + "': invalid name refused: announce a valid relative name");
+      return refusal;
+    }
+    return std::nullopt;
+  }
+
+  // Whether the budget holds one more endpoint creation. The first
+  // handshake is exempt, so a large initial table comes up at once.
+  bool available() const
+  {
+    return !ever_handshook || creation_budget >= 1.0;
+  }
+
+  // Refills the endpoint creation budget to this poll's time ([SES-39]).
+  void refill(std::chrono::nanoseconds now)
+  {
+    if (!budget_anchored) {
+      budget_anchored = true;
+      last_budget_refill = now;
+      return;
+    }
+    const double elapsed =
+      std::chrono::duration<double>(now - last_budget_refill).count();
+    last_budget_refill = now;
+    if (elapsed <= 0.0) {
+      return;
+    }
+    creation_budget = std::min(
+      static_cast<double>(kMaxEndpointCreationsPerMinute),
+      creation_budget + elapsed * static_cast<double>(kMaxEndpointCreationsPerMinute) / 60.0);
+  }
+
+  void mark_handshook()
+  {
+    ever_handshook = true;
+  }
+
+  bool handshook() const
+  {
+    return ever_handshook;
+  }
+
+  std::uint64_t creations() const
+  {
+    return endpoint_creations;
+  }
+
+  void clear(EndpointKind kind)
+  {
+    created(kind).clear();
+  }
+
+  // Decides one endpoint creation: the policy, the duplicate of an already
+  // created endpoint, and the budget. True when the caller may create the
+  // endpoint; false with the reason the repair schedule keeps. Consumes
+  // nothing: did_create records the success, so a failed creation spends
+  // no budget.
+  bool decide(
+    const std::string & kind, const std::string & direction, const std::string & name,
+    const std::string & type, std::uint8_t refusal, bool is_service, EndpointKind gate_kind,
+    std::string & reason)
+  {
+    // GCOVR_EXCL_START: the walk verdict already applied the policy and
+    // refused duplicate names, so a creation-time refusal cannot be staged
+    // through the handshake; the gate keeps both checks so no route family
+    // can miss one.
+    if (check_policy(kind, direction, name, type, refusal, is_service).has_value()) {
+      reason = kind + " '" + name + "': name refused";
+      return false;
+    }
+    const std::string claimed = expand(name, is_service);
+    if (created(gate_kind).count(claimed) != 0u) {
+      emit(SessionLog::kError,
+        kind + " '" + name + "': name refused: '" + name + "' is already created");
+      reason = kind + " '" + name + "': name already created";
+      return false;
+    }
+    // GCOVR_EXCL_STOP
+    if (!available()) {
+      reason = kRateLimitedReason;
+      return false;
+    }
+    reason.clear();
+    return true;
+  }
+
+  // Records one successful endpoint creation against the budget.
+  void did_create(EndpointKind kind, const std::string & claimed)
+  {
+    if (ever_handshook) {
+      creation_budget -= 1.0;
+    }
+    ++endpoint_creations;
+    created(kind).insert(claimed);
+  }
+
+  const RouterParams & params;
+  NodeServiceInterfaces & node_services;
+  LogSink emit;
+
+private:
+  std::set<std::string> & created(EndpointKind kind)
+  {
+    if (kind == EndpointKind::kService) {
+      return created_services;
+    }
+    if (kind == EndpointKind::kAction) {
+      return created_actions;
+    }
+    return created_topics;
+  }
+
+  const std::set<std::string> & created(EndpointKind kind) const
+  {
+    if (kind == EndpointKind::kService) {
+      return created_services;
+    }
+    if (kind == EndpointKind::kAction) {
+      return created_actions;
+    }
+    return created_topics;
+  }
+
+  // The endpoint creation budget ([SES-39]): creations left in the rolling
+  // minute, the last refill time, whether any handshake completed, and the
+  // lifetime total the diagnostics snapshot reports.
+  double creation_budget = static_cast<double>(kMaxEndpointCreationsPerMinute);
+  std::chrono::nanoseconds last_budget_refill{0};
+  bool budget_anchored = false;
+  bool ever_handshook = false;
+  std::uint64_t endpoint_creations = 0;
+  std::set<std::string> created_topics;
+  std::set<std::string> created_services;
+  std::set<std::string> created_actions;
+};
+
 struct Router::Impl
 {
   Impl(
@@ -419,10 +666,13 @@ struct Router::Impl
     ros_clock(in_ros_clock),
     mcu_sink(std::move(in_mcu_sink)), node_params_(std::move(in_node_params)),
     node_services_(std::move(in_node_services)),
+    gate_(params, node_services_, [this](SessionLog level, const std::string & text) {
+        emit(level, text);
+      }),
     session_(session_config, in_clock, in_ros_clock, std::move(in_open),
       [this](const TopicInfo & info) {
         if (const auto verdict =
-          check_name("topic", info.device_to_host() ? "pub" : "sub", info.topic_name,
+          gate_.check_policy("topic", info.device_to_host() ? "pub" : "sub", info.topic_name,
             info.type_name, kTopicStatusNameConflict, false))
         {
           return *verdict;
@@ -435,7 +685,7 @@ struct Router::Impl
         action_result_event()},
       [this](const ServiceInfo & info) {
         if (const auto verdict =
-          check_name("service", info.role == kServiceRoleServer ? "srv" : "cli",
+          gate_.check_policy("service", info.role == kServiceRoleServer ? "srv" : "cli",
             info.service_name, info.type_name, kServiceStatusNameConflict, true))
         {
           return *verdict;
@@ -444,7 +694,7 @@ struct Router::Impl
       },
       [this](const ActionInfo & info) {
         if (const auto verdict =
-          check_name("action", "act", info.action_name, info.type_name,
+          gate_.check_policy("action", "act", info.action_name, info.type_name,
             kActionStatusNameConflict, false))
         {
           return *verdict;
@@ -452,7 +702,7 @@ struct Router::Impl
         return verdict_cache_.resolve_action(info, resolve_action_type);
       },
       [this](const std::string & name, bool is_service) {
-        return expand_name(name, is_service);
+        return gate_.expand(name, is_service);
       })
   {
     if (!sink) {
@@ -832,101 +1082,6 @@ struct Router::Impl
     emit(level, line);
   }
 
-  // One announced name as the ROS graph sees it: expanded against the
-  // node's namespace with its remappings ([SES-51]). Without node
-  // interfaces there is nothing to expand against, so the raw name stands
-  // in. Never throws: an unexpandable name maps to itself, so the raw
-  // comparison still decides.
-  std::string expand_name(const std::string & name, bool is_service) const
-  {
-    if (node_services_.base == nullptr) {
-      return name;
-    }
-    try {
-      return node_services_.base->resolve_topic_or_service_name(name, is_service);
-    } catch (const std::exception &) {  // GCOVR_EXCL_BR_LINE: only std::exception escapes
-      return name;
-    }
-  }
-
-  // Whether the announced name is a valid ROS name ([SES-50]): the rcl
-  // pre-expansion check first, then the full check on the expanded name,
-  // which catches what the pre-check documents it cannot, like the empty
-  // segment in "a//b". Runs before any endpoint exists, so an invalid
-  // name never reaches the middleware.
-  bool valid_endpoint_name(const std::string & name, bool is_service) const
-  {
-    int result = 0;
-    std::size_t at = 0;
-    const auto pre = rcl_validate_topic_name(name.c_str(), &result, &at);
-    // GCOVR_EXCL_START: rcl fails only on null input, never passed here
-    if (pre != RCL_RET_OK) {
-      return false;
-    }
-    // GCOVR_EXCL_STOP
-    if (result != RCL_TOPIC_NAME_VALID) {
-      return false;
-    }
-    if (node_services_.base == nullptr) {
-      return true;
-    }
-    const std::string expanded = expand_name(name, is_service);
-    int full = 0;
-    std::size_t full_at = 0;
-    const auto full_ret =
-      rmw_validate_full_topic_name(expanded.c_str(), &full, &full_at);
-    // GCOVR_EXCL_START: rmw fails only on null input, never passed here
-    if (full_ret != RMW_RET_OK) {
-      return false;
-    }
-    // GCOVR_EXCL_STOP
-    return full == RMW_TOPIC_VALID;
-  }
-
-  // One announced name against the policy ([SES-40], [SES-41], [SES-42])
-  // and the ROS validator ([SES-50]). Empty for an allowed name; the
-  // refusal verdict otherwise, after logging the reason. The verdict
-  // reuses the kind's name-conflict code, the only non-type refusal the
-  // MCU accepts, so the wire stays unchanged while the log names the
-  // real reason.
-  std::optional<std::uint8_t> check_name(
-    const std::string & kind, const std::string & direction, const std::string & name,
-    const std::string & type, std::uint8_t refusal, bool is_service)
-  {
-    if (name.empty() || name[0] == '/') {
-      emit(SessionLog::kError,
-        kind + " '" + name + "': absolute name refused: announce a relative name and use " +
-        "a ROS remapping to expose it elsewhere");
-      return refusal;
-    }
-    if (is_reserved_name(name)) {
-      emit(SessionLog::kError,
-        kind + " '" + name + "': name refused: '" + name + "' is reserved for the ROS graph; " +
-        "announce another name");
-      return refusal;
-    }
-    if (!params.names_allow.empty()) {
-      bool allowed = false;
-      for (const NameAllowEntry & entry : params.names_allow) {
-        if (entry.direction == direction && entry.name == name && entry.type == type) {
-          allowed = true;
-          break;
-        }
-      }
-      if (!allowed) {
-        emit(SessionLog::kError,
-          kind + " '" + name + "': name refused: '" + name + "' is not in names.allow");
-        return refusal;
-      }
-    }
-    if (!valid_endpoint_name(name, is_service)) {
-      emit(SessionLog::kError,
-        kind + " '" + name + "': invalid name refused: announce a valid relative name");
-      return refusal;
-    }
-    return std::nullopt;
-  }
-
   static const char * reliability_name(bool reliable)
   {
     return reliable ? "reliable" : "best_effort";
@@ -1111,49 +1266,17 @@ struct Router::Impl
     return paced;
   }
 
-  // Refills the endpoint creation budget to this poll's time ([SES-39]).
-  void refill_creation_budget(std::chrono::nanoseconds now)
-  {
-    if (!budget_anchored_) {
-      budget_anchored_ = true;
-      last_budget_refill_ = now;
-      return;
-    }
-    const double elapsed =
-      std::chrono::duration<double>(now - last_budget_refill_).count();
-    last_budget_refill_ = now;
-    if (elapsed <= 0.0) {
-      return;
-    }
-    creation_budget_ = std::min(
-      static_cast<double>(kMaxEndpointCreationsPerMinute),
-      creation_budget_ + elapsed * static_cast<double>(kMaxEndpointCreationsPerMinute) / 60.0);
-  }
-
-  // Whether the budget holds one more endpoint creation. The first
-  // handshake is exempt, so a large initial table comes up at once.
-  bool creation_available() const
-  {
-    return !ever_handshook_ || creation_budget_ >= 1.0;
-  }
-
-  // Records one successful endpoint creation against the budget.
-  void consume_creation()
-  {
-    if (ever_handshook_) {
-      creation_budget_ -= 1.0;
-    }
-    ++endpoint_creations_;
-  }
-
   // Gives one ok topic its route and pacing, creating the endpoint when
   // missing. Records a failed attempt for the repair schedule, so the
   // handshake and the polls share one creation path. Past the budget the
   // topic waits without a route until a later poll refills it ([SES-39]).
   void ensure_route(const TopicInfo & info, SessionLog failure_level)
   {
-    if (!creation_available()) {
-      repairs_[info.topic_id].reason = kRateLimitedReason;
+    std::string reason;
+    if (!gate_.decide("topic", info.device_to_host() ? "pub" : "sub", info.topic_name,
+      info.type_name, kTopicStatusNameConflict, false, EndpointKind::kTopic, reason))
+    {
+      repairs_[info.topic_id].reason = reason;
       return;
     }
     std::string error;
@@ -1162,7 +1285,7 @@ struct Router::Impl
       repairs_[info.topic_id].reason = error;
       return;
     }
-    consume_creation();
+    gate_.did_create(EndpointKind::kTopic, gate_.expand(info.topic_name, false));
     scheduler_.add_topic(pacing_for(info));
     routes[info.topic_id] = std::move(*route);
   }
@@ -1266,12 +1389,12 @@ struct Router::Impl
       if (session_.state() != SessionState::kConnected) {
         return;
       }
-      refill_creation_budget(now);
+      gate_.refill(now);
       for (const TopicInfo & info : session_.topics()) {
         if (info.status != kTopicStatusOk || routes.count(info.topic_id) != 0u) {
           continue;
         }
-        if (!creation_available()) {
+        if (!gate_.available()) {
           // The budget is spent: the topic waits without consuming a
           // repair attempt, so a later poll heals it once refilled.
           repairs_[info.topic_id].reason = kRateLimitedReason;
@@ -1295,7 +1418,7 @@ struct Router::Impl
   void on_handshake(bool identical)
   {
     std::lock_guard<std::recursive_mutex> guard(mutex);
-    refill_creation_budget(clock.now());
+    gate_.refill(clock.now());
     // A new handshake renews the repair attempts: a still-missing route
     // retries from scratch instead of inheriting a spent episode.
     repairs_.fill(RepairState{});
@@ -1304,7 +1427,7 @@ struct Router::Impl
     // The session already reports the table as not identical, so this only
     // arms the parameter reset below.
     const std::string node_name = session_.node_name();
-    const bool node_changed = ever_handshook_ && node_name != last_mcu_node_name_;
+    const bool node_changed = gate_.handshook() && node_name != last_mcu_node_name_;
     last_mcu_node_name_ = node_name;
     // A changed name already reads as not identical: the session folds it
     // into the verdict, so this only arms the parameter reset below.
@@ -1343,13 +1466,14 @@ struct Router::Impl
     sync_actions();
     // Past this first handshake every creation spends the budget, so an
     // alternating table cannot flap endpoints without bound ([SES-39]).
-    ever_handshook_ = true;
+    gate_.mark_handshook();
   }
 
   void sync_routes()
   {
     qos_warned_.clear();
     routes.clear();
+    gate_.clear(EndpointKind::kTopic);
     const double budget_bytes_per_sec =
       static_cast<double>(params.baud) / 10.0 * static_cast<double>(params.tx_budget_pct) / 100.0;
     const double burst =
@@ -1444,8 +1568,12 @@ struct Router::Impl
   // never reaches here: the walk verdict refused it ([SVR-7]).
   void ensure_service_route(const ServiceInfo & info)
   {
-    if (!creation_available()) {
-      service_repairs_[info.index].reason = kRateLimitedReason;
+    std::string reason;
+    if (!gate_.decide("service", info.role == kServiceRoleServer ? "srv" : "cli",
+      info.service_name, info.type_name, kServiceStatusNameConflict, true,
+      EndpointKind::kService, reason))
+    {
+      service_repairs_[info.index].reason = reason;
       return;
     }
     std::unique_ptr<ServiceRoute> route;
@@ -1476,7 +1604,7 @@ struct Router::Impl
     }
     service_repairs_.erase(info.index);
     service_routes_[info.index] = std::move(route);
-    consume_creation();
+    gate_.did_create(EndpointKind::kService, gate_.expand(info.service_name, true));
   }
 
   void sync_services()
@@ -1509,6 +1637,7 @@ struct Router::Impl
     }
     service_routes_.clear();
     service_repairs_.clear();
+    gate_.clear(EndpointKind::kService);
     for (const ServiceInfo & info : session_.services()) {
       if (info.status != kServiceStatusOk) {
         continue;
@@ -1568,8 +1697,11 @@ struct Router::Impl
   // here: the walk verdict refused it ([ACT-7]).
   void ensure_action_route(const ActionInfo & info)
   {
-    if (!creation_available()) {
-      action_repairs_[info.index].reason = kRateLimitedReason;
+    std::string reason;
+    if (!gate_.decide("action", "act", info.action_name, info.type_name,
+      kActionStatusNameConflict, false, EndpointKind::kAction, reason))
+    {
+      action_repairs_[info.index].reason = reason;
       return;
     }
     std::unique_ptr<ActionRoute> route;
@@ -1596,7 +1728,7 @@ struct Router::Impl
     }
     action_repairs_.erase(info.index);
     action_routes_[info.index] = std::move(route);
-    consume_creation();
+    gate_.did_create(EndpointKind::kAction, gate_.expand(info.action_name, false));
   }
 
   // Arms the waker on the live servers: goals, cancels, results and
@@ -1651,6 +1783,7 @@ struct Router::Impl
     }
     action_routes_.clear();
     action_repairs_.clear();
+    gate_.clear(EndpointKind::kAction);
     for (const ActionInfo & info : session_.actions()) {
       if (info.status != kActionStatusOk) {
         continue;
@@ -1668,12 +1801,12 @@ struct Router::Impl
     if (session_.state() != SessionState::kConnected) {
       return;
     }
-    refill_creation_budget(now);
+    gate_.refill(now);
     for (const ActionInfo & info : session_.actions()) {
       if (info.status != kActionStatusOk || action_routes_.count(info.index) != 0u) {
         continue;
       }
-      if (!creation_available()) {
+      if (!gate_.available()) {
         action_repairs_[info.index].reason = kRateLimitedReason;
         continue;
       }
@@ -2751,12 +2884,12 @@ struct Router::Impl
     if (session_.state() != SessionState::kConnected) {
       return;
     }
-    refill_creation_budget(now);
+    gate_.refill(now);
     for (const ServiceInfo & info : session_.services()) {
       if (info.status != kServiceStatusOk || service_routes_.count(info.index) != 0u) {
         continue;
       }
-      if (!creation_available()) {
+      if (!gate_.available()) {
         service_repairs_[info.index].reason = kRateLimitedReason;
         continue;
       }
@@ -3242,14 +3375,10 @@ struct Router::Impl
   // The verdicts behind every handshake's TOPIC_STATUS ([SES-38]), kept
   // for the life of the bridge.
   TypeVerdictCache verdict_cache_;
-  // The endpoint creation budget ([SES-39]): creations left in the rolling
-  // minute, the last refill time, whether any handshake completed, and the
-  // lifetime total the diagnostics snapshot reports.
-  double creation_budget_ = static_cast<double>(kMaxEndpointCreationsPerMinute);
-  std::chrono::nanoseconds last_budget_refill_{0};
-  bool budget_anchored_ = false;
-  bool ever_handshook_ = false;
-  std::uint64_t endpoint_creations_ = 0;
+  // One gate in front of every endpoint creation: the policy, the
+  // creation-time duplicate check and the per-minute budget. Declared
+  // before the session, whose walk resolvers and name expander call it.
+  EndpointGate gate_;
   RclClock rcl_clock_;
   std::set<std::string> qos_warned_;
   bool qos_event_unavailable_logged_ = false;
@@ -3415,7 +3544,7 @@ Router::Diagnostics Router::diagnostics() const
   out.resets = impl_->session_.resets();
   out.reset_hold = impl_->session_.reset_hold();
   out.reset_hold_remaining_ms = impl_->session_.reset_hold_remaining_ms();
-  out.endpoint_creations = impl_->endpoint_creations_;
+  out.endpoint_creations = impl_->gate_.creations();
   {
     std::lock_guard<std::mutex> guard(impl_->params_mutex_);
     out.mcu_params = impl_->mcu_params_.size();

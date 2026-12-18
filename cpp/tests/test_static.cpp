@@ -18,6 +18,7 @@ extern "C" {
 #include "r2s/dispatch.hpp"
 #include "r2s/r2s.h"
 #include "r2s/r2s_codec.h"
+#include "r2s/r2s_error.h"
 #include "r2s/r2s_framer.h"
 #include "r2s/r2s_session.h"
 #include "r2s/r2s_topics.h"
@@ -545,4 +546,148 @@ void test_static_dispatch_for_a_rejected_topic_is_refused_silently(void)
   TEST_ASSERT_EQUAL_UINT8(0, s_got_calls);
   TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+/* covers: ERR-3 */
+void test_static_busy_publish_reports_tx_busy_once(void)
+{
+  std_msgs::msg::Float32 battery = {1.5f};
+  /* code 6, battery, one occurrence, no field. */
+  const uint8_t report[] = {0x06u, 16u, 0x01u, 0x00u, 0xFFu};
+
+  begin("base_controller");
+  handshake(2u);
+  fake_port_tx_clear();
+  /* The busy report leaves at most once per second, so the clock stands
+   * past its window before the publish wedges the transmitter. */
+  fake_port_set_tick(1500u);
+  fake_port_set_tx_free(2u);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_TX_BUSY, battery_pub.publish(battery));
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+  fake_port_set_tx_free(0xFFFFu);
+  r2s_error_flush();
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_tx(0, 5u, 0u, report, sizeof report);
+}
+
+/* covers: ERR-3 */
+void test_static_c_busy_publish_reports_tx_busy_once(void)
+{
+  std_msgs::msg::Float32 battery = {1.5f};
+  /* code 6, battery, one occurrence, no field. */
+  const uint8_t report[] = {0x06u, 16u, 0x01u, 0x00u, 0xFFu};
+
+  begin("base_controller");
+  handshake(2u);
+  fake_port_tx_clear();
+  fake_port_set_tick(1500u);
+  fake_port_set_tx_free(2u);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_TX_BUSY, r2s_publish_battery_pub(&battery));
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+  fake_port_set_tx_free(0xFFFFu);
+  r2s_error_flush();
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_tx(0, 5u, 0u, report, sizeof report);
+}
+
+/* covers: ERR-2 */
+void test_static_dispatch_on_an_unknown_topic_reports_it(void)
+{
+  const geometry_msgs::msg::Twist sent = {{1.5, -2.0, 0.5}, {1.0, -0.0, 3.0}};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+  /* code 2, the unknown id, one occurrence, no field. */
+  const uint8_t report[] = {0x02u, 99u, 0x01u, 0x00u, 0xFFu};
+  const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
+
+  s_got_calls = 0u;
+  begin("base_controller");
+  handshake(2u);
+  len = twist_payload(payload, sent, 0u);
+  fake_port_tx_clear();
+  feed_host(99u, 0u, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(0, s_got_calls);
+  TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_tx(0, 5u, 0u, report, sizeof report);
+}
+
+/* covers: CTL-5 */
+void test_static_c_publish_twist_uses_the_host_declared_width(void)
+{
+  const geometry_msgs::msg::Twist sent = {{1.5, -2.0, 0.5}, {1.0, -0.0, 3.0}};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+
+  begin("base_controller");
+  handshake(2u);
+  /* The status announces no narrow bit, so the doubles travel wide: a
+   * narrow encode would shrink every field and misalign the frame. */
+  len = twist_payload(payload, sent, 0u);
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_publish_one(17u, r2s_session_find_topic(17u),
+    (uint16_t)R2S_BUNDLED_INDEX_geometry_msgs_msg_Twist, &sent,
+      &r2s_bundled_table_geometry_msgs_msg_Twist));
+  assert_tx(0, 17u, 0u, payload, len);
+}
+
+/* covers: CTL-5 */
+void test_static_publish_twist_uses_the_host_declared_width(void)
+{
+  const geometry_msgs::msg::Twist sent = {{1.5, -2.0, 0.5}, {1.0, -0.0, 3.0}};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+
+  begin("base_controller");
+  handshake(2u);
+  len = twist_payload(payload, sent, 0u);
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_OK,
+    r2s::detail::publish_one(
+      17u, &sent, &r2s_bundled_table_geometry_msgs_msg_Twist,
+      (uint16_t)R2S_BUNDLED_INDEX_geometry_msgs_msg_Twist));
+  assert_tx(0, 17u, 0u, payload, len);
+}
+
+/* covers: SES-1 */
+void test_static_first_spin_sends_the_hello(void)
+{
+  begin("base_controller");
+  /* Binding the table boots the session, and the boot announces itself:
+   * a spin that sends nothing never opened the link. */
+  TEST_ASSERT_TRUE(fake_port_tx_frame_count() > 0u);
+}
+
+/* Queues a host frame without spinning, so it waits until the sketch's
+ * own spin serves it. */
+static void queue_host(uint8_t topic_id, uint8_t seq, const uint8_t *payload, uint16_t len)
+{
+  static uint8_t wire[R2S_FRAMER_RX_CAPACITY + 1u];
+  uint16_t wire_len = r2s_test_frame(wire, topic_id, seq, payload, len);
+
+  fake_port_queue_rx(wire, wire_len);
+}
+
+/* covers: SES-1 */
+void test_static_spin_serves_a_queued_handshake(void)
+{
+  r2s::Node node("base_controller");
+  StubPort port;
+  const uint8_t hello_req[] = {0x01u, R2S_PROTOCOL_VERSION};
+  const uint8_t ready[] = {0x06u, 0x01u, 0x00u, 0x00u, 0x00u};
+  const uint8_t status0[] = {0x05u, 16u, 0x00u};
+  const uint8_t status1[] = {0x05u, 17u, 0x00u};
+  uint8_t seq = 0u;
+
+  node.begin(port, 115200UL);
+  node.spin_some();
+  /* The whole handshake waits in the queue: only the sketch's own spin
+   * may move it, so a spin that processes nothing never connects. */
+  queue_host(0u, seq++, hello_req, sizeof hello_req);
+  queue_host(0u, seq++, status0, sizeof status0);
+  queue_host(0u, seq++, status1, sizeof status1);
+  queue_host(0u, seq++, ready, sizeof ready);
+  TEST_ASSERT_FALSE(node.connected());
+  node.spin_some();
+  TEST_ASSERT_TRUE(node.connected());
 }

@@ -7638,6 +7638,26 @@ TEST(SessionTypeCache, LoadsEachTypeOnceAcrossRehandshakes)
     EXPECT_EQ(loads, 1) << "ten re-handshakes of one type load it once";
 }
 
+TEST(SessionTypeCache, ClearDropsEveryCachedVerdict)
+{
+    int loads = 0;
+    TypeVerdictCache cache;
+    TopicInfo info;
+    info.type_name = "std_msgs/msg/Float32";
+    info.type_hash = {{0x01u, 0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u, 0x08u}};
+    const auto load = [&loads](const TopicInfo &) {
+        ++loads;
+        return kTopicStatusOk;
+      };
+
+    EXPECT_EQ(cache.resolve_topic(info, load), kTopicStatusOk);
+    EXPECT_EQ(cache.resolve_topic(info, load), kTopicStatusOk);
+    EXPECT_EQ(loads, 1) << "the second resolve answers from the cache";
+    cache.clear();
+    EXPECT_EQ(cache.resolve_topic(info, load), kTopicStatusOk);
+    EXPECT_EQ(loads, 2) << "clear drops the cached verdict, so the next resolve loads again";
+}
+
 // One receive pass does bounded work: a flooded link must not hold the
 // executor past its frames, bytes or time budget. The pass reports the
 // remainder, so the bridge re-arms instead of dropping it.

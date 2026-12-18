@@ -153,7 +153,7 @@ Alongside the levels, these test kinds apply where they fit:
 | Fuzzing | Every byte parser: rCOBS decoder, framer, codec, session input | No crash, hang or out-of-bounds access on any input |
 | Fault injection | Bridge and MCU through a corrupting pty proxy | Recovery and counters under corruption, loss and duplication |
 | Golden | Generator outputs, error messages | Make every output change visible in review |
-| Static analysis | All C, C++, Python | cppcheck, ruff, uncrustify, actionlint; the zone check on the core |
+| Static analysis | All C, C++, Python, workflows, shell | cppcheck, ruff, uncrustify, actionlint, zizmor, shellcheck; the zone check on the core |
 | Sanitizers | Host builds of core, C++ layer and bridge | ASan and UBSan on every PR; the bridge in the jazzy leg |
 | Budget and performance | Firmware builds, simavr | Flash, RAM, stack, cycles per byte, latency at given rates |
 | Soak | Integration and system levels | Hours of traffic without leaks, counter drift or lost sync |

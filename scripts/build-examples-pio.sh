@@ -142,7 +142,7 @@ echo "build-examples-pio flags: $extras"
 ch32v_project="$build/ch32v_pio"
 ch32v_lib="$ch32v_project/lib/r2s"
 rm -rf "$ch32v_project"
-cp -r "$root/examples/ch32v_pio" "$ch32v_project" || exit 1
+cp -R "$root/examples/ch32v_pio" "$ch32v_project" || exit 1
 mkdir -p "$ch32v_lib/src/r2s" || exit 1
 PYTHONPATH="$root/gen" python3 -m r2s_gen.cli generate --layout platformio \
   --config "$root/examples/ch32v_pio/r2s.yaml" --out "$ch32v_lib" || exit 1
@@ -184,7 +184,7 @@ if [ -n "${R2S_PIO_BIN:-}" ]; then
   pio="$R2S_PIO_BIN"
 else
   venv="$data_dir/venv"
-  if [ ! -x "$venv/bin/pio" ] || ! "$venv/bin/pio" --version 2>/dev/null | grep -q "version $pin"; then
+  if [ ! -x "$venv/bin/pio" ] || ! grep -q "version $pin" < <("$venv/bin/pio" --version 2>/dev/null); then
     rm -rf "$venv"
     python3 -m venv "$venv" || exit 1
     "$venv/bin/pip" install -q "platformio==$pin" || exit 1

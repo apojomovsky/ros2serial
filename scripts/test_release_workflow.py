@@ -166,8 +166,9 @@ def test_no_other_workflow_reads_the_release_environment_or_its_secrets():
 def test_the_publish_job_mints_a_per_run_installation_token():
     """The credential is an App installation token minted per run for this
     repository, and the release creation spends that token. The mint step
-    passes only the App credential: any scope input would widen the token
-    past this repository, so the step takes none."""
+    passes the App credential and only the contents scope the release
+    needs: an unspecified token would carry every permission the App
+    holds, so the step names exactly one."""
     doc = workflow()
     job = publish_of(doc)
     minted = [
@@ -181,7 +182,11 @@ def test_the_publish_job_mints_a_per_run_installation_token():
     assert set(minted[0].get('with') or {}) == {
         'app-id',
         'private-key',
+        'permission-contents',
     }, minted[0].get('with')
+    assert (minted[0].get('with') or {}).get('permission-contents') == 'write', minted[0].get(
+        'with'
+    )
     (create,) = [step for step in job['steps'] if 'gh release create' in str(step.get('run', ''))]
     assert (create.get('env') or {}).get(
         'GH_TOKEN'

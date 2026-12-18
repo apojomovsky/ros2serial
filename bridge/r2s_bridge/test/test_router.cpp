@@ -2134,6 +2134,184 @@ TEST_F(RouterNode, ActionRemapFoldConflicts)
       << "the second refusal names the conflict";
 }
 
+// covers: SES-40, SES-41, SES-42, SES-50, SES-51
+TEST_F(RouterNode, EndpointGateRefusesTheSameNamesForEveryKind)
+{
+  // One table drives topics, services in both roles, and actions through
+  // the same gate cases: the STATUS verdict and the log agree for every
+  // family. The allowlist names the valid and duplicated rows, so the
+  // invalid row still reaches the name validator instead of stopping at
+  // the allowlist.
+  struct GateCase {
+    const char * name;
+    std::uint8_t verdict;
+    const char * log;
+  };
+  const GateCase cases[] = {
+    {"/gate_abs", 0x03u, "announce a relative name"},
+    {"rosout", 0x03u, "reserved"},
+    {"a//b", 0x03u, "invalid"},
+    {"gate_dup", 0x00u, ""},
+    {"gate_dup", 0x03u, "announced twice"},
+    {"gate_other", 0x03u, "names.allow"},
+  };
+  constexpr std::size_t kCases = sizeof(cases) / sizeof(cases[0]);
+  {
+    RouterParams params;
+    params.names_allow = {
+      {"pub", "gate_dup", "std_msgs/msg/Float32"},
+      {"sub", "gate_dup", "std_msgs/msg/Float32"},
+      {"pub", "a//b", "std_msgs/msg/Float32"},
+      {"sub", "a//b", "std_msgs/msg/Float32"},
+    };
+    RouterFixture fixture("gatetopic", remapped(), params);
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(7u, 6u, 512u));
+    fixture.advance_past_boot_wait();
+    const std::array<std::uint8_t, 8> hash = installed_hash("std_msgs/msg/Float32");
+    for (std::size_t i = 0u; i < kCases; ++i) {
+      const std::uint8_t flags = (i % 2u == 0u) ? 0x00u : 0x01u;
+      fixture.deliver_frame(kHelperControl, static_cast<std::uint8_t>(1u + i),
+        helper_topic(static_cast<std::uint8_t>(i),
+          static_cast<std::uint8_t>(kBattery + i), flags, hash.data(),
+          "std_msgs/msg/Float32", cases[i].name));
+    }
+    std::map<std::uint8_t, std::uint8_t> verdicts;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 5u && decoded[0] == kHelperControl && decoded[2] == 0x05u) {
+        verdicts[decoded[3]] = decoded[4];
+      }
+    }
+    for (std::size_t i = 0u; i < kCases; ++i) {
+      const std::uint8_t id = static_cast<std::uint8_t>(kBattery + i);
+      ASSERT_TRUE(verdicts.count(id) != 0u) << "topic row " << i << " gets a TOPIC_STATUS";
+      EXPECT_EQ(verdicts[id], cases[i].verdict)
+        << "topic row " << i << " ('" << cases[i].name << "')";
+    }
+    for (const GateCase & gate_case : cases) {
+      if (gate_case.verdict != 0u) {
+        EXPECT_TRUE(logged_has(fixture.logged(), gate_case.log))
+          << "topic '" << gate_case.name << "' logs '" << gate_case.log << "'";
+      }
+    }
+    EXPECT_EQ(fixture.router().publisher_count(), 0u);
+    EXPECT_EQ(fixture.router().subscription_count(), 1u) << "only the first gate_dup routes";
+  }
+  {
+    RouterParams params;
+    params.names_allow = {
+      {"srv", "gate_dup", "std_srvs/srv/Trigger"},
+      {"cli", "gate_dup", "std_srvs/srv/Trigger"},
+      {"srv", "a//b", "std_srvs/srv/Trigger"},
+      {"cli", "a//b", "std_srvs/srv/Trigger"},
+    };
+    RouterFixture fixture("gatesvc", remapped(), params);
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0x4Cu));
+    fixture.advance_past_boot_wait();
+    fixture.deliver_frame(kHelperControl, 1u,
+      helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
+        "std_msgs/msg/Float32", "battery"));
+    fixture.deliver_frame(kParamsTopic, 0u, std::vector<std::uint8_t>{0x04u, 0x00u, 0x00u, 0x01u});
+    const std::array<std::uint8_t, 8> hash = installed_service_hash("std_srvs/srv/Trigger");
+    for (std::size_t i = 0u; i < kCases; ++i) {
+      const std::uint8_t role = (i % 2u == 0u) ? 0x00u : 0x01u;
+      fixture.deliver_frame(kServicesTopic, static_cast<std::uint8_t>(i),
+        helper_service_declare(static_cast<std::uint8_t>(i), role, hash.data(),
+          "std_srvs/srv/Trigger", cases[i].name));
+    }
+    fixture.deliver_frame(kServicesTopic, static_cast<std::uint8_t>(kCases),
+      std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, static_cast<std::uint8_t>(kCases), 0x01u});
+    std::map<std::uint8_t, std::uint8_t> verdicts;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 6u && decoded[0] == kServicesTopic &&
+        decoded[2] == kHelperSvcStatus)
+      {
+        verdicts[decoded[4]] = decoded[5];
+      }
+    }
+    for (std::size_t i = 0u; i < kCases; ++i) {
+      const std::uint8_t index = static_cast<std::uint8_t>(i);
+      ASSERT_TRUE(verdicts.count(index) != 0u) << "service row " << i << " gets a SVC_STATUS";
+      EXPECT_EQ(verdicts[index], cases[i].verdict)
+        << "service row " << i << " ('" << cases[i].name << "')";
+    }
+    for (const GateCase & gate_case : cases) {
+      if (gate_case.verdict != 0u) {
+        EXPECT_TRUE(logged_has(fixture.logged(), gate_case.log))
+          << "service '" << gate_case.name << "' logs '" << gate_case.log << "'";
+      }
+    }
+    const auto diag = fixture.router().diagnostics();
+    ASSERT_EQ(diag.services.size(), kCases);
+    for (std::size_t i = 0u; i < kCases; ++i) {
+      EXPECT_EQ(diag.services[i].status, cases[i].verdict)
+        << "service row " << i << " reports its verdict";
+      EXPECT_FALSE(diag.services[i].route_missing)
+        << "service row " << i << " ('" << cases[i].name << "') keeps no missing route";
+    }
+  }
+  {
+    RouterParams params;
+    params.names_allow = {
+      {"act", "gate_dup", "tf2_msgs/action/LookupTransform"},
+      {"act", "a//b", "tf2_msgs/action/LookupTransform"},
+    };
+    RouterFixture fixture("gateact", remapped(), params);
+    fixture.deliver_frame(kHelperControl, 0u, helper_hello(0x4444u, 1u, 512u, 0xCCu));
+    fixture.advance_past_boot_wait();
+    fixture.deliver_frame(kHelperControl, 1u,
+      helper_topic(0u, kBattery, 0x00u, installed_hash("std_msgs/msg/Float32").data(),
+        "std_msgs/msg/Float32", "battery"));
+    fixture.deliver_frame(kParamsTopic, 0u, std::vector<std::uint8_t>{0x04u, 0x00u, 0x00u, 0x01u});
+    fixture.deliver_frame(kServicesTopic, 0u,
+      std::vector<std::uint8_t>{kHelperSvcStatus, 0x00u, 0x00u, 0x01u});
+    const std::array<std::uint8_t, 8> hash =
+      installed_action_hash("tf2_msgs/action/LookupTransform");
+    for (std::size_t i = 0u; i < kCases; ++i) {
+      fixture.deliver_frame(kHelperActions, static_cast<std::uint8_t>(i),
+        helper_action_declare(static_cast<std::uint8_t>(i), hash.data(),
+          "tf2_msgs/action/LookupTransform", cases[i].name));
+    }
+    fixture.deliver_frame(kHelperActions, static_cast<std::uint8_t>(kCases),
+      std::vector<std::uint8_t>{kHelperActStatus, 0x00u, static_cast<std::uint8_t>(kCases),
+        0x01u});
+    std::map<std::uint8_t, std::uint8_t> verdicts;
+    for (const auto & unit : fixture.drain()) {
+      const auto decoded = fixture.checked_decode(unit);
+      if (decoded.size() >= 6u && decoded[0] == kHelperActions &&
+        decoded[2] == kHelperActStatus)
+      {
+        verdicts[decoded[4]] = decoded[5];
+      }
+    }
+    for (std::size_t i = 0u; i < kCases; ++i) {
+      const std::uint8_t index = static_cast<std::uint8_t>(i);
+      ASSERT_TRUE(verdicts.count(index) != 0u) << "action row " << i << " gets an ACT_STATUS";
+      EXPECT_EQ(verdicts[index], cases[i].verdict)
+        << "action row " << i << " ('" << cases[i].name << "')";
+    }
+    for (const GateCase & gate_case : cases) {
+      if (gate_case.verdict != 0u) {
+        EXPECT_TRUE(logged_has(fixture.logged(), gate_case.log))
+          << "action '" << gate_case.name << "' logs '" << gate_case.log << "'";
+      }
+    }
+    const auto diag = fixture.router().diagnostics();
+    ASSERT_EQ(diag.actions.size(), kCases);
+    for (std::size_t i = 0u; i < kCases; ++i) {
+      EXPECT_EQ(diag.actions[i].status, cases[i].verdict)
+        << "action row " << i << " reports its verdict";
+      EXPECT_FALSE(diag.actions[i].route_missing)
+        << "action row " << i << " ('" << cases[i].name << "') keeps no missing route";
+    }
+    auto spin =
+      rclcpp_action::create_client<tf2_msgs::action::LookupTransform>(fixture.node(), "gate_dup");
+    EXPECT_TRUE(spin->wait_for_action_server(std::chrono::seconds(10)))
+      << "the listed action still routes";
+  }
+}
+
 TEST_F(RouterNode, BadBoolLoggedWithFieldPath)
 {
     RouterFixture fixture("badbool", remapped(), RouterParams{});
