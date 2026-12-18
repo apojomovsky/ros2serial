@@ -7462,6 +7462,52 @@ TEST(SessionDeadline, BlockedActionRetrySetsNoTimer)
         << "the blocked retry arms nothing: the heartbeat is the next wakeup";
 }
 
+// covers: REL-2
+TEST(SessionDeadline, ServiceRetryReportsItsDeadline)
+{
+    SessionConfig config;
+    config.heartbeat_period_ms = 700;
+    Fixture fixture{
+      [](const TopicInfo &) {return std::uint8_t{0};}, config, SessionEvents{},
+      [](const ServiceInfo &) {return kServiceStatusOk;}};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 5u, 0x48u));
+    fixture.advance_to(2500);
+    fixture.deliver_frame(
+      0x07u, 0u, svc_declare_payload(0u, "std_srvs/srv/Trigger", "reset"));
+    fixture.deliver_frame(0x07u, 1u, {0x03u, 0x00u, 0x01u, 0x01u});
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    fixture.drain_units();
+    ASSERT_TRUE(fixture.session().send_service_request(0u, 0x07u, {0x01u}));
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(3000))
+        << "the unblocked service retry beats the heartbeat";
+}
+
+// covers: REL-2
+TEST(SessionDeadline, ActionRetryReportsItsDeadline)
+{
+    SessionConfig config;
+    config.heartbeat_period_ms = 700;
+    Fixture fixture{
+      [](const TopicInfo &) {return std::uint8_t{0};}, config, SessionEvents{},
+      ServiceResolver(), [](const ActionInfo &) {return kActionStatusOk;}};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 5u, 0x88u));
+    fixture.advance_to(2500);
+    fixture.deliver_frame(
+      0x08u, 0u, act_declare_payload(0u, "tf2_msgs/action/LookupTransform", "spin"));
+    fixture.deliver_frame(0x08u, 1u, {0x03u, 0x00u, 0x01u, 0x01u});
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    fixture.drain_units();
+    ASSERT_TRUE(fixture.session().send_action_goal(0u, 0x00u, {0x01u}));
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(3000))
+        << "the unblocked action retry beats the heartbeat";
+}
+
 TEST(SessionDeadline, PingBurstReportsTheNextPing)
 {
     Fixture fixture;

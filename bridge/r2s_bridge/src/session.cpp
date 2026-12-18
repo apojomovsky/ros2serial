@@ -2270,25 +2270,6 @@ struct Session::Impl
     }
   }
 
-  // The earliest armed reliable retry while the link is drained. A
-  // queued link holds every retry instead of a timer: the flush on the
-  // next receive moves it, not the deadline.
-  std::optional<std::int64_t> reliable_deadline_ms() const
-  {
-    if (!queue_.empty()) {
-      return std::nullopt;
-    }
-    std::optional<std::int64_t> earliest;
-    const ReliableStream * streams[] = {&params_stream_, &services_stream_, &actions_stream_};
-    for (const ReliableStream * stream : streams) {
-      const std::optional<std::int64_t> at = stream->deadline_ms();
-      if (at.has_value() && (!earliest.has_value() || *at < *earliest)) {
-        earliest = at;
-      }
-    }
-    return earliest;
-  }
-
     // Every deadline run_timers() watches, so the bridge arms one timer for
     // the earliest instead of sampling on a period. A retry whose queue the
     // link has not drained sets none: the flush on the next receive,
@@ -2329,8 +2310,18 @@ struct Session::Impl
       }
     };
     sooner(ms(next_heartbeat_ms));
-    if (const std::optional<std::int64_t> at = reliable_deadline_ms()) {
-      sooner(ms(*at));
+    // A retry whose queue the link has not drained arms nothing: the flush
+    // on the next receive moves it, not a timer ([REL-2]).
+    if (queue_.empty()) {
+      if (const auto at = params_stream_.deadline_ms()) {
+        sooner(ms(*at));
+      }
+      if (const auto at = services_stream_.deadline_ms()) {
+        sooner(ms(*at));
+      }
+      if (const auto at = actions_stream_.deadline_ms()) {
+        sooner(ms(*at));
+      }
     }
     // The estimator lives for the whole connection: it is emplaced on
     // every READY and reset only when the link leaves Connected, so no
@@ -2457,8 +2448,6 @@ struct Session::Impl
         return;
       case SessionState::kConnected:
         poll_connected(now);
-        return;
-      default:
         return;
     }
   }
