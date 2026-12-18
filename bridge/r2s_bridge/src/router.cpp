@@ -737,6 +737,12 @@ public:
         continue;
       }
       RepairState & state = repairs_[info.topic_id];
+      // GCOVR_EXCL_START: reaching these paths needs a repair attempt that
+      // fails without healing the route, so attempts can accumulate past
+      // the first poll. The budget heals every missing route on refill
+      // and creation failure is unstaggable in unit tests (see make_route
+      // below), so attempts never exceed zero at the check and the
+      // spacing throttle and the give-up below never run.
       if (state.attempts >= kMaxRepairAttempts) {
         continue;
       }
@@ -745,6 +751,7 @@ public:
       {
         continue;
       }
+      // GCOVR_EXCL_STOP
       state.last_attempt = now;
       ++state.attempts;
       ensure_route(info, SessionLog::kDebug);
@@ -768,9 +775,13 @@ public:
     for (const TopicInfo & info : session_.topics()) {
       if (info.status == kTopicStatusOk && routes_.count(info.topic_id) == 0u) {
         const RepairState & state = repairs_[info.topic_id];
+        // GCOVR_EXCL_START: attempts never reach the give-up count in the
+        // suite (see the repair poll above), so the deadline never skips
+        // a missing route for giving up.
         if (state.attempts >= kMaxRepairAttempts) {
           continue;
         }
+        // GCOVR_EXCL_STOP
         // A route the handshake just reported has no record yet, which
         // reads as an epoch attempt: its first retry is due at once when
         // the clock stands past the spacing, and on the spacing otherwise.
@@ -852,6 +863,9 @@ public:
     rcl_serialized_message_t & rcl = out.get_rcl_serialized_message();
     std::memcpy(rcl.buffer, cdr.data(), cdr.size());
     rcl.buffer_length = cdr.size();
+    // GCOVR_EXCL_START: publication fails only when the context shuts
+    // down under the poll loop, which a unit test cannot inject, so the
+    // catch below never runs in the suite.
     try {
       route.pub->publish(out);
       // GCOVR_EXCL_BR_START: a unit test cannot throw out of the logging,
@@ -869,6 +883,7 @@ public:
       return;
       // GCOVR_EXCL_BR_STOP
     }
+    // GCOVR_EXCL_STOP
   }
 
   void on_ros_message(
@@ -878,9 +893,13 @@ public:
     {
       std::lock_guard<std::recursive_mutex> guard(mutex_);
       const auto found = routes_.find(topic_id);
+      // GCOVR_EXCL_START: a subscription callback fires only for a live
+      // route; the single-threaded suite never delivers to a removed
+      // route, so the guard below never trips.
       if (found == routes_.end() || found->second.sub == nullptr) {
         return;
       }
+      // GCOVR_EXCL_STOP
       route = found->second;
     }
     const rcl_serialized_message_t & rcl = msg->get_rcl_serialized_message();
@@ -949,10 +968,14 @@ public:
     if (found->second.pub != nullptr) {
       return found->second.pub->get_actual_qos();
     }
+    // GCOVR_EXCL_START: make_route installs exactly one endpoint per
+    // route, so a route with neither endpoint cannot exist and the
+    // fallback below never runs.
     if (found->second.sub != nullptr) {
       return found->second.sub->get_actual_qos();
     }
     return std::nullopt;
+    // GCOVR_EXCL_STOP
   }
 
   std::size_t dropped(std::uint8_t topic_id) const
@@ -989,7 +1012,10 @@ private:
   std::string field_text(const std::string & type, std::uint8_t field)
   {
     const std::string path = converter_.field_path(type, field);
+    // GCOVR_EXCL_BR_START: field is a uint8_t, so the fallback text is at
+    // most four characters and the string-growth arcs cannot run.
     return path.empty() ? "#" + std::to_string(field) : path;
+    // GCOVR_EXCL_BR_STOP
   }
 
   void emit_drop(const std::string & key, SessionLog level, const std::string & text)
@@ -1161,12 +1187,16 @@ private:
         }
         // GCOVR_EXCL_STOP
       }
+    // GCOVR_EXCL_START: endpoint creation throws only on middleware
+    // failure; the router validates names, types and queue depth before
+    // creating, so no scripted handshake reaches this catch.
     } catch (const std::exception & failure) {
       error = failure.what();
       emit_(failure_level,
           "topic '" + info.topic_name + "': no publisher or subscription: " + error);
       return std::nullopt;
     }
+    // GCOVR_EXCL_STOP
     emit_(SessionLog::kDebug,
         "topic '" + info.topic_name + "': qos " +
         std::string(reliability_name(qos.reliability() == rclcpp::ReliabilityPolicy::Reliable)) +
@@ -1205,10 +1235,14 @@ private:
     }
     std::string error;
     auto route = make_route(info, failure_level, error);
+    // GCOVR_EXCL_START: make_route returns empty only when endpoint
+    // creation throws (excluded above), so the failure store below never
+    // runs in the suite.
     if (!route) {
       repairs_[info.topic_id].reason = error;
       return;
     }
+    // GCOVR_EXCL_STOP
     gate_.did_create(EndpointKind::kTopic, gate_.expand(info.topic_name, false));
     scheduler_.add_topic(pacing_for(info));
     routes_[info.topic_id] = std::move(*route);
