@@ -891,11 +891,15 @@ def test_the_pic_sim_job_logs_in_to_the_registry_before_the_run():
 
 
 def test_the_login_uses_the_built_in_token_through_stdin():
-    login = str(pic_sim_steps()[login_index(pic_sim_steps())[0]]['run'])
-    assert 'github.token' in login or 'secrets.GITHUB_TOKEN' in login, login
+    step = pic_sim_steps()[login_index(pic_sim_steps())[0]]
+    login = str(step.get('run', ''))
+    env = step.get('env') or {}
+    assert env.get('GHCR_TOKEN') == '${{ github.token }}', env
+    assert 'github.actor' in str(env.get('GHCR_USER', '')), env
+    assert '$GHCR_TOKEN' in login, login
     assert '--password-stdin' in login, login
     assert '-p ' not in login and '--password ' not in login, login
-    assert 'secrets.' not in login.replace('secrets.GITHUB_TOKEN', ''), login
+    assert 'secrets.' not in login, login
 
 
 def test_no_other_job_logs_in_to_the_registry():
