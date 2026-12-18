@@ -4,8 +4,8 @@
 // One reliable stream: the stop-and-wait sender and the at-most-once
 // receiver every reliable channel runs ([REL-2], [REL-7], [REL-8]). Plain
 // state with no clock or link: the caller passes the time in and transmits
-// the returned bytes itself, so each channel keeps its own topic id and
-// frame seq numbering.
+// the returned bytes itself, so topic ids and frame seqs stay with the
+// caller while the stream numbers rel_seqs.
 #ifndef RELIABLE_STREAM_HPP_
 #define RELIABLE_STREAM_HPP_
 
