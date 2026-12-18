@@ -38,12 +38,21 @@ needs them stays in the bridge suite. The C++ layer harness compiles the runtime
 action and service sources over the core with their Unity binaries, and
 the core sources and the test support stay out of its score the same way.
 
-A measured score below its floor fails the nightly job after the report
+The four suites run as one matrix leg each, because together they
+outgrew a single two hour budget. Each leg measures its own suite under
+the same two hour ceiling and uploads its normalized result with the
+wall seconds it took; the merge job combines the four into one triage
+report, and the score table shows each suite's seconds beside its score,
+so the margin inside the ceiling stays visible.
+
+A measured score below its floor fails the merge job after the report
 is written, and the scheduled failure reporter files the regression.
-Unmeasured areas never fail the gate. The report lands as the
-`mutation-report` artifact plus the job summary, which is also where the
-trend lives: past nightly runs keep their reports, and the summary shows
-the current scores against the floors above.
+A leg the timeout cancels files its ticket the same way: the reporter
+selects cancelled jobs beside failed ones. Unmeasured areas never fail
+the gate. The report lands as the `mutation-report` artifact plus the
+job summary, which is also where the trend lives: past nightly runs keep
+their reports, and the summary shows the current scores against the
+floors above.
 
 `scripts/run-mutation.sh` settles its report directory before it starts:
 Mull writes its reports only after the last mutant, so a directory that
@@ -126,7 +135,9 @@ then on.
 Run the nightly jobs on demand with `workflow_dispatch` on the nightly
 workflow, or locally in the dev image. The mutation run needs its own
 image (`docker/mutation/Dockerfile`); the fuzz side runs in the dev image
-itself:
+itself. `R2S_MUTATION_SUITE` with one of `core`, `bridge`, `cpp` or `gen`
+measures a single suite the way one matrix leg does; the default measures
+all four and gates:
 
 ```sh
 R2S_FUZZ_SECONDS=0 R2S_FUZZ_COVERAGE=1 R2S_FUZZ_ARTIFACTS_DIR=fuzz-artifacts bash scripts/fuzz.sh

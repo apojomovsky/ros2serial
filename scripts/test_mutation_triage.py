@@ -21,7 +21,9 @@ ROOT = Path(__file__).resolve().parent.parent
 TRIAGE = ROOT / 'scripts' / 'mutation_triage.py'
 
 
-def run_triage(directory, mull, mutmut, equivalent=(), extra=(), bridge=None, cpp=None):
+def run_triage(
+    directory, mull, mutmut, equivalent=(), extra=(), bridge=None, cpp=None, timings=None
+):
     (directory / 'mull.json').write_text(json.dumps(mull), encoding='utf-8')
     (directory / 'mutmut.json').write_text(json.dumps(mutmut), encoding='utf-8')
     body = ''.join(f'- mutant: {mutant!r}\n  reason: {reason}\n' for mutant, reason in equivalent)
@@ -40,6 +42,9 @@ def run_triage(directory, mull, mutmut, equivalent=(), extra=(), bridge=None, cp
         str(out),
         *extra,
     ]
+    if timings is not None:
+        (directory / 'timings.json').write_text(json.dumps(timings), encoding='utf-8')
+        args += ['--timings', str(directory / 'timings.json')]
     if bridge is not None:
         (directory / 'bridge.json').write_text(json.dumps(bridge), encoding='utf-8')
         args += ['--bridge', str(directory / 'bridge.json')]
@@ -160,14 +165,103 @@ def test_a_missing_result_file_fails_with_a_precise_message(tmp_path):
     assert 'absent.json' in result.stderr
 
 
-def test_the_report_table_has_matching_header_and_row_widths(tmp_path):
+def test_the_report_carries_each_suite_wall_time(tmp_path):
+    """The nightly split measures one suite per leg (#1125): the report
+    shows each suite's wall time beside its score, so the margin inside
+    the timeout is visible."""
+    mull, mutmut = weakened_crc_results()
+    timings = {'core': 3723, 'bridge': 1800, 'cpp': 900, 'gen': 5400}
+    result, report = run_triage(tmp_path, mull, mutmut, timings=timings)
+    assert result.returncode == 0, result.stderr
+    rows = [line for line in report.splitlines() if line.startswith('|')]
+    seconds = [row.split('|')[7].strip() for row in rows[2:6]]
+    assert seconds == ['3723', '900', '5400', '1800'], rows
+
+
+def test_an_unmeasured_suite_reads_no_seconds(tmp_path):
     mull, mutmut = weakened_crc_results()
     result, report = run_triage(tmp_path, mull, mutmut)
     assert result.returncode == 0, result.stderr
     rows = [line for line in report.splitlines() if line.startswith('|')]
-    assert len(rows) > 2, report
-    widths = {len(row.split('|')) for row in rows}
-    assert len(widths) == 1, rows
+    seconds = [row.split('|')[7].strip() for row in rows[2:6]]
+    assert seconds == ['n/a', 'n/a', 'n/a', 'n/a'], rows
+
+
+def test_a_timings_file_naming_no_component_fails_loudly(tmp_path):
+    mull, mutmut = weakened_crc_results()
+    result, _ = run_triage(tmp_path, mull, mutmut, timings={'bogus': 12})
+    assert result.returncode != 0
+    assert 'bogus' in result.stderr
+
+
+def test_a_missing_timings_file_fails_loudly(tmp_path):
+    mull, mutmut = weakened_crc_results()
+    result, _ = run_triage(
+        tmp_path, mull, mutmut, extra=('--timings', str(tmp_path / 'absent.json'))
+    )
+    assert result.returncode != 0
+    assert 'timings file' in result.stderr
+    assert 'absent.json' in result.stderr
+
+
+def test_a_missing_suite_reads_no_data_and_never_gates(tmp_path):
+    """A leg that uploads no result file (a timeout mid-suite) must not
+    wipe the surviving legs: passed results score, missing ones read no
+    data and never fail the gate."""
+    killed = {
+        'id': 'core:core/src/crc.c:43:cxx_add_to_sub',
+        'file': 'core/src/crc.c',
+        'line': 43,
+        'mutator': 'cxx_add_to_sub',
+        'outcome': 'killed',
+    }
+    mull = {'component': 'core', 'mutants': [killed]}
+    (tmp_path / 'mull.json').write_text(json.dumps(mull), encoding='utf-8')
+    (tmp_path / 'equivalent.yaml').write_text('', encoding='utf-8')
+    out = tmp_path / 'report.md'
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(TRIAGE),
+            '--mull',
+            str(tmp_path / 'mull.json'),
+            '--equivalent',
+            str(tmp_path / 'equivalent.yaml'),
+            '--out',
+            str(out),
+            '--gate',
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    report = out.read_text(encoding='utf-8')
+    assert report.count('no data') == 3, report
+    assert '| core | 1 | 1 | 100% | 85% | ok |' in report
+
+
+def test_the_report_table_has_matching_header_and_row_widths(tmp_path):
+    mull, mutmut = weakened_crc_results()
+    result, report = run_triage(tmp_path, mull, mutmut)
+    assert result.returncode == 0, result.stderr
+    # The score table carries the Seconds column while the per-file table
+    # does not, so each contiguous table must be uniform on its own: a
+    # dropped cell still fails its table.
+    tables, block = [], []
+    for line in report.splitlines():
+        if line.startswith('|'):
+            block.append(line)
+        elif block:
+            tables.append(block)
+            block = []
+    if block:
+        tables.append(block)
+    assert len(tables) == 2, report
+    for rows in tables:
+        assert len(rows) > 2, report
+        widths = {len(row.split('|')) for row in rows}
+        assert len(widths) == 1, rows
 
 
 def half_killed_results():

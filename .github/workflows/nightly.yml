@@ -60,7 +60,7 @@ jobs:
 
   report-failure:
     needs: [nightly, e2e-sync-strict]
-    if: github.event_name == 'schedule' && failure()
+    if: github.event_name == 'schedule' && (failure() || cancelled())
     runs-on: ubuntu-24.04
     permissions:
       issues: write

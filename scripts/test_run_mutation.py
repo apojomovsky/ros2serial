@@ -400,6 +400,87 @@ def test_the_mutation_run_refuses_a_report_dir_that_is_a_file(tmp_path):
     assert not calls.exists(), calls.read_text() if calls.exists() else ''
 
 
+def suite_calls(calls_file, prefix):
+    """Every stub call for one mutation stage, split into fields."""
+    return [
+        line.split() for line in calls_file.read_text().splitlines() if line.startswith(prefix)
+    ]
+
+
+def test_a_single_suite_runs_only_that_stage(tmp_path):
+    """The nightly matrix measures one suite per leg (#1125): a leg runs
+    its own stage and normalizes its own report, and leaves the other
+    three stages and the triage gate to the merge job."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'R2S_MUTATION_SUITE': 'core'})
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert suite_calls(calls, 'mull-runner'), calls.read_text()
+    text = calls.read_text()
+    assert 'mull-bridge' not in text, text
+    assert 'mull-cpp' not in text, text
+    assert not suite_calls(calls, 'mutmut '), text
+    assert (report_dir / 'mull.json').is_file()
+    assert not (report_dir / 'report.md').exists()
+
+
+def test_a_single_suite_records_its_wall_time(tmp_path):
+    """Each leg leaves its suite's wall time behind, so the merged report
+    shows the margin each suite keeps inside its timeout."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'R2S_MUTATION_SUITE': 'bridge'})
+    assert result.returncode == 0, result.stderr + result.stdout
+    import json
+
+    timings = json.loads((report_dir / 'timings.json').read_text())
+    assert set(timings) == {'bridge'}, timings
+    assert isinstance(timings['bridge'], int) and timings['bridge'] >= 0
+
+
+def test_the_full_run_records_every_suite_time_and_gates(tmp_path):
+    """The default run still measures all four suites, records each wall
+    time, and gates on the triage report once it is written."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    (bindir / 'mull-reporter').write_text(BELOW_FLOOR_MULL)
+    pkg = tmp_path / 'pypkg'
+    pkg.mkdir()
+    write_mutmut_pkg(pkg)
+    pythonpath = str(pkg) + os.pathsep + os.environ.get('PYTHONPATH', '')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
+    import json
+
+    timings = json.loads((report_dir / 'timings.json').read_text())
+    assert set(timings) == {'core', 'bridge', 'cpp', 'gen'}, timings
+    assert result.returncode != 0, result.stdout
+    assert f'report: {report_dir}/report.md' in result.stdout, result.stdout
+
+
+def test_an_unknown_suite_fails_before_any_tool_runs(tmp_path):
+    """A misspelled suite must fail with the valid suites, not silently run
+    nothing or everything."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'R2S_MUTATION_SUITE': 'bogus'})
+    assert result.returncode != 0, result.stdout
+    assert 'bogus' in result.stderr, result.stderr
+    assert 'core' in result.stderr and 'gen' in result.stderr, result.stderr
+    assert not calls.exists(), calls.read_text() if calls.exists() else ''
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason='root ignores directory write permissions')
 def test_the_mutation_run_refuses_an_unwritable_report_dir(tmp_path):
     """A directory the run cannot write fails before any tool is called."""
