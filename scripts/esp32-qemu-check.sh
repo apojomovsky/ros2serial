@@ -23,7 +23,6 @@ cd "$root" || exit 2
 }
 
 IMAGE=ros2serial-esp32-qemu:local
-SKETCH=arduino_button_led
 WANT_BUTTONS=20
 BUDGET_S=60
 # The Dev Module flash QEMU maps as one mtd drive: a short merged image is

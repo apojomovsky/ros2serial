@@ -59,6 +59,8 @@ tasks:
       - Dockerfile
       - .dockerignore
       - ci/versions.env
+      # The pin gate reads the Python lock files beside the pins.
+      - ci/*.lock
       # The docs-surface check reads the user-visible surface list.
       - ci/docs-surface.txt
       - Makefile
@@ -809,6 +811,7 @@ tasks:
       # checks the e2e legs share.
       - tests/e2e/run-avr.sh
       - tests/e2e/rerun-scenario.sh
+      - tests/e2e/avr-shard.sh
       - tests/e2e/test_avr_support.py
       - tests/e2e/checks_test.py
       # The soak driver, its helpers and its checks. The soak runs on

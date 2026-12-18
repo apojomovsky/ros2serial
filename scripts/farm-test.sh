@@ -15,8 +15,8 @@ cd "$root" || exit 2
 command -v colcon >/dev/null 2>&1 || { echo "colcon not found: run it in a ROS container"; exit 1; }
 : "${ROS_DISTRO:?ROS_DISTRO is not set: run it in a ROS container}"
 if [ -z "${AMENT_PREFIX_PATH:-}" ] && [ -f "/opt/ros/$ROS_DISTRO/setup.bash" ]; then
-  # shellcheck source=/dev/null
   set +u
+  # shellcheck source=/dev/null
   source "/opt/ros/$ROS_DISTRO/setup.bash"
   set -u
 fi
@@ -90,7 +90,7 @@ generator="$workspace/install/r2s_gen/lib/r2s_gen/r2s-gen"
 [ -x "$generator" ] || { echo "farm: no installed r2s-gen at $generator"; exit 1; }
 printed=$("$generator" version) || exit 1
 echo "$printed"
-echo "$printed" | grep -q "r2s-gen $version" || { echo "farm: installed r2s-gen is not $version"; exit 1; }
+grep -q "r2s-gen $version" <<<"$printed" || { echo "farm: installed r2s-gen is not $version"; exit 1; }
 [ -d "$workspace/install/r2s_bridge/share/r2s_bridge" ] || { echo "farm: no installed r2s_bridge share"; exit 1; }
 [ -f "$workspace/install/r2s_rosidl/share/r2s_rosidl/cmake/r2s_generate_firmware.cmake" ] \
   || { echo "farm: no installed r2s_rosidl helper"; exit 1; }

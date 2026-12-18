@@ -52,12 +52,14 @@ jobs:
     # Six targets at R2S_FUZZ_SECONDS each, plus the image floor.
     timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       # The per-target corpus cache: each night folds the last one's
       # findings back in with -merge=1 and keeps its own, so discoveries
       # persist instead of restarting from the committed seeds.
-      - uses: actions/cache@v4.2.2
+      - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
           path: fuzz-nightly-corpus
           key: fuzz-corpus-${{ github.run_id }}
@@ -78,9 +80,12 @@ jobs:
             target=$(basename "$inputs")
             mkdir -p "fuzz-nightly-corpus/$target"
             cp "$inputs"* "fuzz-nightly-corpus/$target"/ 2>/dev/null || true
-            ls -t "fuzz-nightly-corpus/$target" | tail -n +201 | (
-              cd "fuzz-nightly-corpus/$target" && xargs -r rm --
-            )
+            # Newest 200 inputs stay: find stamps each file with its mtime
+            # and the tail drops everything past the newest 200, without
+            # parsing ls output. NUL delimiters keep odd names intact.
+            find "fuzz-nightly-corpus/$target" -maxdepth 1 -type f -printf '%T@ %p\0' |
+              sort -z -rn | tail -z -n +201 | cut -z -d' ' -f2- |
+              xargs -0 -r rm --
           done
       # Seed-corpus coverage, deterministic and quick: which lines each
       # target's seeds reach. The session floors gate the report, the rest
@@ -98,19 +103,19 @@ jobs:
             cat fuzz-artifacts/coverage/fuzz-coverage.md >> "$GITHUB_STEP_SUMMARY"
           fi
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: fuzz-coverage
           path: fuzz-artifacts/coverage/
           if-no-files-found: error
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: fuzz-crashers
           path: fuzz-artifacts/crashers/
           if-no-files-found: warn
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: fuzz-new-inputs
           path: fuzz-artifacts/new-inputs/
@@ -128,7 +133,9 @@ jobs:
     # One R2S_SOAK_SECONDS window per backend in run-soak.sh, plus the floor.
     timeout-minutes: 270
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test SOAK=1
         env:
@@ -151,9 +158,14 @@ jobs:
     # failure reporter files the hang instead of holding a runner.
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4.2.2
-      - uses: docker/setup-buildx-action@v4.4.1
-      - uses: docker/build-push-action@v7.4.0
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Every pin the mutation image builds with comes from ci/versions.env,
+      # the only source, as the big-endian driver does on its own path.
+      - run: grep -v '^#' ci/versions.env >> "$GITHUB_ENV"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: docker/mutation/Dockerfile
@@ -161,6 +173,18 @@ jobs:
           tags: ros2serial-mutation:local
           cache-from: type=gha,scope=mutation
           cache-to: type=gha,mode=max,scope=mutation
+          build-args: |
+            UBUNTU_IMAGE=${{ env.UBUNTU_IMAGE }}
+            CLANG_VERSION=${{ env.CLANG_VERSION }}
+            MULL_VERSION=${{ env.MULL_VERSION }}
+            LLVM_VERSION=${{ env.LLVM_VERSION }}
+            MULL_SHA256=${{ env.MULL_SHA256 }}
+            MULL_LLVM_SHA256=${{ env.MULL_LLVM_SHA256 }}
+            MUTMUT_VERSION=${{ env.MUTMUT_VERSION }}
+            PYTEST_VERSION=${{ env.PYTEST_VERSION }}
+            HYPOTHESIS_VERSION=${{ env.HYPOTHESIS_VERSION }}
+            PYYAML_VERSION=${{ env.PYYAML_VERSION }}
+            JSONSCHEMA_VERSION=${{ env.JSONSCHEMA_VERSION }}
       - run: |
           mkdir -p mutation-report
           docker run --rm -v "$PWD:/src" -w /src ros2serial-mutation:local \
@@ -168,7 +192,7 @@ jobs:
       # The report is the deliverable: best effort on a broken run, so a
       # failure still leaves whatever the tools produced before it stopped.
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mutation-report
           path: mutation-report/
@@ -195,13 +219,15 @@ jobs:
       contents: read
       packages: read
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       # The generator half runs in the dev image, which the host target
       # reaches through `make exec`, so the image is built here first.
       - uses: ./.github/actions/dev-image
       - name: Install Task
         run: sudo python3 scripts/install-task.py
-      - uses: actions/cache@v4.2.2
+      - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
           path: ~/.cache/ros2serial
           key: pic-sim-${{ hashFiles('ci/versions.env') }}
@@ -212,7 +238,10 @@ jobs:
       # the package grants this repository access. The password goes in on
       # stdin, so it never reaches the argument list or the log.
       - name: Log in to ghcr.io
-        run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
       - run: make pic-sim
 
   # The core unit and vector tests cross-built for s390x and run under
@@ -228,7 +257,9 @@ jobs:
     # The image build plus the core suite under emulation and the gen suite.
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       # The task builds its own image and runs the suite in it, as the
       # mermaid check runs its own command: one path for CI and local runs.
       - name: Install Task
@@ -246,7 +277,9 @@ jobs:
     # differential's per-example host compile, plus the image floor.
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: |
           seed=${R2S_MODEL_SEED:-$(date +%s)}

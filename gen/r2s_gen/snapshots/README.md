@@ -24,7 +24,11 @@ with its `tf2_msgs/TF2Error` dependency.
 | --- | --- | --- | --- |
 | jazzy | `a941f14bb318d8d904505ed935ccbb97f24a70a4` | `7aa3caf43377ea6ad615bc1040832e2c7566bfbe` | `f702874b1c8535d6a038230ab2cda0ba5d521ebd` |
 | lyrical | `ea081d8a282f08f4df5f93527c3248674aed954b` | `b90e36e4adf5ed878efa2f365a84798f782618cd` | `0b06614aaf3a50ddd1298cb0d95224b0e3821b25` |
-| rolling | `803f3d532cbfbabd4fdf1b35a8bcd9aa6b27585f` | `56800da135660030bb816c72794afba15fe3a538` | `6554db56521f3dfc6647797e832b109abbac722b` |
+| rolling | `7c388a3d7d6780fa320df3bfad3cd5e786a371d0` | `56800da135660030bb816c72794afba15fe3a538` | `7e8419c9b4a073ce25cafc0c047b615409697faa` |
+
+The rolling row names the release commits of the packages the pinned Rolling
+image (`ROS_ROLLING_IMAGE` in `ci/versions.env`) carries, so a digest refresh
+moves the row and the files with it.
 
 To add a type, copy it from the same repositories at the commit its distro row
 names. A distro's directory holds only the types the generated code and the

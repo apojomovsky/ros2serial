@@ -3,10 +3,10 @@
 # vector tests under emulation. This image is separate from the everyday dev
 # image on purpose: big-endian runs nightly only, never in a pull request
 # check or the pre-PR ritual. Reproduce locally with: task bigendian.
-# The versions stay pinned here as build arguments, not in ci/versions.env,
-# which only a human may touch; this nightly-only image never gates a pull
-# request or measures a budget.
-ARG UBUNTU_IMAGE=ubuntu:24.04
+# Every pin arrives as a build argument from ci/versions.env, which is the
+# only source: the pin gate fails a default beside versions.env, and
+# scripts/run-bigendian.sh forwards each one explicitly.
+ARG UBUNTU_IMAGE
 FROM ${UBUNTU_IMAGE}
 ARG DEBIAN_FRONTEND=noninteractive
 # The cross toolchain and the emulator, pinned and checked after install:
@@ -16,17 +16,12 @@ ARG DEBIAN_FRONTEND=noninteractive
 # what s390x-linux-gnu-gcc -dumpfullversion prints. Both came from
 # https://packages.ubuntu.com/noble-updates (qemu-user and
 # gcc-13-s390x-linux-gnu and g++-13-s390x-linux-gnu) on 2026-11-04.
-ARG QEMU_VERSION=8.2.2
-ARG GCC_S390X_VERSION=13.3.0
-# These mirror ci/versions.env, so the reference codec tests meet the same
-# Python dependencies the pull request suite uses. scripts/run-bigendian.sh
-# forwards the file's values as build arguments, so a pin bump there rebuilds
-# this image with the new values; the defaults below match for direct docker
-# builds. Only a human may touch versions.env itself.
-ARG PYTEST_VERSION=9.1.1
-ARG HYPOTHESIS_VERSION=6.170.12
-ARG PYYAML_VERSION=6.0.3
-ARG JSONSCHEMA_VERSION=4.26.0
+ARG QEMU_VERSION
+ARG GCC_S390X_VERSION
+ARG PYTEST_VERSION
+ARG HYPOTHESIS_VERSION
+ARG PYYAML_VERSION
+ARG JSONSCHEMA_VERSION
 COPY scripts/apt-install.sh /usr/local/bin/apt-install.sh
 RUN apt-install.sh update && apt-install.sh install -y --no-install-recommends \
         gcc-s390x-linux-gnu g++-s390x-linux-gnu qemu-user \
@@ -41,10 +36,11 @@ RUN apt-install.sh update && apt-install.sh install -y --no-install-recommends \
     || { echo "s390x g++ is $(s390x-linux-gnu-g++ -dumpfullversion), Dockerfile pins ${GCC_S390X_VERSION}" >&2; exit 1; }
 # clang-format is unpinned, as in the dev image: the emit tests format only
 # when it is installed, and skip otherwise.
+# The lock pins every file pip downloads, hashes included, so a mirror cannot
+# swap bytes without failing the build.
+COPY ci/requirements-bigendian.lock /tmp/requirements.lock
 RUN python3 -m venv /opt/bigendian \
-    && /opt/bigendian/bin/pip install --no-cache-dir \
-        "pytest==${PYTEST_VERSION}" "hypothesis==${HYPOTHESIS_VERSION}" \
-        "pyyaml==${PYYAML_VERSION}" "jsonschema==${JSONSCHEMA_VERSION}" \
+    && /opt/bigendian/bin/pip install --no-cache-dir --require-hashes -r /tmp/requirements.lock \
     && /opt/bigendian/bin/pytest --version
 ENV PATH="/opt/bigendian/bin:${PATH}"
 WORKDIR /src

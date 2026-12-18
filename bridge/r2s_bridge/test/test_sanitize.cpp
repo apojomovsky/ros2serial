@@ -120,6 +120,42 @@ TEST(Sanitize, TruncationBacksOverASplitSequence)
   EXPECT_EQ(sanitize_device_text("abc", 0u), " ...[truncated 3]");
 }
 
+// covers: LOG-5
+TEST(Sanitize, PassesAValidDfLeadThrough)
+{
+  EXPECT_EQ(sanitize_device_text("x\xdf\xbf"), "x\xdf\xbf");
+}
+
+// covers: LOG-5
+TEST(Sanitize, PassesAValidE0LeadAfterAscii)
+{
+  EXPECT_EQ(sanitize_device_text("x\xe0\xa0\x80"), "x\xe0\xa0\x80");
+}
+
+// covers: LOG-5
+TEST(Sanitize, PassesAValidF0LeadThrough)
+{
+  EXPECT_EQ(sanitize_device_text("x\xf0\x90\x8d\x88"), "x\xf0\x90\x8d\x88");
+}
+
+// covers: LOG-5
+TEST(Sanitize, EscapesA9fControlByte)
+{
+  EXPECT_EQ(sanitize_device_text("a\x9f" "b"), "a\\x9fb");
+}
+
+// covers: LOG-5
+TEST(Sanitize, KeepsATextExactlyAtTheLimit)
+{
+  EXPECT_EQ(sanitize_device_text("abc", 3u), "abc");
+}
+
+// covers: LOG-5
+TEST(Sanitize, TruncationDropsASplitLeadAtTheLimit)
+{
+  EXPECT_EQ(sanitize_device_text("\xe2\x82\xac", 2u), " ...[truncated 3]");
+}
+
 // covers: SES-46
 TEST(DropThrottle, PassesTheFirstWarningThenHolds)
 {

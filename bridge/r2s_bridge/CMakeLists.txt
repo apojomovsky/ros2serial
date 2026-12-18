@@ -226,6 +226,21 @@ if(BUILD_TESTING)
   ament_add_gtest(test_time_sync test/test_time_sync.cpp)
   target_link_libraries(test_time_sync r2s_bridge_test_support)
 
+  # The handshake walk is header-private plain C++ with no clock or link, so
+  # its test includes the bridge sources directly and needs no ROS context.
+  ament_add_gtest(test_handshake_walk test/test_handshake_walk.cpp)
+  target_include_directories(test_handshake_walk PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_compile_options(test_handshake_walk PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+  # The reliable stream is header-private plain C++ with no clock or link,
+  # like the handshake walk, so its test includes the bridge sources directly
+  # and needs no ROS context.
+  ament_add_gtest(test_reliable_stream test/test_reliable_stream.cpp)
+  target_include_directories(test_reliable_stream PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_compile_options(test_reliable_stream PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
   ament_add_gtest(test_session_without_executor test/test_session_without_executor.cpp)
   target_link_libraries(test_session_without_executor r2s_bridge_test_support)
 
@@ -335,6 +350,24 @@ if(BUILD_TESTING)
   find_package(rclcpp_action REQUIRED)
   ament_add_gtest(test_router test/test_router.cpp)
   target_link_libraries(test_router
+    r2s_bridge_component
+    r2s_bridge_test_support
+    r2s_core::r2s_core_framing
+    action_msgs::action_msgs__rosidl_typesupport_c
+    action_msgs::action_msgs__rosidl_typesupport_cpp
+    geometry_msgs::geometry_msgs__rosidl_typesupport_cpp
+    rclcpp_action::rclcpp_action
+    sensor_msgs::sensor_msgs__rosidl_typesupport_cpp
+    std_msgs::std_msgs__rosidl_typesupport_cpp
+    std_srvs::std_srvs__rosidl_typesupport_c
+    std_srvs::std_srvs__rosidl_typesupport_cpp
+    tf2_msgs::tf2_msgs__rosidl_typesupport_c
+    tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
+
+  # The topic family behind the router: the topic router tests live here,
+  # proving the same routes the router test proves for the other families.
+  ament_add_gtest(test_router_topics test/test_router_topics.cpp)
+  target_link_libraries(test_router_topics
     r2s_bridge_component
     r2s_bridge_test_support
     r2s_core::r2s_core_framing

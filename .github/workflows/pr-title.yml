@@ -24,12 +24,13 @@ jobs:
   commits:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Load pinned versions
         run: grep -v '^#' ci/versions.env >> "$GITHUB_ENV"
-      - uses: actions/setup-python@v5.3.0
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Install Task
@@ -55,12 +56,13 @@ jobs:
   required-checks:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.base.sha }}
       - name: Load pinned versions
         run: grep -v '^#' ci/versions.env >> "$GITHUB_ENV"
-      - uses: actions/setup-python@v5.3.0
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Install PyYAML at the pinned version
@@ -89,8 +91,9 @@ jobs:
   merge-settings:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.base.sha }}
       - name: The repository's merge settings
         # The rule is what the settings allow, so they are checked. The

@@ -308,7 +308,7 @@ def test_hello_announces_firmware(tmp_path):
     assert hello['max_frame'] == 529
     assert hello['rx_capacity'] == 529 + 529 // 254 + 1
     # covers: CTL-8
-    assert hello['tick_hz'] == 1000
+    assert hello['tick_hz'] == 1000000
     # covers: CTL-10
     assert hello['max_frame'] <= 65277
     # covers: CTL-2
@@ -716,6 +716,7 @@ def build_firmware_without_cmd_vel(tmp_path):
         str(root / 'core' / 'include'),
         '-I',
         str(root / 'ports' / 'posix' / 'src'),
+        '-DR2S_TICK_HZ=1000000',
         '-DR2S_WITH_CODEC',
         '-DR2S_WITH_TIME',
         '-DR2S_WITH_PARAMS',

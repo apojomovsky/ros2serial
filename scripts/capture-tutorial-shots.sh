@@ -393,11 +393,11 @@ if [ "$SKIP_IDE" -eq 0 ]; then
 
   echo "capture-tutorial-shots: waiting for the IDE window"
   for _ in $(seq 1 90); do
-    xt geom "Arduino IDE" 2>/dev/null | grep -q "0x" && break
+    grep -q "0x" < <(xt geom "Arduino IDE" 2>/dev/null) && break
     kill -0 "$IDE_PID" 2>/dev/null || die "ide-window" "the IDE exited during startup, see $SCRATCH/ide.log"
     sleep 2
   done
-  xt geom "Arduino IDE" 2>/dev/null | grep -q "0x" || die "ide-window" "the IDE showed no window in 180 s"
+  grep -q "0x" < <(xt geom "Arduino IDE" 2>/dev/null) || die "ide-window" "the IDE showed no window in 180 s"
   echo "capture-tutorial-shots: waiting for the first-run platform install"
   for _ in $(seq 1 150); do
     [ -d "$IDE_HOME/.arduino15/packages/arduino/hardware/avr" ] && break
@@ -495,10 +495,10 @@ if [ "$SKIP_IDE" -eq 0 ]; then
   [ -f "$sketch" ] || die "03-sketch-open" "no tutorial example at $sketch"
   "$IDE_APP" --no-sandbox "$sketch" >/dev/null 2>&1 || true
   for _ in $(seq 1 30); do
-    xt geom "tutorial | Arduino" 2>/dev/null | grep -q "0x" && break
+    grep -q "0x" < <(xt geom "tutorial | Arduino" 2>/dev/null) && break
     sleep 2
   done
-  xt geom "tutorial | Arduino" 2>/dev/null | grep -q "0x" || die "03-sketch-open" "the tutorial example opened no window"
+  grep -q "0x" < <(xt geom "tutorial | Arduino" 2>/dev/null) || die "03-sketch-open" "the tutorial example opened no window"
   xt resize "tutorial | Arduino" 0 20 1280 860 || die "03-sketch-open" "the tutorial window would not resize"
   sleep 4
   TUT_WIN=$(xt geom "tutorial | Arduino" | awk '{print $1}')

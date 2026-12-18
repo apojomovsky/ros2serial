@@ -13,7 +13,8 @@
 # burst-sized serial rings, and runs every scenario under each RMW. Builds
 # go under R2S_BUILD_DIR, so the tree stays clean; the suite runs this
 # script for E2E=avr. R2S_RMWS, R2S_E2E_BOARDS and R2S_E2E_BAUDS narrow their
-# loops for a quicker iteration.
+# loops for a quicker iteration, and R2S_E2E_AVR_SHARD=i/n runs one CI leg's
+# share of the scenario files (tests/e2e/avr-shard.sh).
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$root" || exit 2
@@ -44,6 +45,9 @@ flakes_log=$build/flakes.txt
 build_only=0
 if [ "${1:-}" = --build-only ]; then build_only=1; shift; fi
 [ "$#" -eq 0 ] || { echo "usage: tests/e2e/run-avr.sh [--build-only]" >&2; exit 2; }
+# shellcheck source=tests/e2e/avr-shard.sh
+source "$root/tests/e2e/avr-shard.sh"
+r2s_avr_shard_check || exit 2
 
 # The harness binary the scenarios spawn: the simavr script builds it with
 # --build-only and skips its own tests, which the suite runs separately.
@@ -417,8 +421,8 @@ EOF
 command -v colcon >/dev/null 2>&1 || { echo "colcon not found: run it in a ROS container"; exit 1; }
 : "${ROS_DISTRO:?ROS_DISTRO is not set: run it in a ROS container}"
 if [ -z "${AMENT_PREFIX_PATH:-}" ] && [ -f "/opt/ros/$ROS_DISTRO/setup.bash" ]; then
-  # shellcheck source=/dev/null
   set +u
+  # shellcheck source=/dev/null
   source "/opt/ros/$ROS_DISTRO/setup.bash"
   set -u
 fi
@@ -457,6 +461,7 @@ python3 tests/e2e/test_avr_support.py || exit 1
 # each other's topics: every process below inherits the same domain.
 export ROS_DOMAIN_ID=${R2S_E2E_DOMAIN_ID:?e2e-lease.sh provides it}
 echo "== e2e isolation: ROS_DOMAIN_ID=$ROS_DOMAIN_ID ZENOH_ROUTER_PORT=$R2S_ZENOH_ROUTER_PORT"
+[ -n "${R2S_E2E_AVR_SHARD:-}" ] && echo "== e2e-avr shard $R2S_E2E_AVR_SHARD"
 
 boards=${R2S_E2E_BOARDS:-"uno mega"}
 rmws=${R2S_RMWS:-rmw_fastrtps_cpp rmw_cyclonedds_cpp rmw_zenoh_cpp}
@@ -491,6 +496,7 @@ for rmw in $rmws; do
   for board in $boards; do
     export R2S_E2E_BOARD=$board
     for scenario in 1 2 3 4 12 14 16 17 18 19; do
+      r2s_avr_in_shard "test_scenario_${scenario}_avr" || continue
       # Same R2S_E2E_SKIP contract as run.sh, matched on the avr file name.
       case " ${R2S_E2E_SKIP:-} " in
         *" test_scenario_${scenario}_avr "*) echo "skip test_scenario_${scenario}_avr (R2S_E2E_SKIP)" ;;
@@ -530,6 +536,7 @@ for rmw in $rmws; do
       export R2S_E2E_BOARD=$board
       for baud in $bauds; do
         export R2S_E2E_BAUD=$baud
+        r2s_avr_in_shard test_baud_matrix_avr || continue
         case " ${R2S_E2E_SKIP:-} " in
           *" test_baud_matrix_avr "*) echo "skip test_baud_matrix_avr (R2S_E2E_SKIP)" ;;
           *)
@@ -589,6 +596,7 @@ if [ "$first_rmw" = rmw_zenoh_cpp ]; then
 fi
 export R2S_E2E_BOARD=${boards%% *}
 for scenario in 6 7 9 10; do
+    r2s_avr_in_shard "test_scenario_${scenario}_avr" || continue
     # Same R2S_E2E_SKIP contract as the main loop, matched on the avr file name.
     case " ${R2S_E2E_SKIP:-} " in
       *" test_scenario_${scenario}_avr "*) echo "skip test_scenario_${scenario}_avr (R2S_E2E_SKIP)" ;;
@@ -626,6 +634,7 @@ if [ -n "$router" ]; then kill "$router" 2>/dev/null || true; wait "$router" 2>/
 # killed, so both are cleared first: the check's two nodes must discover each
 # other on the distro default.
 unset RMW_IMPLEMENTATION ZENOH_ROUTER_CONFIG_URI ZENOH_SESSION_CONFIG_URI
+r2s_avr_in_shard test_hardware_check_avr &&
 case " ${R2S_E2E_SKIP:-} " in
   *" test_hardware_check_avr "*)
     echo "skip test_hardware_check_avr (R2S_E2E_SKIP)"

@@ -610,8 +610,13 @@ def test_the_big_endian_job_runs_the_big_endian_task():
 
 def test_the_big_endian_image_pins_its_toolchain():
     dockerfile = (ROOT / 'docker' / 'bigendian' / 'Dockerfile').read_text(encoding='utf-8')
-    assert 'ARG QEMU_VERSION=' in dockerfile
-    assert 'ARG GCC_S390X_VERSION=' in dockerfile
+    assert 'ARG QEMU_VERSION\n' in dockerfile
+    assert 'ARG GCC_S390X_VERSION\n' in dockerfile
+    assert 'ARG QEMU_VERSION=' not in dockerfile
+    assert 'ARG GCC_S390X_VERSION=' not in dockerfile
+    versions = (ROOT / 'ci' / 'versions.env').read_text(encoding='utf-8')
+    assert 'QEMU_VERSION=' in versions
+    assert 'GCC_S390X_VERSION=' in versions
     assert 'gcc-s390x-linux-gnu' in dockerfile and 'qemu-user' in dockerfile
     assert 'qemu-s390x --version' in dockerfile
     assert 's390x-linux-gnu-gcc -dumpfullversion' in dockerfile
@@ -886,11 +891,15 @@ def test_the_pic_sim_job_logs_in_to_the_registry_before_the_run():
 
 
 def test_the_login_uses_the_built_in_token_through_stdin():
-    login = str(pic_sim_steps()[login_index(pic_sim_steps())[0]]['run'])
-    assert 'github.token' in login or 'secrets.GITHUB_TOKEN' in login, login
+    step = pic_sim_steps()[login_index(pic_sim_steps())[0]]
+    login = str(step.get('run', ''))
+    env = step.get('env') or {}
+    assert env.get('GHCR_TOKEN') == '${{ github.token }}', env
+    assert 'github.actor' in str(env.get('GHCR_USER', '')), env
+    assert '$GHCR_TOKEN' in login, login
     assert '--password-stdin' in login, login
     assert '-p ' not in login and '--password ' not in login, login
-    assert 'secrets.' not in login.replace('secrets.GITHUB_TOKEN', ''), login
+    assert 'secrets.' not in login, login
 
 
 def test_no_other_job_logs_in_to_the_registry():

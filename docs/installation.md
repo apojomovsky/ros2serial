@@ -95,6 +95,26 @@ stage a library: the firmware trees travel through the installed ROS shares,
 so `r2s-arduino library` needs the sourced workspace above. Without ROS,
 download the Arduino library ZIP attached to the release instead.
 
+## Verifying a release download
+
+Every release asset carries a build provenance attestation signed by the
+release workflow, and the release attaches `SHA256SUMS` beside the assets.
+Check a download against both before installing it, with the
+[GitHub CLI](https://cli.github.com/) for the attestation:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify ros2serial-arduino-<version>.zip --repo apojomovsky/ros2serial
+```
+
+The attestation names the workflow run, the tag and the commit that built the
+file; `gh attestation verify` fails on a file that run did not produce. The
+builds are reproducible: running
+`make exec CMD='bash scripts/build-release-artifacts.sh --out dist'` from a
+checkout of the release tag gives the same zip, sdist and wheel byte for byte,
+because every timestamp in them comes from `SOURCE_DATE_EPOCH` and the dev
+image pins the packaging tools. Another setuptools or wheel version may differ.
+
 ## Updating
 
 Stop the bridge before flashing. Pull `master` in the source checkout, rerun

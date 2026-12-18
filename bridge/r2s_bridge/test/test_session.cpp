@@ -2226,6 +2226,38 @@ TEST(SessionTimeSync, CorrectsAfterTheBurstFromPongs)
     EXPECT_EQ(fixture.session().time_round_trip_ns(), 1000000);
 }
 
+// The round trip starts when the port takes the PING's last byte, not when
+// the PING was queued. Only the last burst PING meets a wedged link, so it
+// sits alone in its slot and still earns the first CORRECTION.
+TEST(SessionTimeSync, StampsThePingSendWhenTheWedgedLinkTakesIt)
+{
+    Fixture fixture;
+    fixture.advance_to(100);
+    connect_empty(fixture);
+    fixture.drain_units();
+    for (std::uint8_t k = 0; k < 7; ++k) {
+    const std::uint32_t at = 2500u + 50u * k + 2u;
+    fixture.advance_to(at);
+    fixture.deliver_frame(0x01u, k, pong_payload(k, (at - 1u) * 1000u));
+    }
+    fixture.advance_to(2850);
+    ASSERT_EQ(drain_time(fixture, 0x01u).size(), 7u);
+  // PING 7 is queued at 2851 and held 19 ms by the wedged link.
+    fixture.block_writes();
+    fixture.advance_to(2870);
+    ASSERT_TRUE(drain_time(fixture).empty()) << "the wedged link holds the last PING";
+    fixture.allow_writes();
+    fixture.advance_to(2871);
+    const auto last = drain_time(fixture, 0x01u);
+    ASSERT_EQ(last.size(), 1u);
+    EXPECT_EQ(last[0].payload, std::vector<std::uint8_t>({0x01u, 7u}));
+    fixture.advance_to(2873);
+    fixture.deliver_frame(0x01u, 7u, pong_payload(7u, 2872000u));
+    ASSERT_EQ(drain_time(fixture, 0x03u).size(), 1u) << "the burst is done";
+    EXPECT_EQ(fixture.session().time_round_trip_ns(), 2000000)
+        << "2 ms from the write at 2871, not 22 ms from the queue at 2851";
+}
+
 TEST(SessionTimeSync, IgnoresStrayAndHandshakePongs)
 {
     Fixture fixture;
@@ -3523,6 +3555,45 @@ TEST(ReliableWalk, StartsAfterTheTopicWalk)
     EXPECT_EQ(units[2][0], kParams) << "then the parameter walk starts";
     EXPECT_EQ(units[2][2], kParamReq) << "with a PARAM_REQ for index 0";
     EXPECT_EQ(fixture.session().state(), SessionState::kHandshaking);
+}
+
+// A link that closes mid parameter, service or action walk takes the walk
+// with it: after the reopen's boot wait runs out without a HELLO, only
+// HELLO_REQ goes out, never the dead link's walk request ([SES-13]).
+// covers: SES-13
+TEST(ReliableWalk, DoesNotResumeALaterWalkOnAReopenedLink)
+{
+    struct Case
+    {
+      const char * walk;
+      std::uint8_t params, services, actions, channel;
+    };
+    for (const Case & c : {Case{"parameter", 1u, 0u, 0u, kParams},
+        Case{"service", 0u, 1u, 0u, 7u}, Case{"action", 0u, 0u, 1u, 8u}})
+    {
+      SCOPED_TRACE(c.walk);
+      Fixture fixture;
+      fixture.deliver_frame(kControl, 0u,
+        hello_payload(0x1000u, 0u, 5u, 0xFFu, 1000u, c.params, c.services, c.actions));
+      fixture.advance_to(2500);
+      const auto started = drain_decoded(fixture);
+      ASSERT_FALSE(started.empty());
+      ASSERT_EQ(started.back()[0], c.channel) << "the walk under test is under way";
+      fixture.script_read(IoStatus::kClosed);
+      fixture.advance_to(2600);
+      ASSERT_EQ(fixture.session().state(), SessionState::kDisconnected);
+      fixture.reopen_link();
+    // Past the reconnect period and the boot wait, with time for any stale
+    // walk deadline to fire on the fresh link.
+      fixture.advance_to(7000);
+      ASSERT_EQ(fixture.session().state(), SessionState::kHandshaking);
+      const auto units = drain_decoded(fixture);
+      ASSERT_FALSE(units.empty());
+      for (const auto & unit : units) {
+        EXPECT_EQ(unit[0], kControl) << "no request from the dead link's walk";
+        EXPECT_EQ(unit[2], 0x01u) << "HELLO_REQ only";
+      }
+    }
 }
 
 // covers: CTL-17
@@ -7391,6 +7462,52 @@ TEST(SessionDeadline, BlockedActionRetrySetsNoTimer)
         << "the blocked retry arms nothing: the heartbeat is the next wakeup";
 }
 
+// covers: REL-2
+TEST(SessionDeadline, ServiceRetryReportsItsDeadline)
+{
+    SessionConfig config;
+    config.heartbeat_period_ms = 700;
+    Fixture fixture{
+      [](const TopicInfo &) {return std::uint8_t{0};}, config, SessionEvents{},
+      [](const ServiceInfo &) {return kServiceStatusOk;}};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 5u, 0x48u));
+    fixture.advance_to(2500);
+    fixture.deliver_frame(
+      0x07u, 0u, svc_declare_payload(0u, "std_srvs/srv/Trigger", "reset"));
+    fixture.deliver_frame(0x07u, 1u, {0x03u, 0x00u, 0x01u, 0x01u});
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    fixture.drain_units();
+    ASSERT_TRUE(fixture.session().send_service_request(0u, 0x07u, {0x01u}));
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(3000))
+        << "the unblocked service retry beats the heartbeat";
+}
+
+// covers: REL-2
+TEST(SessionDeadline, ActionRetryReportsItsDeadline)
+{
+    SessionConfig config;
+    config.heartbeat_period_ms = 700;
+    Fixture fixture{
+      [](const TopicInfo &) {return std::uint8_t{0};}, config, SessionEvents{},
+      ServiceResolver(), [](const ActionInfo &) {return kActionStatusOk;}};
+    fixture.advance_to(100);
+    fixture.deliver_frame(kControl, 0u, hello_payload(0u, 0u, 5u, 0x88u));
+    fixture.advance_to(2500);
+    fixture.deliver_frame(
+      0x08u, 0u, act_declare_payload(0u, "tf2_msgs/action/LookupTransform", "spin"));
+    fixture.deliver_frame(0x08u, 1u, {0x03u, 0x00u, 0x01u, 0x01u});
+    ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
+    fixture.drain_units();
+    ASSERT_TRUE(fixture.session().send_action_goal(0u, 0x00u, {0x01u}));
+    const auto deadline = fixture.session().next_deadline();
+    ASSERT_TRUE(deadline.has_value());
+    EXPECT_EQ(*deadline, std::chrono::milliseconds(3000))
+        << "the unblocked action retry beats the heartbeat";
+}
+
 TEST(SessionDeadline, PingBurstReportsTheNextPing)
 {
     Fixture fixture;
@@ -7565,6 +7682,26 @@ TEST(SessionTypeCache, LoadsEachTypeOnceAcrossRehandshakes)
       fixture.advance_to(tick);
     }
     EXPECT_EQ(loads, 1) << "ten re-handshakes of one type load it once";
+}
+
+TEST(SessionTypeCache, ClearDropsEveryCachedVerdict)
+{
+    int loads = 0;
+    TypeVerdictCache cache;
+    TopicInfo info;
+    info.type_name = "std_msgs/msg/Float32";
+    info.type_hash = {{0x01u, 0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u, 0x08u}};
+    const auto load = [&loads](const TopicInfo &) {
+        ++loads;
+        return kTopicStatusOk;
+      };
+
+    EXPECT_EQ(cache.resolve_topic(info, load), kTopicStatusOk);
+    EXPECT_EQ(cache.resolve_topic(info, load), kTopicStatusOk);
+    EXPECT_EQ(loads, 1) << "the second resolve answers from the cache";
+    cache.clear();
+    EXPECT_EQ(cache.resolve_topic(info, load), kTopicStatusOk);
+    EXPECT_EQ(loads, 2) << "clear drops the cached verdict, so the next resolve loads again";
 }
 
 // One receive pass does bounded work: a flooded link must not hold the

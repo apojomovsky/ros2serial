@@ -22,8 +22,8 @@ command -v cmake >/dev/null 2>&1 || { echo "cmake not found: run it in the dev i
 if [ -z "${AMENT_PREFIX_PATH:-}" ]; then
   [ -n "${ROS_DISTRO:-}" ] || { echo "ROS_DISTRO is not set: run it in a ROS container" >&2; exit 1; }
   [ -f "/opt/ros/$ROS_DISTRO/setup.bash" ] || { echo "no ROS setup at /opt/ros/$ROS_DISTRO" >&2; exit 1; }
-  # shellcheck source=/dev/null
   set +u
+  # shellcheck source=/dev/null
   source "/opt/ros/$ROS_DISTRO/setup.bash"
   set -u
 fi
@@ -32,11 +32,11 @@ fi
 python3 tools/fuzz_corpus.py --check || exit 1
 
 build=${R2S_BUILD_DIR:-$HOME/.cache/ros2serial/build$(echo "$root" | tr / -)}/fuzz-bridge
-targets=(${TARGET:-bridge_session bridge_converter bridge_router})
+read -ra targets <<<"${TARGET:-bridge_session bridge_converter bridge_router}"
 build_targets=()
 for target in "${targets[@]}"; do
   case "$target" in
-    bridge_session | bridge_converter | bridge_router) build_targets+=(fuzz_$target) ;;
+    bridge_session | bridge_converter | bridge_router) build_targets+=("fuzz_$target") ;;
     *)
       echo "unknown bridge fuzz target '$target'"
       exit 1

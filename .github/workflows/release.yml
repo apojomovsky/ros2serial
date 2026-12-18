@@ -90,7 +90,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
       - uses: ./.github/actions/dev-image
@@ -101,7 +101,7 @@ jobs:
       - if: always()
         run: bash scripts/collect-isolation-logs.sh "$HOME/.cache/ros2serial" isolation-logs
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: e2e-isolation-logs
           path: isolation-logs/
@@ -136,7 +136,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
       - uses: ./.github/actions/dev-image
@@ -161,7 +161,7 @@ jobs:
           ' CHANGELOG.md >notes.md
           [ -s notes.md ] || { echo "CHANGELOG.md has no section for $version"; exit 1; }
       - name: Upload the built artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           # Several paths, so the artifact roots at the checkout: the
           # download restores dist/ and notes.md side by side.
@@ -199,10 +199,14 @@ jobs:
     # an empty name means no environment, and the branch policy would
     # otherwise reject the rehearsal before the verdict runs.
     environment: ${{ (startsWith(github.ref, 'refs/tags/v') && github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true') && 'release' || '' }}
+    # id-token and attestations let the attest step sign provenance with
+    # this run's OIDC identity; no other job holds either.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
           # The guard reads ancestry and the VERSION history, so it needs
@@ -250,16 +254,30 @@ jobs:
       - name: Mint the release installation token
         if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
         id: release-token
-        uses: actions/create-github-app-token@v3.4.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ secrets.R2S_RELEASE_APP_ID }}
           private-key: ${{ secrets.R2S_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
       - name: Download the built artifacts
         if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release-artifacts
           path: .
+      # Inline, like the guard: checksums a user verifies a download
+      # against, attached beside the assets they cover.
+      - name: Write the checksums
+        if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
+        working-directory: dist
+        run: sha256sum -- * >SHA256SUMS
+      # Provenance for every asset, SHA256SUMS included, which a user
+      # checks with gh attestation verify (docs/installation.md).
+      - name: Attest the build provenance
+        if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
       - name: Create the release
         if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
         env:

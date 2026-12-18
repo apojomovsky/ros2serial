@@ -40,7 +40,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test E2E=posix
         env:
@@ -50,7 +52,7 @@ jobs:
       # The flakes record uploads on any outcome, so a green job still
       # shows what the rerun recovered. An empty file means no flakes.
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: e2e-flakes-sync-strict
           path: /tmp/r2s-build/e2e/posix/flakes.txt
@@ -66,7 +68,9 @@ jobs:
       # log, which needs the actions scope beside the issues scope.
       actions: read
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       # One issue per failed job, naming the job and quoting its
       # failure lines, so distinct failures stay apart.
       - run: bash scripts/report-nightly-failure.sh "$GITHUB_RUN_ID"
