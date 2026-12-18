@@ -69,6 +69,8 @@ def expand(job_name, job, distro_list):
     if job_name == 'e2e-posix':
         rmws = job['strategy']['matrix']['rmw']
         return {f'e2e-posix ({distro}, {rmw})' for distro in distro_list for rmw in rmws}
+    if job_name == 'e2e-avr':
+        return {f'e2e-avr ({shard})' for shard in job['strategy']['matrix']['shard']}
     raise ValueError(f'ci.yml job {job_name} has a matrix with no expansion')
 
 
@@ -79,7 +81,8 @@ def ci_checks(doc, distro_list):
     call never reports its own name on a pull request, only its inner
     jobs do, so neither can be a required check.
     """
-    unknown = matrix_jobs(doc) - {'scripts', 'bridge', 'e2e-posix'}
+    expanded = {'scripts', 'bridge', 'e2e-posix', 'e2e-avr'}
+    unknown = matrix_jobs(doc) - expanded
     assert not unknown, f'ci.yml matrix jobs with no expansion: {sorted(unknown)}'
     names = set()
     for job_name, job in (doc.get('jobs') or {}).items():
@@ -87,7 +90,7 @@ def ci_checks(doc, distro_list):
             continue
         if job.get('uses'):
             continue
-        if job_name in ('scripts', 'bridge', 'e2e-posix'):
+        if job_name in expanded:
             names |= expand(job_name, job, distro_list)
         else:
             names.add(job_name)

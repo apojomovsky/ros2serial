@@ -19,7 +19,8 @@ firmware and the real bridge over a serial line.
   boards under each RMW, plus the baud matrix (the scenario 2 flow gates per
   baud per board) under the first RMW only. The suite runs it for
   `E2E=avr`; `R2S_RMWS`, `R2S_E2E_BOARDS` and `R2S_E2E_BAUDS` narrow the
-  loops.
+  loops, and `R2S_E2E_AVR_SHARD=i/n` runs one CI shard's scenario files
+  (`avr-shard.sh` assigns them).
 - `run-soak.sh` is the nightly soak entry point: it builds the same binaries
   and runs `test_soak_posix.py` then `test_soak_avr.py` on the Uno, one
   `R2S_SOAK_SECONDS` window per backend with a single RMW. Each leg asserts

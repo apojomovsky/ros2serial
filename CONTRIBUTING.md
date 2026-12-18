@@ -155,7 +155,7 @@ Node image through Docker:
 | `docs` | `make test DOCS=1` |
 | `readme` | `make test README=1` |
 | `coverage` | `make test COVERAGE=1` |
-| `e2e-avr` | `make e2e-avr` |
+| `e2e-avr` | `make e2e-avr`, or one shard with `make test E2E=avr R2S_E2E_AVR_SHARD=I/2` |
 | `bridge` | `make test-bridge` |
 | `bridge-tsan` | `R2S_SANITIZE=thread make test-bridge` |
 | `e2e-posix` | `make e2e-posix` |

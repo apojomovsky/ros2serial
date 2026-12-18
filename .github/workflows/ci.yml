@@ -288,36 +288,49 @@ jobs:
           path: build/coverage-badges/
           if-no-files-found: error
 
+  # The avr suite runs as one job per shard: R2S_E2E_AVR_SHARD=i/n picks the
+  # scenario files tests/e2e/avr-shard.sh assigns to the leg, and every leg
+  # builds the same firmware. The gate sits on the steps, so each shard
+  # reports its expanded name whether or not it is selected (#702).
   e2e-avr:
     needs: plan
-    if: github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.e2e == 'avr' || needs.plan.outputs.e2e == 'both'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    env:
+      R2S_SELECTED: ${{ (github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.e2e == 'avr' || needs.plan.outputs.e2e == 'both') && '1' || '' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: env.R2S_SELECTED == '1'
         with:
           persist-credentials: false
       - uses: ./.github/actions/dev-image
+        if: env.R2S_SELECTED == '1'
       # A failed scenario reruns once inside run-avr.sh, which warns
       # with e2e-flake and records the tag in flakes.txt: the job runs
       # the suite once, and a red job means a scenario failed twice.
-      - run: make test E2E=avr
+      - if: env.R2S_SELECTED == '1'
+        run: make test E2E=avr
         env:
           R2S_BUILD_DIR: /tmp/r2s-build
+          R2S_E2E_AVR_SHARD: ${{ matrix.shard }}/2
       # The flakes record uploads on any outcome, so a green job still
       # shows what the rerun recovered. An empty file means no flakes.
-      - if: always()
+      - if: always() && env.R2S_SELECTED == '1'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: e2e-flakes-avr
+          name: e2e-flakes-avr-${{ matrix.shard }}
           path: /tmp/r2s-build/e2e/avr/flakes.txt
           if-no-files-found: warn
       # The per-scenario logs upload only on failure, so a red job keeps
       # every scenario file instead of the 30-line tail the log shows.
-      - if: failure()
+      - if: failure() && env.R2S_SELECTED == '1'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: e2e-scenario-logs-avr
+          name: e2e-scenario-logs-avr-${{ matrix.shard }}
           path: /tmp/r2s-build/e2e/avr/scenario-logs/
           if-no-files-found: warn
 
