@@ -654,6 +654,629 @@ private:
   std::set<std::string> created_actions;
 };
 
+// One endpoint family behind the router's aggregation: topics, services
+// and actions each implement these four, so the router only loops over
+// families for the handshake, the repair polls, the timer deadline and the
+// diagnostics snapshot. Topics move first; services and actions follow.
+struct EndpointFamily
+{
+  virtual ~EndpointFamily() = default;
+  /// Rebuilds the family's routes after a handshake.
+  virtual void on_handshake(bool identical) = 0;
+  /// Retries routes missing despite an ok verdict.
+  virtual void poll(std::chrono::nanoseconds now) = 0;
+  /// The family's earliest due work, if any.
+  virtual std::optional<std::chrono::nanoseconds> next_deadline() const = 0;
+  /// Appends the family's entries to the snapshot.
+  virtual void diagnostics(Router::Diagnostics & out) const = 0;
+};
+
+// The topic family: generic publishers and subscriptions under the
+// announced names, paced host-to-MCU traffic, and converted payloads both
+// ways. Owns the topic routes and their repair attempts; the scheduler,
+// session, gate and converter stay with the router and are used by
+// reference. Every method but next_deadline and diagnostics runs under the
+// router lock, the way the router's own topic paths did.
+class TopicFamily final : public EndpointFamily
+{
+public:
+  // One routed topic's endpoints.
+  struct Route
+  {
+    TopicInfo info;
+    rclcpp::GenericPublisher::SharedPtr pub;
+    rclcpp::GenericSubscription::SharedPtr sub;
+    std::size_t publish_failures = 0;
+  };
+
+  TopicFamily(
+    rclcpp::node_interfaces::NodeTopicsInterface::SharedPtr in_topics,
+    const RouterParams & in_params, const Clock & in_clock, Session & in_session,
+    Scheduler & in_scheduler, EndpointGate & in_gate, Converter & in_converter,
+    std::recursive_mutex & in_mutex, LogSink in_emit)
+  : topics_(std::move(in_topics)), params_(in_params), clock_(in_clock), session_(in_session),
+    scheduler_(in_scheduler), gate_(in_gate), converter_(in_converter), mutex_(in_mutex),
+    emit_(std::move(in_emit)) {}
+
+  void set_kick(std::function<void()> kick)
+  {
+    kick_ = std::move(kick);
+  }
+
+  void on_handshake(bool identical) override
+  {
+    gate_.refill(clock_.now());
+    // A new handshake renews the repair attempts: a still-missing route
+    // retries from scratch instead of inheriting a spent episode.
+    repairs_.fill(RepairState{});
+    if (identical && !routes_.empty()) {
+      // The endpoints stay, but the MCU's new limits may exceed the old
+      // bucket: refresh the burst without touching the queues.
+      scheduler_.set_max_burst(
+                static_cast<double>(Scheduler::encoded_frame_bound(session_.mcu_max_frame())));
+    } else {
+      sync_routes();
+    }
+    warn_unused_overrides();
+  }
+
+  void poll(std::chrono::nanoseconds now) override
+  {
+    if (session_.state() != SessionState::kConnected) {
+      return;
+    }
+    gate_.refill(now);
+    for (const TopicInfo & info : session_.topics()) {
+      if (info.status != kTopicStatusOk || routes_.count(info.topic_id) != 0u) {
+        continue;
+      }
+      if (!gate_.available()) {
+        // The budget is spent: the topic waits without consuming a
+        // repair attempt, so a later poll heals it once refilled.
+        repairs_[info.topic_id].reason = kRateLimitedReason;
+        continue;
+      }
+      RepairState & state = repairs_[info.topic_id];
+      if (state.attempts >= kMaxRepairAttempts) {
+        continue;
+      }
+      if (state.attempts > 0 &&
+        now - state.last_attempt < std::chrono::milliseconds(kRepairSpacingMs))
+      {
+        continue;
+      }
+      state.last_attempt = now;
+      ++state.attempts;
+      ensure_route(info, SessionLog::kDebug);
+    }
+  }
+
+  std::optional<std::chrono::nanoseconds> next_deadline() const override
+  {
+    std::optional<std::chrono::nanoseconds> out;
+    const auto sooner = [&out](std::chrono::nanoseconds at) {
+      if (!out || at < *out) {
+        out = at;
+      }
+    };
+    const std::chrono::nanoseconds now = clock_.now();
+    if (!session_.send_blocked()) {
+      if (const auto pacer = scheduler_.next_deadline(now)) {
+        sooner(*pacer);
+      }
+    }
+    for (const TopicInfo & info : session_.topics()) {
+      if (info.status == kTopicStatusOk && routes_.count(info.topic_id) == 0u) {
+        const RepairState & state = repairs_[info.topic_id];
+        if (state.attempts >= kMaxRepairAttempts) {
+          continue;
+        }
+        // A route the handshake just reported has no record yet, which
+        // reads as an epoch attempt: its first retry is due at once when
+        // the clock stands past the spacing, and on the spacing otherwise.
+        sooner(state.last_attempt + std::chrono::milliseconds(kRepairSpacingMs));
+      }
+    }
+    return out;
+  }
+
+  void diagnostics(Router::Diagnostics & out) const override
+  {
+    for (const TopicInfo & info : session_.topics()) {
+      Router::TopicDiagnostics topic;
+      topic.topic_id = info.topic_id;
+      topic.topic_name = info.topic_name;
+      topic.device_to_host = info.device_to_host();
+      topic.status = info.status;
+      topic.seq_gaps = session_.seq_gaps(info.topic_id);
+      const rclcpp::QoS effective = route_qos(info);
+      topic.reliability =
+        effective.reliability() == rclcpp::ReliabilityPolicy::Reliable ? "reliable" : "best_effort";
+      topic.durability =
+        effective.durability() == rclcpp::DurabilityPolicy::TransientLocal ? "transient_local" :
+        "volatile";
+      topic.dropped = scheduler_.dropped(info.topic_id);
+      topic.not_connected_dropped = scheduler_.not_connected_dropped(info.topic_id);
+      const auto route = routes_.find(info.topic_id);
+      topic.publish_failures = route == routes_.end() ? 0u : route->second.publish_failures;
+      topic.route_missing = info.status == kTopicStatusOk && route == routes_.end();
+      if (topic.route_missing) {
+        topic.route_error = repairs_[info.topic_id].reason;
+      }
+      topic.mcu_errors = session_.error_counts(info.topic_id);
+      out.topics.push_back(topic);
+    }
+  }
+
+  // The data path: what arrived from the link goes to ROS, and what ROS
+  // queued goes to the pacer. Same drops and counts as before the split.
+  void on_user_frame(std::uint8_t topic_id, const std::vector<std::uint8_t> & payload)
+  {
+    Route route;
+    {
+      std::lock_guard<std::recursive_mutex> guard(mutex_);
+      const auto found = routes_.find(topic_id);
+      if (found == routes_.end() || found->second.pub == nullptr) {
+        return;
+      }
+      route = found->second;
+    }
+    std::vector<std::uint8_t> cdr;
+    ConvertResult result;
+    try {
+      result = converter_.to_cdr(route.info.type_name, route.info.narrow(), payload.data(),
+                                       payload.size(), cdr);
+      // GCOVR_EXCL_START: the middleware fails only when it cannot
+      // allocate or serialize, which a unit test cannot inject.
+    } catch (const std::exception & error) {
+      // A failed serialize (the middleware short under load) is a
+      // dropped frame, never an abort: it names its topic and counts.
+      emit_drop("serialize:" + route.info.topic_name, SessionLog::kWarning,
+                 "topic '" + route.info.topic_name + "': failed to serialize (" + error.what() +
+          ")");
+      // The route exists: the table mutates only under the lock, and no
+      // handshake runs between the two guards on one callback group.
+      std::lock_guard<std::recursive_mutex> guard(mutex_);
+      ++routes_[topic_id].publish_failures;
+      return;
+    }
+    // GCOVR_EXCL_STOP: the brace above runs only with the catch.
+    if (result.fail != ConvertFail::kNone) {
+      emit_drop("packed:" + route.info.topic_name, SessionLog::kWarning,
+        "topic '" + route.info.topic_name + "': dropped packed payload (" +
+        fail_name(result.fail) + " at '" +
+        field_text(route.info.type_name, result.field) + "')");
+      return;
+    }
+    rclcpp::SerializedMessage out(cdr.size());
+    rcl_serialized_message_t & rcl = out.get_rcl_serialized_message();
+    std::memcpy(rcl.buffer, cdr.data(), cdr.size());
+    rcl.buffer_length = cdr.size();
+    try {
+      route.pub->publish(out);
+      // GCOVR_EXCL_BR_START: a unit test cannot throw out of the logging,
+      // locking, or counting calls below, nor inject a foreign exception
+      // type, so the unwind edges never run.
+    } catch (const std::exception & error) {
+      // A failed publish (a context shutting down under the poll loop)
+      // is a dropped frame, never an abort: it names its topic and counts.
+      emit_drop("publish:" + route.info.topic_name, SessionLog::kWarning,
+        "topic '" + route.info.topic_name + "': failed to publish (" + error.what() + ")");
+      // The route exists: the table mutates only under the lock, and no
+      // handshake runs between the two guards on one callback group.
+      std::lock_guard<std::recursive_mutex> guard(mutex_);
+      ++routes_[topic_id].publish_failures;
+      return;
+      // GCOVR_EXCL_BR_STOP
+    }
+  }
+
+  void on_ros_message(
+    std::uint8_t topic_id, std::shared_ptr<const rclcpp::SerializedMessage> msg)
+  {
+    Route route;
+    {
+      std::lock_guard<std::recursive_mutex> guard(mutex_);
+      const auto found = routes_.find(topic_id);
+      if (found == routes_.end() || found->second.sub == nullptr) {
+        return;
+      }
+      route = found->second;
+    }
+    const rcl_serialized_message_t & rcl = msg->get_rcl_serialized_message();
+    std::vector<std::uint8_t> packed;
+    const ConvertResult result = converter_.from_cdr(route.info.type_name, route.info.narrow(),
+                                                         rcl.buffer, rcl.buffer_length, packed);
+    if (result.fail != ConvertFail::kNone) {
+      emit_drop("rosmsg:" + route.info.topic_name, SessionLog::kWarning,
+        "topic '" + route.info.topic_name + "': dropped ROS message (" +
+        fail_name(result.fail) + " at '" +
+        field_text(route.info.type_name, result.field) + "')");
+      return;
+    }
+    std::uint16_t limit = 0u;
+    {
+      std::lock_guard<std::recursive_mutex> guard(mutex_);
+      limit = session_.mcu_max_frame();
+    }
+    // No HELLO yet (a fresh boot wait): the MCU's limits are unknown, so
+    // the size check waits for the walk. The transmit drops and counts the
+    // frame while the session is down ([SES-36]).
+    if (limit != 0u && packed.size() + 4u > limit) {
+      emit_drop("toobig:" + route.info.topic_name, SessionLog::kWarning,
+        "topic '" + route.info.topic_name + "': ROS message packs to " +
+        std::to_string(packed.size() + 4u) + " bytes, past the MCU max_frame " +
+        std::to_string(limit));
+      return;
+    }
+    std::lock_guard<std::recursive_mutex> guard(mutex_);
+    scheduler_.submit(topic_id, std::move(packed));
+    if (kick_) {
+      kick_();
+    }
+  }
+
+  std::size_t publisher_count() const
+  {
+    std::size_t count = 0;
+    for (const auto &[id, route] : routes_) {
+      (void)id;
+      if (route.pub != nullptr) {
+        ++count;
+      }
+    }
+    return count;
+  }
+
+  std::size_t subscription_count() const
+  {
+    std::size_t count = 0;
+    for (const auto &[id, route] : routes_) {
+      (void)id;
+      if (route.sub != nullptr) {
+        ++count;
+      }
+    }
+    return count;
+  }
+
+  std::optional<rclcpp::QoS> endpoint_qos(std::uint8_t topic_id) const
+  {
+    const auto found = routes_.find(topic_id);
+    if (found == routes_.end()) {
+      return std::nullopt;
+    }
+    if (found->second.pub != nullptr) {
+      return found->second.pub->get_actual_qos();
+    }
+    if (found->second.sub != nullptr) {
+      return found->second.sub->get_actual_qos();
+    }
+    return std::nullopt;
+  }
+
+  std::size_t dropped(std::uint8_t topic_id) const
+  {
+    return scheduler_.dropped(topic_id);
+  }
+
+  std::size_t not_connected_dropped(std::uint8_t topic_id) const
+  {
+    return scheduler_.not_connected_dropped(topic_id);
+  }
+
+  std::size_t queued(std::uint8_t topic_id) const
+  {
+    return scheduler_.queued(topic_id);
+  }
+
+private:
+  // Poll-time repair attempts per topic missing despite an ok verdict: how
+  // many ran, when the last ran, and why creation failed. A handshake
+  // clears the table, renewing every missing route's episode.
+  struct RepairState
+  {
+    int attempts = 0;
+    std::chrono::nanoseconds last_attempt{0};
+    std::string reason;
+  };
+
+  static const char * reliability_name(bool reliable)
+  {
+    return reliable ? "reliable" : "best_effort";
+  }
+
+  std::string field_text(const std::string & type, std::uint8_t field)
+  {
+    const std::string path = converter_.field_path(type, field);
+    return path.empty() ? "#" + std::to_string(field) : path;
+  }
+
+  void emit_drop(const std::string & key, SessionLog level, const std::string & text)
+  {
+    const std::size_t missed = drop_throttle_.suppressed(key);
+    if (!drop_throttle_.allow(key, now_ms())) {
+      return;
+    }
+    std::string line = text;
+    if (missed > 0u) {
+      line += " (" + std::to_string(missed) + " similar dropped)";
+    }
+    emit_(level, line);
+  }
+
+  std::int64_t now_ms() const
+  {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(clock_.now()).count();
+  }
+
+  rclcpp::QoS route_qos(const TopicInfo & info) const
+  {
+    rclcpp::QoS qos(params_.qos_depth);
+    const auto override = params_.qos_overrides.find(info.topic_name);
+    if (override != params_.qos_overrides.end()) {
+      if (override->second.reliable) {
+        qos.reliable();
+      } else {
+        qos.best_effort();
+      }
+      if (override->second.transient_local) {
+        qos.transient_local();
+      } else {
+        qos.durability_volatile();
+      }
+      return qos;
+    }
+    if ((info.flags & kReliableFlag) != 0u) {
+      qos.reliable();
+    } else {
+      qos.best_effort();
+    }
+    return qos;
+  }
+
+  bool effective_reliable(const TopicInfo & info) const
+  {
+    const auto override = params_.qos_overrides.find(info.topic_name);
+    if (override != params_.qos_overrides.end()) {
+      return override->second.reliable;
+    }
+    return (info.flags & kReliableFlag) != 0u;
+  }
+
+  void on_incompatible_qos(
+    const TopicInfo & info, bool publisher_route, std::int32_t total_count,
+    rmw_qos_policy_kind_t policy_kind)
+  {
+    // Event callbacks run on executor threads, while a handshake clears
+    // qos_warned_ on another: the same mutex guards both.
+    std::lock_guard<std::recursive_mutex> guard(mutex_);
+    const std::string key = info.topic_name + "#" +
+      std::to_string(static_cast<unsigned>(info.topic_id)) + "#" +
+      (publisher_route ? "pub" : "sub") + "#" + std::to_string(total_count) + "#" +
+      std::to_string(static_cast<int>(policy_kind));
+    // GCOVR_EXCL_START: the middleware reports each pairing once, so a
+    // second event with the same key cannot be staged in a unit test.
+    if (!qos_warned_.insert(key).second) {
+      return;
+    }
+    // GCOVR_EXCL_STOP
+    const bool ours = effective_reliable(info);
+    const rclcpp::QoS effective = route_qos(info);
+    const bool transient = effective.durability() == rclcpp::DurabilityPolicy::TransientLocal;
+    const std::string durability_suffix = transient ? ",transient_local" : "";
+    if (policy_kind == RMW_QOS_POLICY_DURABILITY) {
+      std::string fix = info.topic_name + "=" + reliability_name(ours);
+      const char * remote_need = "offers volatile";
+      if (publisher_route) {
+        fix += ",transient_local";
+        remote_need = "requires transient_local";
+      }
+      emit_(SessionLog::kWarning,
+          "topic '" + info.topic_name + "': incompatible QoS durability: host endpoint is " +
+          reliability_name(ours) + (transient ? " transient_local" : " volatile") +
+          ", remote endpoint " + remote_need +
+          " durability; set qos.overrides entry '" + fix + "' to match (qos.overrides)");
+      return;
+    }
+    // GCOVR_EXCL_START: other policy kinds need a remote deadline or
+    // liveness mismatch, which the endpoints here never offer.
+    if (policy_kind != RMW_QOS_POLICY_RELIABILITY) {
+      emit_(SessionLog::kWarning,
+          "topic '" + info.topic_name + "': incompatible QoS: host endpoint is " +
+          reliability_name(ours) + (transient ? " transient_local" : " volatile"));
+      return;
+    }
+    // GCOVR_EXCL_STOP
+    const bool remote = !ours;
+    emit_(SessionLog::kWarning,
+        "topic '" + info.topic_name + "': incompatible QoS: host endpoint is " +
+        reliability_name(ours) + ", remote endpoint is " + reliability_name(remote) +
+        "; set qos.overrides entry '" + info.topic_name + "=" + reliability_name(remote) +
+        durability_suffix + "' to match (qos.overrides)");
+  }
+
+  // GCOVR_EXCL_START: only an RMW without the event reaches this, which
+  // the unit test RMW supports.
+  void log_qos_event_unavailable()
+  {
+    if (qos_event_unavailable_logged_) {
+      return;
+    }
+    qos_event_unavailable_logged_ = true;
+    emit_(SessionLog::kDebug,
+        "incompatible QoS warning unavailable on this RMW");
+  }
+  // GCOVR_EXCL_STOP
+
+  // Creates one route's endpoint, reporting the failure through the sink at
+  // the caller's level. Empty when the middleware refuses the endpoint, and
+  // the error text explains why for the diagnostics snapshot.
+  std::optional<Route> make_route(
+    const TopicInfo & info, SessionLog failure_level,
+    std::string & error)
+  {
+    Route route;
+    route.info = info;
+    const rclcpp::QoS qos = route_qos(info);
+    try {
+      if (info.device_to_host()) {
+        rclcpp::PublisherOptions options;
+        options.event_callbacks.incompatible_qos_callback =
+          [this, info](rclcpp::QOSOfferedIncompatibleQoSInfo & event) {
+            on_incompatible_qos(info, true, event.total_count, event.last_policy_kind);
+          };
+        try {
+          route.pub = rclcpp::create_generic_publisher(
+            topics_, info.topic_name, info.type_name, qos, options);
+          // GCOVR_EXCL_START: only an RMW without the event throws here,
+          // which the unit test RMW supports.
+        } catch (const rclcpp::UnsupportedEventTypeException &) {
+          log_qos_event_unavailable();
+          route.pub = rclcpp::create_generic_publisher(
+            topics_, info.topic_name, info.type_name, qos);
+        }
+        // GCOVR_EXCL_STOP
+      } else {
+        rclcpp::SubscriptionOptions options;
+        options.event_callbacks.incompatible_qos_callback =
+          [this, info](rclcpp::QOSRequestedIncompatibleQoSInfo & event) {
+            on_incompatible_qos(info, false, event.total_count, event.last_policy_kind);
+          };
+        try {
+          route.sub = rclcpp::create_generic_subscription(
+            topics_, info.topic_name, info.type_name, qos,
+            [this, id = info.topic_id](std::shared_ptr<const rclcpp::SerializedMessage> msg) {
+              on_ros_message(id, std::move(msg));
+            }, options);
+          // GCOVR_EXCL_START: only an RMW without the event throws here,
+          // which the unit test RMW supports.
+        } catch (const rclcpp::UnsupportedEventTypeException &) {
+          log_qos_event_unavailable();
+          route.sub = rclcpp::create_generic_subscription(
+            topics_, info.topic_name, info.type_name, qos,
+            [this, id = info.topic_id](std::shared_ptr<const rclcpp::SerializedMessage> msg) {
+              on_ros_message(id, std::move(msg));
+            });
+        }
+        // GCOVR_EXCL_STOP
+      }
+    } catch (const std::exception & failure) {
+      error = failure.what();
+      emit_(failure_level,
+          "topic '" + info.topic_name + "': no publisher or subscription: " + error);
+      return std::nullopt;
+    }
+    emit_(SessionLog::kDebug,
+        "topic '" + info.topic_name + "': qos " +
+        std::string(reliability_name(qos.reliability() == rclcpp::ReliabilityPolicy::Reliable)) +
+        " " +
+      (qos.durability() == rclcpp::DurabilityPolicy::TransientLocal ? "transient_local" :
+      "volatile"));
+    error.clear();
+    return route;
+  }
+
+  // The pacer entry the handshake registers for one routed topic.
+  SchedulerTopic pacing_for(const TopicInfo & info) const
+  {
+    SchedulerTopic paced;
+    paced.topic_id = info.topic_id;
+    paced.keep_latest = info.keep_latest();
+    const auto limited = params_.rate_limits.find(info.topic_name);
+    paced.rate_hz =
+      limited == params_.rate_limits.end() ? params_.rate_default_hz : limited->second;
+    paced.queue_bound = paced.keep_latest ? 1u : params_.qos_depth;
+    return paced;
+  }
+
+  // Gives one ok topic its route and pacing, creating the endpoint when
+  // missing. Records a failed attempt for the repair schedule, so the
+  // handshake and the polls share one creation path. Past the budget the
+  // topic waits without a route until a later poll refills it ([SES-39]).
+  void ensure_route(const TopicInfo & info, SessionLog failure_level)
+  {
+    std::string reason;
+    if (!gate_.decide("topic", info.device_to_host() ? "pub" : "sub", info.topic_name,
+      info.type_name, kTopicStatusNameConflict, false, EndpointKind::kTopic, reason))
+    {
+      repairs_[info.topic_id].reason = reason;
+      return;
+    }
+    std::string error;
+    auto route = make_route(info, failure_level, error);
+    if (!route) {
+      repairs_[info.topic_id].reason = error;
+      return;
+    }
+    gate_.did_create(EndpointKind::kTopic, gate_.expand(info.topic_name, false));
+    scheduler_.add_topic(pacing_for(info));
+    routes_[info.topic_id] = std::move(*route);
+  }
+
+  void sync_routes()
+  {
+    qos_warned_.clear();
+    routes_.clear();
+    gate_.clear(EndpointKind::kTopic);
+    const double budget_bytes_per_sec =
+      static_cast<double>(params_.baud) / 10.0 * static_cast<double>(params_.tx_budget_pct) / 100.0;
+    const double burst =
+      static_cast<double>(Scheduler::encoded_frame_bound(session_.mcu_max_frame()));
+    scheduler_.configure({}, budget_bytes_per_sec, burst);
+    for (const TopicInfo & info : session_.topics()) {
+      if (info.status != kTopicStatusOk) {
+        continue;
+      }
+      ensure_route(info, SessionLog::kError);
+    }
+  }
+
+  // Overrides naming no announced topic warn once per handshake: a
+  // misspelled topic would otherwise pace nothing and match nothing.
+  void warn_unused_overrides()
+  {
+    std::set<std::string> announced;
+    for (const TopicInfo & info : session_.topics()) {
+      announced.insert(info.topic_name);
+    }
+    for (const auto & [name, hz] : params_.rate_limits) {
+      (void)hz;
+      if (announced.count(name) == 0u) {
+        emit_(SessionLog::kWarning,
+            "rate_limit.overrides: '" + name + "' names no announced topic");
+      }
+    }
+    for (const auto & [name, override] : params_.qos_overrides) {
+      (void)override;
+      if (announced.count(name) == 0u) {
+        emit_(SessionLog::kWarning,
+            "qos.overrides: '" + name + "' names no announced topic");
+      }
+    }
+  }
+
+  rclcpp::node_interfaces::NodeTopicsInterface::SharedPtr topics_;
+  const RouterParams & params_;
+  const Clock & clock_;
+  Session & session_;
+  Scheduler & scheduler_;
+  EndpointGate & gate_;
+  Converter & converter_;
+  std::recursive_mutex & mutex_;
+  LogSink emit_;
+  std::function<void()> kick_;
+  std::map<std::uint8_t, Route> routes_;
+  // Repair attempts by topic id: array indexing cannot miss, so the
+  // diagnostics snapshot above needs no fallback branch.
+  std::array<RepairState, 256> repairs_{};
+  std::set<std::string> qos_warned_;
+  bool qos_event_unavailable_logged_ = false;
+  // The per-key hold behind the repeated data-path drop warnings
+  // ([SES-46]).
+  DropThrottle drop_throttle_;
+};
+
 struct Router::Impl
 {
   Impl(
@@ -703,6 +1326,10 @@ struct Router::Impl
       },
       [this](const std::string & name, bool is_service) {
         return gate_.expand(name, is_service);
+      }),
+    topics_(topics, params, clock, session_, scheduler_, gate_, converter_,
+      mutex, [this](SessionLog level, const std::string & text) {
+        emit(level, text);
       })
   {
     if (!sink) {
@@ -747,16 +1374,6 @@ struct Router::Impl
         });
     }
   }
-
-  // One routed topic's endpoints. Declared up here because the route
-  // builders below name it in their signatures.
-  struct Route
-  {
-  TopicInfo info;
-  rclcpp::GenericPublisher::SharedPtr pub;
-  rclcpp::GenericSubscription::SharedPtr sub;
-  std::size_t publish_failures = 0;
-  };
 
   // One ROS request taken for an MCU-served service, packed and waiting
   // for its turn on the wire, or sent and waiting for the MCU.
@@ -1003,7 +1620,7 @@ struct Router::Impl
   {
     return
       [this](std::uint8_t id, const std::vector<std::uint8_t> & payload) {
-        on_user_frame(id, payload);
+        topics_.on_user_frame(id, payload);
       };
   }
 
@@ -1065,231 +1682,6 @@ struct Router::Impl
     sink(level, sanitize_device_text(text));
   }
 
-  // A repeated data-path drop warning, throttled per key ([SES-46]). The
-  // first passes, repeats hold for the interval, and the re-emitted line
-  // accounts the suppressed ones, while every counter still increments
-  // per drop.
-  void emit_drop(const std::string & key, SessionLog level, const std::string & text)
-  {
-    const std::size_t missed = drop_throttle_.suppressed(key);
-    if (!drop_throttle_.allow(key, now_ms())) {
-      return;
-    }
-    std::string line = text;
-    if (missed > 0u) {
-      line += " (" + std::to_string(missed) + " similar dropped)";
-    }
-    emit(level, line);
-  }
-
-  static const char * reliability_name(bool reliable)
-  {
-    return reliable ? "reliable" : "best_effort";
-  }
-
-  rclcpp::QoS route_qos(const TopicInfo & info) const
-  {
-    rclcpp::QoS qos(params.qos_depth);
-    const auto override = params.qos_overrides.find(info.topic_name);
-    if (override != params.qos_overrides.end()) {
-      if (override->second.reliable) {
-        qos.reliable();
-      } else {
-        qos.best_effort();
-      }
-      if (override->second.transient_local) {
-        qos.transient_local();
-      } else {
-        qos.durability_volatile();
-      }
-      return qos;
-    }
-    if ((info.flags & kReliableFlag) != 0u) {
-      qos.reliable();
-    } else {
-      qos.best_effort();
-    }
-    return qos;
-  }
-
-  bool effective_reliable(const TopicInfo & info) const
-  {
-    const auto override = params.qos_overrides.find(info.topic_name);
-    if (override != params.qos_overrides.end()) {
-      return override->second.reliable;
-    }
-    return (info.flags & kReliableFlag) != 0u;
-  }
-
-  void on_incompatible_qos(
-    const TopicInfo & info, bool publisher_route, std::int32_t total_count,
-    rmw_qos_policy_kind_t policy_kind)
-  {
-    // Event callbacks run on executor threads, while a handshake clears
-    // qos_warned_ on another: the same mutex guards both.
-    std::lock_guard<std::recursive_mutex> guard(mutex);
-    const std::string key = info.topic_name + "#" +
-      std::to_string(static_cast<unsigned>(info.topic_id)) + "#" +
-      (publisher_route ? "pub" : "sub") + "#" + std::to_string(total_count) + "#" +
-      std::to_string(static_cast<int>(policy_kind));
-    // GCOVR_EXCL_START: the middleware reports each pairing once, so a
-    // second event with the same key cannot be staged in a unit test.
-    if (!qos_warned_.insert(key).second) {
-      return;
-    }
-    // GCOVR_EXCL_STOP
-    const bool ours = effective_reliable(info);
-    const rclcpp::QoS effective = route_qos(info);
-    const bool transient = effective.durability() == rclcpp::DurabilityPolicy::TransientLocal;
-    const std::string durability_suffix = transient ? ",transient_local" : "";
-    if (policy_kind == RMW_QOS_POLICY_DURABILITY) {
-      std::string fix = info.topic_name + "=" + reliability_name(ours);
-      const char * remote_need = "offers volatile";
-      if (publisher_route) {
-        fix += ",transient_local";
-        remote_need = "requires transient_local";
-      }
-      emit(SessionLog::kWarning,
-          "topic '" + info.topic_name + "': incompatible QoS durability: host endpoint is " +
-          reliability_name(ours) + (transient ? " transient_local" : " volatile") +
-          ", remote endpoint " + remote_need +
-          " durability; set qos.overrides entry '" + fix + "' to match (qos.overrides)");
-      return;
-    }
-    // GCOVR_EXCL_START: other policy kinds need a remote deadline or
-    // liveliness mismatch, which the endpoints here never offer.
-    if (policy_kind != RMW_QOS_POLICY_RELIABILITY) {
-      emit(SessionLog::kWarning,
-          "topic '" + info.topic_name + "': incompatible QoS: host endpoint is " +
-          reliability_name(ours) + (transient ? " transient_local" : " volatile"));
-      return;
-    }
-    // GCOVR_EXCL_STOP
-    const bool remote = !ours;
-    emit(SessionLog::kWarning,
-        "topic '" + info.topic_name + "': incompatible QoS: host endpoint is " +
-        reliability_name(ours) + ", remote endpoint is " + reliability_name(remote) +
-        "; set qos.overrides entry '" + info.topic_name + "=" + reliability_name(remote) +
-        durability_suffix + "' to match (qos.overrides)");
-  }
-
-  // GCOVR_EXCL_START: only an RMW without the event reaches this, which
-  // the unit test RMW supports.
-  void log_qos_event_unavailable()
-  {
-    if (qos_event_unavailable_logged_) {
-      return;
-    }
-    qos_event_unavailable_logged_ = true;
-    emit(SessionLog::kDebug,
-        "incompatible QoS warning unavailable on this RMW");
-  }
-  // GCOVR_EXCL_STOP
-
-  // Creates one route's endpoint, reporting the failure through the sink at
-  // the caller's level. Empty when the middleware refuses the endpoint, and
-  // the error text explains why for the diagnostics snapshot.
-  std::optional<Route> make_route(
-    const TopicInfo & info, SessionLog failure_level,
-    std::string & error)
-  {
-    Route route;
-    route.info = info;
-    const rclcpp::QoS qos = route_qos(info);
-    try {
-      if (info.device_to_host()) {
-        rclcpp::PublisherOptions options;
-        options.event_callbacks.incompatible_qos_callback =
-          [this, info](rclcpp::QOSOfferedIncompatibleQoSInfo & event) {
-            on_incompatible_qos(info, true, event.total_count, event.last_policy_kind);
-          };
-        try {
-          route.pub = rclcpp::create_generic_publisher(
-            topics, info.topic_name, info.type_name, qos, options);
-          // GCOVR_EXCL_START: only an RMW without the event throws here,
-          // which the unit test RMW supports.
-        } catch (const rclcpp::UnsupportedEventTypeException &) {
-          log_qos_event_unavailable();
-          route.pub = rclcpp::create_generic_publisher(
-            topics, info.topic_name, info.type_name, qos);
-        }
-        // GCOVR_EXCL_STOP
-      } else {
-        rclcpp::SubscriptionOptions options;
-        options.event_callbacks.incompatible_qos_callback =
-          [this, info](rclcpp::QOSRequestedIncompatibleQoSInfo & event) {
-            on_incompatible_qos(info, false, event.total_count, event.last_policy_kind);
-          };
-        try {
-          route.sub = rclcpp::create_generic_subscription(
-            topics, info.topic_name, info.type_name, qos,
-            [this, id = info.topic_id](std::shared_ptr<const rclcpp::SerializedMessage> msg) {
-              on_ros_message(id, std::move(msg));
-            }, options);
-          // GCOVR_EXCL_START: only an RMW without the event throws here,
-          // which the unit test RMW supports.
-        } catch (const rclcpp::UnsupportedEventTypeException &) {
-          log_qos_event_unavailable();
-          route.sub = rclcpp::create_generic_subscription(
-            topics, info.topic_name, info.type_name, qos,
-            [this, id = info.topic_id](std::shared_ptr<const rclcpp::SerializedMessage> msg) {
-              on_ros_message(id, std::move(msg));
-            });
-        }
-        // GCOVR_EXCL_STOP
-      }
-    } catch (const std::exception & failure) {
-      error = failure.what();
-      emit(failure_level,
-          "topic '" + info.topic_name + "': no publisher or subscription: " + error);
-      return std::nullopt;
-    }
-    emit(SessionLog::kDebug,
-        "topic '" + info.topic_name + "': qos " +
-        std::string(reliability_name(qos.reliability() == rclcpp::ReliabilityPolicy::Reliable)) +
-        " " +
-      (qos.durability() == rclcpp::DurabilityPolicy::TransientLocal ? "transient_local" :
-      "volatile"));
-    error.clear();
-    return route;
-  }
-
-  // The pacer entry the handshake registers for one routed topic.
-  SchedulerTopic pacing_for(const TopicInfo & info) const
-  {
-    SchedulerTopic paced;
-    paced.topic_id = info.topic_id;
-    paced.keep_latest = info.keep_latest();
-    const auto limited = params.rate_limits.find(info.topic_name);
-    paced.rate_hz = limited == params.rate_limits.end() ? params.rate_default_hz : limited->second;
-    paced.queue_bound = paced.keep_latest ? 1u : params.qos_depth;
-    return paced;
-  }
-
-  // Gives one ok topic its route and pacing, creating the endpoint when
-  // missing. Records a failed attempt for the repair schedule, so the
-  // handshake and the polls share one creation path. Past the budget the
-  // topic waits without a route until a later poll refills it ([SES-39]).
-  void ensure_route(const TopicInfo & info, SessionLog failure_level)
-  {
-    std::string reason;
-    if (!gate_.decide("topic", info.device_to_host() ? "pub" : "sub", info.topic_name,
-      info.type_name, kTopicStatusNameConflict, false, EndpointKind::kTopic, reason))
-    {
-      repairs_[info.topic_id].reason = reason;
-      return;
-    }
-    std::string error;
-    auto route = make_route(info, failure_level, error);
-    if (!route) {
-      repairs_[info.topic_id].reason = error;
-      return;
-    }
-    gate_.did_create(EndpointKind::kTopic, gate_.expand(info.topic_name, false));
-    scheduler_.add_topic(pacing_for(info));
-    routes[info.topic_id] = std::move(*route);
-  }
-
     // Every deadline the polls watch, so the bridge arms one timer for the
     // earliest instead of sampling on a period: the session's deadline, the
     // pacer's next permit, the service and action call timeouts, and the
@@ -1312,9 +1704,11 @@ struct Router::Impl
       }
     };
     const std::chrono::nanoseconds now = clock.now();
-    if (!session_.send_blocked()) {
-      if (const auto pacer = scheduler_.next_deadline(now)) {
-        sooner(*pacer);
+    // Each endpoint family reports its own earliest work, so the bridge
+    // arms one timer for the earliest of them all.
+    for (const EndpointFamily * family : families()) {
+      if (const auto due = family->next_deadline()) {
+        sooner(*due);
       }
     }
     const auto at_ms = [](std::int64_t v) {
@@ -1359,11 +1753,6 @@ struct Router::Impl
       // stands past the spacing, and on the spacing otherwise.
       sooner(state.last_attempt + std::chrono::milliseconds(kRepairSpacingMs));
     };
-    for (const TopicInfo & info : session_.topics()) {
-      if (info.status == kTopicStatusOk && routes.count(info.topic_id) == 0u) {
-        repair_due(repairs_[info.topic_id]);
-      }
-    }
     for (const ServiceInfo & info : session_.services()) {
       if (info.status == kServiceStatusOk && service_routes_.count(info.index) == 0u) {
         // Sync records every failure, so a missing route always has one.
@@ -1379,49 +1768,22 @@ struct Router::Impl
     return out;
   }
 
-    // Retries routes missing despite an ok verdict: one transient creation
-    // failure must not lose the topic forever while the handshake keeps
-    // reporting it ok. Only connected polls repair, so a walk in progress
-    // never races the handshake completing it; a healed subscription joins
-    // the pacing the way the handshake would have registered it.
-    void repair_missing_routes(std::chrono::nanoseconds now)
-    {
-      if (session_.state() != SessionState::kConnected) {
-        return;
-      }
-      gate_.refill(now);
-      for (const TopicInfo & info : session_.topics()) {
-        if (info.status != kTopicStatusOk || routes.count(info.topic_id) != 0u) {
-          continue;
-        }
-        if (!gate_.available()) {
-          // The budget is spent: the topic waits without consuming a
-          // repair attempt, so a later poll heals it once refilled.
-          repairs_[info.topic_id].reason = kRateLimitedReason;
-          continue;
-        }
-        RepairState & state = repairs_[info.topic_id];
-        if (state.attempts >= kMaxRepairAttempts) {
-          continue;
-        }
-        if (state.attempts > 0 &&
-          now - state.last_attempt < std::chrono::milliseconds(kRepairSpacingMs))
-        {
-          continue;
-        }
-        state.last_attempt = now;
-        ++state.attempts;
-        ensure_route(info, SessionLog::kDebug);
-      }
-    }
+  // The endpoint families behind the generic aggregation below. Topics
+  // moved first; services and actions join their own families next.
+  std::vector<EndpointFamily *> families()
+  {
+    return {&topics_};
+  }
+
+  std::vector<const EndpointFamily *> families() const
+  {
+    return {&topics_};
+  }
 
   void on_handshake(bool identical)
   {
     std::lock_guard<std::recursive_mutex> guard(mutex);
     gate_.refill(clock.now());
-    // A new handshake renews the repair attempts: a still-missing route
-    // retries from scratch instead of inheriting a spent episode.
-    repairs_.fill(RepairState{});
     // A changed node name is a new device, never a reboot: every endpoint
     // is rebuilt and no previous parameter value is pushed ([SES-48]).
     // The session already reports the table as not identical, so this only
@@ -1429,17 +1791,9 @@ struct Router::Impl
     const std::string node_name = session_.node_name();
     const bool node_changed = gate_.handshook() && node_name != last_mcu_node_name_;
     last_mcu_node_name_ = node_name;
-    // A changed name already reads as not identical: the session folds it
-    // into the verdict, so this only arms the parameter reset below.
-    if (identical && !routes.empty()) {
-      // The endpoints stay, but the MCU's new limits may exceed the old
-      // bucket: refresh the burst without touching the queues.
-      scheduler_.set_max_burst(
-                static_cast<double>(Scheduler::encoded_frame_bound(session_.mcu_max_frame())));
-    } else {
-      sync_routes();
+    for (EndpointFamily * family : families()) {
+      family->on_handshake(identical);
     }
-    warn_unused_overrides();
     if (node_changed) {
       // A new device behind the port: the tracking moves aside here, and
       // the next push undeclares every name past the map lock, so the new
@@ -1467,48 +1821,6 @@ struct Router::Impl
     // Past this first handshake every creation spends the budget, so an
     // alternating table cannot flap endpoints without bound ([SES-39]).
     gate_.mark_handshook();
-  }
-
-  void sync_routes()
-  {
-    qos_warned_.clear();
-    routes.clear();
-    gate_.clear(EndpointKind::kTopic);
-    const double budget_bytes_per_sec =
-      static_cast<double>(params.baud) / 10.0 * static_cast<double>(params.tx_budget_pct) / 100.0;
-    const double burst =
-      static_cast<double>(Scheduler::encoded_frame_bound(session_.mcu_max_frame()));
-    scheduler_.configure({}, budget_bytes_per_sec, burst);
-    for (const TopicInfo & info : session_.topics()) {
-      if (info.status != kTopicStatusOk) {
-        continue;
-      }
-      ensure_route(info, SessionLog::kError);
-    }
-  }
-
-  // Overrides naming no announced topic warn once per handshake: a
-  // misspelled topic would otherwise pace nothing and match nothing.
-  void warn_unused_overrides()
-  {
-    std::set<std::string> announced;
-    for (const TopicInfo & info : session_.topics()) {
-      announced.insert(info.topic_name);
-    }
-    for (const auto & [name, hz] : params.rate_limits) {
-      (void)hz;
-      if (announced.count(name) == 0u) {
-        emit(SessionLog::kWarning,
-          "rate_limit.overrides: '" + name + "' names no announced topic");
-      }
-    }
-    for (const auto & [name, override] : params.qos_overrides) {
-      (void)override;
-      if (announced.count(name) == 0u) {
-        emit(SessionLog::kWarning,
-          "qos.overrides: '" + name + "' names no announced topic");
-      }
-    }
   }
 
   // One ROS server for an MCU-served service: the distro's generic
@@ -3204,112 +3516,6 @@ struct Router::Impl
     return result;
   }
 
-  void on_user_frame(std::uint8_t topic_id, const std::vector<std::uint8_t> & payload)
-  {
-    Route route;
-    {
-      std::lock_guard<std::recursive_mutex> guard(mutex);
-      const auto found = routes.find(topic_id);
-      if (found == routes.end() || found->second.pub == nullptr) {
-        return;
-      }
-      route = found->second;
-    }
-    std::vector<std::uint8_t> cdr;
-    ConvertResult result;
-    try {
-      result = converter_.to_cdr(route.info.type_name, route.info.narrow(), payload.data(),
-                                       payload.size(), cdr);
-      // GCOVR_EXCL_START: the middleware fails only when it cannot
-      // allocate or serialize, which a unit test cannot inject.
-    } catch (const std::exception & error) {
-      // A failed serialize (the middleware short under load) is a
-      // dropped frame, never an abort: it names its topic and counts.
-      emit_drop("serialize:" + route.info.topic_name, SessionLog::kWarning,
-                 "topic '" + route.info.topic_name + "': failed to serialize (" + error.what() +
-          ")");
-      // The route exists: the table mutates only under the lock, and no
-      // handshake runs between the two guards on one callback group.
-      std::lock_guard<std::recursive_mutex> guard(mutex);
-      ++routes[topic_id].publish_failures;
-      return;
-    }
-    // GCOVR_EXCL_STOP: the brace above runs only with the catch.
-    if (result.fail != ConvertFail::kNone) {
-      emit_drop("packed:" + route.info.topic_name, SessionLog::kWarning,
-        "topic '" + route.info.topic_name + "': dropped packed payload (" +
-        fail_name(result.fail) + " at '" +
-        field_text(route.info.type_name, result.field) + "')");
-      return;
-    }
-    rclcpp::SerializedMessage out(cdr.size());
-    rcl_serialized_message_t & rcl = out.get_rcl_serialized_message();
-    std::memcpy(rcl.buffer, cdr.data(), cdr.size());
-    rcl.buffer_length = cdr.size();
-    try {
-      route.pub->publish(out);
-      // GCOVR_EXCL_BR_START: a unit test cannot throw out of the logging,
-      // locking, or counting calls below, nor inject a foreign exception
-      // type, so the unwind edges never run.
-    } catch (const std::exception & error) {
-      // A failed publish (a context shutting down under the poll loop)
-      // is a dropped frame, never an abort: it names its topic and counts.
-      emit_drop("publish:" + route.info.topic_name, SessionLog::kWarning,
-        "topic '" + route.info.topic_name + "': failed to publish (" + error.what() + ")");
-      // The route exists: the table mutates only under the lock, and no
-      // handshake runs between the two guards on one callback group.
-      std::lock_guard<std::recursive_mutex> guard(mutex);
-      ++routes[topic_id].publish_failures;
-      return;
-      // GCOVR_EXCL_BR_STOP
-    }
-  }
-
-  void on_ros_message(
-    std::uint8_t topic_id, std::shared_ptr<const rclcpp::SerializedMessage> msg)
-  {
-    Route route;
-    {
-      std::lock_guard<std::recursive_mutex> guard(mutex);
-      const auto found = routes.find(topic_id);
-      if (found == routes.end() || found->second.sub == nullptr) {
-        return;
-      }
-      route = found->second;
-    }
-    const rcl_serialized_message_t & rcl = msg->get_rcl_serialized_message();
-    std::vector<std::uint8_t> packed;
-    const ConvertResult result = converter_.from_cdr(route.info.type_name, route.info.narrow(),
-                                                         rcl.buffer, rcl.buffer_length, packed);
-    if (result.fail != ConvertFail::kNone) {
-      emit_drop("rosmsg:" + route.info.topic_name, SessionLog::kWarning,
-        "topic '" + route.info.topic_name + "': dropped ROS message (" +
-        fail_name(result.fail) + " at '" +
-        field_text(route.info.type_name, result.field) + "')");
-      return;
-    }
-    std::uint16_t limit = 0u;
-    {
-      std::lock_guard<std::recursive_mutex> guard(mutex);
-      limit = session_.mcu_max_frame();
-    }
-    // No HELLO yet (a fresh boot wait): the MCU's limits are unknown, so
-    // the size check waits for the walk. The transmit drops and counts the
-    // frame while the session is down ([SES-36]).
-    if (limit != 0u && packed.size() + 4u > limit) {
-      emit_drop("toobig:" + route.info.topic_name, SessionLog::kWarning,
-        "topic '" + route.info.topic_name + "': ROS message packs to " +
-        std::to_string(packed.size() + 4u) + " bytes, past the MCU max_frame " +
-        std::to_string(limit));
-      return;
-    }
-    std::lock_guard<std::recursive_mutex> guard(mutex);
-    scheduler_.submit(topic_id, std::move(packed));
-    if (kick_) {
-      kick_();
-    }
-  }
-
   std::string field_text(const std::string & type, std::uint8_t field)
   {
     const std::string path = converter_.field_path(type, field);
@@ -3356,13 +3562,6 @@ struct Router::Impl
   std::string last_mcu_node_name_;
   Converter converter_;
   Scheduler scheduler_;
-    // The per-key hold behind the repeated data-path drop warnings
-    // ([SES-46]).
-  DropThrottle drop_throttle_;
-  std::map<std::uint8_t, Route> routes;
-    // Repair attempts by topic id: array indexing cannot miss, so the
-    // diagnostics snapshot below needs no fallback branch.
-  std::array<RepairState, 256> repairs_;
     // One route per ok service by walk index, with repair attempts by index
     // for routes missing despite an ok verdict. Mutable: the deadline query
     // below reads the attempts through the same lookup the repairs write.
@@ -3380,12 +3579,13 @@ struct Router::Impl
   // before the session, whose walk resolvers and name expander call it.
   EndpointGate gate_;
   RclClock rcl_clock_;
-  std::set<std::string> qos_warned_;
-  bool qos_event_unavailable_logged_ = false;
     // Recursive: declaring a ROS parameter reenters through the on-set
     // hook on the same thread, which takes the guard again.
   std::recursive_mutex mutex;
   Session session_;
+  // The topic endpoints behind the EndpointFamily interface: the first
+  // family out of the router, owning its routes and repair attempts.
+  TopicFamily topics_;
   std::function<void()> kick_;
   std::unique_ptr<ServerWaker> waker_;
 };
@@ -3417,7 +3617,9 @@ void Router::poll()
   // released but before the pass moves on.
   impl_->push_params();
   const std::chrono::nanoseconds now = impl_->clock.now();
-  impl_->repair_missing_routes(now);
+  for (EndpointFamily * family : impl_->families()) {
+    family->poll(now);
+  }
   impl_->repair_missing_services(now);
   impl_->repair_missing_actions(now);
   transmit();
@@ -3447,7 +3649,8 @@ void Router::transmit()
 void Router::set_kick(std::function<void()> kick)
 {
   std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
-  impl_->kick_ = std::move(kick);
+  impl_->kick_ = kick;
+  impl_->topics_.set_kick(std::move(kick));
 }
 
 std::optional<std::chrono::nanoseconds> Router::next_deadline() const
@@ -3475,61 +3678,37 @@ bool Router::receive_pending() const
 std::size_t Router::publisher_count() const
 {
   std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
-  std::size_t count = 0;
-  for (const auto &[id, route] : impl_->routes) {
-    (void)id;
-    if (route.pub != nullptr) {
-      ++count;
-    }
-  }
-  return count;
+  return impl_->topics_.publisher_count();
 }
 
 std::size_t Router::subscription_count() const
 {
   std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
-  std::size_t count = 0;
-  for (const auto &[id, route] : impl_->routes) {
-    (void)id;
-    if (route.sub != nullptr) {
-      ++count;
-    }
-  }
-  return count;
+  return impl_->topics_.subscription_count();
 }
 
 std::optional<rclcpp::QoS> Router::endpoint_qos(std::uint8_t topic_id) const
 {
   std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
-  const auto found = impl_->routes.find(topic_id);
-  if (found == impl_->routes.end()) {
-    return std::nullopt;
-  }
-  if (found->second.pub != nullptr) {
-    return found->second.pub->get_actual_qos();
-  }
-  if (found->second.sub != nullptr) {
-    return found->second.sub->get_actual_qos();
-  }
-  return std::nullopt;
+  return impl_->topics_.endpoint_qos(topic_id);
 }
 
 std::size_t Router::dropped(std::uint8_t topic_id) const
 {
   std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
-  return impl_->scheduler_.dropped(topic_id);
+  return impl_->topics_.dropped(topic_id);
 }
 
 std::size_t Router::not_connected_dropped(std::uint8_t topic_id) const
 {
   std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
-  return impl_->scheduler_.not_connected_dropped(topic_id);
+  return impl_->topics_.not_connected_dropped(topic_id);
 }
 
 std::size_t Router::queued(std::uint8_t topic_id) const
 {
   std::lock_guard<std::recursive_mutex> guard(impl_->mutex);
-  return impl_->scheduler_.queued(topic_id);
+  return impl_->topics_.queued(topic_id);
 }
 
 Router::Diagnostics Router::diagnostics() const
@@ -3582,29 +3761,9 @@ Router::Diagnostics Router::diagnostics() const
     }
     out.actions.push_back(action);
   }
-  for (const TopicInfo & info : impl_->session_.topics()) {
-    TopicDiagnostics topic;
-    topic.topic_id = info.topic_id;
-    topic.topic_name = info.topic_name;
-    topic.device_to_host = info.device_to_host();
-    topic.status = info.status;
-    topic.seq_gaps = impl_->session_.seq_gaps(info.topic_id);
-    const rclcpp::QoS effective = impl_->route_qos(info);
-    topic.reliability =
-      effective.reliability() == rclcpp::ReliabilityPolicy::Reliable ? "reliable" : "best_effort";
-    topic.durability =
-      effective.durability() == rclcpp::DurabilityPolicy::TransientLocal ? "transient_local" :
-      "volatile";
-    topic.dropped = impl_->scheduler_.dropped(info.topic_id);
-    topic.not_connected_dropped = impl_->scheduler_.not_connected_dropped(info.topic_id);
-    const auto route = impl_->routes.find(info.topic_id);
-    topic.publish_failures = route == impl_->routes.end() ? 0u : route->second.publish_failures;
-    topic.route_missing = info.status == kTopicStatusOk && route == impl_->routes.end();
-    if (topic.route_missing) {
-      topic.route_error = impl_->repairs_[info.topic_id].reason;
-    }
-    topic.mcu_errors = impl_->session_.error_counts(info.topic_id);
-    out.topics.push_back(topic);
+  // Each endpoint family appends its own entries to the snapshot.
+  for (const EndpointFamily * family : impl_->families()) {
+    family->diagnostics(out);
   }
   out.time_sync_available = impl_->session_.time_available();
   out.time_offset_ns = impl_->session_.time_offset_ns();
