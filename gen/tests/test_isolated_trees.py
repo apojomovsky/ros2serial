@@ -3,8 +3,10 @@
 
 """The isolated-build tree helpers: checkout trees, installed shares and vector skips."""
 
+import re
 import sys
 import types
+from pathlib import Path
 
 import pytest
 import support
@@ -83,3 +85,81 @@ def test_vector_cases_skip_when_the_vectors_are_absent(tmp_path):
     (params,) = support.vector_cases('crc', vectors_dir=tmp_path)
     assert params.id == 'no-vectors'
     assert any(mark.name == 'skip' for mark in params.marks)
+
+
+def _staged_cpp_include(root: Path) -> Path:
+    """An installed cpp include tree shaped like the real one: the r2s layer only."""
+    include = root / 'share' / 'r2s_cpp' / 'cpp' / 'include'
+    (include / 'r2s').mkdir(parents=True)
+    (include / 'r2s' / 'action.hpp').write_text('// staged action layer\n', encoding='utf-8')
+    return include
+
+
+def test_cpp_headers_skip_when_the_share_lacks_the_top_headers(tmp_path, monkeypatch):
+    """A header-less include tree is never a compile input: the test skips instead."""
+    monkeypatch.setattr(support, '_anchor', lambda: tmp_path)
+    _staged_cpp_include(tmp_path)
+    _fake_ament(monkeypatch, {'r2s_cpp': tmp_path / 'share' / 'r2s_cpp'})
+
+    with pytest.raises(pytest.skip.Exception):
+        support.require_cpp_headers('ros2serial.h', 'r2s/action.hpp')
+
+
+def test_cpp_headers_resolve_from_a_complete_tree(tmp_path, monkeypatch):
+    monkeypatch.setattr(support, '_anchor', lambda: tmp_path)
+    include = _staged_cpp_include(tmp_path)
+    (include / 'ros2serial.h').write_text('// staged top header\n', encoding='utf-8')
+    _fake_ament(monkeypatch, {'r2s_cpp': tmp_path / 'share' / 'r2s_cpp'})
+
+    assert support.require_cpp_headers('ros2serial.h', 'r2s/action.hpp') == include
+
+
+def test_core_headers_skip_when_the_share_lacks_them(tmp_path, monkeypatch):
+    monkeypatch.setattr(support, '_anchor', lambda: tmp_path)
+    (tmp_path / 'share' / 'r2s_core' / 'core' / 'include').mkdir(parents=True)
+    _fake_ament(monkeypatch, {'r2s_core': tmp_path / 'share' / 'r2s_core'})
+
+    with pytest.raises(pytest.skip.Exception):
+        support.require_core_headers('r2s/r2s.h')
+
+
+def test_core_headers_resolve_from_a_complete_tree(tmp_path, monkeypatch):
+    monkeypatch.setattr(support, '_anchor', lambda: tmp_path)
+    header = tmp_path / 'share' / 'r2s_core' / 'core' / 'include' / 'r2s' / 'r2s.h'
+    header.parent.mkdir(parents=True)
+    header.write_text('// staged core header\n', encoding='utf-8')
+    _fake_ament(monkeypatch, {'r2s_core': tmp_path / 'share' / 'r2s_core'})
+
+    assert support.require_core_headers('r2s/r2s.h') == header.parent.parent
+
+
+_SIBLING_PATH = re.compile(
+    r"parents\[2\]|ROOT\s*/\s*['\"](core|cpp|ports|examples|spec|rosidl|bridge)"
+)
+
+_SKIP_GUARD = (
+    'pytest.skip',
+    'skipif',
+    'require_checkout',
+    'checkout_tree',
+    'in_checkout',
+    'require_core_tree',
+    'require_cpp_tree',
+    'require_core_headers',
+    'require_cpp_headers',
+    'installed_tree',
+)
+
+
+def test_no_gen_test_input_reaches_a_checkout_sibling():
+    """Every gen test path outside the package goes through a helper that skips in isolation."""
+    tests = Path(__file__).parent
+    offenders = sorted(
+        path.name
+        for path in tests.glob('test_*.py')
+        if _SIBLING_PATH.search(text := path.read_text(encoding='utf-8'))
+        and not any(guard in text for guard in _SKIP_GUARD)
+    )
+    assert offenders == [], (
+        f'gen tests naming checkout siblings without an isolated skip: {offenders}'
+    )
