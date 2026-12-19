@@ -10,7 +10,7 @@ if [ "${#py[@]}" -gt 0 ]; then
   if python3 -m ruff --version >/dev/null 2>&1; then
     python3 -m ruff format --check -- "${py[@]}" || status=1
   elif command -v docker >/dev/null 2>&1; then
-    make -s -C "$root" exec CMD="ruff format --check -- ${py[*]}" || status=1
+    make -s -C "$root" exec CMD="ruff format --check -- $(printf '%q ' "${py[@]}")" || status=1
   else
     echo "pre-commit: no ruff and no docker; formatting is left to CI"
   fi

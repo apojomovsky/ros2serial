@@ -108,6 +108,37 @@ def test_hook_has_a_hard_per_step_timeout():
     assert 'timeout' in text
 
 
+def test_the_suite_override_is_ignored_outside_the_test_harness(tmp_path):
+    """Outside the test harness the override is a bypass, so the hook runs the commit check."""
+    _, wt = fixture(tmp_path)
+    (wt / 'a.txt').write_text('a\n')
+    git(wt, 'add', '-A')
+    git(wt, 'commit', '-q', '-m', 'wip stuff')
+    env = {k: v for k, v in os.environ.items() if k != 'PYTEST_CURRENT_TEST'}
+    env.update({'R2S_PRE_PUSH_SUITE': 'true', 'R2S_PRE_PUSH_TIMEOUT': '60'})
+    out = subprocess.run(
+        ['bash', str(HOOK), 'origin', 'url'],
+        cwd=wt,
+        input=push_line(wt),
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert 'commit check' in (out.stdout + out.stderr)
+    assert 'ignoring R2S_PRE_PUSH_SUITE' in (out.stdout + out.stderr)
+
+
+def test_the_suite_override_runs_under_the_test_harness(tmp_path):
+    """Under pytest the override still replaces the commit check."""
+    _, wt = fixture(tmp_path)
+    (wt / 'a.txt').write_text('a\n')
+    git(wt, 'add', '-A')
+    git(wt, 'commit', '-q', '-m', 'wip stuff')
+    out = pre_push(wt, push_line(wt), R2S_PRE_PUSH_SUITE='true', R2S_PRE_PUSH_TIMEOUT='60')
+    assert out.returncode == 0, out.stdout + out.stderr
+
+
 def test_a_slow_step_times_out_with_a_readable_message(tmp_path):
     """A hung step fails the push in seconds and names the slow step."""
     assert 'R2S_PRE_PUSH_TIMEOUT' in hook_text()
