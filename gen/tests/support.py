@@ -92,6 +92,22 @@ def require_cpp_tree(*parts: str) -> Path:
     return tree
 
 
+def require_core_headers(*names: str) -> Path:
+    """The core include tree holding every header in `names`, else skip the test."""
+    tree = core_tree('include')
+    if tree is None or not all((tree / name).is_file() for name in names):
+        pytest.skip('no core headers here; an isolated build skips tests that compile them')
+    return tree
+
+
+def require_cpp_headers(*names: str) -> Path:
+    """The C++ include tree holding every header in `names`, else skip the test."""
+    tree = cpp_tree('include')
+    if tree is None or not all((tree / name).is_file() for name in names):
+        pytest.skip('no C++ headers here; an isolated build skips tests that compile them')
+    return tree
+
+
 def require_checkout(*parts: str) -> Path:
     """The checkout path here, skipping the test when an isolated build lacks it."""
     tree = checkout_tree(*parts)

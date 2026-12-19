@@ -14,7 +14,9 @@ from r2s_gen import descriptors
 from r2s_gen import emit
 from r2s_gen import msgs
 from r2s_gen import typehash
+from support import require_core_headers
 from support import require_core_tree
+from support import require_cpp_headers
 from support import require_cpp_tree
 
 
@@ -577,6 +579,11 @@ def test_a_user_sketch_serves_the_action_with_no_hand_written_traits(tmp_path):
         encoding='utf-8',
     )
 
+    # The installed cpp share carries the r2s layer but no top-level headers,
+    # so the sketch skips there instead of failing on a missing ros2serial.h.
+    core_dir = require_core_headers('r2s/r2s.h')
+    cpp_dir = require_cpp_headers('ros2serial.h', 'r2s/action.hpp')
+
     compiled = subprocess.run(
         [
             'g++',
@@ -592,13 +599,13 @@ def test_a_user_sketch_serves_the_action_with_no_hand_written_traits(tmp_path):
             '-DR2S_WITH_CODEC',
             '-DR2S_MAX_FRAME=256',
             '-I',
-            str(core_include()),
+            str(core_dir),
             # The library first: its r2s_bundled.h carries the demo_msgs
             # structs, while the bundled copy beside the runtime layer does not.
             '-I',
             str(library),
             '-I',
-            str(cpp_include()),
+            str(cpp_dir),
             str(sketch),
         ],
         capture_output=True,
