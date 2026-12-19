@@ -168,7 +168,7 @@ jobs:
           - suite: cpp
             timeout: 40
           - suite: gen
-            timeout: 150
+            timeout: 120
     # Mull runs every unit binary once per mutant and mutmut runs the
     # covering gen tests per mutant; each leg's own ceiling above replaces
     # the two hour ceiling the single job had, and each leg's wall seconds

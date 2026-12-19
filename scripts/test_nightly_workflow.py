@@ -591,7 +591,7 @@ def test_each_mutation_leg_has_its_own_ceiling():
         entry['suite']: entry['timeout']
         for entry in job.get('strategy', {}).get('matrix', {}).get('include', [])
     }
-    assert included == {'core': 45, 'bridge': 60, 'cpp': 40, 'gen': 150}
+    assert included == {'core': 45, 'bridge': 60, 'cpp': 40, 'gen': 120}
 
 
 def test_each_mutation_leg_uploads_its_suite_artifact():
