@@ -142,9 +142,9 @@ C++ layer, the examples and the distro pins. Touch one of those and the
 `make bootstrap` points `core.hooksPath` at `.githooks`, so the hooks that
 run on your commits and pushes come from the branch you have checked out,
 not from `master`. An unfamiliar branch can carry unfamiliar hooks. Reading
-it with `git show`, `git diff` or `git log` never runs them. To run a
-hook-firing command with stock git behavior instead, point `hooksPath` at
-an empty directory for that one command:
+it with `git show`, `git diff` or `git log` never runs them. To run git
+without the checked-out hooks for one command, point `hooksPath` at an
+empty directory (it need not exist):
 
 ```sh
 git -c core.hooksPath=/tmp/empty-hooks status

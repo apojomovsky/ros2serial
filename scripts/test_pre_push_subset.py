@@ -126,6 +126,7 @@ def test_the_suite_override_is_ignored_outside_the_test_harness(tmp_path):
     )
     assert out.returncode == 1, out.stdout + out.stderr
     assert 'commit check' in (out.stdout + out.stderr)
+    assert 'ignoring R2S_PRE_PUSH_SUITE' in (out.stdout + out.stderr)
 
 
 def test_the_suite_override_runs_under_the_test_harness(tmp_path):
