@@ -280,7 +280,7 @@ def test_pre_push_refuses_a_force_push_unless_approved(tmp_path):
 
 
 def test_pre_push_runs_its_override_on_every_push(tmp_path):
-    """The override still runs on every push: debugging never skips."""
+    """The override runs on every push under the test harness: debugging never skips there."""
     _, wt = fixture(tmp_path)
     commit(wt, {'a.txt': 'a\n'}, 'feat(core): a')
     head = git(wt, 'rev-parse', 'HEAD').stdout.strip()

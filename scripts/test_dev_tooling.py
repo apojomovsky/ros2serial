@@ -268,6 +268,59 @@ def test_the_suite_queues_when_asked(tmp_path):
         holder.wait()
 
 
+def test_pre_commit_treats_a_staged_python_name_with_metacharacters_as_one_path(tmp_path):
+    """A staged name with spaces and shell metacharacters reaches the format check as one path.
+
+    The docker fallback replays its command through one more shell (`make
+    exec` runs `bash -c` on it), so the test replays the recorded command
+    the same way and reads back what the formatter received.
+    """
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    for args in (
+        ['init', '-q', '-b', 'master'],
+        ['config', 'user.email', 't@example.com'],
+        ['config', 'user.name', 't'],
+    ):
+        run(['git', *args], cwd=repo, check=True)
+    evil = 'a b;c$(echo d).py'
+    (repo / evil).write_text('x = 1\n')
+    run(['git', 'add', '-A'], cwd=repo, check=True)
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    for name in ('bash', 'git', 'dirname'):
+        (bindir / name).symlink_to(shutil.which(name))
+    (bindir / 'python3').write_text('#!/usr/bin/env bash\nexit 1\n')
+    (bindir / 'python3').chmod(0o755)
+    (bindir / 'docker').write_text('#!/usr/bin/env bash\nexit 0\n')
+    (bindir / 'docker').chmod(0o755)
+    make_log = tmp_path / 'make-args.txt'
+    (bindir / 'make').write_text(
+        '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" >> "' + str(make_log) + '"\n'
+    )
+    (bindir / 'make').chmod(0o755)
+    env = {**os.environ, 'PATH': str(bindir) + os.pathsep + os.environ['PATH']}
+    result = run(['bash', str(ROOT / '.githooks/pre-commit')], cwd=repo, env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    cmds = [ln for ln in make_log.read_text().splitlines() if ln.startswith('CMD=')]
+    assert len(cmds) == 1, make_log.read_text()
+    ruff_log = tmp_path / 'ruff-args.txt'
+    ruffbin = tmp_path / 'ruffbin'
+    ruffbin.mkdir()
+    (ruffbin / 'ruff').write_text(
+        '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" >> "' + str(ruff_log) + '"\n'
+    )
+    (ruffbin / 'ruff').chmod(0o755)
+    replay = subprocess.run(
+        ['bash', '-c', cmds[0][len('CMD=') :]],
+        capture_output=True,
+        text=True,
+        env={**os.environ, 'PATH': str(ruffbin) + os.pathsep + os.environ['PATH']},
+    )
+    assert replay.returncode == 0, replay.stderr
+    assert ruff_log.read_text().splitlines() == ['format', '--check', '--', evil]
+
+
 def test_the_suite_runs_without_flock(tmp_path):
     """A host without flock runs the suite unlocked, as the build lock does."""
     stub = tmp_path / 'bin'
