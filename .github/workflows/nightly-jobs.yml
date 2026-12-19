@@ -49,8 +49,12 @@ jobs:
   fuzz-long:
     if: ${{ inputs.fuzz }}
     runs-on: ubuntu-24.04
-    # Six targets at R2S_FUZZ_SECONDS each, plus the image floor.
-    timeout-minutes: 240
+    # Eight timed runs at R2S_FUZZ_SECONDS each (the seven default targets;
+    # codec runs twice, the second past R2S_MAX_NEST=4), plus per-target
+    # builds, corpus merges, the seeds-only coverage pass and the image
+    # floor. Pure fuzzing alone is 240 minutes, so 240 can never go green;
+    # 300 keeps 30 minutes of margin past the budgeted 270.
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -102,6 +106,20 @@ jobs:
           if [ -f fuzz-artifacts/coverage/fuzz-coverage.md ]; then
             cat fuzz-artifacts/coverage/fuzz-coverage.md >> "$GITHUB_STEP_SUMMARY"
           fi
+      # Each fuzz script appends its per-target wall times here as the
+      # target finishes, so a timed-out run still shows where the time
+      # went: the completed targets beside the missing ones.
+      - if: always()
+        run: |
+          if [ -f fuzz-artifacts/fuzz-timings.md ]; then
+            cat fuzz-artifacts/fuzz-timings.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fuzz-timings
+          path: fuzz-artifacts/fuzz-timings.md
+          if-no-files-found: warn
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

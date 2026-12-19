@@ -54,6 +54,32 @@ export R2S_FUZZ_SEED="$seed"
 export LSAN_OPTIONS="suppressions=$root/bridge/lsan_suppressions.txt"
 export UBSAN_OPTIONS="print_stacktrace=1"
 
+# Timing ledger shared with fuzz.sh: rows append to the same report as
+# each target finishes, so a timed-out run still shows what ran. The
+# header goes down only when the core script did not write one first.
+timings_md=""
+if [ -n "$artifacts" ]; then
+  mkdir -p "$artifacts" || exit 1
+  timings_md="$artifacts/fuzz-timings.md"
+  if [ ! -f "$timings_md" ]; then
+    {
+      echo "# Fuzz timings (seed $seed, ${seconds}s per target)"
+      echo
+      echo "| target | build_s | merge_s | fuzz_s | total_s |"
+      echo "|---|---|---|---|---|"
+    } >"$timings_md" || exit 1
+  fi
+fi
+# $1: target label, $2: build seconds, $3: merge seconds, $4: fuzz seconds.
+record_timing() {
+  total=$(($2 + $3 + $4))
+  echo "-- fuzz: $1 wall ${total}s (build ${2}s, merge ${3}s, fuzz ${4}s)"
+  if [ -n "$timings_md" ]; then
+    printf '| %s | %s | %s | %s | %s |\n' "$1" "$2" "$3" "$4" "$total" >>"$timings_md"
+  fi
+}
+
+bridge_build_start=$SECONDS
 mkdir -p "$build" || exit 1
 # The bridge links the installed r2s_core package, so the fuzz build
 # installs it to a prefix first and configures the bridge against it.
@@ -97,6 +123,7 @@ cmake --build "$build" --target "${build_targets[@]}" bridge_seed_probe -j"$(npr
   echo "-- fuzz-bridge: seed probe FAILED"
   exit 1
 }
+record_timing "bridge_build" "$((SECONDS - bridge_build_start))" 0 0
 
 failed=()
 # Whatever libFuzzer adds beyond the copied seeds is only kept when the
@@ -141,30 +168,40 @@ for target in "${targets[@]}"; do
     continue
   }
   ok=1
+  merge_secs=0
   if [ -n "$cache" ] && [ -d "$cache/$target" ] && [ -n "$(ls -A "$cache/$target")" ]; then
     echo "-- fuzz: $target merging cached corpus"
+    merge_start=$SECONDS
     "$binary" -merge=1 -seed="$seed" -artifact_prefix="$work/" "$work" "$cache/$target" || {
       echo "-- fuzz: $target merge FAILED"
       failed+=("$target")
+      record_timing "$target" 0 "$((SECONDS - merge_start))" 0
       harvest_bridge_work
       rm -rf "$work"
       ok=0
       continue
     }
+    merge_secs=$((SECONDS - merge_start))
   fi
+  run_secs=0
   if [ "$ok" = 1 ] && [ "$seconds" = 0 ]; then
+    run_start=$SECONDS
     "$binary" -runs=0 -timeout=30 -seed="$seed" -artifact_prefix="$work/" "$work" || {
       echo "-- fuzz: $target seed FAILED"
       failed+=("$target")
       ok=0
     }
+    run_secs=$((SECONDS - run_start))
   elif [ "$ok" = 1 ]; then
+    run_start=$SECONDS
     "$binary" -max_total_time="$seconds" -timeout=30 -print_final_stats=1 -seed="$seed" -artifact_prefix="$work/" "$work" || {
       echo "-- fuzz: $target fuzz FAILED"
       failed+=("$target")
       ok=0
     }
+    run_secs=$((SECONDS - run_start))
   fi
+  record_timing "$target" 0 "$merge_secs" "$run_secs"
   harvest_bridge_work
   rm -rf "$work"
   [ "$ok" = 1 ] && echo "-- fuzz: $target ok"
