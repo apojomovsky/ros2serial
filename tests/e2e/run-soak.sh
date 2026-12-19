@@ -50,6 +50,8 @@ if [ -z "${AMENT_PREFIX_PATH:-}" ] && [ -f "/opt/ros/$ROS_DISTRO/setup.bash" ]; 
   set -u
 fi
 export R2S_BUILD_DIR=$build
+# shellcheck source=tests/e2e/zenoh-router.sh
+source "$root/tests/e2e/zenoh-router.sh"
 
 bash scripts/bridge-test.sh --build-only || exit 1
 # shellcheck source=/dev/null
@@ -75,6 +77,16 @@ python3 tests/e2e/soak_check_test.py || exit 1
 export ROS_DOMAIN_ID=${R2S_E2E_DOMAIN_ID:?e2e-lease.sh provides it}
 echo "== soak isolation: ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
 
+# The soak runs one RMW per invocation: under Zenoh the backends need the
+# same leased-port router the e2e legs start, through the same helper.
+router=""
+if [ "$rmw" = rmw_zenoh_cpp ]; then
+  router=$(find "/opt/ros/$ROS_DISTRO" -name rmw_zenohd -type f 2>/dev/null | head -n 1)
+  [ -n "$router" ] || { echo "rmw_zenohd not found for $ROS_DISTRO"; exit 1; }
+  r2s_start_zenoh_router "$router" "$R2S_ZENOH_ROUTER_PORT" "$build" || exit 1
+  router=$R2S_ZENOH_ROUTER_PID
+fi
+
 status=0
 for backend in $backends; do
   case $backend in
@@ -92,4 +104,5 @@ for backend in $backends; do
   # The margin covers the handshake and the drain past the window.
   timeout $((duration + 900)) launch_test "tests/e2e/${test_file}.py" || status=1
 done
+if [ -n "$router" ]; then kill "$router" 2>/dev/null || true; wait "$router" 2>/dev/null || true; fi
 exit $status
