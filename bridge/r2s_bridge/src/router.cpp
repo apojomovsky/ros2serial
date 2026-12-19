@@ -3358,6 +3358,10 @@ struct Router::Impl
         emit(SessionLog::kWarning, "parameter index " + std::to_string(info.index) + ": no name");
         continue;
       }
+      if (info.name.find('\0') != std::string::npos) {
+        emit(SessionLog::kWarning, "parameter index " + std::to_string(info.index) + ": bad name");
+        continue;
+      }
       bool tracked = false;
       {
         std::lock_guard<std::mutex> guard(params_mutex_);
