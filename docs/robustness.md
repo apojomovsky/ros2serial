@@ -40,10 +40,11 @@ the core sources and the test support stay out of its score the same way.
 
 The four suites run as one matrix leg each, because together they
 outgrew a single two hour budget. Each leg measures its own suite under
-the same two hour ceiling and uploads its normalized result with the
-wall seconds it took; the merge job combines the four into one triage
+its own ceiling, sized from its measured seconds with at least 30
+minutes of margin, and uploads its normalized result with the wall
+seconds it took; the merge job combines the four into one triage
 report, and the score table shows each suite's seconds beside its score,
-so the margin inside the ceiling stays visible.
+so the margin inside each ceiling stays visible.
 
 A measured score below its floor fails the merge job after the report
 is written, and the scheduled failure reporter files the regression.

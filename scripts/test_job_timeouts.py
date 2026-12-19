@@ -54,16 +54,34 @@ def test_reusable_workflow_calls_carry_no_timeout():
     assert not timed_calls, 'reusable calls with timeout-minutes: ' + ', '.join(timed_calls)
 
 
+def job_timeouts(path, name, job):
+    """Every ceiling a job can run under: the bound itself for a plain job,
+    one per leg for a matrix job whose timeout names its include entries.
+    A bare expression with no leg ceilings fails loudly instead of passing
+    a comparison it cannot evaluate (#1129)."""
+    timeout = job['timeout-minutes']
+    if isinstance(timeout, str):
+        entries = [
+            entry['timeout']
+            for entry in job.get('strategy', {}).get('matrix', {}).get('include', [])
+            if 'timeout' in entry
+        ]
+        assert entries, f'{path.name}.{name} times out by expression with no leg ceilings'
+        assert all(
+            isinstance(entry, (int, float)) and not isinstance(entry, bool) for entry in entries
+        ), f'{path.name}.{name} names a non-minute leg ceiling'
+        return entries
+    return [timeout]
+
+
 def test_every_timeout_stays_within_two_hours():
     out_of_range = [
-        f'{path.name}.{name}={job["timeout-minutes"]}'
+        f'{path.name}.{name}={value}'
         for path in WORKFLOWS
         for name, job in jobs_of(path).items()
-        if (path.name, name) not in LONG_JOBS
-        and 'timeout-minutes' in job
-        and not (
-            isinstance(job['timeout-minutes'], (int, float)) and job['timeout-minutes'] <= 120
-        )
+        if (path.name, name) not in LONG_JOBS and 'timeout-minutes' in job
+        for value in job_timeouts(path.name, name, job)
+        if not (isinstance(value, (int, float)) and value <= 120)
     ]
     assert not out_of_range, 'timeout-minutes above 120: ' + ', '.join(out_of_range)
 
@@ -83,12 +101,12 @@ NO_BUILD_JOBS = {
 
 def test_image_jobs_carry_a_thirty_minute_floor():
     thin = [
-        f'{path.name}.{name}={job["timeout-minutes"]}'
+        f'{path.name}.{name}={value}'
         for path in WORKFLOWS
         for name, job in jobs_of(path).items()
-        if (path.name, name) not in NO_BUILD_JOBS
-        and 'timeout-minutes' in job
-        and job['timeout-minutes'] < 30
+        if (path.name, name) not in NO_BUILD_JOBS and 'timeout-minutes' in job
+        for value in job_timeouts(path.name, name, job)
+        if value < 30
     ]
     assert not thin, 'image jobs below the 30 minute floor: ' + ', '.join(thin)
 

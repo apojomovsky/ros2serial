@@ -537,7 +537,12 @@ def test_the_mutation_job_runs_one_leg_per_suite():
     job is a matrix with one leg per mutation suite instead of a longer
     timeout."""
     matrix = mutation_job().get('strategy', {}).get('matrix', {})
-    assert set(matrix.get('suite', [])) == {'core', 'bridge', 'cpp', 'gen'}
+    assert {entry['suite'] for entry in matrix.get('include', [])} == {
+        'core',
+        'bridge',
+        'cpp',
+        'gen',
+    }
 
 
 def test_the_mutation_legs_do_not_fail_fast():
@@ -547,19 +552,46 @@ def test_the_mutation_legs_do_not_fail_fast():
 
 
 def test_each_mutation_leg_runs_only_its_own_suite():
-    steps = mutation_job()['steps']
-    runs = ' '.join(str(step.get('run', '')) for step in steps)
-    assert 'scripts/run-mutation.sh' in runs
-    envs = [step.get('env', {}) or {} for step in steps]
-    assert any(str(env.get('R2S_MUTATION_SUITE')) == '${{ matrix.suite }}' for env in envs), (
-        'no leg passes its matrix suite to scripts/run-mutation.sh'
+    """Each leg hands its own matrix suite to the script with the exact
+    value, not just the flag: -e without matrix.suite would still measure
+    every suite in every leg (#1129)."""
+    runs = [
+        str(step.get('run', ''))
+        for step in mutation_job()['steps']
+        if 'scripts/run-mutation.sh' in str(step.get('run', ''))
+    ]
+    assert len(runs) == 1, f'one step should run the mutation script: {runs!r}'
+    assert '-e R2S_MUTATION_SUITE=${{ matrix.suite }}' in runs[0], (
+        'no leg passes its own matrix suite to scripts/run-mutation.sh'
     )
 
 
-def test_each_mutation_leg_keeps_the_two_hour_ceiling():
-    """One suite per leg fits the ceiling the single job had; the per-suite
-    wall times in the merged report show the margin for tuning it later."""
-    assert mutation_job()['timeout-minutes'] == 120
+def test_the_mutation_docker_run_forwards_the_suite_into_the_container():
+    """Step env never crosses the docker boundary on its own: the suite
+    travels on the run line and nowhere else, so a suite left in step env
+    would silently measure all four suites in every leg (#1129)."""
+    steps = [
+        step
+        for step in mutation_job()['steps']
+        if 'scripts/run-mutation.sh' in str(step.get('run', ''))
+    ]
+    assert len(steps) == 1, f'one step should run the mutation script: {steps!r}'
+    assert 'R2S_MUTATION_SUITE' not in (steps[0].get('env', {}) or {}), (
+        'a suite in step env never reaches the container and misleads the reader'
+    )
+
+
+def test_each_mutation_leg_has_its_own_ceiling():
+    """One shared ceiling cannot fit an 85 minute gen suite beside a 7
+    second cpp suite (#1129): the matrix carries each leg its own limit,
+    sized from the measured suite seconds with room to spare."""
+    job = mutation_job()
+    assert str(job.get('timeout-minutes', '')) == '${{ matrix.timeout }}'
+    included = {
+        entry['suite']: entry['timeout']
+        for entry in job.get('strategy', {}).get('matrix', {}).get('include', [])
+    }
+    assert included == {'core': 45, 'bridge': 60, 'cpp': 40, 'gen': 120}
 
 
 def test_each_mutation_leg_uploads_its_suite_artifact():

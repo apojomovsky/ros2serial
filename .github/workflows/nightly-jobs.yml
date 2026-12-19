@@ -156,13 +156,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [core, bridge, cpp, gen]
+        include:
+          # Each leg measures one suite, so each carries its own ceiling
+          # sized from its measured seconds (#1129): gen is the long pole
+          # near 85 minutes, bridge near 25, core near 3 and cpp near zero,
+          # and every ceiling keeps at least 30 minutes of margin.
+          - suite: core
+            timeout: 45
+          - suite: bridge
+            timeout: 60
+          - suite: cpp
+            timeout: 40
+          - suite: gen
+            timeout: 120
     # Mull runs every unit binary once per mutant and mutmut runs the
-    # covering gen tests per mutant; one suite per leg keeps the two hour
-    # ceiling the single job had, and each leg's wall seconds land in the
-    # merged report next to its score. Past it, the scheduled failure
-    # reporter files the hang instead of holding a runner.
-    timeout-minutes: 120
+    # covering gen tests per mutant; each leg's own ceiling above replaces
+    # the two hour ceiling the single job had, and each leg's wall seconds
+    # land in the merged report next to its score. Past it, the scheduled
+    # failure reporter files the hang instead of holding a runner.
+    timeout-minutes: ${{ matrix.timeout }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -191,12 +203,13 @@ jobs:
             HYPOTHESIS_VERSION=${{ env.HYPOTHESIS_VERSION }}
             PYYAML_VERSION=${{ env.PYYAML_VERSION }}
             JSONSCHEMA_VERSION=${{ env.JSONSCHEMA_VERSION }}
+      # The suite travels on the run line and nowhere else: step env never
+      # crosses the docker boundary on its own, so a suite left in step env
+      # would silently measure all four suites in every leg (#1129).
       - run: |
           mkdir -p mutation-report
-          docker run --rm -v "$PWD:/src" -w /src ros2serial-mutation:local \
+          docker run --rm -e R2S_MUTATION_SUITE=${{ matrix.suite }} -v "$PWD:/src" -w /src ros2serial-mutation:local \
             bash scripts/run-mutation.sh
-        env:
-          R2S_MUTATION_SUITE: ${{ matrix.suite }}
       # The suite result is the deliverable: best effort on a broken leg,
       # so a failure still leaves whatever the tools produced before it
       # stopped, including the wall time of the suites it measured.
