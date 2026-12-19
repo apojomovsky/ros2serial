@@ -42,6 +42,36 @@ seed=${R2S_FUZZ_SEED:-$RANDOM}
 echo "-- fuzz: seed $seed (replay with R2S_FUZZ_SEED=$seed)"
 export R2S_FUZZ_SEED="$seed"
 
+# Timing ledger: every finished target appends one row to the shared
+# report as it completes, so a timed-out run still leaves the rows of
+# the targets that ran. The header goes down once, even across the
+# nightly's two invocations sharing one artifacts directory.
+timings_md=""
+if [ -n "$artifacts" ]; then
+  mkdir -p "$artifacts" || exit 1
+  timings_md="$artifacts/fuzz-timings.md"
+  if [ ! -f "$timings_md" ]; then
+    {
+      echo "# Fuzz timings (seed $seed, ${seconds}s per target)"
+      echo
+      echo "Bridge target rows count merge and fuzz only; the shared"
+      echo "configure and build land in bridge_build. Rows ending in"
+      echo "_coverage hold that target's seeds-only pass in build_s."
+      echo
+      echo "| target | build_s | merge_s | fuzz_s | total_s |"
+      echo "|---|---|---|---|---|"
+    } >"$timings_md" || exit 1
+  fi
+fi
+# $1: target label, $2: build seconds, $3: merge seconds, $4: fuzz seconds.
+record_timing() {
+  total=$(($2 + $3 + $4))
+  echo "-- fuzz: $1 wall ${total}s (build ${2}s, merge ${3}s, fuzz ${4}s)"
+  if [ -n "$timings_md" ]; then
+    printf '| %s | %s | %s | %s | %s |\n' "$1" "$2" "$3" "$4" "$total" >>"$timings_md"
+  fi
+}
+
 # The core feature flags shared with the host build: core/features.env
 # holds one macro per line, so the targets meet the same flags as the
 # unit tests instead of restating them here.
@@ -105,14 +135,15 @@ build_core_target() {
 }
 
 run_core_target() {
-  # $1: label, $2: binary, $3: corpus name. Fuzzing writes new findings back
-  # into its corpus directory, so each target runs on a scratch copy: the
-  # committed seeds stay byte-identical while libFuzzer still runs every
-  # seed before it starts mutating. Crashers land in the scratch copy too,
-  # never in the checkout.
+  # $1: label, $2: binary, $3: corpus name, $4: build seconds. Fuzzing
+  # writes new findings back into its corpus directory, so each target
+  # runs on a scratch copy: the committed seeds stay byte-identical while
+  # libFuzzer still runs every seed before it starts mutating. Crashers
+  # land in the scratch copy too, never in the checkout.
   label=$1
   run_binary=$2
   corpus=$3
+  build_secs=$4
   dict_flags=()
   if [ -f "$root/core/fuzz/fuzz_$corpus.dict" ]; then
     dict_flags=("-dict=$root/core/fuzz/fuzz_$corpus.dict")
@@ -153,17 +184,22 @@ run_core_target() {
   }
   # The nightly cache folds the last night's findings back in with -merge=1
   # before the run starts mutating, so discoveries persist across nights.
+  merge_secs=0
   if [ -n "$cache" ] && [ -d "$cache/$corpus" ] && [ -n "$(ls -A "$cache/$corpus")" ]; then
     echo "-- fuzz: $label merging cached corpus"
+    merge_start=$SECONDS
     "$run_binary" -merge=1 -seed="$seed" -artifact_prefix="$work/" "$work" "$cache/$corpus" || {
       echo "-- fuzz: $label merge FAILED"
       failed+=("$label")
+      record_timing "$label" "$build_secs" "$((SECONDS - merge_start))" 0
       harvest_core_work
       rm -rf "$work"
       return 1
     }
+    merge_secs=$((SECONDS - merge_start))
   fi
   ok=1
+  run_start=$SECONDS
   if [ "$seconds" = 0 ]; then
     "$run_binary" -runs=0 -timeout=30 -seed="$seed" "${dict_flags[@]}" \
       -artifact_prefix="$work/" "$work" || {
@@ -179,6 +215,7 @@ run_core_target() {
       ok=0
     }
   fi
+  record_timing "$label" "$build_secs" "$merge_secs" "$((SECONDS - run_start))"
   harvest_core_work
   rm -rf "$work"
   [ "$ok" = 1 ] && echo "-- fuzz: $label ok"
@@ -194,20 +231,22 @@ for target in "${core_targets[@]}"; do
   binary="$build/fuzz_$target"
   # The core's own flags (core/CMakeLists.txt), so the targets meet the same
   # warnings gate, plus the libFuzzer and sanitizer runtime they run under.
+  build_start=$SECONDS
   build_core_target "$source" "$binary" "" || {
     echo "-- fuzz: $target build FAILED"
     failed+=("$target")
     continue
   }
-  run_core_target "$target" "$binary" "$target" || continue
+  run_core_target "$target" "$binary" "$target" "$((SECONDS - build_start))" || continue
   if [ "$target" = codec ]; then
     nest4="$build/fuzz_codec_nest4"
+    build_start=$SECONDS
     build_core_target "$source" "$nest4" "-UR2S_MAX_NEST -DR2S_MAX_NEST=4" || {
       echo "-- fuzz: codec_nest4 build FAILED"
       failed+=("codec_nest4")
       continue
     }
-    run_core_target "codec_nest4" "$nest4" "codec" || continue
+    run_core_target "codec_nest4" "$nest4" "codec" "$((SECONDS - build_start))" || continue
   fi
 done
 # The bridge targets build in the ROS image through their own script, which
@@ -227,6 +266,7 @@ if [ "$coverage" = 1 ]; then
   pairs=()
   floors=()
   for target in "${core_targets[@]}"; do
+    cov_start=$SECONDS
     sources=$(target_sources "$target") || { failed+=("$target-coverage"); continue; }
     obj="$build/cov/$target/obj"
     # Fresh objects every run: a changed flag set would otherwise read old
@@ -261,7 +301,7 @@ if [ "$coverage" = 1 ]; then
     if [ "$target" = session ]; then
       floors+=(--floor core/src/session.c=70 --floor core/src/services.c=40 --floor core/src/actions.c=60)
     fi
-    echo "-- fuzz: $target coverage ok"
+    record_timing "${target}_coverage" "$((SECONDS - cov_start))" 0 0
   done
   if [ "${#pairs[@]}" -gt 0 ]; then
     python3 tools/fuzz_coverage.py "${pairs[@]}" "${floors[@]}" --out "$build/fuzz-coverage.md" || {

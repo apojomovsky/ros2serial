@@ -124,6 +124,15 @@ def fuzz_targets():
     return match.group(1).split()
 
 
+def fuzz_timed_runs():
+    """Every libFuzzer invocation the long job pays R2S_FUZZ_SECONDS for:
+    the default targets plus the codec rerun past R2S_MAX_NEST=4, which
+    costs a full window of its own."""
+    script = (ROOT / 'scripts' / 'fuzz.sh').read_text(encoding='utf-8')
+    assert 'codec_nest4' in script, 'fuzz.sh no longer reruns codec past nest 4'
+    return len(fuzz_targets()) + 1
+
+
 def test_fuzz_long_outlasts_its_targets_plus_the_image_floor():
     job = jobs_of(ROOT / '.github' / 'workflows' / 'nightly-jobs.yml')['fuzz-long']
     seconds = [
@@ -133,10 +142,12 @@ def test_fuzz_long_outlasts_its_targets_plus_the_image_floor():
     ]
     assert len(seconds) >= 1
     # The seeds-only coverage step carries R2S_FUZZ_SECONDS: 0; the timeout
-    # covers the longest timed run.
-    need = len(fuzz_targets()) * max(seconds) // 60 + 30
-    assert job['timeout-minutes'] >= need, (
-        f'fuzz-long needs {need} minutes, has {job["timeout-minutes"]}'
+    # covers the longest timed run. The ceiling keeps 30 minutes of margin
+    # past the budget, the way the mutation legs do: pure fuzzing alone is
+    # the run count times the per-target window.
+    need = fuzz_timed_runs() * max(seconds) // 60 + 30
+    assert job['timeout-minutes'] >= need + 30, (
+        f'fuzz-long needs {need + 30} minutes, has {job["timeout-minutes"]}'
     )
 
 
