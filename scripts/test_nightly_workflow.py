@@ -552,27 +552,32 @@ def test_the_mutation_legs_do_not_fail_fast():
 
 
 def test_each_mutation_leg_runs_only_its_own_suite():
-    steps = mutation_job()['steps']
-    runs = ' '.join(str(step.get('run', '')) for step in steps)
-    assert 'scripts/run-mutation.sh' in runs
-    envs = [step.get('env', {}) or {} for step in steps]
-    assert any(str(env.get('R2S_MUTATION_SUITE')) == '${{ matrix.suite }}' for env in envs), (
-        'no leg passes its matrix suite to scripts/run-mutation.sh'
-    )
-
-
-def test_the_mutation_docker_run_forwards_the_suite_into_the_container():
-    """Step env never crosses the docker boundary on its own: the run line
-    itself must carry the suite into the container, or every leg measures
-    all four suites and the split saves nothing (#1129)."""
+    """Each leg hands its own matrix suite to the script with the exact
+    value, not just the flag: -e without matrix.suite would still measure
+    every suite in every leg (#1129)."""
     runs = [
         str(step.get('run', ''))
         for step in mutation_job()['steps']
         if 'scripts/run-mutation.sh' in str(step.get('run', ''))
     ]
     assert len(runs) == 1, f'one step should run the mutation script: {runs!r}'
-    assert '-e R2S_MUTATION_SUITE' in runs[0], (
-        'the suite never reaches the container: every leg runs all four suites'
+    assert '-e R2S_MUTATION_SUITE=${{ matrix.suite }}' in runs[0], (
+        'no leg passes its own matrix suite to scripts/run-mutation.sh'
+    )
+
+
+def test_the_mutation_docker_run_forwards_the_suite_into_the_container():
+    """Step env never crosses the docker boundary on its own: the suite
+    travels on the run line and nowhere else, so a suite left in step env
+    would silently measure all four suites in every leg (#1129)."""
+    steps = [
+        step
+        for step in mutation_job()['steps']
+        if 'scripts/run-mutation.sh' in str(step.get('run', ''))
+    ]
+    assert len(steps) == 1, f'one step should run the mutation script: {steps!r}'
+    assert 'R2S_MUTATION_SUITE' not in (steps[0].get('env', {}) or {}), (
+        'a suite in step env never reaches the container and misleads the reader'
     )
 
 

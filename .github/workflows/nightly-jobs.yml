@@ -203,15 +203,13 @@ jobs:
             HYPOTHESIS_VERSION=${{ env.HYPOTHESIS_VERSION }}
             PYYAML_VERSION=${{ env.PYYAML_VERSION }}
             JSONSCHEMA_VERSION=${{ env.JSONSCHEMA_VERSION }}
-      # Step env never crosses the docker boundary on its own, so the run
-      # line carries the suite into the container: without the flag every
-      # leg measures all four suites and the split saves nothing (#1129).
+      # The suite travels on the run line and nowhere else: step env never
+      # crosses the docker boundary on its own, so a suite left in step env
+      # would silently measure all four suites in every leg (#1129).
       - run: |
           mkdir -p mutation-report
           docker run --rm -e R2S_MUTATION_SUITE=${{ matrix.suite }} -v "$PWD:/src" -w /src ros2serial-mutation:local \
             bash scripts/run-mutation.sh
-        env:
-          R2S_MUTATION_SUITE: ${{ matrix.suite }}
       # The suite result is the deliverable: best effort on a broken leg,
       # so a failure still leaves whatever the tools produced before it
       # stopped, including the wall time of the suites it measured.
