@@ -95,6 +95,14 @@ def _staged_cpp_include(root: Path) -> Path:
     return include
 
 
+def _staged_core_include(root: Path) -> Path:
+    """An installed core include tree shaped like the real one: headers only."""
+    include = root / 'share' / 'r2s_core' / 'core' / 'include'
+    (include / 'r2s').mkdir(parents=True)
+    (include / 'r2s' / 'r2s.h').write_text('// staged core header\n', encoding='utf-8')
+    return include
+
+
 def test_cpp_headers_skip_when_the_share_lacks_the_top_headers(tmp_path, monkeypatch):
     """A header-less include tree is never a compile input: the test skips instead."""
     monkeypatch.setattr(support, '_anchor', lambda: tmp_path)
@@ -116,7 +124,8 @@ def test_cpp_headers_resolve_from_a_complete_tree(tmp_path, monkeypatch):
 
 def test_core_headers_skip_when_the_share_lacks_them(tmp_path, monkeypatch):
     monkeypatch.setattr(support, '_anchor', lambda: tmp_path)
-    (tmp_path / 'share' / 'r2s_core' / 'core' / 'include').mkdir(parents=True)
+    include = tmp_path / 'share' / 'r2s_core' / 'core' / 'include'
+    include.mkdir(parents=True)
     _fake_ament(monkeypatch, {'r2s_core': tmp_path / 'share' / 'r2s_core'})
 
     with pytest.raises(pytest.skip.Exception):
@@ -125,21 +134,33 @@ def test_core_headers_skip_when_the_share_lacks_them(tmp_path, monkeypatch):
 
 def test_core_headers_resolve_from_a_complete_tree(tmp_path, monkeypatch):
     monkeypatch.setattr(support, '_anchor', lambda: tmp_path)
-    header = tmp_path / 'share' / 'r2s_core' / 'core' / 'include' / 'r2s' / 'r2s.h'
-    header.parent.mkdir(parents=True)
-    header.write_text('// staged core header\n', encoding='utf-8')
+    include = _staged_core_include(tmp_path)
     _fake_ament(monkeypatch, {'r2s_core': tmp_path / 'share' / 'r2s_core'})
 
-    assert support.require_core_headers('r2s/r2s.h') == header.parent.parent
+    assert support.require_core_headers('r2s/r2s.h') == include
 
 
-_SIBLING_PATH = re.compile(
-    r"parents\[2\]|ROOT\s*/\s*['\"](core|cpp|ports|examples|spec|rosidl|bridge)"
-)
+def test_cpp_headers_skip_when_no_share_is_installed(tmp_path, monkeypatch):
+    monkeypatch.setattr(support, '_anchor', lambda: tmp_path)
+    _fake_ament(monkeypatch, {})
 
-_SKIP_GUARD = (
-    'pytest.skip',
-    'skipif',
+    with pytest.raises(pytest.skip.Exception):
+        support.require_cpp_headers('ros2serial.h')
+
+
+def test_core_headers_skip_when_no_share_is_installed(tmp_path, monkeypatch):
+    monkeypatch.setattr(support, '_anchor', lambda: tmp_path)
+    _fake_ament(monkeypatch, {})
+
+    with pytest.raises(pytest.skip.Exception):
+        support.require_core_headers('r2s/r2s.h')
+
+
+_SIBLING_USE = re.compile(r"ROOT\s*/\s*['\"](core|cpp|ports|examples|spec|rosidl|bridge)")
+
+_MODULE_SKIP = re.compile(r'pytestmark\s*=\s*pytest\.mark\.skipif\(\s*checkout_tree\(')
+
+_LINE_GUARD = (
     'require_checkout',
     'checkout_tree',
     'in_checkout',
@@ -148,18 +169,23 @@ _SKIP_GUARD = (
     'require_core_headers',
     'require_cpp_headers',
     'installed_tree',
+    'is_dir',
+    'is_file',
+    'exists(',
 )
 
 
 def test_no_gen_test_input_reaches_a_checkout_sibling():
-    """Every gen test path outside the package goes through a helper that skips in isolation."""
+    """Every checkout-sibling use goes through a helper that skips in isolation."""
     tests = Path(__file__).parent
     offenders = sorted(
-        path.name
+        f'{path.name}:{number}: {line.strip()}'
         for path in tests.glob('test_*.py')
-        if _SIBLING_PATH.search(text := path.read_text(encoding='utf-8'))
-        and not any(guard in text for guard in _SKIP_GUARD)
+        for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1)
+        if _SIBLING_USE.search(line)
+        and not _MODULE_SKIP.search(path.read_text(encoding='utf-8'))
+        and not any(guard in line for guard in _LINE_GUARD)
     )
     assert offenders == [], (
-        f'gen tests naming checkout siblings without an isolated skip: {offenders}'
+        'gen tests naming checkout siblings without an isolated skip:\n' + '\n'.join(offenders)
     )

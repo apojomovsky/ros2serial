@@ -12,10 +12,12 @@ from pathlib import Path
 import pytest
 from r2s_gen.version import PROTOCOL_VERSION
 from r2s_gen.version import __version__
+from support import checkout_tree
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / 'gen'
-CPP_TREE = ROOT / 'cpp'
+# None in an isolated build: the copy then carries the generator alone.
+CPP_TREE = checkout_tree('cpp')
 
 
 def run(command, **kwargs):
@@ -32,13 +34,14 @@ def copied_package(tmp_path: Path) -> Path:
     )
     # The wheel ships the C++ layer's tree as package data, so the copy
     # carries it beside the package, where setup.py looks for it.
-    if CPP_TREE.is_dir():
+    if CPP_TREE is not None:
         shutil.copytree(CPP_TREE, tmp_path / 'cpp', ignore=shutil.ignore_patterns('__pycache__'))
     # An isolated build stages only the generator: sibling trees stay behind,
     # which is exactly the shape this test then pip-installs.
     for directory in ('core', 'ports/arduino', 'examples'):
-        if (ROOT / directory).is_dir():
-            shutil.copytree(ROOT / directory, tmp_path / directory)
+        tree = checkout_tree(directory)
+        if tree is not None:
+            shutil.copytree(tree, tmp_path / directory)
     return package
 
 

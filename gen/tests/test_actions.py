@@ -17,17 +17,11 @@ from r2s_gen import typehash
 from support import require_core_headers
 from support import require_core_tree
 from support import require_cpp_headers
-from support import require_cpp_tree
 
 
 def core_include() -> Path:
     """The core headers here, from the checkout or the installed share."""
     return require_core_tree('include')
-
-
-def cpp_include() -> Path:
-    """The C++ headers here, from the checkout or the installed share."""
-    return require_cpp_tree('include')
 
 
 def write_action(root: Path, type_name: str, text: str) -> Path:
