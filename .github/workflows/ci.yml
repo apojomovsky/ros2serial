@@ -4,8 +4,7 @@
 name: ci
 
 # Every job runs `make test` with a scope inside the dev image, exactly as a
-# contributor does locally. Placeholder jobs mark where each test layer lands;
-# each names the ticket that fills it in.
+# contributor does locally.
 #
 # The plan job maps a pull request's changed files to the jobs they can
 # affect and exposes one output per job. Each section job needs the plan and
@@ -447,8 +446,8 @@ jobs:
           path: /tmp/r2s-build/e2e/posix/scenario-logs/
           if-no-files-found: warn
 
-  # Placeholders. Each becomes a real job in the ticket it names, and stays
-  # out of the required checks until then.
+  # The short libFuzzer smoke over every target; the nightly runs the long
+  # fuzzing instead.
   fuzz-smoke:
     needs: plan
     if: github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.fuzz == '1'
