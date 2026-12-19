@@ -537,7 +537,12 @@ def test_the_mutation_job_runs_one_leg_per_suite():
     job is a matrix with one leg per mutation suite instead of a longer
     timeout."""
     matrix = mutation_job().get('strategy', {}).get('matrix', {})
-    assert set(matrix.get('suite', [])) == {'core', 'bridge', 'cpp', 'gen'}
+    assert {entry['suite'] for entry in matrix.get('include', [])} == {
+        'core',
+        'bridge',
+        'cpp',
+        'gen',
+    }
 
 
 def test_the_mutation_legs_do_not_fail_fast():
