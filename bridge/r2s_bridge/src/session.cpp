@@ -1379,9 +1379,9 @@ struct Session::Impl
   // One walk DECLARE kept for the parameters layer: the index, the PAR-2
   // type, the PAR-4 flags, the name and the default in its wire form.
   // Only a fully parseable DECLARE is kept: a short payload, an unknown
-  // type, reserved flag bits, a name the length overruns, or a default
-  // outside its type's shape ([PAR-3]) leaves no entry, while the walk
-  // still advances.
+  // type, reserved flag bits, a name the length overruns, a NUL in the
+  // name ([ENC-14]), or a default outside its type's shape ([PAR-3])
+  // leaves no entry, while the walk still advances.
   void collect_declare(const std::uint8_t *payload, std::uint16_t len)
   {
     // The caller only delivers walk answers of two bytes or more
@@ -1392,6 +1392,9 @@ struct Session::Impl
     std::string name;
     std::vector<std::uint8_t> def;
     if (!reader.u8(info.type) || !reader.u8(info.flags) || !reader.string(name)) {
+      return;
+    }
+    if (name.find('\0') != std::string::npos) {
       return;
     }
     reader.rest(def);

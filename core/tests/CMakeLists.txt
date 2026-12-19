@@ -476,6 +476,7 @@ set(R2S_SESSION_HOST_NAMES
   param_walk
   param_walk_bounded
   param_walk_retry
+  param_nul_name_refused
   param_set_reliable
   param_set_giveup
   param_set_after_giveup
