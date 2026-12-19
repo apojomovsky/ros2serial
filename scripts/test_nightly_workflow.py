@@ -274,6 +274,30 @@ def test_fuzz_long_keeps_its_half_hour_per_target():
     assert any(str(env.get('R2S_FUZZ_SECONDS')) == '1800' for env in envs)
 
 
+def test_fuzz_long_publishes_its_per_target_timings():
+    """The job shows where the time went: each fuzz script records its
+    per-target wall times as the target finishes, and an always-on step
+    prints the report to the summary, so a timed-out run still names the
+    completed targets beside the missing ones."""
+    steps = steps_of(workflow(JOBS), 'fuzz-long')
+    summaries = [
+        step
+        for step in steps
+        if 'fuzz-timings.md' in str(step.get('run', ''))
+        and 'GITHUB_STEP_SUMMARY' in str(step.get('run', ''))
+    ]
+    assert len(summaries) == 1, 'no timings report on the long fuzzing job'
+    assert summaries[0].get('if') == 'always()', 'a timeout skips the timings report'
+    uploads = [
+        step
+        for step in steps
+        if 'upload-artifact' in str(step.get('uses', ''))
+        and 'fuzz-timings' in str(step.get('with', {}).get('name', ''))
+    ]
+    assert len(uploads) == 1, 'no timings artifact on the long fuzzing job'
+    assert uploads[0].get('if') == 'always()', 'a timeout skips the timings upload'
+
+
 def test_the_isolation_job_runs_the_nightly_scope_with_both_envs():
     steps = steps_of(workflow(CI), 'e2e-isolation')
     assert any('./.github/actions/dev-image' in str(step.get('uses', '')) for step in steps)

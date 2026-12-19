@@ -513,3 +513,38 @@ def test_the_nightly_prune_skips_an_unmatched_glob():
     ]
     assert runs, 'no cache prune loop on the long fuzzing job'
     assert all('[ -d ' in run for run in runs), 'the prune loop keeps a literal glob'
+
+
+def test_the_core_fuzz_run_records_per_target_timings(tmp_path):
+    """Every finished target leaves a timings row: the codec run records
+    its nest-4 rerun too, so the report counts the same windows the
+    timeout budget pays for."""
+    env = stub_env(
+        tmp_path, {'clang': FAKE_PASS_TOOL, 'gcc': FAKE_PASS_TOOL, 'gcovr': gcovr_stub(70, 40, 60)}
+    )
+    env.update({'TARGET': 'codec', 'R2S_FUZZ_SECONDS': '0', 'R2S_FUZZ_SEED': '1234'})
+    result = run_script('fuzz.sh', env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    report = (tmp_path / 'artifacts' / 'fuzz-timings.md').read_text(encoding='utf-8')
+    assert '| codec ' in report, report
+    assert '| codec_nest4 ' in report, report
+
+
+def test_the_bridge_fuzz_run_records_per_target_timings(tmp_path):
+    """The bridge script appends to the same report: the shared file holds
+    the bridge build row and one row per finished bridge target."""
+    env = stub_env(tmp_path, {'clang++': FAKE_CLANG, 'cmake': FAKE_CMAKE})
+    env.update(
+        {
+            'TARGET': 'bridge_session',
+            'R2S_FUZZ_SECONDS': '1',
+            'R2S_FUZZ_SEED': '1234',
+            'AMENT_PREFIX_PATH': str(tmp_path),
+            'R2S_PYTHON_EXECUTABLE': sys.executable,
+        }
+    )
+    result = run_script('fuzz-bridge.sh', env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    report = (tmp_path / 'artifacts' / 'fuzz-timings.md').read_text(encoding='utf-8')
+    assert '| bridge_build ' in report, report
+    assert '| bridge_session ' in report, report
