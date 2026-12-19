@@ -556,10 +556,32 @@ def test_each_mutation_leg_runs_only_its_own_suite():
     )
 
 
-def test_each_mutation_leg_keeps_the_two_hour_ceiling():
-    """One suite per leg fits the ceiling the single job had; the per-suite
-    wall times in the merged report show the margin for tuning it later."""
-    assert mutation_job()['timeout-minutes'] == 120
+def test_the_mutation_docker_run_forwards_the_suite_into_the_container():
+    """Step env never crosses the docker boundary on its own: the run line
+    itself must carry the suite into the container, or every leg measures
+    all four suites and the split saves nothing (#1129)."""
+    runs = [
+        str(step.get('run', ''))
+        for step in mutation_job()['steps']
+        if 'scripts/run-mutation.sh' in str(step.get('run', ''))
+    ]
+    assert len(runs) == 1, f'one step should run the mutation script: {runs!r}'
+    assert '-e R2S_MUTATION_SUITE' in runs[0], (
+        'the suite never reaches the container: every leg runs all four suites'
+    )
+
+
+def test_each_mutation_leg_has_its_own_ceiling():
+    """One shared ceiling cannot fit an 85 minute gen suite beside a 7
+    second cpp suite (#1129): the matrix carries each leg its own limit,
+    sized from the measured suite seconds with room to spare."""
+    job = mutation_job()
+    assert str(job.get('timeout-minutes', '')) == '${{ matrix.timeout }}'
+    included = {
+        entry['suite']: entry['timeout']
+        for entry in job.get('strategy', {}).get('matrix', {}).get('include', [])
+    }
+    assert included == {'core': 45, 'bridge': 60, 'cpp': 40, 'gen': 150}
 
 
 def test_each_mutation_leg_uploads_its_suite_artifact():
