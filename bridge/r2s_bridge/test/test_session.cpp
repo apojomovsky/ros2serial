@@ -3937,6 +3937,23 @@ TEST(ReliableWalk, DropsAStringDeclareWithANulDefault)
       << "a NUL byte in the default refuses the DECLARE";
 }
 
+// covers: ENC-14
+TEST(ReliableWalk, DropsADeclareWithANulName)
+{
+    SessionConfig config;
+    config.time_sync_enabled = false;
+    Fixture fixture{[](const TopicInfo &) {return std::uint8_t{0};}, config};
+    fixture.deliver_frame(kControl, 0u, hello_payload(0x1000u, 1u, 5u, 0x04u, 1000u, 1u));
+    fixture.advance_to(2500);
+    fixture.deliver_frame(kControl, 1u, topic_payload(0u, 0x10u, "battery"));
+    drain_decoded(fixture);
+    fixture.deliver_frame(kParams, 0u,
+    {kParamDeclare, 0x00u, 0x00u, 0x00u, 0x03u, 'l', 'e', 0x00u, 0x00u});
+    EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
+    EXPECT_TRUE(fixture.session().params().empty())
+      << "a NUL byte in the name refuses the DECLARE";
+}
+
 TEST(ReliableWalk, CollectsAStringDeclare)
 {
     SessionConfig config;
