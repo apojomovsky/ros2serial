@@ -73,7 +73,12 @@ printf '%s\n' "$input" | run_step "format gate" bash "$root/scripts/changed-form
 # The suite itself must not see the hook's git variables.
 # shellcheck source=scripts/clean-git-env.sh
 source "$root/scripts/clean-git-env.sh"
-if [ -n "${R2S_PRE_PUSH_SUITE:-}" ]; then
+if [ -n "${R2S_PRE_PUSH_SUITE:-}" ] && [ -z "${PYTEST_CURRENT_TEST:-}" ]; then
+  # The override is a test-harness stub: outside a test run honoring it
+  # would bypass the commit check, so it is ignored and the check runs.
+  echo "pre-push: ignoring R2S_PRE_PUSH_SUITE outside the test harness"
+fi
+if [ -n "${R2S_PRE_PUSH_SUITE:-}" ] && [ -n "${PYTEST_CURRENT_TEST:-}" ]; then
   # Debugging escape hatch only: run one command instead of the commit
   # check below, under the same timeout.
   run_step "push checks (R2S_PRE_PUSH_SUITE)" bash -c "$R2S_PRE_PUSH_SUITE" || exit 1
