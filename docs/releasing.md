@@ -16,9 +16,9 @@ The tag is the last step, and the docs gate stands before it. In order:
    request with the version, the changelog and the regenerated files. The
    auto body carries a `docs: not needed` waiver for the version stamps,
    since the docs arrive in the audit pull request.
-3. The release pull request merges. The tag workflow refuses to tag at
-   this point, because the sign-off still names the previous release.
-   That refusal is the gate working, not a breakage.
+3. The release pull request merges. No cut workflow runs at this
+   point: the gate waits for the audit pull request, because the sign-off
+   still names the previous release.
 4. The docs audit reads the tree at the release commit and opens an audit
    pull request. Besides the page updates, the audit writes
    [`docs/release-signoff.md`](release-signoff.md): the full 40-character

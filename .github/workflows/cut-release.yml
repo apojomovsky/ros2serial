@@ -34,7 +34,7 @@ on:
         default: true
   push:
     branches: [master]
-    paths: [VERSION, docs/release-signoff.md]
+    paths: [docs/release-signoff.md]
 
 permissions:
   contents: read
@@ -90,11 +90,15 @@ jobs:
 
   # The docs gate: no tag without a docs sign-off on the release commit.
   # The audit writes docs/release-signoff.md naming the release commit after
-  # the release pull request merges. This job resolves it, runs the link
-  # check and the example builds on that commit, and the tag job below tags
-  # it once the gate passes. A manual dispatch dry-runs the resolve on the
-  # branch, refusing without a matching sign-off.
+  # the release pull request merges. This job runs only on the push carrying
+  # that sign-off, never on a dispatch, so a dry run or a real cut ends green
+  # when prepare succeeds. It resolves the sign-off first, checks out the
+  # signed commit, then builds the dev image from that tree: the image tag
+  # hashes the checked-out files, so building before the checkout would tag
+  # the push tree while the example builds ask for the signed one. The tag
+  # job below tags the signed commit once the gate passes.
   docs-gate:
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -107,12 +111,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/dev-image
       - name: Resolve the signed release commit
         id: signoff
         run: python3 scripts/docs_signoff_check.py --github-output "$GITHUB_OUTPUT"
       - name: Check out the release commit
         run: git checkout --detach "${{ steps.signoff.outputs.commit }}"
+      - uses: ./.github/actions/dev-image
       - name: Link check on the release commit
         run: python3 tools/site_build.py && python3 tools/site_links.py
       - name: Example builds on the release commit
