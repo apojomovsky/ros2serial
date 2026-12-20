@@ -1,7 +1,7 @@
 # Release policy
 
-Audit: read against the tree at commit `7c4fc7b9` on 2026-12-12 for the
-0.6.0 release (ticket #988). The next release starts from a
+Audit: read against the tree at commit `56492f10` on 2026-12-20 for the
+0.7.0 release (ticket #1146). The next release starts from a
 fresh read.
 
 This page states what each release supports and carries: the ROS distros, the
@@ -68,6 +68,7 @@ checks it against the protocol version constant in the tree.
 | Package | Protocol |
 | --- | --- |
 | 0.6.0 (first release) | 5 |
+| 0.7.0 | 5 |
 
 Firmware and host packages from the same release speak the same protocol. A
 newer host keeps speaking to older firmware only while the protocol version
