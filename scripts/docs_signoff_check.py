@@ -72,7 +72,10 @@ def resolve(repo: str) -> tuple[str, str, str]:
     """
     sha = named_sha(repo)
     if git(repo, 'cat-file', '-t', sha).stdout.strip() != 'commit':
-        raise Refusal(f'docs-signoff: docs/release-signoff.md names {sha}, which is no commit')
+        raise Refusal(
+            f'docs-signoff: docs/release-signoff.md names {sha}, '
+            'which is no commit: re-audit at the release commit'
+        )
     if git(repo, 'merge-base', '--is-ancestor', sha, 'HEAD').returncode != 0:
         raise Refusal(
             f'docs-signoff: docs/release-signoff.md names {sha}, '
@@ -82,7 +85,7 @@ def resolve(repo: str) -> tuple[str, str, str]:
     head_version = version_at(repo, 'HEAD')
     if named_version != head_version:
         raise Refusal(
-            f'docs-signoff: the sign-off names {sha} (version {named_version}), '
+            f'docs-signoff: docs/release-signoff.md names {sha} (version {named_version}), '
             f'but HEAD is version {head_version}: re-audit at the release commit'
         )
     tag = f'v{named_version}'
