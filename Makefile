@@ -37,7 +37,7 @@ $(if $(_SCOPE_ERROR),$(error $(_SCOPE_ERROR)))
 
 .PHONY: help bootstrap doctor check test test-core test-gen test-bridge test-cpp test-scripts \
 	test-all e2e-posix e2e-avr pytest ctest fmt shell image exec ci-local fuzz size-report \
-	capacity-report bench-bridge vectors regen bounds-table rosdoc2 lint check-warnings setup-hooks pre-pr-check guard-main-clone cache-dir pic-sim hardware-check capture-tutorial-shots
+	capacity-report bench-bridge vectors regen bounds-table rosdoc2 lint check-warnings setup-hooks pre-pr-check guard-main-clone cache-dir pic-sim hardware-check capture-tutorial-shots release-preflight
 
 ##@Everyday
 
@@ -111,6 +111,9 @@ ci-local: guard-main-clone cache-dir image ## The exact CI run, unscoped, in the
 
 hardware-check: cache-dir ## Check a real board end to end: PORT=/dev/ttyACM0 BOARD=name in ports/arduino/boards.list
 	@bash scripts/hardware-check.sh '$(PORT)' '$(BOARD)'
+
+release-preflight: cache-dir ## Say go or no-go for cutting a release from HEAD
+	@python3 scripts/release_preflight.py
 
 capture-tutorial-shots: cache-dir ## Capture the tutorial screenshots headless: PORT=/dev/ttyACM1
 	@bash scripts/capture-tutorial-shots.sh '$(PORT)'
