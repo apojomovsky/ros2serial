@@ -5,38 +5,188 @@ Audit: read against the tree at commit `56492f10` on 2026-12-20 for the
 fresh read.
 
 This page states what each release supports and carries: the ROS distros, the
-cadence, the response intentions, the version rule, and the artifacts.
+cadence, the response intentions, the version rule, and the artifacts. It
+opens with the runbook the maintainer follows for every cut.
 
-## Cutting a release
+## Runbook
 
-The tag is the last step, and the docs gate stands before it. In order:
+Seven steps take a release from `master` to its tag: preflight, rehearsal,
+dry run, real cut, release merge, audit merge, and tag check. Run each
+command as written and compare its result with the expected one before moving
+on. Placeholders read `<version>` for the version being cut and `<run-id>`
+for a workflow run.
 
-Before rehearsing, run the preflight: `make release-preflight` prints
-`go` with one line per check when the current `master` commit is
-releasable, and `no-go` naming the failing check and the command that
-fixes it. It reads the nightly result on that commit, the rehearsal
-result on that commit, the dry-run version, the isolated build from the
-rehearsal, the open pull requests, and the docs sign-off. The exit code
-is 0 for go, 1 for no-go, and 2 when the preflight itself cannot run. A
-real cut refuses a commit without a green nightly and rehearsal on it
-unless the dispatch sets `force`, and the run summary records the force.
+From the real cut in step 4 until the tag lands in step 7, nothing else
+merges to `master`, except a fix that unblocks the release checks in step 5.
+The tag names the signed release commit, not the tip of `master`, so a merge
+in between does not move the release: work that lands early ships in the
+next release. Two cases need action instead. A merge before the release pull
+request merges, that touches `VERSION`, the generator, or a version-stamped
+file, means closing the release pull request and dispatching the cut again,
+so the numbers describe the tree they ship with. A merge after the release
+commit, that touches `VERSION` or the sign-off, fails the docs gate in step
+7, and the audit starts over at the release commit.
 
-1. The maintainer rehearses the publish path from the release branch: `gh workflow run release.yml --ref <branch> -F rehearsal=true`. The rehearsal runs the same gates and the same build a tag run runs, and the publish job starts and stops before minting the App token: no tag is pushed and no release is created. The rehearsal publish job enters no environment, since it spends no credential; the release environment still guards the tag run alone. The publish must reach its rehearsal verdict with the mint, download, checksum, attest and create steps skipped; a skipped publish fails the rehearsal, and the tag waits until the rehearsal is green. The rehearsal is a dispatch input rather than a rehearsal tag on purpose: no ref is pushed, so a rehearsal can never be mistaken for a release, and it runs from any branch.
-2. The maintainer dispatches the release cut, which opens a release pull
-   request with the version, the changelog and the regenerated files. The
-   auto body carries a `docs: not needed` waiver for the version stamps,
-   since the docs arrive in the audit pull request.
-3. The release pull request merges. No cut workflow runs at this
-   point: the gate waits for the audit pull request, because the sign-off
-   still names the previous release.
-4. The docs audit reads the tree at the release commit and opens an audit
-   pull request. Besides the page updates, the audit writes
-   [`docs/release-signoff.md`](release-signoff.md): the full 40-character
-   release commit SHA on the first line, then the date, the ticket and the
-   scope.
-5. The audit pull request merges. The tag workflow resolves the signed
-   commit, runs the link check and the example builds on that commit, and
-   tags it. The release workflow then publishes from the tag.
+1. Preflight. The tree is clean, the branch is `master` level with its
+   upstream, and the cut secret is set.
+
+   ```sh
+   git status --short
+   git rev-parse --abbrev-ref HEAD
+   git fetch origin
+   git status -sb
+   gh secret list
+   make release-preflight
+   ```
+
+   Success is silence, `master`, one `## master...origin/master` line with no
+   ahead or behind, a table naming `R2S_RELEASE_TOKEN`, and a `go:` verdict
+   with one go line per check. Any other result
+   stops the runbook: commit or shelve the dirty files, switch to `master`
+   and sync it, or add the personal access token in the repository settings.
+   A `no-go:` verdict names the failing check and the command that fixes it,
+   and the preflight exits 0 for go, 1 for no-go, and 2 when it cannot run.
+   The real cut pushes with that token because a push with the default token
+   never triggers the release pull request checks or the tag run.
+
+2. Rehearsal. Prove the publish path before the cut. The rehearsal runs the
+   same gates and the same build a tag run runs, and the publish job starts
+   and stops before minting the release token: no tag is pushed and no
+   release is created. The rehearsal publish job enters no environment, since
+   it spends no credential; the release environment still guards the tag run
+   alone. The rehearsal names `--ref master`: the tag runs the workflow at
+   the tag, and the tag carries the master tree, so a rehearsal from any
+   other tree proves the wrong tree. A branch ref applies only to prove
+   unmerged changes to the release path itself (`release.yml` or
+   `scripts/build-release-artifacts.sh`): run that rehearsal from the branch,
+   then run it again from `master` once the change merges.
+
+   ```sh
+   gh workflow run release.yml --ref master -F rehearsal=true
+   gh run list --workflow release.yml --limit 1
+   gh run watch <run-id> --exit-status
+   ```
+
+   Success is exit 0: the gates and the build are green, and the publish job
+   runs its guard verdict with the mint, download, checksum, attest and
+   create steps skipped. Jobs that do not apply stay skipped; a skipped
+   publish fails the rehearsal, and the tag waits until the rehearsal is
+   green. On any other result, read the failure with
+   `gh run view <run-id> --log-failed`, fix it, rerun the run once with
+   `gh run rerun <run-id> --failed`, and stop the runbook when it stays red:
+   the cut waits for a green rehearsal.
+
+3. Dry run. Print the next version and the changelog without opening a pull
+   request. `bump=auto` follows the commits; pass `minor` or `major` only to
+   override it.
+
+   ```sh
+   gh workflow run cut-release.yml --ref master -F dry_run=true -F bump=auto
+   gh run list --workflow cut-release.yml --limit 1
+   gh run watch <run-id> --exit-status
+   ```
+
+   Success is exit 0: the prepare job is green and its log carries a
+   `next version: <version>` line with the changelog, while the docs gate
+   and the tag stay skipped, because a dispatch never gates or tags, and no
+   pull request opens. Read the version with `gh run view <run-id> --log`:
+   the later steps name that version. On any other result, read the failure
+   with `gh run view <run-id> --log-failed`. A log reading
+   `nothing to release` means no releasable commit landed since the last tag,
+   so there is nothing to cut: land the milestone work first.
+
+4. Real cut. Open the release pull request. The cut opens it with a
+   `docs: not needed` waiver for the version stamps, since the docs arrive in
+   the audit pull request.
+
+   ```sh
+   gh workflow run cut-release.yml --ref master -F dry_run=false -F bump=auto
+   ```
+
+   Success is a green prepare that pushes `release/v<version>` and opens a
+   pull request titled `chore(release): v<version>` set to auto-merge; the
+   docs gate and the tag stay skipped on this dispatch. Confirm it with
+   `gh pr list --head release/v<version>`. On any other result, read the log
+   before touching anything: a run that pushed the branch but opened no pull
+   request needs `git push origin --delete release/v<version>` before a fresh
+   dispatch, and two cuts never race. The freeze starts here: nothing else
+   merges to `master` until the tag lands in step 7.
+
+5. Release merge. Watch the release pull request until its checks pass; the
+   auto-merge set in step 4 merges it.
+
+   ```sh
+   gh pr checks release/v<version> --watch --interval 120
+   git fetch origin
+   git log -1 --format=%s origin/master
+   ```
+
+   Success is every check green followed by a merge: the log line reads
+   `chore(release): v<version>` with its pull request number, and that commit
+   is the release commit the later steps name. On red, fix forward in a new
+   pull request on `master`, never by pushing to the release branch; the
+   auto-merge waits for green. When the red comes from a change that touched
+   the release inputs (`VERSION`, the generator, or a version-stamped file),
+   close the release pull request and dispatch the cut again instead. When
+   the auto-merge never engaged, merge by hand after green with
+   `gh pr merge --squash release/v<version>`.
+
+6. Audit merge. Read the tree at the release commit, write the sign-off, and
+   merge the audit pull request. Its merge is the push the tag workflow waits
+   for.
+
+   ```sh
+   git fetch origin
+   commit=$(git log -1 --format=%H origin/master -- VERSION)
+   git log -1 --format=%s "$commit"
+   ```
+
+   The subject must read `chore(release): v<version>` with its pull request
+   number: that commit is the release commit, so the audit reads that tree
+   and no later one. Write [`docs/release-signoff.md`](release-signoff.md)
+   in the shape below, with the full 40-character release commit SHA on the
+   first line, then the date, the audit ticket, and the scope:
+
+   ```text
+   <full release commit SHA>
+   audited: <date>
+   ticket: #<audit ticket>
+   scope: ...
+   ```
+
+   Open the audit pull request, watch its checks, and merge it:
+
+   ```sh
+   git switch -c docs/audit-v<version>
+   git add docs/release-signoff.md <audited files>
+   git commit -m "docs: audit the <version> release commit and sign it off"
+   git push -u origin HEAD
+   gh pr create --base master --title "docs: audit the <version> release commit and sign it off" --body "Audit of the <version> release commit, with the docs sign-off."
+   gh pr checks docs/audit-v<version> --watch --interval 120
+   gh pr merge --squash docs/audit-v<version>
+   ```
+
+7. Tag check. The audit merge runs the docs gate, which checks the links and
+   builds the examples on the signed commit, and then tags it; the tag
+   starts the publish.
+
+   ```sh
+   gh run list --workflow cut-release.yml --limit 1
+   gh run watch <run-id> --exit-status
+   git fetch origin --tags
+   git rev-parse v<version>^{commit}
+   gh release view v<version>
+   ```
+
+   Success is a green gate and a green tag: the rev-parse prints the signed
+   release commit SHA, and the release view lists the Arduino library zip,
+   the Python sdist and wheel, the SBOM, and SHA256SUMS. The `release.yml`
+   run on the tag must go green too, with the publish job running mint
+   through create: follow it with `gh run list --workflow release.yml
+   --limit 1`. On red, the first gate line names the refusal: a stale or
+   unknown sign-off means re-auditing at the release commit and opening a new
+   audit pull request. Never push a tag by hand: a `v<version> already
+   tagged` line means the release exists, so verify its assets and stop.
 
 ## Supported distros
 
