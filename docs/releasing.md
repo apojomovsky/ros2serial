@@ -43,12 +43,16 @@ commit, that touches `VERSION` or the sign-off, fails the docs gate in step
    git fetch origin
    git status -sb
    gh secret list
+   make release-preflight
    ```
 
    Success is silence, `master`, one `## master...origin/master` line with no
-   ahead or behind, and a table naming `R2S_RELEASE_TOKEN`. Any other result
+   ahead or behind, a table naming `R2S_RELEASE_TOKEN`, and a `go:` verdict
+   with one go line per check. Any other result
    stops the runbook: commit or shelve the dirty files, switch to `master`
    and sync it, or add the personal access token in the repository settings.
+   A `no-go:` verdict names the failing check and the command that fixes it,
+   and the preflight exits 0 for go, 1 for no-go, and 2 when it cannot run.
    The real cut pushes with that token because a push with the default token
    never triggers the release pull request checks or the tag run.
 
