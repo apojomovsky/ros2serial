@@ -11,12 +11,14 @@ import pytest
 from r2s_gen import bundle
 from r2s_gen.version import PROTOCOL_VERSION
 from r2s_gen.version import __version__
+from support import checkout_tree
 from support import in_checkout
 from support import require_checkout
 from support import require_core_tree
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = ROOT / 'spec' / 'protocol.md'
+# None in an isolated build: every reader guards with require_checkout first.
+SPEC = checkout_tree('spec', 'protocol.md')
 GENERATED_ROOTS = (
     'gen/tests/golden',
     'examples/cmake_minimal/lib',

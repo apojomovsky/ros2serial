@@ -15,7 +15,6 @@ import re
 import shutil
 import subprocess
 import zipfile
-from pathlib import Path
 
 import pytest
 from r2s_gen import cli
@@ -27,9 +26,9 @@ pytestmark = pytest.mark.skipif(
     reason='no checkout examples here; an isolated build skips example-driven tests',
 )
 
-ROOT = Path(__file__).resolve().parents[2]
-EXAMPLES = ROOT / 'examples'
-SKETCH = EXAMPLES / 'arduino_xmacro_custom'
+# None in an isolated build: the module skip keeps every use out of it.
+EXAMPLES = checkout_tree('examples')
+SKETCH = EXAMPLES / 'arduino_xmacro_custom' if EXAMPLES is not None else None
 TYPE = 'r2s_examples/msg/SensorReading'
 
 # The runtime a sketch includes but the type list does not name: the core, its
@@ -245,14 +244,17 @@ def test_a_zip_under_another_layout_fails_naming_it(tmp_path, capsys):
 def expected_runtime(library):
     """The staged paths, read from the asset trees rather than from the archive."""
     names = set()
-    for root, prefix in (
-        (ROOT / 'core' / 'include' / 'r2s', 'src/r2s'),
-        (ROOT / 'cpp' / 'include' / 'r2s', 'src/r2s'),
-        (ROOT / 'cpp' / 'include' / 'ros2serial', 'src/ros2serial'),
-        (ROOT / 'core' / 'src', 'src'),
-        (ROOT / 'cpp' / 'src', 'src'),
-        (ROOT / 'ports' / 'arduino', 'src'),
+    for parts, prefix in (
+        (('core', 'include', 'r2s'), 'src/r2s'),
+        (('cpp', 'include', 'r2s'), 'src/r2s'),
+        (('cpp', 'include', 'ros2serial'), 'src/ros2serial'),
+        (('core', 'src'), 'src'),
+        (('cpp', 'src'), 'src'),
+        (('ports', 'arduino'), 'src'),
     ):
+        root = checkout_tree(*parts)
+        if root is None:
+            continue
         names |= {
             f'{library.name}/{prefix}/{path.relative_to(root).as_posix()}'
             for path in root.rglob('*')
