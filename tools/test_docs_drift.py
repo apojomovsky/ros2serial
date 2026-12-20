@@ -759,3 +759,17 @@ def test_a_runbook_that_never_names_a_step_is_named(tmp_path, monkeypatch):
     repo = _tree(tmp_path, _runbook_files(page))
     found = _check(repo, monkeypatch, docs_drift.check_release_runbook)
     assert found == ['docs/releasing.md: the runbook never names `preflight`']
+
+
+def test_a_runbook_naming_a_phantom_path_in_prose_is_named(tmp_path, monkeypatch):
+    page = GOOD_RUNBOOK + '\nThe script `scripts/ghost-build.sh` packs it.\n'
+    repo = _tree(tmp_path, _runbook_files(page))
+    found = _check(repo, monkeypatch, docs_drift.check_release_runbook)
+    assert found == ['docs/releasing.md: `scripts/ghost-build.sh` is no file in the tree']
+
+
+def test_a_runbook_passing_a_phantom_input_without_a_space_is_named(tmp_path, monkeypatch):
+    page = GOOD_RUNBOOK.replace('-F bump=auto', '-Fbogus=auto')
+    repo = _tree(tmp_path, _runbook_files(page))
+    found = _check(repo, monkeypatch, docs_drift.check_release_runbook)
+    assert found == ['docs/releasing.md: `cut-release.yml` takes no `-F bogus` input']

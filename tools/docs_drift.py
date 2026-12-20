@@ -804,7 +804,7 @@ WORKFLOW_CALL = re.compile(
     r'gh workflow \S+ ([A-Za-z0-9][A-Za-z0-9_.-]*)|--workflow[= ]([A-Za-z0-9][A-Za-z0-9_.-]*)'
 )
 DISPATCH_REF = re.compile(r'--ref[= ](\S+)')
-DISPATCH_FIELD = re.compile(r'(?:^|\s)(?:-F|--field)\s+([A-Za-z_][\w-]*)\s*=')
+DISPATCH_FIELD = re.compile(r'(?:^|\s)(?:-F|--field)\s*([A-Za-z_][\w-]*)\s*=')
 # A workflow file named in prose, and a tree path named in a command.
 YML_MENTION = re.compile(r'\b([A-Za-z0-9][\w.-]*\.yml)\b')
 RUNBOOK_PATH = re.compile(
@@ -913,6 +913,14 @@ def check_release_runbook() -> list[str]:
                 problems.append(f'{RUNBOOK_PAGE}: `{path}` is no file in the tree')
     if not rehearsed:
         problems.append(f'{RUNBOOK_PAGE}: the runbook holds no rehearsal dispatch')
+    prose = re.sub(r'```[a-z]*\n(.*?)```', '', section, flags=re.DOTALL)
+    for line in prose.splitlines():
+        for found in RUNBOOK_PATH.finditer(line):
+            path = found.group(1)
+            if line[found.end() : found.end() + 1] == '<':
+                continue
+            if not (ROOT / path).is_file():
+                problems.append(f'{RUNBOOK_PAGE}: `{path}` is no file in the tree')
     for name in sorted(set(YML_MENTION.findall(section)) - reported):
         candidate = name if name.endswith('.yml') else f'{name}.yml'
         if not (ROOT / '.github' / 'workflows' / candidate).is_file():
