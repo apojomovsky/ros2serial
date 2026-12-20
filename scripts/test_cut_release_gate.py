@@ -124,6 +124,17 @@ def test_the_gate_checks_links_and_examples_on_the_release_commit():
     assert 'steps.signoff.outputs.commit' in str(job)
 
 
+def test_the_tag_survives_a_skipped_gate():
+    """The gate skips every dispatch, so the tag lifts the implicit success
+    check the way the release publish does: it names the gate result it
+    accepts instead of going out silently with a skipped gate."""
+    condition = str(tag_of(workflow()).get('if', ''))
+    assert 'always()' in condition, 'a skipped gate skips the tag: ' + condition
+    assert "needs.docs-gate.result == 'success'" in condition, (
+        'a red gate still tags: ' + condition
+    )
+
+
 def test_the_tag_waits_for_the_gate_and_tags_the_signed_commit():
     doc = workflow()
     job = tag_of(doc)
