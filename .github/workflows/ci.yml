@@ -510,20 +510,24 @@ jobs:
 
   # The bloom-shaped isolated package build on one distro: every released
   # package builds alone from its own directory, the way bloom builds it,
-  # so a test that reads outside its package fails before it merges. A
-  # reusable-workflow call, not a matrix job, so the pull request shows the
-  # single `isolated` check whether or not it is selected (#702). The jazzy
-  # leg runs here, where the dev image matches; the nightly runs every
-  # pinned distro, and the tag gates the publish on all of them. A reusable
-  # workflow call takes no timeout-minutes; the called jobs carry theirs.
+  # so a test that reads outside its package fails before it merges. The
+  # call itself always runs so both inner checks always report: `isolated /
+  # pins`, which resolves the images, and `isolated / isolated (jazzy)`,
+  # which builds every package alone. The pull request passes its plan
+  # selection as `selected`, and the steps inside gate on it, so an
+  # unselected pull request passes the pins check and reports the leg as
+  # skipped, and the ruleset keeps requiring both (#702). The jazzy leg runs here, where the dev image
+  # matches; the nightly runs every pinned distro, and the tag gates the
+  # publish on all of them. A reusable workflow call takes no
+  # timeout-minutes; the called jobs carry theirs.
   isolated:
     needs: plan
-    if: github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.isolated == '1'
     permissions:
       contents: read
     uses: ./.github/workflows/isolated-package-build.yml
     with:
       only_distro: jazzy
+      selected: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'push' || needs.plan.outputs.full == '1' || needs.plan.outputs.isolated == '1') && '1' || '' }}
 
   # The threaded bridge tests under ThreadSanitizer, required since #942:
   # the helper threads beside the executor share state behind mutexes, and
