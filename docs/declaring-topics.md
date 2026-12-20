@@ -17,8 +17,8 @@ and they read like ROS 2 code.
 
 If your sketch runs short of RAM, move the declarations into an **X-macro
 list** (`R2S_TOPICS(X)`). The body of the sketch does not change. On the
-measured two-topic Uno example it saves 419 of 1292 bytes of RAM (32 %) and
-1142 of 11544 bytes of flash (10 %), from [size and stack
+measured two-topic Uno example it saves 418 of 1295 bytes of RAM (32 %) and
+1228 of 12092 bytes of flash (10 %), from [size and stack
 budgets](budgets.md).
 
 Coming from rosserial? The [migration guide](03-port-rosserial-sketch.md) comes
@@ -133,9 +133,9 @@ flash.
 | | Runtime objects | X-macro list |
 | --- | --- | --- |
 | Where the topics live | A RAM table the firmware fills at run time | A constant table in flash |
-| RAM on the measured two-topic Uno sketch | 1292 bytes | 873 bytes |
-| Flash on the same sketch | 11544 bytes | 10402 bytes |
-| Stack on the same sketch | 173 bytes | 217 bytes (the reason is not established) |
+| RAM on the measured two-topic Uno sketch | 1295 bytes | 877 bytes |
+| Flash on the same sketch | 12092 bytes | 10864 bytes |
+| Stack on the same sketch | 173 bytes | 225 bytes (the reason is not established) |
 | Services | `r2s::Service`, `r2s::Client` | No row form |
 | Actions | `r2s::action::Server` | `R2S_ACTIONS` rows from `<r2s/action.hpp>` |
 | Per-topic QoS | A constructor argument | Always best effort |

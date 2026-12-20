@@ -64,7 +64,7 @@ and `/battery` and `/cmd_vel` appear on the graph.
 
 ## Why ros2serial
 
-**Small enough for an Uno.** The two-topic button and LED example is 12,258
+**Small enough for an Uno.** The two-topic button and LED example is 12,548
 bytes of flash and 1,220 bytes of RAM on an Uno, with a worst-case stack of
 182 bytes. That stack figure is proven, not sampled: the core never recurses
 and never calls through a pointer, so a static call-graph analysis finds the
@@ -190,8 +190,8 @@ firmware on an emulated Uno: [without hardware](docs/without-hardware.md).
 
 ros2serial is pre-1.0 and moving fast. Each [GitHub
 release](https://github.com/apojomovsky/ros2serial/releases) carries the
-Arduino library as a ZIP for the IDE, the generator as a Python wheel, and an
-SBOM, with `SHA256SUMS` and a provenance attestation for each file
+Arduino library as a ZIP for the IDE, the generator as a Python sdist and
+wheel, and an SBOM, with `SHA256SUMS` and a provenance attestation for each file
 ([verifying a download](docs/installation.md#verifying-a-release-download)).
 ROS 2 binary packages are not in the ROS apt repository yet; that release is
 pending, so the host side builds from source as shown above. Jazzy
