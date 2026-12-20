@@ -11,7 +11,6 @@ pull request: it only dispatches rehearsals and dry runs. This pins that
 contract from the workflow file, the reporter script and the release page.
 """
 
-import json
 import os
 import re
 import stat
@@ -258,22 +257,19 @@ fi
 """
 
 
-def run_script(tmp, *args, run_json, failed_jobs='', job_log='', open_issue=''):
+def run_script(tmp, *args, failed_jobs='', job_log='', open_issue=''):
     """Run the reporter against a stubbed gh and return the stub log."""
     bindir = tmp / 'bin'
     bindir.mkdir()
     gh = bindir / 'gh'
     gh.write_text(STUB, encoding='utf-8')
     gh.chmod(gh.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    run_file = tmp / 'run.json'
-    run_file.write_text(run_json, encoding='utf-8')
     env = dict(
         os.environ,
         PATH=f'{bindir}{os.pathsep}{os.environ["PATH"]}',
         GH_REPO='owner/repo',
         GITHUB_SERVER_URL='https://github.com',
         GH_STUB_LOG=str(tmp / 'stub.log'),
-        GH_STUB_RUN_JSON=str(run_file),
         GH_STUB_FAILED_JOBS=failed_jobs,
         GH_STUB_JOB_LOG=job_log,
         GH_STUB_OPEN_ISSUE=open_issue,
@@ -289,25 +285,12 @@ def run_script(tmp, *args, run_json, failed_jobs='', job_log='', open_issue=''):
     return (tmp / 'stub.log').read_text(encoding='utf-8')
 
 
-def failed_run():
-    return json.dumps(
-        {
-            'jobs': [
-                {'databaseId': 7, 'name': 'rehearsal', 'conclusion': 'failure'},
-                {'databaseId': 8, 'name': 'isolated', 'conclusion': 'success'},
-                {'databaseId': 9, 'name': 'cut-dry-run', 'conclusion': 'cancelled'},
-            ]
-        }
-    )
-
-
 FAILED_JOBS = '7 rehearsal failure\n9 cut-dry-run cancelled'
 
 
 def test_a_red_week_files_one_labelled_issue_naming_the_jobs(tmp_path):
     log = run_script(
         tmp_path,
-        run_json=failed_run(),
         failed_jobs=FAILED_JOBS,
         job_log='Rehearsal run: https://github.com/owner/repo/actions/runs/777',
     )
@@ -319,19 +302,19 @@ def test_a_red_week_files_one_labelled_issue_naming_the_jobs(tmp_path):
 
 
 def test_a_red_week_comments_when_the_issue_is_already_open(tmp_path):
-    log = run_script(tmp_path, run_json=failed_run(), failed_jobs=FAILED_JOBS, open_issue='12')
+    log = run_script(tmp_path, failed_jobs=FAILED_JOBS, open_issue='12')
     assert 'gh issue comment 12' in log
     assert 'gh issue create' not in log
 
 
 def test_a_green_week_closes_the_open_issue(tmp_path):
-    log = run_script(tmp_path, '--close', run_json='{"jobs": []}', open_issue='12')
+    log = run_script(tmp_path, '--close', open_issue='12')
     assert 'gh issue close 12' in log
     assert 'actions/runs/424242' in log
 
 
 def test_a_green_week_without_an_open_issue_stays_quiet(tmp_path):
-    log = run_script(tmp_path, '--close', run_json='{"jobs": []}')
+    log = run_script(tmp_path, '--close')
     assert 'gh issue create' not in log
     assert 'gh issue comment' not in log
     assert 'gh issue close' not in log
