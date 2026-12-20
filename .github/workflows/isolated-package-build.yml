@@ -8,13 +8,21 @@ name: isolated-package-build
 # that reaches outside it fails there. This reusable workflow runs that
 # shape once per distro: each package builds alone against the isolated
 # installs before it, runs its tests and installed entry points, and fails
-# on any path outside its copy. It triggers on nothing itself; release.yml
-# calls it on every version tag before anything is published, so the tag
-# run gates the publish. It never runs on pull requests, branch pushes or
-# the nightly schedule.
+# on any path outside its copy. It triggers on nothing itself; three callers
+# run it. ci.yml runs it on one distro for every pull request touching a
+# released package directory or the build scripts it uses, so a test that
+# reads outside its package fails before it merges. nightly.yml runs it on
+# every pinned distro, so a path the pull request filter misses is found
+# within a day. release.yml runs it on every pinned distro on every version
+# tag before anything is published, so the tag run gates the publish.
 
 on:
   workflow_call:
+    inputs:
+      only_distro:
+        description: Run one pinned distro, for the pull request leg. Empty runs every pinned distro.
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -34,7 +42,31 @@ jobs:
         with:
           persist-credentials: false
       - id: pins
-        run: bash scripts/bridge-images.sh >> "$GITHUB_OUTPUT"
+        env:
+          ONLY_DISTRO: ${{ inputs.only_distro }}
+        run: |
+          bash scripts/bridge-images.sh > pins.out
+          if [ -n "$ONLY_DISTRO" ]; then
+            python3 - "$ONLY_DISTRO" pins.out <<'EOF'
+          import json
+          import sys
+          only, path = sys.argv[1], sys.argv[2]
+          entries = {}
+          with open(path) as handle:
+              for line in handle:
+                  name, _, value = line.rstrip('\n').partition('=')
+                  entries[name] = value
+          matrix = json.loads(entries['matrix'])
+          images = json.loads(entries['images'])
+          if only not in matrix['distro']:
+              print(f'unknown distro {only!r}: pinned are {matrix["distro"]}', file=sys.stderr)
+              sys.exit(1)
+          with open(path, 'w') as handle:
+              handle.write(f"matrix={json.dumps({'distro': [only]})}\n")
+              handle.write(f"images={json.dumps({only: images[only]})}\n")
+          EOF
+          fi
+          cat pins.out >> "$GITHUB_OUTPUT"
 
   isolated:
     needs: pins

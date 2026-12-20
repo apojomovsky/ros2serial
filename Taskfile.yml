@@ -673,6 +673,29 @@ tasks:
     cmds:
       - FUZZ=1 bash scripts/ci-test.sh
 
+  isolated:
+    desc: Builds every released package from its own directory, the bloom shape.
+    sources:
+      # The reusable workflow and the scripts one isolated run executes:
+      # the build itself, the pins resolver, the rosdep step and the
+      # leased-domain and build-lock helpers the script reaches.
+      - .github/workflows/isolated-package-build.yml
+      - scripts/isolated-package-build.sh
+      - scripts/bridge-images.sh
+      - scripts/apt-install.sh
+      - scripts/e2e-lease.sh
+      - scripts/with-build-lock.sh
+      # Every released package bloom builds alone. Shared trees select
+      # the full matrix before these, so they only document the watch.
+      - core/**
+      - cpp/**
+      - ports/**
+      - gen/**
+      - rosidl/**
+      - bridge/**
+    cmds:
+      - bash scripts/isolated-package-build.sh
+
   e2e-avr:
     desc: Runs the avr scenarios on simavr firmware.
     sources:

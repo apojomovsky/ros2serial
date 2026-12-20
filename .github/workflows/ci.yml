@@ -66,6 +66,7 @@ jobs:
       e2e: ${{ steps.jobs.outputs.e2e }}
       fuzz: ${{ steps.jobs.outputs.fuzz }}
       nightly: ${{ steps.jobs.outputs.nightly }}
+      isolated: ${{ steps.jobs.outputs.isolated }}
       examples: ${{ steps.jobs.outputs.examples }}
       esp32: ${{ steps.jobs.outputs.esp32 }}
       pic: ${{ steps.jobs.outputs.pic }}
@@ -506,6 +507,23 @@ jobs:
           name: e2e-isolation-logs
           path: isolation-logs/
           if-no-files-found: warn
+
+  # The bloom-shaped isolated package build on one distro: every released
+  # package builds alone from its own directory, the way bloom builds it,
+  # so a test that reads outside its package fails before it merges. A
+  # reusable-workflow call, not a matrix job, so the pull request shows the
+  # single `isolated` check whether or not it is selected (#702). The jazzy
+  # leg runs here, where the dev image matches; the nightly runs every
+  # pinned distro, and the tag gates the publish on all of them. A reusable
+  # workflow call takes no timeout-minutes; the called jobs carry theirs.
+  isolated:
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.isolated == '1'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/isolated-package-build.yml
+    with:
+      only_distro: jazzy
 
   # The threaded bridge tests under ThreadSanitizer, required since #942:
   # the helper threads beside the executor share state behind mutexes, and
