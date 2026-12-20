@@ -29,7 +29,7 @@ import docs_signoff_check
 CHECKS = ('nightly', 'rehearsal', 'dry-run', 'isolated', 'open-prs', 'sign-off')
 REHEARSAL_STEP = 'Confirm the publish guard on a rehearsal'
 NIGHTLY_FIX = 'gh workflow run nightly.yml'
-REHEARSAL_FIX = 'gh workflow run release.yml --ref <branch> -F rehearsal=true'
+REHEARSAL_FIX = 'gh workflow run release.yml --ref master -F rehearsal=true'
 PRS_FIX = 'gh pr list --state open'
 RERUN = 'make release-preflight'
 
