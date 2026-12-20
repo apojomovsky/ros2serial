@@ -8,8 +8,6 @@ Regenerating its sources from its configuration reproduces the checked-in
 pair byte for byte.
 """
 
-from pathlib import Path
-
 import pytest
 from r2s_gen import actions
 from r2s_gen import bounds
@@ -24,8 +22,8 @@ pytestmark = pytest.mark.skipif(
     reason='no checkout port here; an isolated build skips port-driven tests',
 )
 
-POSIX = Path(__file__).resolve().parents[2] / 'ports' / 'posix'
-SRC = POSIX / 'src'
+POSIX = checkout_tree('ports', 'posix')
+SRC = POSIX / 'src' if POSIX is not None else None
 
 
 def _regenerate():

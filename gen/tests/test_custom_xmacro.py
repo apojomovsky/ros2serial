@@ -28,10 +28,10 @@ pytestmark = pytest.mark.skipif(
     reason='no checkout examples here; an isolated build skips example-driven tests',
 )
 
-ROOT = Path(__file__).resolve().parents[2]
-EXAMPLES = ROOT / 'examples'
-CORE_INCLUDE = ROOT / 'core' / 'include'
-CORE_SRC = ROOT / 'core' / 'src'
+# None in an isolated build: the module skip keeps every use out of it.
+EXAMPLES = checkout_tree('examples')
+CORE_INCLUDE = checkout_tree('core', 'include')
+CORE_SRC = checkout_tree('core', 'src')
 
 TYPE_NAME = 'r2s_examples/msg/SensorReading'
 C_TYPE = 'r2s_examples__msg__SensorReading'

@@ -30,9 +30,9 @@ pytestmark = pytest.mark.skipif(
     reason='no checkout plugin here; an isolated build skips plugin-driven tests',
 )
 
-ROOT = Path(__file__).resolve().parents[2]
-PACKAGE = ROOT / 'gen'
-PLUGIN = ROOT / 'rosidl' / 'r2s_rosidl'
+# None in an isolated build: the module skip keeps every use out of it.
+PACKAGE = checkout_tree('gen')
+PLUGIN = checkout_tree('rosidl', 'r2s_rosidl')
 
 GOOD_CONFIG = """\
 node: fw_fixture

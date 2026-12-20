@@ -156,9 +156,9 @@ def test_core_headers_skip_when_no_share_is_installed(tmp_path, monkeypatch):
         support.require_core_headers('r2s/r2s.h')
 
 
-_SIBLING_USE = re.compile(r"ROOT\s*/\s*['\"](core|cpp|ports|examples|spec|rosidl|bridge)")
-
-_MODULE_SKIP = re.compile(r'pytestmark\s*=\s*pytest\.mark\.skipif\(\s*checkout_tree\(')
+_SIBLING_USE = re.compile(
+    r"(?:ROOT|parents\[2\])\s*/\s*['\"](core|cpp|ports|examples|spec|rosidl|bridge)"
+)
 
 _LINE_GUARD = (
     'require_checkout',
@@ -176,16 +176,16 @@ _LINE_GUARD = (
 
 
 def test_no_gen_test_input_reaches_a_checkout_sibling():
-    """Every checkout-sibling use goes through a helper that skips in isolation."""
+    """Every literal descent into a checkout sibling routes through an isolated helper."""
     tests = Path(__file__).parent
-    offenders = sorted(
-        f'{path.name}:{number}: {line.strip()}'
-        for path in tests.glob('test_*.py')
-        for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1)
-        if _SIBLING_USE.search(line)
-        and not _MODULE_SKIP.search(path.read_text(encoding='utf-8'))
-        and not any(guard in line for guard in _LINE_GUARD)
-    )
+    offenders = []
+    for path in sorted(tests.glob('test_*.py')):
+        text = path.read_text(encoding='utf-8')
+        offenders.extend(
+            f'{path.name}:{number}: {line.strip()}'
+            for number, line in enumerate(text.splitlines(), 1)
+            if _SIBLING_USE.search(line) and not any(guard in line for guard in _LINE_GUARD)
+        )
     assert offenders == [], (
         'gen tests naming checkout siblings without an isolated skip:\n' + '\n'.join(offenders)
     )
