@@ -618,3 +618,144 @@ def test_a_ros2_run_pair_the_packages_install_passes(tmp_path, monkeypatch):
     files['README.md'] = '```sh\nros2 run r2s_gen r2s-gen version\n```\n'
     repo = _tree(tmp_path, files)
     assert _check(repo, monkeypatch, docs_drift.check_ros2_run) == []
+
+
+RUNBOOK_WORKFLOWS = {
+    '.github/workflows/cut-release.yml': (
+        'name: cut-release\n'
+        'on:\n'
+        '  workflow_dispatch:\n'
+        '    inputs:\n'
+        '      bump:\n'
+        '        default: auto\n'
+        '      dry_run:\n'
+        '        default: true\n'
+    ),
+    '.github/workflows/release.yml': (
+        'name: release\n'
+        'on:\n'
+        '  workflow_dispatch:\n'
+        '    inputs:\n'
+        '      dry_run:\n'
+        '        default: true\n'
+        '      rehearsal:\n'
+        '        default: false\n'
+    ),
+    'scripts/release.sh': '#!/bin/sh\n',
+    'docs/release-signoff.md': '0' * 40 + '\n',
+}
+
+GOOD_RUNBOOK = """\
+# Release policy
+
+## Runbook
+
+1. Preflight the tree.
+2. Rehearsal of the publish path.
+3. Dry run of the cut.
+4. Real cut.
+5. First merge of the release pull request.
+6. Audit and second merge.
+7. Tag check with `cut-release.yml` watching.
+
+```sh
+git status --short
+gh workflow run release.yml --ref master -F rehearsal=true
+gh workflow run cut-release.yml --ref master -F dry_run=true -F bump=auto
+gh run list --workflow release.yml --limit 1
+bash scripts/release.sh --dry-run --bump auto
+```
+"""
+
+
+def _runbook_files(page: str) -> dict[str, str]:
+    """A tree holding the release workflows and one version of the runbook page."""
+    files = dict(RUNBOOK_WORKFLOWS)
+    files['docs/releasing.md'] = page
+    return files
+
+
+def test_a_runbook_naming_real_workflows_inputs_and_commands_passes(tmp_path, monkeypatch):
+    repo = _tree(tmp_path, _runbook_files(GOOD_RUNBOOK))
+    assert _check(repo, monkeypatch, docs_drift.check_release_runbook) == []
+
+
+def test_a_runbook_without_its_heading_is_named(tmp_path, monkeypatch):
+    repo = _tree(tmp_path, _runbook_files('# Release policy\n'))
+    found = _check(repo, monkeypatch, docs_drift.check_release_runbook)
+    assert found == ['docs/releasing.md: no ## Runbook section']
+
+
+def test_a_runbook_that_does_not_open_the_page_is_named(tmp_path, monkeypatch):
+    page = (
+        '# Release policy\n\n## Cutting a release\n\nDetails.\n\n## Runbook\n'
+        + (GOOD_RUNBOOK.split('## Runbook\n')[1])
+    )
+    repo = _tree(tmp_path, _runbook_files(page))
+    found = _check(repo, monkeypatch, docs_drift.check_release_runbook)
+    assert found == [
+        'docs/releasing.md: the runbook does not open the page: ## Cutting a release comes first'
+    ]
+
+
+def test_a_runbook_naming_a_phantom_workflow_is_named(tmp_path, monkeypatch):
+    page = GOOD_RUNBOOK.replace('run release.yml --ref master', 'run ghost.yml --ref master')
+    repo = _tree(tmp_path, _runbook_files(page))
+    found = _check(repo, monkeypatch, docs_drift.check_release_runbook)
+    assert found == ['docs/releasing.md: `ghost.yml` is no file under .github/workflows']
+
+
+def test_a_runbook_passing_a_phantom_input_is_named(tmp_path, monkeypatch):
+    page = GOOD_RUNBOOK.replace('-F bump=auto', '-F bogus=auto')
+    repo = _tree(tmp_path, _runbook_files(page))
+    found = _check(repo, monkeypatch, docs_drift.check_release_runbook)
+    assert found == ['docs/releasing.md: `cut-release.yml` takes no `-F bogus` input']
+
+
+def test_a_rehearsal_from_another_ref_is_named(tmp_path, monkeypatch):
+    page = GOOD_RUNBOOK.replace(
+        'gh workflow run release.yml --ref master -F rehearsal=true',
+        'gh workflow run release.yml --ref release/v1.2.0 -F rehearsal=true',
+    )
+    repo = _tree(tmp_path, _runbook_files(page))
+    found = _check(repo, monkeypatch, docs_drift.check_release_runbook)
+    assert found == [
+        'docs/releasing.md: the rehearsal dispatch must name `--ref master`, not `release/v1.2.0`'
+    ]
+
+
+def test_a_rehearsal_without_a_ref_is_named(tmp_path, monkeypatch):
+    page = GOOD_RUNBOOK.replace(
+        'release.yml --ref master -F rehearsal=true', 'release.yml -F rehearsal=true'
+    )
+    repo = _tree(tmp_path, _runbook_files(page))
+    found = _check(repo, monkeypatch, docs_drift.check_release_runbook)
+    assert found == ['docs/releasing.md: the rehearsal dispatch names no `--ref master`']
+
+
+def test_a_runbook_without_a_rehearsal_dispatch_is_named(tmp_path, monkeypatch):
+    page = GOOD_RUNBOOK.replace('rehearsal=true', 'dry_run=true')
+    repo = _tree(tmp_path, _runbook_files(page))
+    found = _check(repo, monkeypatch, docs_drift.check_release_runbook)
+    assert found == ['docs/releasing.md: the runbook holds no rehearsal dispatch']
+
+
+def test_a_runbook_naming_a_phantom_command_path_is_named(tmp_path, monkeypatch):
+    page = GOOD_RUNBOOK.replace('scripts/release.sh', 'scripts/ghost.sh')
+    repo = _tree(tmp_path, _runbook_files(page))
+    found = _check(repo, monkeypatch, docs_drift.check_release_runbook)
+    assert found == ['docs/releasing.md: `scripts/ghost.sh` is no file in the tree']
+
+
+def test_a_runbook_naming_a_phantom_workflow_in_prose_is_named(tmp_path, monkeypatch):
+    page = GOOD_RUNBOOK + '\nThe tag job in `ghost.yml` publishes.\n'
+    repo = _tree(tmp_path, _runbook_files(page))
+    found = _check(repo, monkeypatch, docs_drift.check_release_runbook)
+    assert found == ['docs/releasing.md: `ghost.yml` is no file under .github/workflows']
+
+
+def test_a_runbook_that_never_names_a_step_is_named(tmp_path, monkeypatch):
+    page = GOOD_RUNBOOK.replace('Preflight the tree.', 'Ready the tree.')
+    repo = _tree(tmp_path, _runbook_files(page))
+    found = _check(repo, monkeypatch, docs_drift.check_release_runbook)
+    assert found == ['docs/releasing.md: the runbook never names `preflight`']
