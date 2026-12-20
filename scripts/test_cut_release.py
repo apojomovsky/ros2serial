@@ -56,6 +56,8 @@ def test_the_real_cut_refuses_an_unrehearsed_commit():
     ]
     run = str(gate['run'])
     assert '--checks nightly,rehearsal' in run
+    assert '|| true' not in run
+    assert 'continue-on-error' not in str(gate)
     condition = str(gate.get('if', ''))
     assert 'dry_run' in condition
     assert 'force' in condition
@@ -70,6 +72,7 @@ def test_the_forced_cut_records_the_bypass_in_the_run_summary():
     assert summaries, 'no forced-cut step writes the run summary'
     for step in summaries:
         assert 'force' in str(step.get('if', ''))
+        assert '|| true' in str(step.get('run', ''))
 
 
 def test_the_dry_run_still_prints_the_version_without_a_gate():

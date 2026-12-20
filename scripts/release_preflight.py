@@ -3,7 +3,8 @@
 
 """Say whether a commit is releasable, one line per gate.
 
-The preflight reads the six release gates for the commit at HEAD: the
+The preflight reads the six release gates for the commit at HEAD, the
+current master commit when run on master: the
 nightly result on that commit, the rehearsal result on that commit, the
 dry-run version, the isolated build from the rehearsal, the open pull
 requests, and the docs sign-off. Each line reports go with the evidence
@@ -72,17 +73,18 @@ def short(sha: str) -> str:
 
 def check_nightly(runs: list, sha: str) -> tuple:
     """The nightly verdict: green only on this exact commit."""
-    on = [run for run in runs if run.get('headSha') == sha]
+    ordered = sorted(runs, key=lambda run: run.get('createdAt', ''), reverse=True)
+    on = [run for run in ordered if run.get('headSha') == sha]
     good = [run for run in on if run.get('conclusion') == 'success']
     if good:
         return True, f'green on {short(sha)} ({good[0].get("url")})'
     if on:
         state = on[0].get('conclusion') or on[0].get('status')
         return False, f'{state} on {short(sha)} ({on[0].get("url")}); fix: {NIGHTLY_FIX}'
-    if runs:
+    if ordered:
         return (
             False,
-            f'latest run is on {short(runs[0].get("headSha", "?"))}, '
+            f'latest run is on {short(ordered[0].get("headSha", "?"))}, '
             f'not {short(sha)}; fix: {NIGHTLY_FIX}',
         )
     return False, f'no nightly run found; fix: {NIGHTLY_FIX}'
@@ -106,16 +108,25 @@ def rehearsal_jobs(dispatches: list, jobs_of, sha: str):
 
 def check_rehearsal(dispatches: list, jobs_of, sha: str) -> tuple:
     """The rehearsal verdict: a publish guard that rehearsed this commit."""
-    run, jobs = rehearsal_jobs(dispatches, jobs_of, sha)
+    ordered = sorted(dispatches, key=lambda run: run.get('createdAt', ''), reverse=True)
+    run, jobs = rehearsal_jobs(ordered, jobs_of, sha)
     if run is not None:
         return True, f'green on {short(sha)} ({run.get("url")})', jobs
-    on = [run for run in dispatches if run.get('headSha') == sha]
+    on = [run for run in ordered if run.get('headSha') == sha]
     if not on:
         return False, f'no rehearsal on {short(sha)}; fix: {REHEARSAL_FIX}', None
     bad = [run for run in on if run.get('conclusion') not in (None, '', 'success')]
     if bad:
         state = bad[0].get('conclusion') or bad[0].get('status')
         return False, f'{state} on {short(sha)} ({bad[0].get("url")}); fix: {REHEARSAL_FIX}', None
+    running = [run for run in on if not run.get('conclusion')]
+    if running:
+        return (
+            False,
+            f'still running on {short(sha)} ({running[0].get("url")}); '
+            f'fix: wait for it, then re-run {RERUN}',
+            None,
+        )
     return False, f'no rehearsal on {short(sha)}; fix: {REHEARSAL_FIX}', None
 
 
@@ -162,7 +173,7 @@ def check_open_prs(prs: list) -> tuple:
     if not prs:
         return True, 'none open'
     names = ', '.join(f'#{item.get("number")} {item.get("title")}' for item in prs)
-    return False, f'{names}; fix: {PRS_FIX}'
+    return False, f'{names}; fix: merge or close them ({PRS_FIX})'
 
 
 def check_signoff(repo: str) -> tuple:

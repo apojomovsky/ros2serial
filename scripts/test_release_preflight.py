@@ -101,7 +101,7 @@ def run_preflight(
     )
 
 
-def go_fixture(tmp_path: Path, sha: str):
+def go_fixture(sha: str):
     nightly = [
         {
             'databaseId': 1,
@@ -129,7 +129,7 @@ def go_fixture(tmp_path: Path, sha: str):
 def test_a_green_tree_reports_go_with_one_line_per_check(tmp_path):
     repo = repo_with_release(tmp_path)
     sha = git(repo, 'rev-parse', 'HEAD')
-    nightly, dispatch, jobs, prs = go_fixture(tmp_path, sha)
+    nightly, dispatch, jobs, prs = go_fixture(sha)
     bindir = stub_gh(tmp_path, nightly, dispatch, jobs, prs)
     result = run_preflight(repo, bindir, tmp_path / 'stubs')
     assert result.returncode == 0, result.stdout + result.stderr
@@ -154,7 +154,7 @@ def test_a_stale_nightly_reports_no_go_with_the_dispatch_command(tmp_path):
             'event': 'schedule',
         }
     ]
-    _, dispatch, jobs, prs = go_fixture(tmp_path, sha)
+    _, dispatch, jobs, prs = go_fixture(sha)
     bindir = stub_gh(tmp_path, nightly, dispatch, jobs, prs)
     result = run_preflight(repo, bindir, tmp_path / 'stubs')
     assert result.returncode == 1, result.stdout + result.stderr
@@ -168,7 +168,7 @@ def test_a_stale_nightly_reports_no_go_with_the_dispatch_command(tmp_path):
 def test_a_missing_rehearsal_reports_no_go_with_the_rehearsal_command(tmp_path):
     repo = repo_with_release(tmp_path)
     sha = git(repo, 'rev-parse', 'HEAD')
-    nightly, _, _, prs = go_fixture(tmp_path, sha)
+    nightly, _, _, prs = go_fixture(sha)
     bindir = stub_gh(tmp_path, nightly, [], [], prs)
     result = run_preflight(repo, bindir, tmp_path / 'stubs')
     assert result.returncode == 1, result.stdout + result.stderr
@@ -183,7 +183,7 @@ def test_a_missing_rehearsal_reports_no_go_with_the_rehearsal_command(tmp_path):
 def test_a_failed_rehearsal_names_the_run(tmp_path):
     repo = repo_with_release(tmp_path)
     sha = git(repo, 'rev-parse', 'HEAD')
-    nightly, _, _, prs = go_fixture(tmp_path, sha)
+    nightly, _, _, prs = go_fixture(sha)
     dispatch = [
         {
             'databaseId': 2,
@@ -204,10 +204,34 @@ def test_a_failed_rehearsal_names_the_run(tmp_path):
     assert 'https://example.test/rehearsal/77' in rehearsal_line
 
 
+def test_a_running_rehearsal_reports_it_as_running(tmp_path):
+    repo = repo_with_release(tmp_path)
+    sha = git(repo, 'rev-parse', 'HEAD')
+    nightly, _, _, prs = go_fixture(sha)
+    dispatch = [
+        {
+            'databaseId': 2,
+            'number': 77,
+            'headSha': sha,
+            'conclusion': '',
+            'status': 'in_progress',
+            'url': 'https://example.test/rehearsal/77',
+        }
+    ]
+    bindir = stub_gh(tmp_path, nightly, dispatch, [], prs)
+    result = run_preflight(repo, bindir, tmp_path / 'stubs')
+    assert result.returncode == 1, result.stdout + result.stderr
+    rehearsal_line = next(
+        line for line in result.stdout.splitlines() if line.startswith('rehearsal:')
+    )
+    assert 'no-go' in rehearsal_line
+    assert 'still running' in rehearsal_line
+
+
 def test_open_pull_requests_report_no_go_with_the_list_command(tmp_path):
     repo = repo_with_release(tmp_path)
     sha = git(repo, 'rev-parse', 'HEAD')
-    nightly, dispatch, jobs, _ = go_fixture(tmp_path, sha)
+    nightly, dispatch, jobs, _ = go_fixture(sha)
     prs = [{'number': 7, 'title': 'a fix', 'url': 'https://example.test/pull/7'}]
     bindir = stub_gh(tmp_path, nightly, dispatch, jobs, prs)
     result = run_preflight(repo, bindir, tmp_path / 'stubs')
@@ -226,7 +250,7 @@ def test_a_stale_sign_off_reports_no_go_with_the_audit_remedy(tmp_path):
     git(repo, 'commit', '-q', '-m', 'chore(release): v1.2.4')
     new_sha = git(repo, 'rev-parse', 'HEAD')
     assert new_sha != sha
-    nightly, dispatch, jobs, prs = go_fixture(tmp_path, new_sha)
+    nightly, dispatch, jobs, prs = go_fixture(new_sha)
     bindir = stub_gh(tmp_path, nightly, dispatch, jobs, prs)
     result = run_preflight(repo, bindir, tmp_path / 'stubs')
     assert result.returncode == 1, result.stdout + result.stderr
