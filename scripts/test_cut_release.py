@@ -49,7 +49,11 @@ def gate_steps(doc):
 
 
 def test_the_real_cut_refuses_an_unrehearsed_commit():
-    (gate,) = gate_steps(workflow())
+    (gate,) = [
+        step
+        for step in gate_steps(workflow())
+        if 'GITHUB_STEP_SUMMARY' not in str(step.get('run', ''))
+    ]
     run = str(gate['run'])
     assert '--checks nightly,rehearsal' in run
     condition = str(gate.get('if', ''))
