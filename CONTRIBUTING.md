@@ -185,6 +185,7 @@ Node image through Docker:
 | `ament-lint` | `make test AMENT_LINT=1` |
 | `mermaid` | `make lint-docs` |
 | `budgets` | `make test BUDGETS=1` |
+| `isolated` | `make test ISOLATED=1` |
 
 Four jobs have no local twin. `bridge-images` is CI setup: it only reads
 `ci/versions.env` to pick the bridge images. `plan` only names the jobs a

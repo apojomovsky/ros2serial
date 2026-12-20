@@ -9,8 +9,9 @@ is the shape check: it copies each released package's directory alone, plus
 its declared dependencies installed from their own isolated builds, into a
 fresh workspace, builds there, runs the package's tests and installed entry
 points, and fails on any path outside the copy. The reusable workflow runs
-it once per distro, called from release.yml on a version tag. These tests
-pin that contract from the script and the file.
+it once per distro, called from release.yml on a version tag, from ci.yml
+on one distro for pull requests, and from nightly.yml on every distro.
+These tests pin that contract from the script and the file.
 """
 
 import os
