@@ -32,6 +32,10 @@ on:
         description: Only print the next version and the changelog
         type: boolean
         default: true
+      force:
+        description: Cut without a green nightly and rehearsal on this commit
+        type: boolean
+        default: false
   push:
     branches: [master]
     paths: [docs/release-signoff.md]
@@ -60,6 +64,29 @@ jobs:
           fetch-depth: 0
           token: ${{ inputs.dry_run && github.token || secrets.R2S_RELEASE_TOKEN }}
       - uses: ./.github/actions/dev-image
+      # The cut refuses a commit the nightly and the rehearsal have not
+      # both blessed: a fix landing after a green nightly silently voided
+      # it. The preflight prints the same one-line reason a local run
+      # prints, and the forced path records the bypass in the summary.
+      - name: Refuse an unrehearsed commit
+        if: ${{ !inputs.dry_run && !inputs.force }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_preflight.py --checks nightly,rehearsal
+      - name: Record a forced cut
+        if: ${{ !inputs.dry_run && inputs.force }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          report=$(python3 scripts/release_preflight.py --checks nightly,rehearsal 2>&1) || true
+          {
+            echo 'The cut ran with force=true: the nightly and rehearsal gate was not enforced.'
+            echo
+            echo '```'
+            echo "$report"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "$report"
       - name: Dry run
         if: ${{ inputs.dry_run }}
         env:

@@ -11,6 +11,16 @@ cadence, the response intentions, the version rule, and the artifacts.
 
 The tag is the last step, and the docs gate stands before it. In order:
 
+Before rehearsing, run the preflight: `make release-preflight` prints
+`go` with one line per check when the current `master` commit is
+releasable, and `no-go` naming the failing check and the command that
+fixes it. It reads the nightly result on that commit, the rehearsal
+result on that commit, the dry-run version, the isolated build from the
+rehearsal, the open pull requests, and the docs sign-off. The exit code
+is 0 for go, 1 for no-go, and 2 when the preflight itself cannot run. A
+real cut refuses a commit without a green nightly and rehearsal on it
+unless the dispatch sets `force`, and the run summary records the force.
+
 1. The maintainer rehearses the publish path from the release branch: `gh workflow run release.yml --ref <branch> -F rehearsal=true`. The rehearsal runs the same gates and the same build a tag run runs, and the publish job starts and stops before minting the App token: no tag is pushed and no release is created. The rehearsal publish job enters no environment, since it spends no credential; the release environment still guards the tag run alone. The publish must reach its rehearsal verdict with the mint, download, checksum, attest and create steps skipped; a skipped publish fails the rehearsal, and the tag waits until the rehearsal is green. The rehearsal is a dispatch input rather than a rehearsal tag on purpose: no ref is pushed, so a rehearsal can never be mistaken for a release, and it runs from any branch.
 2. The maintainer dispatches the release cut, which opens a release pull
    request with the version, the changelog and the regenerated files. The
