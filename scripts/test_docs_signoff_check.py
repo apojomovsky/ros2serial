@@ -102,12 +102,48 @@ def test_a_sign_off_naming_no_commit_refuses(tmp_path):
         docs_signoff_check.resolve(str(repo))
 
 
+def test_an_unknown_sign_off_names_the_file_the_value_and_the_remedy(tmp_path):
+    repo = release_repo(tmp_path)
+    signoff(repo, '0' * 40)
+    with pytest.raises(docs_signoff_check.Refusal) as excinfo:
+        docs_signoff_check.resolve(str(repo))
+    message = str(excinfo.value)
+    assert 'docs/release-signoff.md' in message
+    assert '0' * 40 in message
+    assert 're-audit' in message
+
+
+def test_a_stale_sign_off_names_the_file_the_value_and_the_remedy(tmp_path):
+    repo = release_repo(tmp_path)
+    old = git(repo, 'rev-parse', 'HEAD')
+    signoff(repo, old)
+    commit(repo, 'chore(release): v1.2.4 (#100)', version='1.2.4')
+    with pytest.raises(docs_signoff_check.Refusal) as excinfo:
+        docs_signoff_check.resolve(str(repo))
+    message = str(excinfo.value)
+    assert 'docs/release-signoff.md' in message
+    assert old in message
+    assert 're-audit' in message
+
+
 def test_a_sign_off_naming_an_abbreviated_sha_refuses_as_no_full_sha(tmp_path):
     repo = release_repo(tmp_path)
     head = git(repo, 'rev-parse', 'HEAD')
     signoff(repo, head[:12])
     with pytest.raises(docs_signoff_check.Refusal, match='full commit SHA'):
         docs_signoff_check.resolve(str(repo))
+
+
+def test_a_short_sign_off_names_the_file_the_value_and_the_remedy(tmp_path):
+    repo = release_repo(tmp_path)
+    (repo / 'docs').mkdir(exist_ok=True)
+    (repo / 'docs' / 'release-signoff.md').write_text('not a sha\n', encoding='utf-8')
+    with pytest.raises(docs_signoff_check.Refusal) as excinfo:
+        docs_signoff_check.resolve(str(repo))
+    message = str(excinfo.value)
+    assert 'docs/release-signoff.md' in message
+    assert 'not a sha' in message
+    assert 're-audit' in message
 
 
 def test_a_sign_off_naming_an_unknown_commit_refuses(tmp_path):
@@ -128,6 +164,21 @@ def test_a_sign_off_naming_a_side_branch_refuses(tmp_path):
     assert side != release
     with pytest.raises(docs_signoff_check.Refusal, match='not on master'):
         docs_signoff_check.resolve(str(repo))
+
+
+def test_a_side_branch_sign_off_names_the_file_the_value_and_the_remedy(tmp_path):
+    repo = release_repo(tmp_path)
+    git(repo, 'switch', '-q', '-c', 'side', 'HEAD~1')
+    commit(repo, 'chore(release): v9.9.9', version='9.9.9')
+    side = git(repo, 'rev-parse', 'HEAD')
+    git(repo, 'switch', '-q', 'master')
+    signoff(repo, side)
+    with pytest.raises(docs_signoff_check.Refusal) as excinfo:
+        docs_signoff_check.resolve(str(repo))
+    message = str(excinfo.value)
+    assert 'docs/release-signoff.md' in message
+    assert side in message
+    assert 're-audit' in message
 
 
 def test_an_already_tagged_release_reports_a_skip(tmp_path):

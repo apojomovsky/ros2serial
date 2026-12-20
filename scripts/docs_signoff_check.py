@@ -46,10 +46,12 @@ def named_sha(repo: str) -> str:
             if not SHA.match(line):
                 raise Refusal(
                     f"docs-signoff: docs/release-signoff.md names '{line}', "
-                    'which is no full commit SHA'
+                    'which is no full commit SHA: re-audit at the release commit'
                 )
             return line
-    raise Refusal('docs-signoff: docs/release-signoff.md names no commit')
+    raise Refusal(
+        'docs-signoff: docs/release-signoff.md names no commit: re-audit at the release commit'
+    )
 
 
 def version_at(repo: str, rev: str) -> str:
@@ -70,17 +72,20 @@ def resolve(repo: str) -> tuple[str, str, str]:
     """
     sha = named_sha(repo)
     if git(repo, 'cat-file', '-t', sha).stdout.strip() != 'commit':
-        raise Refusal(f'docs-signoff: docs/release-signoff.md names {sha}, which is no commit')
+        raise Refusal(
+            f'docs-signoff: docs/release-signoff.md names {sha}, '
+            'which is no commit: re-audit at the release commit'
+        )
     if git(repo, 'merge-base', '--is-ancestor', sha, 'HEAD').returncode != 0:
         raise Refusal(
-            f'docs-signoff: {sha} is not on master: '
-            'the sign-off names a commit outside the release line'
+            f'docs-signoff: docs/release-signoff.md names {sha}, '
+            'which is not on master: re-audit at the release commit'
         )
     named_version = version_at(repo, sha)
     head_version = version_at(repo, 'HEAD')
     if named_version != head_version:
         raise Refusal(
-            f'docs-signoff: the sign-off names {sha} (version {named_version}), '
+            f'docs-signoff: docs/release-signoff.md names {sha} (version {named_version}), '
             f'but HEAD is version {head_version}: re-audit at the release commit'
         )
     tag = f'v{named_version}'
