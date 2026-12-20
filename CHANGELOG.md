@@ -1,5 +1,126 @@
 # Changelog
 
+## 0.7.0 (2026-12-20)
+
+### Breaking
+
+- **bridge:** Make construction-time parameters read-only and validate them uniformly (#1023)
+- **cpp:** Refuse action servers registered after the first spin (#1028)
+- **gen:** Rename the types module, drop assert-guarded splicing, remove --cpp (#1021)
+- **core:** Make r2s_params_configure take a writable table (#1033)
+- **cpp:** One registration error per node and distinct local refusal codes (#1040)
+- **cpp:** Align declaration signatures and share the registry rules (#1057)
+- **gen:** Reject message definitions rosidl would reject (#1015)
+
+### Features
+
+- **gen:** Add the zeroed factory and reset dispatch slots (#991)
+- **ci:** Prove the release publish path before a real tag (#997)
+- **ci:** Publish coverage badges drawn from the gate own figures (#999)
+- **bridge:** Check the MCU node name and treat a changed device as new (#1010)
+- **cpp:** Measure and gate C++ layer coverage (#1014)
+- **ci:** Upload e2e scenario logs on failure and file nightly failures per job (#1031)
+- **packaging:** A ros2serial metapackage that installs everything a user needs (#1034)
+- **bridge:** Resource-bound oracles and a hostile-device suite (#1036)
+- **ci:** One coverage badge for the whole project instead of four (#1039)
+- **ci:** Require the bridge-tsan leg on the bridge scope (#1055)
+- **ci:** Structure-aware session fuzzing with a persistent nightly corpus (#1038)
+- **core:** Bound the transmit work one r2s_spin_some call may do (#1012)
+- **ports:** Vendor ch32fun at a pinned commit with a drift check (#1086)
+- **ports:** CH32V003 and CH32V002 builds on the vendored ch32fun base (#1087)
+- **examples:** A PlatformIO example for the CH32V family (#1089)
+- **ci:** Attest release artifacts and make the Python build reproducible (#1114)
+
+### Chores
+
+- **budgets:** Raise ch32v and stm32 RAM budgets for the RX ring (#1068)
+
+### Fixes
+
+- **core:** State the ISR contract and default the ring barrier to a compiler barrier (#976)
+- **ci:** Run the release publish past a skipped nightly caller (#993)
+- **bridge:** Re-fire a latched edge while the wait set rebuilds (#995)
+- **ci:** Keep standalone CMake trees out of the farm build (#1001)
+- **ci:** Run plain colcon test on pytest for r2s_gen (#1006)
+- **cpp:** Make runtime registration independent of static init order (#1009)
+- **e2e:** Align the fault proxy with the relay drop counting and stop safety (#1013)
+- **bridge:** Hold the topic walk until the boot wait expires (#1011)
+- **bridge:** Key HELLO refusal dedupe by reason so it stays bounded (#1018)
+- **cpp:** Make declaration names lifetime-safe by construction (#1020)
+- **bridge:** Inject the transport and clock into the Bridge node (#1029)
+- **ci:** Widen mutation operators and bring the bridge session and C++ layer under Mull (#1019)
+- **bridge:** Drive the router with raw rcl clients (#1041)
+- **gen:** Raise instead of asserting in the action-response send paths (#1045)
+- **ci:** Let an unmeasured base relax only the coverage delta checks (#1056)
+- **gen:** Raise MessageError in the action response paths (#1037)
+- **core:** Hold a finished goal busy until its RESULT is acked (#1058)
+- **ci:** Nightly big-endian and mutation fail on params_const_rejected (#1061)
+- **bridge:** Refuse NUL and invalid names, and detect conflicts on resolved names (#1025)
+- **ci:** Fail when our own packages print the farm warnings (#1069)
+- **ports:** Receive through an interrupt-fed ring on ports with shallow UART FIFOs (#1065)
+- **bridge:** Hold the link clock still during quiet waits (#1075)
+- **ci:** Give the bridge mutation runs a 60 s timeout (#1085)
+- **core:** Clear the injected retry keep on test reset (#1097)
+- **ports:** Report a 1 MHz posix clock the sync bound resolves (#1101)
+- **bridge:** Extract one handshake walk from Session (#1107)
+- **bridge:** Stop every walk when the link closes (#1115)
+- **bridge:** Take const SerializedMessage in the generic subscriptions (#1106)
+- **ci:** Gate workflows with zizmor and scripts with shellcheck (#1120)
+- **bridge:** Extract one reliable stream from Session (#1119)
+- **ci:** Split the mutation job into one leg per suite (#1126)
+- **ci:** Forward the mutation suite into its container with per-leg ceilings (#1130)
+- **hooks:** Quote staged paths and fence the pre-push suite override (#1133)
+- **e2e:** Wait for the Zenoh router to listen and keep its log (#1132)
+- **bridge:** Drop parameter DECLAREs with NUL names (#1135)
+- **ci:** Size the long fuzz job past its measured time (#1137)
+- **gen:** Keep the action sketch test inside its package in isolated builds (#1139)
+
+### Refactoring
+
+- **ports:** Host test and run.sh for the STM32 port, no layout exemption (#1066)
+- **bridge:** Put one endpoint gate in front of every endpoint creation (#1118)
+- **bridge:** Split the router into endpoint families (#1121)
+- **core:** Build system frames with one measure-and-emit path (#1102)
+
+### Documentation
+
+- Audit the 0.6.0 release commit and sign it off (#989)
+- **tutorial:** Capture pass-2 screenshots 01-06, defer 07-08 to #1002 (#1004)
+- **tutorial:** Redraw the screenshot annotations so they read cleanly (#1007)
+- **tutorial:** Capture terminal shots 07-08 and finish the page (#1024)
+- **tutorial:** Move shot 08 callout below the output block (#1035)
+- **port:** Drop the mapping tables from the rosserial port guide (#1067)
+- **ports:** Ch32v family as an official target (#1074)
+- **ports:** Design official RP2040 and RP2350 support on two routes (#1093)
+- **ports:** Stm32 HAL design, Blue Pill first and Black Pill second (#1092)
+- **readme:** Rework the README for first-time readers and record the real-board runs (#1098)
+- **bridge:** Document the device and graph trust model (#1100)
+- **ci:** Remove stale placeholder comments from ci.yml (#1131)
+
+### Tests
+
+- **gen:** Property-test payload and frame sizes against the reference codec (#1008)
+- **core:** Run the MCU receivers over a host-side give-up in the session reenactment (#1030)
+- **gen:** Model services, actions and time sync in the session model (#1032)
+- **ports:** Host test and run.sh for the RP2040 port (#1070)
+- **ci:** Generate the cppcheck out-of-bounds fixture from the live source (#1084)
+- **docs:** Pin the CH32V support statement to the family design (#1088)
+- **bridge:** Pin the PING send stamp to the write on a wedged link (#1113)
+- **ci:** Raise the nightly mutation scores of cpp and bridge to their floors (#1117)
+- **examples:** Run every example in simavr and the C++ suite at -O0 and -Os (#1122)
+- **bridge:** Raise the nightly bridge mutation score to its 70% floor (#1128)
+
+### Build
+
+- **docker:** Verify every download and pin every base by digest (#1110)
+
+### CI
+
+- Cut the pre-push hook to a five-minute subset and let CI own the heavy checks (#1026)
+- **github:** Pin every action to a commit SHA (#1108)
+- **bridge:** Refresh the pinned Rolling image to an rclcpp 33.2.0 digest (#1112)
+- **ci:** Shard e2e-avr into two legs by scenario file (#1109)
+- **budgets:** Raise the Uno-minimal and cmake-minimal flash floors (#1124)
 ## 0.6.0 (2026-12-12)
 
 ### Breaking
