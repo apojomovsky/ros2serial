@@ -57,7 +57,7 @@ def gh(repo: str, *args: str) -> object:
     try:
         return json.loads(out.stdout)
     except json.JSONDecodeError as exc:
-        raise Error(f'gh printed no JSON: {exc}')
+        raise Error(f'gh printed no JSON: {exc}') from exc
 
 
 def commit_of(repo: str) -> str:
@@ -153,7 +153,7 @@ def check_dry_run(repo: str) -> tuple:
         return False, f'{reason}; fix: land a releasable commit, then re-run {RERUN}'
     match = re.search(r'next version: (\S+)', out.stdout)
     if not match:
-        return False, f'dry run printed no version; fix: bash scripts/release.sh --dry-run'
+        return False, 'dry run printed no version; fix: bash scripts/release.sh --dry-run'
     return True, f'next version {match.group(1)}'
 
 
