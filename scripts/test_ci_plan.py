@@ -97,11 +97,16 @@ def gate(name):
     A plain job carries it as its `if`. A matrix job carries it once as the
     job's R2S_SELECTED environment value, and its steps read that value: a
     job-level skip never expands the matrix, so the required expanded names
-    would never report (#702).
+    would never report (#702). The isolated caller always runs so its inner
+    checks always report, and carries the gate as its `selected` input for
+    the steps inside to read.
     """
     job = jobs()[name]
     if 'if' in job:
         return str(job['if'])
+    selected = (job.get('with') or {}).get('selected')
+    if selected is not None:
+        return str(selected)
     return str(job['env']['R2S_SELECTED'])
 
 

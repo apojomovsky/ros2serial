@@ -6,14 +6,15 @@
 The 0.7.0 release rehearsal failed on every distro for a gen test that
 reached outside its package and had merged two weeks earlier without any
 signal: the isolated build ran only on a version tag or a rehearsal. ci.yml
-now runs the reusable isolated-package-build.yml on one distro for pull
-requests touching a released package or the build scripts it uses, and
+now calls the reusable isolated-package-build.yml on every pull request, on
+one distro, passing its plan selection for the steps inside to gate on, and
 nightly.yml runs it on every pinned distro. release.yml keeps the tag gate.
-These tests pin that contract from the workflow files and the plan map, and
-a deliberately failing staged build proves the leak gate still fails a test
-that reads outside its package.
+These tests pin that contract from the workflow files, the plan map and the
+required checks, and a deliberately failing staged build proves the leak
+gate still fails a test that reads outside its package.
 """
 
+import json
 import shlex
 import subprocess
 import sys
@@ -24,6 +25,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
 
 import ci_jobs
+import required_checks
 
 ROOT = Path(__file__).resolve().parent.parent
 ISOLATED = ROOT / '.github' / 'workflows' / 'isolated-package-build.yml'
@@ -65,6 +67,8 @@ def test_the_reusable_workflow_takes_an_optional_single_distro():
     inputs = triggers(workflow(ISOLATED))['workflow_call']['inputs']
     assert inputs['only_distro']['type'] == 'string'
     assert inputs['only_distro']['default'] == ''
+    assert inputs['selected']['type'] == 'string'
+    assert inputs['selected']['default'] == '1'
 
 
 def test_the_header_states_every_run_shape():
@@ -84,15 +88,94 @@ def test_the_pins_job_runs_one_distro_when_asked():
     assert 'unknown distro' in text, 'an unknown distro must fail with its name'
 
 
-def test_ci_runs_the_isolated_build_on_a_pull_request():
+def test_ci_calls_the_isolated_build_on_every_pull_request():
+    """The call itself always runs so its checks always report: a skipped
+    reusable call reports only the bare caller name, never the inner jobs,
+    so no ruleset could require either shape at once (#702)."""
     job = workflow(CI)['jobs']['isolated']
     assert 'plan' in (job['needs'] if isinstance(job['needs'], list) else [job['needs']])
-    condition = str(job.get('if', ''))
-    assert 'needs.plan.outputs.full' in condition
-    assert 'needs.plan.outputs.isolated' in condition
+    assert 'if' not in job, 'a skipped call would hide the required inner checks'
     assert 'isolated-package-build.yml' in str(job.get('uses', ''))
     assert (job.get('with') or {}).get('only_distro') == 'jazzy'
     assert 'continue-on-error' not in job, 'a red isolated build must fail the pull request'
+
+
+def test_ci_passes_its_plan_selection_to_the_isolated_build():
+    selected = str((workflow(CI)['jobs']['isolated'].get('with') or {}).get('selected'))
+    assert 'needs.plan.outputs.full' in selected
+    assert 'needs.plan.outputs.isolated' in selected
+    assert 'github.event_name' in selected
+
+
+def test_the_inner_build_gates_on_the_steps_not_the_job():
+    """The called matrix job carries no job-level gate either: it would
+    report the bare inner name instead of its distro legs (#702)."""
+    called = workflow(ISOLATED)['jobs']['isolated']
+    assert 'if' not in called, 'a skipped matrix job hides its legs'
+    assert str((called.get('env') or {}).get('R2S_SELECTED')) == '${{ inputs.selected }}'
+    steps = called.get('steps', [])
+    assert steps, 'the isolated build has no steps to gate'
+    for step in steps:
+        assert step.get('if') == "env.R2S_SELECTED == '1'", (
+            f'an ungated step runs the build on an unselected pull request: {step}'
+        )
+
+
+def test_the_inner_pins_job_never_gates():
+    """The matrix needs the pins outputs to expand, so pins always runs."""
+    assert 'if' not in workflow(ISOLATED)['jobs']['pins']
+
+
+def test_the_required_set_names_the_isolated_inner_checks():
+    """The ruleset requires both inner checks, so a red isolated build
+    blocks the merge and a green push cannot drift past them."""
+    names = required_checks.expected_checks(ROOT)
+    assert {'isolated / pins', 'isolated / isolated (jazzy)'} <= names
+
+
+def pins_filter():
+    """The single-distro filter as the pins step ships it."""
+    runs = runs_of(workflow(ISOLATED)['jobs']['pins'])
+    start = runs.index("<<'EOF'\n") + len("<<'EOF'\n")
+    end = runs.index('\nEOF', start)
+    return runs[start:end]
+
+
+def run_filter(only, matrix, images, tmp_path):
+    pins_out = tmp_path / 'pins.out'
+    pins_out.write_text(
+        f'matrix={json.dumps(matrix)}\nimages={json.dumps(images)}\n',
+        encoding='utf-8',
+    )
+    proc = subprocess.run(
+        ['python3', '-', only, str(pins_out)],
+        input=pins_filter(),
+        capture_output=True,
+        text=True,
+    )
+    return proc, pins_out
+
+
+def test_the_pins_filter_runs_one_distro(tmp_path):
+    distros = ['jazzy', 'lyrical', 'rolling']
+    proc, pins_out = run_filter(
+        'jazzy',
+        {'distro': distros},
+        {distro: f'ros:{distro}' for distro in distros},
+        tmp_path,
+    )
+    assert proc.returncode == 0, proc.stderr
+    entries = dict(
+        line.partition('=')[0::2] for line in pins_out.read_text(encoding='utf-8').splitlines()
+    )
+    assert json.loads(entries['matrix']) == {'distro': ['jazzy']}
+    assert json.loads(entries['images']) == {'jazzy': 'ros:jazzy'}
+
+
+def test_the_pins_filter_fails_on_an_unknown_distro(tmp_path):
+    proc, _ = run_filter('humble', {'distro': ['jazzy']}, {'jazzy': 'ros:jazzy'}, tmp_path)
+    assert proc.returncode != 0
+    assert 'unknown distro' in proc.stderr
 
 
 def test_a_released_package_change_selects_the_isolated_build():
@@ -121,6 +204,9 @@ def test_the_nightly_runs_the_isolated_build_on_every_distro():
     assert len(callers) == 1, 'nightly.yml runs the isolated build no or twice'
     assert 'only_distro' not in (callers[0].get('with') or {}), (
         'the nightly must run every pinned distro, not one'
+    )
+    assert 'selected' not in (callers[0].get('with') or {}), (
+        'the nightly must run the build, not skip its steps'
     )
 
 
@@ -152,6 +238,9 @@ def test_the_release_still_runs_the_full_isolated_build_on_a_tag():
     assert len(callers) == 1
     assert 'only_distro' not in (callers[0].get('with') or {}), (
         'the tag run must keep every pinned distro'
+    )
+    assert 'selected' not in (callers[0].get('with') or {}), (
+        'the tag run must run the build, not skip its steps'
     )
 
 
