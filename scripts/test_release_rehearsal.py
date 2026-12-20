@@ -16,7 +16,6 @@ import os
 import re
 import stat
 import subprocess
-import tempfile
 from pathlib import Path
 
 import yaml
@@ -214,7 +213,7 @@ def test_the_reporter_names_each_failed_job_and_links_its_run():
     assert 'conclusion' in text
 
 
-def test_a_green_week_closes_the_open_issue():
+def test_the_report_close_step_runs_the_script_with_the_close_flag():
     """The next green run closes the thread with the green run linked, so
     the issue tracks the current state instead of lingering."""
     text = script_text()
@@ -227,9 +226,10 @@ def test_the_runbook_names_the_weekly_rehearsal_and_gates_the_release():
     """A release starts only when the last scheduled rehearsal is green."""
     text = RUNBOOK.read_text(encoding='utf-8')
     assert 'release-rehearsal.yml' in text
-    assert re.search(r'starts only when[^.]*green', text), (
-        'the release floats free of the rehearsal'
-    )
+    assert re.search(
+        r'starts only when the last scheduled\s+run of `release-rehearsal\.yml` is green',
+        text,
+    ), 'the release floats free of the rehearsal'
 
 
 STUB = """\
@@ -238,10 +238,14 @@ set -uo pipefail
 log="${GH_STUB_LOG:?}"
 printf 'gh %s\\n' "$*" >>"$log"
 if [ "$1 $2" = "run view" ] && [ "$3" != "--job" ]; then
-  cat "$GH_STUB_RUN_JSON"
+  # The real --jq projection prints one "<id> <name> <conclusion>" row per
+  # failed or cancelled job: emulate that result directly.
+  printf '%s\\n' "$GH_STUB_FAILED_JOBS"
 elif [ "$1 $2" = "run view" ]; then
   printf '%s\\n' "$GH_STUB_JOB_LOG"
 elif [ "$1 $2" = "issue list" ]; then
+  # The real --jq filter prints the number of the open issue matching the
+  # fixed title, or nothing: emulate that result directly.
   printf '%s\\n' "$GH_STUB_OPEN_ISSUE"
 else
   for arg in "$@"; do
@@ -254,7 +258,7 @@ fi
 """
 
 
-def run_script(tmp, *args, run_json, job_log='', open_issue='[]'):
+def run_script(tmp, *args, run_json, failed_jobs='', job_log='', open_issue=''):
     """Run the reporter against a stubbed gh and return the stub log."""
     bindir = tmp / 'bin'
     bindir.mkdir()
@@ -270,6 +274,7 @@ def run_script(tmp, *args, run_json, job_log='', open_issue='[]'):
         GITHUB_SERVER_URL='https://github.com',
         GH_STUB_LOG=str(tmp / 'stub.log'),
         GH_STUB_RUN_JSON=str(run_file),
+        GH_STUB_FAILED_JOBS=failed_jobs,
         GH_STUB_JOB_LOG=job_log,
         GH_STUB_OPEN_ISSUE=open_issue,
     )
@@ -296,10 +301,14 @@ def failed_run():
     )
 
 
+FAILED_JOBS = '7 rehearsal failure\n9 cut-dry-run cancelled'
+
+
 def test_a_red_week_files_one_labelled_issue_naming_the_jobs(tmp_path):
     log = run_script(
         tmp_path,
         run_json=failed_run(),
+        failed_jobs=FAILED_JOBS,
         job_log='Rehearsal run: https://github.com/owner/repo/actions/runs/777',
     )
     assert 'gh issue create --title Release rehearsal failed' in log
@@ -310,18 +319,13 @@ def test_a_red_week_files_one_labelled_issue_naming_the_jobs(tmp_path):
 
 
 def test_a_red_week_comments_when_the_issue_is_already_open(tmp_path):
-    log = run_script(
-        tmp_path,
-        run_json=failed_run(),
-        open_issue='[{"number": 12, "title": "Release rehearsal failed"}]',
-    )
+    log = run_script(tmp_path, run_json=failed_run(), failed_jobs=FAILED_JOBS, open_issue='12')
     assert 'gh issue comment 12' in log
     assert 'gh issue create' not in log
 
 
 def test_a_green_week_closes_the_open_issue(tmp_path):
-    open_issue = '[{"number": 12, "title": "Release rehearsal failed"}]'
-    log = run_script(tmp_path, '--close', run_json='{"jobs": []}', open_issue=open_issue)
+    log = run_script(tmp_path, '--close', run_json='{"jobs": []}', open_issue='12')
     assert 'gh issue close 12' in log
     assert 'actions/runs/424242' in log
 
