@@ -48,18 +48,52 @@ def auto_body_of(doc) -> str:
     return found.group(1)
 
 
-def test_the_gate_runs_on_pushes_and_dispatches():
+def test_the_gate_runs_only_on_a_push_after_a_sign_off_change():
     doc = workflow()
     job = docs_gate_of(doc)
-    assert 'github.event_name' not in str(job.get('if', '')), (
-        'the docs gate skips the push or the dispatch: ' + str(job.get('if'))
+    assert 'push' in str(job.get('if', '')), 'the docs gate runs on a dispatch: ' + str(
+        job.get('if')
+    )
+    assert 'workflow_dispatch' not in str(job.get('if', '')), (
+        'the docs gate runs on a dispatch: ' + str(job.get('if'))
     )
     triggers = doc.get(True, doc.get('on'))
     assert 'workflow_dispatch' in triggers
     push = triggers['push']
     assert 'master' in push['branches']
-    assert 'VERSION' in push['paths']
     assert 'docs/release-signoff.md' in push['paths']
+    assert 'VERSION' not in push['paths']
+
+
+def test_a_dispatch_ends_green_without_the_gate_or_the_tag():
+    doc = workflow()
+    assert 'workflow_dispatch' in str(prepare_of(doc).get('if', '')), (
+        'the cut runs nothing on a dispatch: ' + str(prepare_of(doc).get('if'))
+    )
+    assert 'push' in str(tag_of(doc).get('if', '')), 'the tag runs on a dispatch: ' + str(
+        tag_of(doc).get('if')
+    )
+
+
+def step_index(steps, marker):
+    """The one step mentioning a marker, by position."""
+    (index,) = [i for i, step in enumerate(steps) if marker in str(step)]
+    return index
+
+
+def test_the_gate_builds_the_image_after_checking_out_the_signed_commit():
+    """The image tag hashes the checked-out tree, so the gate resolves the
+    sign-off and checks out the signed commit before building the image:
+    building first would tag the push tree while the example build asks for
+    the signed tree, which was never built."""
+    steps = docs_gate_of(workflow())['steps']
+    resolve = step_index(steps, 'scripts/docs_signoff_check.py')
+    detach = step_index(steps, 'checkout --detach')
+    image = step_index(steps, './.github/actions/dev-image')
+    links = step_index(steps, 'tools/site_links.py')
+    examples = step_index(steps, 'scripts/build-examples.sh')
+    assert resolve < detach < image < examples, (resolve, detach, image, examples)
+    assert detach < links, (detach, links)
 
 
 def test_the_gate_is_read_only_and_holds_no_credential():
