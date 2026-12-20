@@ -43,6 +43,7 @@ PLAN_OUTPUTS = (
     'e2e',
     'fuzz',
     'nightly',
+    'isolated',
     'examples',
     'esp32',
     'pic',
@@ -240,10 +241,15 @@ def test_pull_request_runs_supersede_but_master_runs_never_cancel():
 
 def test_the_section_jobs_run_through_make_or_the_host_gate():
     for name in ci_jobs.JOBS:
-        steps = jobs()[name]['steps']
+        job = jobs()[name]
+        if 'uses' in job:
+            assert 'nightly-jobs.yml' in str(job['uses']) or 'isolated-package-build.yml' in str(
+                job['uses']
+            ), name
+            continue
+        steps = job['steps']
         runs = ' '.join(str(step.get('run', '')) for step in steps)
-        uses = ' '.join(str(step.get('uses', '')) for step in steps)
-        assert 'make test' in runs or 'lint-docs.sh' in runs or 'nightly-jobs.yml' in uses, name
+        assert 'make test' in runs or 'lint-docs.sh' in runs, name
 
 
 def test_the_workflow_file_is_readable_after_the_map_change():
