@@ -16,6 +16,13 @@ command as written and compare its result with the expected one before moving
 on. Placeholders read `<version>` for the version being cut and `<run-id>`
 for a workflow run.
 
+Every Monday the `release-rehearsal.yml` workflow rehearses the whole path
+on `master`: the release rehearsal, the isolated build on every pinned
+distro, and the cut dry run. A release starts only when the last scheduled
+run of `release-rehearsal.yml` is green: check it with
+`gh run list --workflow release-rehearsal.yml --limit 1` before the
+preflight, and fix the filed `bug` issue first when it is red.
+
 From the real cut in step 4 until the tag lands in step 7, nothing else
 merges to `master`, except a fix that unblocks the release checks in step 5.
 The tag names the signed release commit, not the tip of `master`, so a merge

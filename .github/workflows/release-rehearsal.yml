@@ -1,0 +1,130 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+name: release-rehearsal
+
+# Weekly rehearsal of the whole release path on master: the release
+# rehearsal (release.yml with rehearsal=true), the isolated package build
+# on every pinned distro, and the cut dry run (cut-release.yml with
+# dry_run=true). Each leg dispatches or calls the exact path the runbook
+# names, so rot in a dispatch or a call fails loudly within a week instead
+# of on release day. A scheduled run only rehearses: every dispatch carries
+# the rehearsal or dry-run input, so no leg tags, publishes or opens a
+# release pull request, and the reporter files one issue on red and closes
+# it on green.
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: release-rehearsal
+
+jobs:
+  # The runbook rehearsal, dispatched and watched: release.yml walks the
+  # tag run's graph up to the publish guard verdict without minting or
+  # creating anything. The dispatch needs actions:write; the watch only
+  # reads the run it found. The poll loop matches the run dispatched
+  # above by its creation time, so a concurrent manual dispatch cannot
+  # hand the watch the wrong run.
+  rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Dispatch the release rehearsal on master
+        id: dispatch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          before=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          gh workflow run release.yml --ref master -F rehearsal=true
+          id=""
+          for _ in $(seq 1 30); do
+            id=$(gh run list --workflow release.yml --event workflow_dispatch --branch master --limit 10 --json databaseId,createdAt --jq '[.[] | select(.createdAt >= "'"$before"'")] | first | .databaseId // empty')
+            [ -n "$id" ] && break
+            sleep 20
+          done
+          [ -n "$id" ] || { echo "no rehearsal run appeared after dispatch"; exit 1; }
+          echo "run-id=$id" >> "$GITHUB_OUTPUT"
+          echo "Rehearsal run: $GITHUB_SERVER_URL/${{ github.repository }}/actions/runs/$id"
+      - name: Watch the rehearsal to completion
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh run watch ${{ steps.dispatch.outputs.run-id }} --exit-status --interval 120
+
+  # The bloom-shaped isolated package build on every pinned distro, the
+  # way nightly.yml calls it: no distro filter and no selection, so every
+  # leg builds. A reusable workflow call takes no timeout-minutes; the
+  # called jobs carry theirs.
+  isolated:
+    uses: ./.github/workflows/isolated-package-build.yml
+    # The called workflow only reads the checkout, so the call grants no
+    # more, and a call granting less makes this whole workflow invalid
+    # before any job runs.
+    permissions:
+      contents: read
+
+  # The runbook dry run, dispatched and watched: cut-release.yml prints
+  # the next version and the changelog without opening a pull request.
+  cut-dry-run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Dispatch the cut dry run on master
+        id: dispatch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          before=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          gh workflow run cut-release.yml --ref master -F dry_run=true -F bump=auto
+          id=""
+          for _ in $(seq 1 30); do
+            id=$(gh run list --workflow cut-release.yml --event workflow_dispatch --branch master --limit 10 --json databaseId,createdAt --jq '[.[] | select(.createdAt >= "'"$before"'")] | first | .databaseId // empty')
+            [ -n "$id" ] && break
+            sleep 20
+          done
+          [ -n "$id" ] || { echo "no dry run appeared after dispatch"; exit 1; }
+          echo "run-id=$id" >> "$GITHUB_OUTPUT"
+          echo "Cut dry run: $GITHUB_SERVER_URL/${{ github.repository }}/actions/runs/$id"
+      - name: Watch the dry run to completion
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh run watch ${{ steps.dispatch.outputs.run-id }} --exit-status --interval 120
+
+  # One issue for the whole rehearsal: a red scheduled run opens it or
+  # comments on the open one, and the next green run closes it. always()
+  # lifts the implicit success check over the needs chain, so a failed
+  # leg still reports; the schedule gate keeps manual runs quiet.
+  report:
+    needs: [rehearsal, isolated, cut-dry-run]
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+      # The reporter reads each failed job's log beside the issues scope.
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: File the rehearsal issue when a leg failed
+        if: failure() || cancelled()
+        run: bash scripts/report-release-rehearsal.sh "$GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      - name: Close the rehearsal issue when every leg passed
+        if: success()
+        run: bash scripts/report-release-rehearsal.sh --close "$GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
