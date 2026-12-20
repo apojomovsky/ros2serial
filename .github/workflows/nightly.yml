@@ -27,6 +27,18 @@ jobs:
     with:
       soak: true
 
+  # The bloom-shaped isolated package build on every pinned distro, so a
+  # path the pull request filter misses is found within a day. No distro
+  # filter, so the pins matrix fans out to every distro. A reusable
+  # workflow call takes no timeout-minutes; the called jobs carry theirs.
+  isolated:
+    uses: ./.github/workflows/isolated-package-build.yml
+    # The called workflow only reads the checkout, so the call grants no
+    # more, and a call granting less makes this whole workflow invalid
+    # before any job runs.
+    permissions:
+      contents: read
+
   # Scenario 8 alone against the strict 1 ms bound, as one suite alone on
   # its runner: host scheduling jitter moves the host-side arrival stamps
   # past 1 ms under a second suite or a shared PR host, so the default
@@ -59,7 +71,7 @@ jobs:
           if-no-files-found: warn
 
   report-failure:
-    needs: [nightly, e2e-sync-strict]
+    needs: [nightly, e2e-sync-strict, isolated]
     if: github.event_name == 'schedule' && (failure() || cancelled())
     runs-on: ubuntu-24.04
     permissions:

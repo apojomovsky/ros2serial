@@ -1002,6 +1002,7 @@ def strip_ambient_scopes(monkeypatch):
         'EXAMPLES',
         'BUDGETS',
         'FUZZ',
+        'ISOLATED',
         'README',
         'NIGHTLY',
         'SOAK',

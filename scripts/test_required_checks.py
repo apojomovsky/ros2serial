@@ -64,7 +64,23 @@ def write_tree(root):
                     'e2e-avr': {'strategy': {'matrix': {'shard': [0, 1]}}},
                     'advisory': {'continue-on-error': True},
                     'caller': {'uses': './.github/workflows/other.yml'},
+                    'isolated': {
+                        'uses': './.github/workflows/isolated-package-build.yml',
+                        'with': {'only_distro': 'jazzy', 'selected': '1'},
+                    },
                 }
+            }
+        ),
+        encoding='utf-8',
+    )
+    (workflows / 'isolated-package-build.yml').write_text(
+        yaml.safe_dump(
+            {
+                'on': {'workflow_call': {'inputs': {}}},
+                'jobs': {
+                    'pins': {},
+                    'isolated': {'strategy': {'matrix': {'distro': ['jazzy']}}},
+                },
             }
         ),
         encoding='utf-8',
@@ -117,7 +133,11 @@ def test_other_rule_types_are_not_required_checks(tmp_path):
 
 
 def test_each_job_shape_derives_its_check_names(tmp_path):
-    """Plain, matrix, advisory, caller and extra jobs each map to checks."""
+    """Plain, matrix, advisory, caller, isolated-caller and extra jobs map to checks.
+
+    The generic caller stays out while the isolated caller expands to its
+    inner checks, so only the always-running isolated call can be required.
+    """
     write_tree(tmp_path)
     names = required_checks.expected_checks(tmp_path)
     assert names == {
@@ -134,6 +154,8 @@ def test_each_job_shape_derives_its_check_names(tmp_path):
         'newlines',
         'docs-surface',
         'pins',
+        'isolated / pins',
+        'isolated / isolated (jazzy)',
     }
 
 
@@ -150,8 +172,9 @@ def test_an_unknown_matrix_job_fails_instead_of_guessing(tmp_path):
 
 
 def test_the_tree_requires_the_decided_gates_and_nothing_advisory():
-    """The live tree derives the 37 ci.yml gates plus the five extras."""
+    """The live tree derives the ci.yml gates, the isolated checks and the extras."""
     names = required_checks.expected_checks(ROOT)
-    assert len(names) == 42, sorted(names)
+    assert len(names) == 44, sorted(names)
     assert {'commits', 'merge-settings', 'newlines', 'docs-surface', 'pins'} <= names
+    assert {'isolated / pins', 'isolated / isolated (jazzy)'} <= names
     assert not (ADVISORY & names), sorted(ADVISORY & names)

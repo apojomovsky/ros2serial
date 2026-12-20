@@ -8,8 +8,10 @@ a merge. This module derives the same names from the workflow files,
 so a gate added in one place and missed in the other fails the drift
 gate instead of silently under-protecting master or blocking a merge.
 The farm matrix stays advisory by decision on #900, the nightly caller
-never reports a bare check name on a pull request, and the path-gated
-release job is not an always-on gate, so all three stay out.
+is never a required gate, and the path-gated release job is not an
+always-on gate, so all three stay out. The isolated caller is the
+exception: it always runs so its inner checks always report, and the
+ruleset requires them.
 """
 
 import argparse
@@ -75,11 +77,12 @@ def expand(job_name, job, distro_list):
 
 
 def ci_checks(doc, distro_list):
-    """Check names from ci.yml, minus advisory jobs and the nightly caller.
+    """Check names from ci.yml, minus advisory jobs and reusable callers.
 
     A job with continue-on-error stays advisory, and a reusable workflow
     call never reports its own name on a pull request, only its inner
-    jobs do, so neither can be a required check.
+    jobs do, so neither can be a required check. The isolated caller is
+    expanded separately by isolated_checks.
     """
     expanded = {'scripts', 'bridge', 'e2e-posix', 'e2e-avr'}
     unknown = matrix_jobs(doc) - expanded
@@ -94,6 +97,39 @@ def ci_checks(doc, distro_list):
             names |= expand(job_name, job, distro_list)
         else:
             names.add(job_name)
+    return names
+
+
+# The ci.yml job calling the reusable isolated package build. The call
+# always runs so its inner checks always report, and the ruleset requires
+# them: the pins setup job and one leg per distro the caller selects.
+ISOLATED_CALLER = 'isolated'
+ISOLATED_WORKFLOW = 'isolated-package-build.yml'
+
+
+def isolated_checks(ci_doc, root=ROOT):
+    """Check names the isolated package build reports on a pull request.
+
+    A skipped reusable call reports only the bare caller name, never its
+    inner jobs, so the ci.yml caller always runs and the steps inside gate
+    on its selection (#702). The pins job always runs and reports
+    `isolated / pins`; the matrix job always expands over the caller's
+    distros and reports one `isolated / isolated (distro)` leg per distro,
+    skipped when the pull request did not select it.
+    """
+    root = Path(root)
+    job = (ci_doc.get('jobs') or {}).get(ISOLATED_CALLER) or {}
+    if ISOLATED_WORKFLOW not in str(job.get('uses') or ''):
+        return set()
+    called = document(root / '.github' / 'workflows' / ISOLATED_WORKFLOW)
+    only = (job.get('with') or {}).get('only_distro') or ''
+    names = set()
+    for inner_name, inner in (called.get('jobs') or {}).items():
+        if 'matrix' in (inner.get('strategy') or {}):
+            selected = [only] if only else distros(root / 'ci' / 'versions.env')
+            names |= {f'{ISOLATED_CALLER} / {inner_name} ({distro})' for distro in selected}
+        else:
+            names.add(f'{ISOLATED_CALLER} / {inner_name}')
     return names
 
 
@@ -113,8 +149,10 @@ def expected_checks(root=ROOT):
     """Every check name the ruleset must require."""
     root = Path(root)
     doc = document(root / '.github' / 'workflows' / 'ci.yml')
-    return ci_checks(doc, distros(root / 'ci' / 'versions.env')) | extra_checks(
-        root / '.github' / 'workflows'
+    return (
+        ci_checks(doc, distros(root / 'ci' / 'versions.env'))
+        | extra_checks(root / '.github' / 'workflows')
+        | isolated_checks(doc, root)
     )
 
 

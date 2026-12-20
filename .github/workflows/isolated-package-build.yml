@@ -8,13 +8,30 @@ name: isolated-package-build
 # that reaches outside it fails there. This reusable workflow runs that
 # shape once per distro: each package builds alone against the isolated
 # installs before it, runs its tests and installed entry points, and fails
-# on any path outside its copy. It triggers on nothing itself; release.yml
-# calls it on every version tag before anything is published, so the tag
-# run gates the publish. It never runs on pull requests, branch pushes or
-# the nightly schedule.
+# on any path outside its copy. It triggers on nothing itself; three callers
+# run it. ci.yml calls it on every pull request, on one distro, and the call
+# itself always runs so its checks always report: a skipped reusable call
+# reports only the bare caller name, never the inner jobs, so no ruleset
+# could require either shape at once (#702). The pull request passes its
+# plan selection as `selected`, and the steps below gate on it the way
+# matrix legs do, so an unselected pull request passes the pins check and
+# reports the leg as skipped, and both stay required. nightly.yml runs it on
+# every pinned distro, so a path the pull request filter misses is found
+# within a day. release.yml runs it on
+# every pinned distro on every version tag before anything is published, so
+# the tag run gates the publish.
 
 on:
   workflow_call:
+    inputs:
+      only_distro:
+        description: Run one pinned distro, for the pull request leg. Empty runs every pinned distro.
+        type: string
+        default: ''
+      selected:
+        description: Run the build steps. Empty skips them, so an unselected pull request still reports the inner checks as skipped.
+        type: string
+        default: '1'
 
 permissions:
   contents: read
@@ -34,7 +51,31 @@ jobs:
         with:
           persist-credentials: false
       - id: pins
-        run: bash scripts/bridge-images.sh >> "$GITHUB_OUTPUT"
+        env:
+          ONLY_DISTRO: ${{ inputs.only_distro }}
+        run: |
+          bash scripts/bridge-images.sh > pins.out
+          if [ -n "$ONLY_DISTRO" ]; then
+            python3 - "$ONLY_DISTRO" pins.out <<'EOF'
+          import json
+          import sys
+          only, path = sys.argv[1], sys.argv[2]
+          entries = {}
+          with open(path) as handle:
+              for line in handle:
+                  name, _, value = line.rstrip('\n').partition('=')
+                  entries[name] = value
+          matrix = json.loads(entries['matrix'])
+          images = json.loads(entries['images'])
+          if only not in matrix['distro']:
+              print(f'unknown distro {only!r}: pinned are {matrix["distro"]}', file=sys.stderr)
+              sys.exit(1)
+          with open(path, 'w') as handle:
+              handle.write(f"matrix={json.dumps({'distro': [only]})}\n")
+              handle.write(f"images={json.dumps({only: images[only]})}\n")
+          EOF
+          fi
+          cat pins.out >> "$GITHUB_OUTPUT"
 
   isolated:
     needs: pins
@@ -45,14 +86,25 @@ jobs:
       matrix: ${{ fromJSON(needs.pins.outputs.matrix) }}
     container:
       image: ${{ fromJSON(needs.pins.outputs.images)[matrix.distro] }} # zizmor: ignore[unpinned-images] the pins job resolves this from digest-pinned ROS_*_IMAGE pins
+    # The gate sits on the steps, so the matrix always expands and every leg
+    # reports its `isolated / isolated (distro)` name whether or not the pull
+    # request selected it (#702). A job-level skip would report the bare
+    # caller name instead, which no ruleset can require alongside the legs.
+    # An unselected pull request still pulls the one image, the way a skipped
+    # bridge leg does. The pins job above never gates, because the matrix
+    # needs its outputs to expand.
+    env:
+      R2S_SELECTED: ${{ inputs.selected }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: env.R2S_SELECTED == '1'
         with:
           persist-credentials: false
       # Dependencies resolve through rosdep: anything this installs is a
       # released package or a rosdep rule, never a network fetch at build
       # time. The script itself runs no Docker and no fetch.
       - name: Install dependencies through rosdep
+        if: env.R2S_SELECTED == '1'
         run: |
           bash scripts/apt-install.sh update
           rosdep update
@@ -60,6 +112,7 @@ jobs:
         env:
           ROS_DISTRO: ${{ matrix.distro }}
       - name: Build, test and smoke each package in isolation
+        if: env.R2S_SELECTED == '1'
         run: bash scripts/isolated-package-build.sh
         env:
           R2S_BUILD_DIR: /tmp/r2s-build
