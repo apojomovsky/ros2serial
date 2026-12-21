@@ -176,6 +176,9 @@ def test_the_suite_refuses_a_second_run_on_the_same_tree(tmp_path):
         'R2S_SUITE_LOCK_TREE': str(tree),
         'LINT': '1',
     }
+    # The outer suite may queue behind a held lock; this run must refuse, so
+    # it drops the ambient queue flag instead of inheriting it.
+    env.pop('R2S_SUITE_LOCK_WAIT', None)
     holder = subprocess.Popen(
         ['bash', str(ROOT / 'scripts/with-build-lock.sh'), str(lock), 'sleep', '5'],
         stdout=subprocess.DEVNULL,
@@ -203,8 +206,11 @@ def test_two_containers_do_not_share_the_lock_of_their_copies(tmp_path):
         shutil.copy2(ROOT / 'scripts' / name, tree / 'scripts' / name)
 
     def env(container):
+        # As above: the inner runs refuse a held lock even when the outer
+        # suite queues, so the ambient queue flag stays out of their env.
+        inherited = {k: v for k, v in os.environ.items() if k != 'R2S_SUITE_LOCK_WAIT'}
         return {
-            **os.environ,
+            **inherited,
             'LINT': '1',
             'R2S_HOST_MOUNT': str(tmp_path / 'host'),
             'TMPDIR': str(tmp_path / container / 'tmp'),
