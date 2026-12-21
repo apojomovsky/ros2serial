@@ -6,7 +6,6 @@
 import re
 from pathlib import Path
 
-import yaml
 from repo_fixtures import load_workflow
 
 ROOT = Path(__file__).resolve().parent.parent
