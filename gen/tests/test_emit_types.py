@@ -365,3 +365,8 @@ def test_a_string_without_a_bound_has_no_element_type():
     field = unresolved_field('text', 'string', False, False, None, None)
     with pytest.raises(msgs.MessageError, match='no bound'):
         emit.element_type(field, lambda name: name)
+
+
+def test_a_bounded_string_has_a_char_array_element_type():
+    field = unresolved_field('text', 'string', False, False, None, 8)
+    assert emit.element_type(field, lambda name: name) == 'char[9]'

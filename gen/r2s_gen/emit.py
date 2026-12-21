@@ -170,18 +170,6 @@ def field_members(field: ResolvedField, spell) -> list[str]:
     :return: the declaration lines.
     """
     string = field.type_name == 'string'
-    elements = element_type(field, spell)
-    if not field.is_array:
-        if string:
-            if field.string_bound is None:
-                raise MessageError(
-                    'emit.field_members',
-                    'a string field carries no bound',
-                    'report the definition that reached this state',
-                )
-            return [f'{INDENT}char {field.name}[{field.string_bound + 1}];']
-        return [f'{INDENT}{elements} {field.name};']
-    count = field.array_bound
     if string:
         if field.string_bound is None:
             raise MessageError(
@@ -189,8 +177,14 @@ def field_members(field: ResolvedField, spell) -> list[str]:
                 'a string field carries no bound',
                 'report the definition that reached this state',
             )
+        if not field.is_array:
+            return [f'{INDENT}char {field.name}[{field.string_bound + 1}];']
+        count = field.array_bound
         return [f'{INDENT}char {field.name}[{count}][{field.string_bound + 1}];']
-    return [f'{INDENT}{elements} {field.name}[{count}];']
+    elements = element_type(field, spell)
+    if not field.is_array:
+        return [f'{INDENT}{elements} {field.name};']
+    return [f'{INDENT}{elements} {field.name}[{field.array_bound}];']
 
 
 def sequence_members(field: ResolvedField, spell) -> list[str]:
