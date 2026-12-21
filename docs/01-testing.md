@@ -47,7 +47,7 @@ flowchart TB
     full["Master or manual: every job runs"]
     shared["nightly-jobs.yml: fuzz-long, soak, mutation, big-endian"]
     sched["nightly.yml on schedule"]
-    rel["release.yml on a version tag: nightly jobs with fuzz off gate the publish; a plain tag ships Latest, an -rc tag ships a pre-release"]
+    rel["release.yml on a version tag: nightly jobs with fuzz off gate the publish; only plain tags publish, each marked Latest"]
 
     diff --> plan --> jobs
     full --> jobs

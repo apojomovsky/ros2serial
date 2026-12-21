@@ -3,20 +3,20 @@
 
 """The release workflow: a maintainer's tag builds the artifacts into a GitHub release.
 
-A plain version tag becomes a full release marked Latest, while a tag with a
-SemVer pre-release suffix (as in v0.2.0-rc.1) becomes a pre-release. The
-release attaches the Arduino library zip and the Python sdist and wheel and
-publishes nowhere else. Only publishing needs write access, and only for a
-version tag: the build job stays read-only so dry runs on pull requests and
-dispatches build and upload without a write scope, and the publish job only
-downloads the built artifact. This test pins that contract: the tag trigger,
-the dry-run path without publishing, the per-run App installation token
-readable only by the publish job through the release environment, and no
-personal token or PyPI step.
+Only plain version tags publish, each as a full release marked Latest: the
+artifact build and set_version take major.minor.patch only, so a suffixed
+tag is refused before anything publishes. The release attaches the Arduino
+library zip and the Python sdist and wheel and publishes nowhere else. Only
+publishing needs write access, and only for a version tag: the build job
+stays read-only so dry runs on pull requests and dispatches build and upload
+without a write scope, and the publish job only downloads the built
+artifact. This test pins that contract: the tag trigger, the dry-run path
+without publishing, the per-run App installation token readable only by the
+publish job through the release environment, and no personal token or PyPI
+step.
 """
 
 import re
-import subprocess
 from pathlib import Path
 
 import yaml
@@ -50,17 +50,23 @@ def create_run(doc):
     return str(step['run'])
 
 
-def publish_flag(tag):
-    """The flag the workflow's own inline case selects for one tag."""
-    case = re.search(r'case "\$GITHUB_REF_NAME".*?esac', create_run(workflow()), re.DOTALL)
-    assert case, 'the publish step lost its inline flag'
-    out = subprocess.run(
-        ['bash', '-c', f'GITHUB_REF_NAME={tag}\n' + case.group(0) + '\necho "$flag"'],
-        capture_output=True,
-        text=True,
-        check=True,
+def release_concurrency_of(doc):
+    """The release workflow's own concurrency mapping, whatever shape it takes."""
+    concurrency = doc.get('concurrency', '')
+    if isinstance(concurrency, dict):
+        return concurrency
+    return {'group': concurrency}
+
+
+def cut_group():
+    """The cut workflow's own concurrency group, whatever shape it takes."""
+    cut = yaml.safe_load(
+        (ROOT / '.github' / 'workflows' / 'cut-release.yml').read_text(encoding='utf-8')
     )
-    return out.stdout.strip()
+    concurrency = cut.get('concurrency', '')
+    if isinstance(concurrency, dict):
+        return str(concurrency.get('group', ''))
+    return str(concurrency)
 
 
 def test_the_workflow_runs_on_a_version_tag_and_dry_runs_without_publishing():
@@ -250,7 +256,8 @@ def test_the_publish_job_downloads_the_built_artifact_and_runs_no_repository_scr
     assert 'download-artifact' in uses, 'the publish job rebuilds instead of downloading'
     runs = '\n'.join(str(step.get('run', '')) for step in job.get('steps', []))
     assert 'gh release create' in runs, 'the publish job creates no release'
-    assert '--prerelease' in runs and '--latest' in runs, 'one tag shape loses its flag'
+    assert '--latest' in runs, 'the release loses its Latest marking'
+    assert '--prerelease' not in runs, 'a tag shape still ships a pre-release'
     bad = [marker for marker in ('scripts/', 'tools/', 'make ', 'task ') if marker in runs]
     assert not bad, 'the publish job runs a repository script: ' + ', '.join(bad)
 
@@ -317,17 +324,64 @@ def test_only_a_release_tag_without_dry_run_creates_the_release():
     assert len(publishers) == 1
     run = str(publishers[0]['run'])
     assert 'release-flags.sh' not in run, run
-    assert '--prerelease' in run and '--latest' in run, run
+    assert '--latest' in run, run
+    assert '--prerelease' not in run, run
     guard = str(job.get('if', ''))
     assert 'refs/tags/v' in guard and 'dry_run' in guard, guard
 
 
-def test_a_plain_tag_publishes_as_a_full_release_marked_latest():
-    assert publish_flag('v0.2.0') == '--latest'
+def test_the_publish_uses_the_typed_dry_run_input():
+    """A manual dispatch with dry_run=false must publish: the dispatch
+    sends the input as text, so comparing the event payload with a
+    boolean never matches. The typed inputs context carries the real
+    boolean, the way the cut workflow already reads it."""
+    condition = str(publish_of(workflow()).get('if', ''))
+    assert 'event.inputs.dry_run' not in condition, (
+        'the publish compares a string input with a boolean: ' + condition
+    )
+    assert 'inputs.dry_run' in condition, 'the publish lost its dry-run guard: ' + condition
 
 
-def test_a_suffixed_tag_publishes_as_a_pre_release():
-    assert publish_flag('v0.2.0-rc.1') == '--prerelease'
+def test_every_tag_publishes_as_a_full_release_marked_latest():
+    """Plain versions only: the artifact build and set_version refuse a
+    suffix, so the publish carries one fixed flag and no per-tag case."""
+    run = create_run(workflow())
+    assert '--latest' in run, run
+    assert '--prerelease' not in run, run
+    assert 'case ' not in run, 'the publish still selects a flag per tag: ' + run
+
+
+def test_the_release_has_no_pre_release_path():
+    """The workflow agrees with the build script and set_version: no
+    step, guard or comment still names a pre-release."""
+    text = WORKFLOW.read_text(encoding='utf-8')
+    assert '--prerelease' not in text, 'a tag shape still ships a pre-release'
+    assert 'pre-release suffix' not in text, 'the header still promises a pre-release'
+
+
+def test_pull_request_runs_never_share_a_lane_with_a_tag_publish():
+    """A pull request touching this workflow must not queue behind or
+    cancel a pending tag publish: the group names the ref, so each ref
+    runs in its own lane."""
+    group = str(release_concurrency_of(workflow()).get('group', ''))
+    assert 'github.ref' in group, 'one shared group still serializes every run: ' + group
+
+
+def test_only_pull_request_runs_cancel_each_other():
+    """A stale pull request never waits behind its own older run, while
+    a tag publish or a dispatch is never cancelled."""
+    cancel = release_concurrency_of(workflow()).get('cancel-in-progress', '')
+    assert cancel == "${{ github.event_name == 'pull_request' }}", cancel
+
+
+def test_neither_a_tag_publish_nor_a_pull_request_shares_the_cut_lane():
+    """The cut keeps its own lane while release runs lane per ref, so no
+    tag publish, pull request or dispatch ever queues behind a cut."""
+    release_group = str(release_concurrency_of(workflow()).get('group', ''))
+    assert 'github.ref' in release_group, 'one shared group still meets the cut: ' + release_group
+    for ref in ('refs/tags/v0.2.0', 'refs/pull/1/merge', 'refs/heads/master'):
+        rendered = release_group.replace('${{ github.ref }}', ref)
+        assert rendered != cut_group(), ref + ' shares the cut lane: ' + rendered
 
 
 def test_the_publish_downloads_what_the_build_uploads():

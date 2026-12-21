@@ -43,7 +43,10 @@ on:
 permissions:
   contents: read
 
-concurrency: release
+# Its own lane: the cut serializes with itself only, so it never queues
+# behind a tag publish or a pull request dry run, which lane per ref in
+# release.yml.
+concurrency: cut-release
 
 defaults:
   run:
