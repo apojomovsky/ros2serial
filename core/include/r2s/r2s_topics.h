@@ -50,9 +50,10 @@ typedef struct
  * The table outlives the call: the static paths pass their constant table in
  * flash. The bind is the single gate: it refuses a missing table, a count
  * above R2S_TOPIC_MAX_COUNT, a missing name, a name beyond the varint range,
- * or an entry that does not fit the announce frame, leaving the previous
- * binding unchanged. A RAM table binds through r2s_topics_configure_ram
- * instead, since the readers cannot tell flash from RAM on AVR.
+ * an entry that does not fit the announce frame, a topic id below 16, a
+ * repeated topic id, or a reserved flag bit, leaving the previous binding
+ * unchanged. A RAM table binds through r2s_topics_configure_ram instead,
+ * since the readers cannot tell flash from RAM on AVR.
  *
  * \param[in] topics the table to bind.
  * \param[in] count how many entries topics holds.
@@ -65,7 +66,8 @@ r2s_status_t r2s_topics_configure(const r2s_topic_t *topics, uint8_t count);
 /**
  * The same gate as r2s_topics_configure(), with plain reads: the right entry
  * point for a table the firmware wrote at runtime rather than carrying in
- * flash.
+ * flash. It refuses the same tables, including a topic id below 16, a
+ * repeated topic id and a reserved flag bit.
  *
  * \param[in] topics the table to bind.
  * \param[in] count how many entries topics holds.
