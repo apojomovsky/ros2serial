@@ -381,6 +381,56 @@ def test_esp32_ram_refuses_an_elf_without_dram_sections():
         size_report.esp32_ram(size_report.parse_sysv_size(AVR_SIZE))
 
 
+CH32V_SYSV = """\
+ch32v_minimal.elf  :
+section                  size         addr
+.text                    8000   134217728
+.data                     200   536870912
+.bss                      600   536871112
+Total                    8800
+"""
+
+
+def test_measure_reports_dram_ram_for_riscv_firmware_with_dram_sections(tmp_path, monkeypatch):
+    empty_data_dir(tmp_path, monkeypatch)
+    firmware = tmp_path / 'arduino_button_led' / 'esp32c3' / 'arduino_button_led.ino.elf'
+    firmware.parent.mkdir(parents=True)
+    firmware.write_bytes(elf_bytes(0xF3))
+
+    def run(tool, *args):
+        if args and args[0] == '-A':
+            return C3_SYSV
+        if '--print-size' in args:
+            return NM_SIZES
+        return S3_BERKELEY
+
+    monkeypatch.setattr(size_report, '_run', run)
+    sizes = size_report.measure(tmp_path)['arduino_button_led/esp32c3/arduino_button_led.ino.elf']
+    assert sizes['flash'] == 233871 + 72195
+    assert sizes['ram'] == 15844
+
+
+def test_measure_keeps_berkeley_ram_for_riscv_firmware_without_dram_sections(
+    tmp_path, monkeypatch
+):
+    empty_data_dir(tmp_path, monkeypatch)
+    firmware = tmp_path / 'ch32v_minimal' / 'ch32v003' / 'ch32v_minimal.elf'
+    firmware.parent.mkdir(parents=True)
+    firmware.write_bytes(elf_bytes(0xF3))
+
+    def run(tool, *args):
+        if args and args[0] == '-A':
+            return CH32V_SYSV
+        if '--print-size' in args:
+            return NM_SIZES
+        return AVR_SIZE
+
+    monkeypatch.setattr(size_report, '_run', run)
+    sizes = size_report.measure(tmp_path)['ch32v_minimal/ch32v003/ch32v_minimal.elf']
+    assert sizes['flash'] == 8200
+    assert sizes['ram'] == 800
+
+
 def test_measure_reports_dram_ram_for_xtensa_firmware(tmp_path, monkeypatch):
     empty_data_dir(tmp_path, monkeypatch)
     firmware = tmp_path / 'arduino_button_led' / 'esp32s3' / 'arduino_button_led.ino.elf'
