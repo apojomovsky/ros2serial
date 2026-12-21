@@ -322,3 +322,46 @@ def test_a_wide_bounded_sequence_of_nested_messages_compiles_on_the_host_and_on_
         )
 
         assert compiled.returncode == 0, f'{compiler}: {compiled.stderr}'
+
+
+def unresolved_field(name, type_name, is_array, is_sequence, array_bound, string_bound):
+    """One resolved field with the given bounds, bypassing bounds.resolve."""
+    return bounds.ResolvedField(
+        name=name,
+        type_name=type_name,
+        is_array=is_array,
+        is_sequence=is_sequence,
+        array_bound=array_bound,
+        string_bound=string_bound,
+    )
+
+
+def test_a_sequence_without_a_count_has_no_check_line():
+    field = unresolved_field('values', 'uint8', True, True, None, None)
+    message = bounds.ResolvedMessage('pkg/msg/Open', (field,))
+    with pytest.raises(msgs.MessageError, match='no count'):
+        emit._checks(message)
+
+
+def test_a_string_without_a_bound_has_no_member_line():
+    field = unresolved_field('text', 'string', False, False, None, None)
+    with pytest.raises(msgs.MessageError, match='no bound'):
+        emit.field_members(field, lambda name: name)
+
+
+def test_a_sequence_without_a_count_has_no_member_struct():
+    field = unresolved_field('values', 'uint8', True, True, None, None)
+    with pytest.raises(msgs.MessageError, match='no count'):
+        emit.sequence_members(field, lambda name: name)
+
+
+def test_a_string_sequence_without_a_bound_has_no_member_struct():
+    field = unresolved_field('text', 'string', True, True, 4, None)
+    with pytest.raises(msgs.MessageError, match='no bound'):
+        emit.sequence_members(field, lambda name: name)
+
+
+def test_a_string_without_a_bound_has_no_element_type():
+    field = unresolved_field('text', 'string', False, False, None, None)
+    with pytest.raises(msgs.MessageError, match='no bound'):
+        emit.element_type(field, lambda name: name)

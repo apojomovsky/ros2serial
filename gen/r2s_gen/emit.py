@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from r2s_gen import primitives
 from r2s_gen.bounds import ResolvedField
 from r2s_gen.bounds import ResolvedMessage
+from r2s_gen.msgs import MessageError
 from r2s_gen.msgs import check_depth
 from r2s_gen.version import __version__
 
@@ -129,12 +130,22 @@ def _struct(message: ResolvedMessage) -> list[str]:
 
 def _checks(message: ResolvedMessage) -> list[str]:
     owner = _c_name(message.type_name)
-    return [
-        f'R2S_COUNT_CHECK({owner}, {field.name}, {field.array_bound}, '
-        f'{"1" if field.array_bound <= 255 else "R2S_COUNT_ALIGNMENT"});'
-        for field in message.fields
-        if field.is_sequence
-    ]
+    lines = []
+    for field in message.fields:
+        if not field.is_sequence:
+            continue
+        bound = field.array_bound
+        if bound is None:
+            raise MessageError(
+                'emit._checks',
+                'a sequence carries no count',
+                'report the definition that reached this state',
+            )
+        lines.append(
+            f'R2S_COUNT_CHECK({owner}, {field.name}, {bound}, '
+            f'{"1" if bound <= 255 else "R2S_COUNT_ALIGNMENT"});'
+        )
+    return lines
 
 
 def _field(field: ResolvedField) -> list[str]:
@@ -162,17 +173,41 @@ def field_members(field: ResolvedField, spell) -> list[str]:
     elements = element_type(field, spell)
     if not field.is_array:
         if string:
+            if field.string_bound is None:
+                raise MessageError(
+                    'emit.field_members',
+                    'a string field carries no bound',
+                    'report the definition that reached this state',
+                )
             return [f'{INDENT}char {field.name}[{field.string_bound + 1}];']
         return [f'{INDENT}{elements} {field.name};']
     count = field.array_bound
     if string:
+        if field.string_bound is None:
+            raise MessageError(
+                'emit.field_members',
+                'a string field carries no bound',
+                'report the definition that reached this state',
+            )
         return [f'{INDENT}char {field.name}[{count}][{field.string_bound + 1}];']
     return [f'{INDENT}{elements} {field.name}[{count}];']
 
 
 def sequence_members(field: ResolvedField, spell) -> list[str]:
     """Return the members of a bounded array's struct: the elements and the count."""
+    if field.array_bound is None:
+        raise MessageError(
+            'emit.sequence_members',
+            'a sequence carries no count',
+            'report the definition that reached this state',
+        )
     if field.type_name == 'string':
+        if field.string_bound is None:
+            raise MessageError(
+                'emit.sequence_members',
+                'a string field carries no bound',
+                'report the definition that reached this state',
+            )
         data = f'char data[{field.array_bound}][{field.string_bound + 1}];'
     else:
         data = f'{element_type(field, spell)} data[{field.array_bound}];'
@@ -187,6 +222,12 @@ def count_type(count: int) -> str:
 def element_type(field: ResolvedField, spell) -> str:
     """Return the type of a field's element, a message type spelled by `spell`."""
     if field.type_name == 'string':
+        if field.string_bound is None:
+            raise MessageError(
+                'emit.element_type',
+                'a string field carries no bound',
+                'report the definition that reached this state',
+            )
         return f'char[{field.string_bound + 1}]'
     if field.type_name in _SCALARS:
         return _SCALARS[field.type_name]

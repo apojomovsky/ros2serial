@@ -14,6 +14,7 @@ configured distro.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -766,8 +767,8 @@ class MessageRepository:
 
     def __init__(
         self,
-        msg_paths: tuple[Path, ...] | list[Path] = (),
-        ament_prefix_path: tuple[Path, ...] | list[Path] = (),
+        msg_paths: Sequence[str | Path] = (),
+        ament_prefix_path: Sequence[str | Path] = (),
         distro: str = 'jazzy',
         sourced_distro: str | None = None,
         snapshot_root: Path | None = None,

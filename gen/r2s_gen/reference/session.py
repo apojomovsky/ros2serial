@@ -604,11 +604,35 @@ class McuSession:
     def _default_bytes(self, param: Param) -> bytes:
         """Return the DECLARE default for one parameter (PAR-1, PAR-3)."""
         if param.kind == PARAM_BOOL:
+            if not isinstance(param.initial, int):
+                raise MessageError(
+                    'McuSession._default_bytes',
+                    'a bool default is not 0 or 1',
+                    'report the definition that reached this state',
+                )
             return bytes((param.initial,))
         if param.kind == PARAM_I64:
+            if not isinstance(param.initial, int):
+                raise MessageError(
+                    'McuSession._default_bytes',
+                    'an i64 default is not an integer',
+                    'report the definition that reached this state',
+                )
             return int(param.initial).to_bytes(8, 'little', signed=True)
         if param.kind == PARAM_F64:
+            if not isinstance(param.initial, float):
+                raise MessageError(
+                    'McuSession._default_bytes',
+                    'an f64 default is not a float',
+                    'report the definition that reached this state',
+                )
             return struct.pack('<d', param.initial)
+        if not isinstance(param.initial, bytes):
+            raise MessageError(
+                'McuSession._default_bytes',
+                'a string default is not bytes',
+                'report the definition that reached this state',
+            )
         encoded = bytes(param.initial)
         return varint_mod.encode(len(encoded)) + encoded
 
