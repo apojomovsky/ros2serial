@@ -36,6 +36,7 @@ fuzz_targets:
     - core/src/codec.c
     - core/src/crc.c
     - core/src/error.c
+    - core/src/float.c
     - core/src/framer.c
     - core/src/log.c
     - core/src/params.c
@@ -50,6 +51,7 @@ fuzz_targets:
     - core/src/varint.c
   codec:
     - core/src/codec.c
+    - core/src/float.c
     - core/src/tx.c
     - core/src/rcobs.c
     - core/src/crc.c

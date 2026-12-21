@@ -18,6 +18,7 @@ import hashlib
 import json
 
 from r2s_gen import msgs
+from r2s_gen import primitives
 
 _NESTED_TYPE_ID = 1
 _BOUNDED_STRING_ID = 21
@@ -25,22 +26,7 @@ _ARRAY_OFFSET = 48
 _BOUNDED_SEQUENCE_OFFSET = 96
 _UNBOUNDED_SEQUENCE_OFFSET = 144
 
-_PRIMITIVE_TYPE_IDS = {
-    'bool': 15,
-    'byte': 16,
-    'char': 3,
-    'int8': 2,
-    'uint8': 3,
-    'int16': 4,
-    'uint16': 5,
-    'int32': 6,
-    'uint32': 7,
-    'int64': 8,
-    'uint64': 9,
-    'float32': 10,
-    'float64': 11,
-    'string': 17,
-}
+_PRIMITIVE_TYPE_IDS = dict(primitives.ROS_TYPE_IDS)
 
 
 def type_hash(repository: msgs.MessageRepository, type_name: str) -> str:

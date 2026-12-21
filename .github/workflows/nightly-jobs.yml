@@ -316,12 +316,13 @@ jobs:
       - uses: ./.github/actions/dev-image
       - name: Install Task
         run: sudo python3 scripts/install-task.py
+      # The cache holds only the mounted toolchain directory: the run
+      # re-verifies the bundle against the pinned hash before using it,
+      # and the key is exact, so a stale entry never restores.
       - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
-          path: ~/.cache/ros2serial
-          key: pic-sim-${{ hashFiles('ci/versions.env') }}
-          restore-keys: |
-            pic-sim-
+          path: ~/.cache/ros2serial/epic-cc-sim
+          key: epic-cc-sim-${{ hashFiles('ci/versions.env') }}
       # The package is private, and the run pulls it by digest, so the
       # daemon needs credentials: the job token carries packages: read once
       # the package grants this repository access. The password goes in on

@@ -857,6 +857,7 @@ def test_the_expansion_matches_the_reference_on_the_host(tmp_path):
         ],
         [
             str(core_src() / 'codec.c'),
+            str(core_src() / 'float.c'),
             str(core_src() / 'varint.c'),
             str(core_src() / 'dispatch.c'),
         ],
@@ -1070,6 +1071,7 @@ def test_the_c_expansion_matches_the_reference_on_the_host(tmp_path):
         ],
         [
             str(core_src() / 'codec.c'),
+            str(core_src() / 'float.c'),
             str(core_src() / 'varint.c'),
             str(core_src() / 'dispatch.c'),
         ],
@@ -1466,6 +1468,7 @@ def test_a_cxx_sketch_links_against_the_c_library(tmp_path):
             'stubs.c',
             'src/r2s_bundled.c',
             str(core_src() / 'codec.c'),
+            str(core_src() / 'float.c'),
             str(core_src() / 'varint.c'),
             str(core_src() / 'dispatch.c'),
         )
