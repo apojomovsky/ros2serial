@@ -5471,8 +5471,8 @@ TEST(ActionExchange, AcksADuplicateResultOnce)
   EXPECT_EQ(calls, 1) << "the duplicate applies once";
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 2u);
-  EXPECT_EQ(units[0], with_check({kAck, 0u, kHelperActions, 0x00u}));
-  EXPECT_EQ(units[1], with_check({kAck, 1u, kHelperActions, 0x00u}))
+  EXPECT_EQ(units[0], helper_with_check({kAck, 0u, kHelperActions, 0x00u}));
+  EXPECT_EQ(units[1], helper_with_check({kAck, 1u, kHelperActions, 0x00u}))
     << "every reliable frame is acked, even the duplicate";
 }
 
