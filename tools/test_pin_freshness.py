@@ -9,7 +9,10 @@ database, then files or updates one `needs-triage` issue. These tests pin
 that contract with stubbed fetchers, so no test needs the network.
 """
 
+import subprocess
 from pathlib import Path
+
+import pytest
 
 import pin_freshness
 
@@ -107,7 +110,14 @@ def test_a_newer_github_tag_strips_its_v():
 
 
 def test_a_moved_image_digest_is_a_finding():
-    get = stub_get({DOCKER_ROS_JAZZY: {'images': [{'digest': 'sha256:' + '1' * 64}]}})
+    get = stub_get(
+        {
+            DOCKER_ROS_JAZZY: {
+                'digest': 'sha256:' + '1' * 64,
+                'images': [{'digest': 'sha256:' + '2' * 64}],
+            }
+        }
+    )
     pins = {'ROS_IMAGE': 'ros:jazzy-ros-base-noble@sha256:' + '0' * 64}
     findings, _ = pin_freshness.scan(pins, get, lambda url: '')
     assert [finding.pin for finding in findings] == ['ROS_IMAGE']
@@ -135,7 +145,14 @@ def test_a_release_outside_the_fork_prefix_is_unknown_not_stale():
 
 def test_a_matching_digest_is_quiet():
     digest = 'sha256:' + '0' * 64
-    get = stub_get({DOCKER_ROS_JAZZY: {'images': [{'digest': digest}]}})
+    get = stub_get(
+        {
+            DOCKER_ROS_JAZZY: {
+                'digest': digest,
+                'images': [{'digest': 'sha256:' + 'f' * 64}],
+            }
+        }
+    )
     pins = {'ROS_IMAGE': 'ros:jazzy-ros-base-noble@' + digest}
     findings, unknown = pin_freshness.scan(pins, get, lambda url: '')
     assert not findings and not unknown
@@ -154,6 +171,11 @@ def test_osv_vulns_become_advisory_findings():
 def test_a_clean_osv_answer_is_quiet():
     hits = pin_freshness.scan_osv({'PYYAML_VERSION': '6.0.3'}, lambda url, payload: {})
     assert not hits
+
+
+def test_a_malformed_osv_answer_fails_the_pin_loudly():
+    with pytest.raises(pin_freshness.FetchError):
+        pin_freshness.scan_osv({'PYYAML_VERSION': '6.0.3'}, lambda url, payload: [{'id': 'x'}])
 
 
 def test_the_body_names_every_finding_and_the_unknown():
@@ -229,6 +251,28 @@ def test_findings_comment_when_one_is_open():
     outcome = pin_freshness.sync_issue('owner/repo', 'body', True, run_gh_factory(state))
     assert outcome == 'commented'
     assert ['gh', 'issue', 'comment', '7'] == state['calls'][-1][:4]
+
+
+def test_the_comment_reapplies_the_label_first():
+    state = {'open': True, 'calls': []}
+    pin_freshness.sync_issue('owner/repo', 'body', True, run_gh_factory(state))
+    assert ['gh', 'issue', 'edit', '7', '--add-label', 'needs-triage'] in state['calls']
+
+
+def test_a_dead_issue_lookup_raises_instead_of_filing_a_duplicate():
+    def run(argv):
+        if argv[:3] == ['gh', 'issue', 'list']:
+            raise subprocess.CalledProcessError(1, argv)
+        return ''
+
+    with pytest.raises(pin_freshness.FetchError):
+        pin_freshness.sync_issue('owner/repo', 'body', True, run)
+
+
+def test_open_alerts_alone_sustain_the_issue():
+    assert pin_freshness.has_reportable([], [], [{'package': {'name': 'pyyaml'}}])
+    assert not pin_freshness.has_reportable([], [], [])
+    assert not pin_freshness.has_reportable([], [], None)
 
 
 def test_a_clean_run_closes_the_open_issue():

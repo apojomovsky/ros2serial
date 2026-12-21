@@ -39,12 +39,27 @@ def test_the_actions_ecosystem_is_monthly_and_grouped():
         assert entry.get('groups'), 'the actions entry carries no update groups'
 
 
+def dockerfile_directories():
+    """Every directory holding a Dockerfile, with the root as '/'."""
+    found = set()
+    for path in sorted(ROOT.glob('**/Dockerfile')):
+        parent = path.parent
+        found.add('/' if parent == ROOT else '/' + parent.relative_to(ROOT).as_posix())
+    return found
+
+
 def test_every_dockerfile_directory_is_watched_monthly_and_grouped():
     doc = dependabot()
     entries = updates_for(doc, 'docker')
     watched = {entry.get('directory') for entry in entries}
-    for directory in ('/', '/docker/mutation', '/docker/bigendian', '/docker/esp32-qemu'):
-        assert directory in watched, f'dependabot watches no docker entry for {directory}'
+    expected = dockerfile_directories()
+    assert expected, 'no Dockerfiles found to cover'
+    assert watched == expected, (
+        'dependabot watches '
+        + ', '.join(sorted(watched))
+        + ' but the Dockerfiles live in '
+        + ', '.join(sorted(expected))
+    )
     for entry in entries:
         assert (entry.get('schedule') or {}).get('interval') == 'monthly'
         assert entry.get('groups'), 'a docker entry carries no update groups'
@@ -80,6 +95,9 @@ def test_the_freshness_job_files_issues_but_opens_no_pull_requests():
     for scope, level in (doc.get('permissions') or {}).items():
         granted.setdefault(scope, level)
     assert granted.get('issues') == 'write', 'the freshness job cannot file its issue'
+    assert granted.get('security-events') == 'read', (
+        'the freshness job cannot read Dependabot alerts without security-events'
+    )
     assert granted.get('pull-requests', 'read') != 'write', (
         'the freshness job must not write pull requests'
     )
@@ -92,7 +110,12 @@ def test_no_workflow_auto_merges_a_dependabot_pull_request():
     for path in sorted(workflows.glob('*.yml')):
         for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
             lowered = line.lower()
-            if 'merge --auto' in lowered or 'auto-merge' in lowered.replace('_', '-'):
+            collapsed = lowered.replace('-', '').replace('_', '')
+            if (
+                'merge --auto' in lowered
+                or 'auto-merge' in lowered.replace('_', '-')
+                or 'automerge' in collapsed
+            ):
                 if path.name != 'cut-release.yml':
                     hits.append(f'{path.name}:{number}: {line.strip()}')
             if 'dependabot' in lowered and ('merge' in lowered or 'approve' in lowered):
