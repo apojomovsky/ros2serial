@@ -113,6 +113,26 @@ def test_a_moved_image_digest_is_a_finding():
     assert [finding.pin for finding in findings] == ['ROS_IMAGE']
 
 
+def test_an_endoflife_cycle_reports_its_latest():
+    get = stub_get({'https://endoflife.date/api/python/3.12.json': {'latest': '3.12.16'}})
+    findings, unknown = pin_freshness.scan({'PYTHON_VERSION': '3.12'}, get, lambda url: '')
+    assert [(finding.pin, finding.latest) for finding in findings] == [
+        ('PYTHON_VERSION', '3.12.16')
+    ]
+    assert not unknown
+
+
+def test_a_release_outside_the_fork_prefix_is_unknown_not_stale():
+    get = stub_get(
+        {'https://api.github.com/repos/espressif/qemu/releases/latest': {'tag_name': 'v10.2.0'}}
+    )
+    findings, unknown = pin_freshness.scan(
+        {'ESP_QEMU_VERSION': 'esp-develop-9.2.2-20261109'}, get, lambda url: ''
+    )
+    assert not findings
+    assert unknown == ['ESP_QEMU_VERSION']
+
+
 def test_a_matching_digest_is_quiet():
     digest = 'sha256:' + '0' * 64
     get = stub_get({DOCKER_ROS_JAZZY: {'images': [{'digest': digest}]}})
@@ -151,13 +171,39 @@ def test_the_body_names_every_finding_and_the_unknown():
         assert token in body, f'the body misses {token}'
 
 
+def test_alert_lines_name_package_severity_and_summary():
+    alerts = [
+        {
+            'package': {'name': 'pyyaml'},
+            'security_advisory': {'severity': 'high', 'summary': 'bad parse'},
+            'html_url': 'https://example.test/alert',
+        }
+    ]
+    assert pin_freshness.alert_lines(alerts) == [
+        '- pyyaml: high bad parse (https://example.test/alert)'
+    ]
+
+
+def test_fetch_alerts_returns_none_when_the_api_refuses():
+    def fail(argv):
+        raise RuntimeError('403')
+
+    assert pin_freshness.fetch_alerts('owner/repo', fail) is None
+
+
+def test_fetch_alerts_rejects_a_non_list_answer():
+    assert pin_freshness.fetch_alerts('owner/repo', lambda argv: '{"message": "no"}') is None
+
+
 def run_gh_factory(state):
     """A stub gh CLI: records calls, answers issue list from state."""
 
     def run(argv):
         state['calls'].append(argv)
         if argv[:3] == ['gh', 'issue', 'list']:
-            return '[{"number": 7}]' if state['open'] else '[]'
+            if state['open']:
+                return f'[{{"number": 7, "title": "{pin_freshness.TITLE}"}}]'
+            return '[]'
         return ''
 
     return run
@@ -175,7 +221,7 @@ def test_findings_create_the_issue_when_none_is_open():
         pin_freshness.TITLE,
         '--label',
         'needs-triage',
-    ] == (state['calls'][-1][:6])
+    ] == (state['calls'][-1][:7])
 
 
 def test_findings_comment_when_one_is_open():
