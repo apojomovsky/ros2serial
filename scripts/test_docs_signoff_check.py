@@ -17,6 +17,7 @@ from pathlib import Path
 
 import docs_signoff_check
 import pytest
+from repo_fixtures import init_repo
 
 VERSION = '1.2.3'
 
@@ -50,11 +51,7 @@ def signoff(repo: Path, sha: str) -> None:
 
 
 def release_repo(tmp_path: Path) -> Path:
-    repo = tmp_path / 'repo'
-    repo.mkdir()
-    git(repo, 'init', '-q', '-b', 'master')
-    git(repo, 'config', 'user.email', 't@example.com')
-    git(repo, 'config', 'user.name', 't')
+    repo = init_repo(tmp_path / 'repo')
     commit(repo, 'feat(core): x', version='1.2.2')
     commit(repo, 'chore(release): v1.2.3 (#99)', version=VERSION)
     return repo

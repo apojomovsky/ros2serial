@@ -15,6 +15,9 @@ import os
 import subprocess
 from pathlib import Path
 
+from repo_fixtures import fixture
+from repo_fixtures import git
+
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / '.githooks' / 'pre-push'
 
@@ -42,30 +45,6 @@ FORBIDDEN = (
 
 def hook_text() -> str:
     return HOOK.read_text()
-
-
-def git(repo: Path, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ['git', *args], cwd=repo, input=stdin, capture_output=True, text=True, check=True
-    )
-
-
-def fixture(tmp_path: Path) -> tuple[Path, Path]:
-    """A bare origin, a main clone on master, and a worktree on a branch."""
-    origin = tmp_path / 'origin.git'
-    git(tmp_path, 'init', '-q', '--bare', '-b', 'master', str(origin))
-    main = tmp_path / 'main'
-    main.mkdir()
-    git(main, 'init', '-q', '-b', 'master')
-    git(main, 'config', 'user.email', 't@example.com')
-    git(main, 'config', 'user.name', 't')
-    git(main, 'remote', 'add', 'origin', str(origin))
-    (main / 'README.md').write_text('# x\n')
-    git(main, 'add', '-A')
-    git(main, 'commit', '-q', '-m', 'chore: start')
-    git(main, 'push', '-q', 'origin', 'master')
-    git(main, 'worktree', 'add', '-q', '.worktrees/feat', '-b', 'feat/1-thing')
-    return main, main / '.worktrees' / 'feat'
 
 
 def pre_push(wt: Path, stdin: str, **env) -> subprocess.CompletedProcess:

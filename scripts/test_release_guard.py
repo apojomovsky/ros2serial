@@ -17,6 +17,7 @@ import subprocess
 from pathlib import Path
 
 import yaml
+from repo_fixtures import init_repo
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / '.github' / 'workflows' / 'release.yml'
@@ -57,9 +58,7 @@ def commit(repo: Path, subject: str, version: str | None = None) -> None:
 
 def release_base(repo: Path) -> None:
     """A master history ending in the release commit for 1.2.3."""
-    git(repo, 'init', '-q', '-b', 'master')
-    git(repo, 'config', 'user.email', 't@example.com')
-    git(repo, 'config', 'user.name', 't')
+    init_repo(repo)
     commit(repo, 'feat(core): x', version='1.2.2')
     commit(repo, 'chore(release): v1.2.3 (#99)', version='1.2.3')
     git(repo, 'update-ref', 'refs/remotes/origin/master', 'master')

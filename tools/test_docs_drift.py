@@ -13,17 +13,14 @@ from pathlib import Path
 
 import docs_drift
 import pytest
+from repo_fixtures import init_repo
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def _tree(tmp_path: Path, files: dict[str, str]) -> Path:
     """A git repository holding exactly these files."""
-    repo = tmp_path / 'repo'
-    repo.mkdir()
-    subprocess.run(['git', 'init', '-q', '-b', 'master', str(repo)], check=True)
-    subprocess.run(['git', 'config', 'user.email', 't@example.com'], cwd=repo, check=True)
-    subprocess.run(['git', 'config', 'user.name', 't'], cwd=repo, check=True)
+    repo = init_repo(tmp_path / 'repo')
     for name, text in files.items():
         target = repo / name
         target.parent.mkdir(parents=True, exist_ok=True)

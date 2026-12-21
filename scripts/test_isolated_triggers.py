@@ -20,7 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-import yaml
+from repo_fixtures import load_workflow
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
 
@@ -55,8 +55,7 @@ RELEASED_PATHS = (
 
 
 def workflow(path):
-    assert path.is_file(), f'{path.name} is missing'
-    return yaml.safe_load(path.read_text(encoding='utf-8'))
+    return load_workflow(path)
 
 
 def triggers(doc):
