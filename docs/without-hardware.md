@@ -13,7 +13,7 @@ No hardware needed for the first pass: the sketch below runs on an emulated Uno,
 ```text
 r2s::Node node("base_controller");
 r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
-void loop()  { node.spin_some(); if (node.connected()) battery_pub.publish(battery); }
+void loop()  { node.spin_some(); if (node.connected()) (void)battery_pub.publish(battery); }
 ```
 
 The sketch itself also paces the publish to its period, resets the deadline while unconnected, and only advances it on a sent frame; the lines above keep the shape short. Task-shaped sketches with the same API live beside it: `arduino_hello` (`chatter` publisher), `arduino_blink` (`led` subscription driving the LED), `arduino_button` (debounced `button` publisher), `arduino_servo` (`servo` subscription setting the angle), `arduino_range` (`range` publisher), and `arduino_action` (action server running one goal). Most headers name the host command to try the sketch with, and each builds for Uno
