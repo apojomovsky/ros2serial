@@ -180,11 +180,12 @@ static void parse_options(int argc, char **argv, struct r2s_posix_options *opts)
   for (i = 2; i < argc; i++) {
     const char *arg = argv[i];
 
-    if (strcmp(arg, "--node") == 0) {
-      opts->node = r2s_posix_take_value(argc, argv, &i, arg, usage);
-    } else if (strcmp(arg, "--rate") == 0) {
-      opts->rate = r2s_posix_take_rate(r2s_posix_take_value(argc, argv, &i, arg, usage), usage);
-    } else if (strcmp(arg, "--pub") == 0) {
+    /* The fixed topic list rejects every rename and drop first; the rest
+     * (--node, --rate, --tick-skew-ppm, --no-log-text, --log-lines and
+     * --help) behaves the same in every shape, so the shared parser takes
+     * it. Silencing log_text keeps the announced row, so --no-log-text
+     * stays shared too. */
+    if (strcmp(arg, "--pub") == 0) {
       reject_list_change(arg, r2s_posix_take_value(argc, argv, &i, arg, usage));
     } else if (strcmp(arg, "--sub") == 0) {
       reject_list_change(arg, r2s_posix_take_value(argc, argv, &i, arg, usage));
@@ -196,27 +197,18 @@ static void parse_options(int argc, char **argv, struct r2s_posix_options *opts)
       reject_list_change(arg, r2s_posix_take_value(argc, argv, &i, arg, usage));
     } else if (strcmp(arg, "--joints") == 0) {
       reject_list_change(arg, r2s_posix_take_value(argc, argv, &i, arg, usage));
-    } else if (strcmp(arg, "--tick-skew-ppm") == 0) {
-      opts->skew_ppm = r2s_posix_take_skew(r2s_posix_take_value(argc, argv, &i, arg, usage), usage);
     } else if (strcmp(arg, "--no-pub") == 0) {
       reject_list_change(arg, kDefaultPub);
     } else if (strcmp(arg, "--no-sub") == 0) {
       reject_list_change(arg, kDefaultSub);
     } else if (strcmp(arg, "--no-echo") == 0) {
       reject_list_change(arg, kDefaultEcho);
-    } else if (strcmp(arg, "--no-log-text") == 0) {
-      /* The announce keeps the fixed rows, so the flag silences the
-       * log_text traffic instead of dropping the topic. */
-      opts->log_text = NULL;
     } else if (strcmp(arg, "--no-time-now") == 0) {
       reject_list_change(arg, kDefaultTimeNow);
     } else if (strcmp(arg, "--no-joints") == 0) {
       reject_list_change(arg, "joints");
-    } else if (strcmp(arg, "--log-lines") == 0) {
-      opts->log_lines = 1u;
-    } else if (strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0) {
-      usage(stdout);
-      exit(0);
+    } else if (r2s_posix_parse_common(opts, argc, argv, &i, usage) != 0) {
+      continue;
     } else {
       fprintf(stderr, "r2s_posix: unknown option '%s'\n", arg);
       usage(stderr);

@@ -64,8 +64,8 @@ void r2s_posix_options_init(struct r2s_posix_options *opts, const char *port);
  * Handles --node, --rate, the renames and drops for pub, sub, echo,
  * log-text and time-now, --tick-skew-ppm and --log-lines, plus --help.
  * Anything else is left for the caller's own flags: --joints stays with
- * the runtime shape, --trigger with services, and the static shape never
- * calls this because it rejects every topic rename.
+ * the runtime shape and --trigger with services, while the static shape
+ * rejects its topic renames and drops first and delegates the rest here.
  *
  * \param[in,out] opts the options to fill.
  * \param[in] argc the argument count.
