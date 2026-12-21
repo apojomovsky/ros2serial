@@ -48,7 +48,7 @@ ROOT = 'test_msgs/msg/Root'
 MIDDLE = 'test_msgs/msg/Middle'
 INNER = 'test_msgs/msg/Inner'
 
-CORE_SOURCES = ['codec.c', 'tx.c', 'rcobs.c', 'crc.c', 'varint.c']
+CORE_SOURCES = ['codec.c', 'float.c', 'tx.c', 'rcobs.c', 'crc.c', 'varint.c']
 
 PRIMITIVES = [
     'bool',
