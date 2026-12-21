@@ -9,6 +9,7 @@ ARG ROS_IMAGE
 FROM ${ROS_IMAGE} AS base
 ARG DEBIAN_FRONTEND=noninteractive
 ARG AVR_GCC_VERSION
+ARG CLANG_TIDY_VERSION
 COPY scripts/apt-install.sh /usr/local/bin/apt-install.sh
 RUN apt-install.sh update && apt-install.sh install -y --no-install-recommends \
         gcc-avr avr-libc binutils-avr simavr libsimavr-dev libelf-dev \
@@ -19,6 +20,9 @@ RUN apt-install.sh update && apt-install.sh install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && test "$(avr-gcc -dumpversion)" = "${AVR_GCC_VERSION}" \
     || { echo "avr-gcc is $(avr-gcc -dumpversion), ci/versions.env pins ${AVR_GCC_VERSION}" >&2; exit 1; }
+# The apt package carries no version, so drift fails loudly, as avr-gcc does.
+RUN test "$(clang-tidy --version | grep -o 'version [0-9][0-9]*' | grep -o '[0-9][0-9]*' | head -n 1)" = "${CLANG_TIDY_VERSION}" \
+    || { echo "clang-tidy is $(clang-tidy --version | head -n 1), ci/versions.env pins ${CLANG_TIDY_VERSION}" >&2; exit 1; }
 ARG RISCV_XPACK_VERSION
 ARG RISCV_XPACK_SHA256
 ARG RISCV_GCC_VERSION
@@ -32,6 +36,7 @@ ENV PATH=/opt/riscv-xpack/bin:${PATH}
 
 FROM base AS dev
 ARG RUFF_VERSION
+ARG MYPY_VERSION
 ARG PYTEST_VERSION
 ARG ACTIONLINT_PY_VERSION
 ARG GIT_CLIFF_VERSION
