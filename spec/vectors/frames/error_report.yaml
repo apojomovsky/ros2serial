@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
 name: error_report
-covers: [ERR-1, ERR-2, ERR-6]
+covers: [ERR-1, ERR-2, ERR-4, ERR-6]
 topic_id: 5
 seq: 0
 payload: "06 10 ff ff ff"
