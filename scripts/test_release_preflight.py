@@ -18,6 +18,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from repo_fixtures import init_repo
+
 SCRIPT = Path(__file__).resolve().parent / 'release_preflight.py'
 VERSION = '1.2.3'
 
@@ -40,11 +42,7 @@ def git(repo: Path, *args: str) -> str:
 
 
 def repo_with_release(tmp_path: Path) -> Path:
-    repo = tmp_path / 'repo'
-    repo.mkdir()
-    git(repo, 'init', '-q', '-b', 'master')
-    git(repo, 'config', 'user.email', 't@example.com')
-    git(repo, 'config', 'user.name', 't')
+    repo = init_repo(tmp_path / 'repo')
     (repo / 'VERSION').write_text(VERSION + '\n', encoding='utf-8')
     git(repo, 'add', '.')
     git(repo, 'commit', '-q', '-m', 'feat(core): x')

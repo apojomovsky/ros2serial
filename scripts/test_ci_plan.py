@@ -13,7 +13,7 @@ result.
 import sys
 from pathlib import Path
 
-import yaml
+from repo_fixtures import load_workflow
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
 
@@ -56,7 +56,7 @@ PLAN_OUTPUTS = (
 
 
 def workflow():
-    return yaml.safe_load(WORKFLOW.read_text(encoding='utf-8'))
+    return load_workflow(WORKFLOW)
 
 
 def jobs():

@@ -5411,6 +5411,71 @@ TEST(ActionExchange, RetriesThenGivesUp)
   EXPECT_EQ(fixture.session().reliable_dropped(), 1u);
 }
 
+// covers: ACT-3, ACT-4, REL-2
+TEST(ActionExchange, DropsTheOutstandingGoalAndPromotesThePendingCancel)
+{
+  int calls = 0;
+  SessionEvents events;
+  events.action_goal_response = [&](std::uint8_t, std::uint8_t) {++calls;};
+  SessionConfig config = quiet_config();
+  config.link_timeout_ms = 3600000;
+  config.time_sync_enabled = false;
+  Fixture fixture{
+    [](const TopicInfo &) {return std::uint8_t{0};}, config, std::move(events),
+    [](const ServiceInfo &) {return kServiceStatusOk;},
+    [](const ActionInfo &) {return kActionStatusOk;}};
+  handshake_with_actions(fixture);
+  EXPECT_TRUE(fixture.session().send_action_goal(0u, 0x00u, {0x05u}));
+  EXPECT_TRUE(fixture.session().send_action_cancel(0x01u));
+  const auto first = drain_decoded(fixture);
+  ASSERT_EQ(first.size(), 1u);
+  EXPECT_EQ(first[0][2], kHelperActGoal);
+  EXPECT_EQ(first[0][3], 0x00u);
+  for (int retry = 0; retry < 3; ++retry) {
+    fixture.advance_to(2500u + 500u * static_cast<std::uint32_t>(retry + 1u));
+    const auto retried = drain_decoded(fixture);
+    ASSERT_EQ(retried.size(), 1u) << "retry " << retry;
+    EXPECT_EQ(retried[0][2], kHelperActGoal);
+    EXPECT_EQ(retried[0][3], 0x00u) << "the retry keeps its rel seq";
+  }
+  fixture.advance_to(4600u);
+  const auto promoted = drain_decoded(fixture);
+  ASSERT_EQ(promoted.size(), 1u) << "the drop promotes the pending cancel";
+  EXPECT_EQ(promoted[0][2], kHelperActCancel);
+  EXPECT_EQ(promoted[0][3], 0x01u) << "the promoted cancel takes a fresh rel seq";
+  EXPECT_EQ(promoted[0][4], 0x01u);
+  EXPECT_EQ(fixture.session().reliable_dropped(), 1u);
+  fixture.deliver_frame(kHelperActions, 5u, {kHelperActGoalResp, 0x02u, 0x00u, 0x00u});
+  EXPECT_EQ(calls, 0u) << "the answer to the dropped goal is stale";
+  EXPECT_EQ(drain_decoded(fixture).size(), 1u) << "the stale answer is still acked";
+}
+
+// covers: ACT-6, REL-8
+TEST(ActionExchange, AcksADuplicateResultOnce)
+{
+  int calls = 0;
+  SessionEvents events;
+  events.action_result =
+    [&](std::uint8_t, std::uint8_t, const std::vector<std::uint8_t> &) {++calls;};
+  SessionConfig config = quiet_config();
+  config.time_sync_enabled = false;
+  Fixture fixture{
+    [](const TopicInfo &) {return std::uint8_t{0};}, config, std::move(events),
+    [](const ServiceInfo &) {return kServiceStatusOk;},
+    [](const ActionInfo &) {return kActionStatusOk;}};
+  handshake_with_actions(fixture);
+  drain_decoded(fixture);
+  fixture.deliver_frame(kHelperActions, 2u, {kHelperActResult, 0x00u, 0x00u, 0x04u, 0x07u});
+  EXPECT_EQ(calls, 1);
+  fixture.deliver_frame(kHelperActions, 3u, {kHelperActResult, 0x00u, 0x00u, 0x04u, 0x07u});
+  EXPECT_EQ(calls, 1) << "the duplicate applies once";
+  const auto units = drain_decoded(fixture);
+  ASSERT_EQ(units.size(), 2u);
+  EXPECT_EQ(units[0], helper_with_check({kAck, 0u, kHelperActions, 0x00u}));
+  EXPECT_EQ(units[1], helper_with_check({kAck, 1u, kHelperActions, 0x00u}))
+    << "every reliable frame is acked, even the duplicate";
+}
+
 // covers: REL-5
 TEST(ActionExchange, DropsActionStateOnRehandshake)
 {
@@ -6394,6 +6459,70 @@ TEST(ServiceExchange, RetriesThenGivesUp)
   for (const auto & unit : drain_decoded(fixture)) {
     EXPECT_NE(unit[0], kHelperServices) << "the spent REQUEST never goes out again";
   }
+  EXPECT_EQ(fixture.session().reliable_dropped(), 1u);
+}
+
+// covers: SVR-4, REL-2
+TEST(ServiceExchange, DropsTheOutstandingRequestAndPromotesThePendingOne)
+{
+  SessionConfig config = quiet_config();
+  config.link_timeout_ms = 3600000;
+  config.time_sync_enabled = false;
+  Fixture fixture{
+    [](const TopicInfo &) {return std::uint8_t{0};}, config, SessionEvents{},
+    [](const ServiceInfo &) {return kServiceStatusOk;}};
+  handshake_with_services(fixture);
+  EXPECT_TRUE(fixture.session().send_service_request(0u, 4u, {0xAAu}));
+  EXPECT_TRUE(fixture.session().send_service_request(1u, 5u, {0xBBu}));
+  const auto first = drain_decoded(fixture);
+  ASSERT_EQ(first.size(), 1u);
+  EXPECT_EQ(first[0][2], kHelperSvcRequest);
+  EXPECT_EQ(first[0][3], 0x00u);
+  for (int retry = 0; retry < 3; ++retry) {
+    fixture.advance_to(2500u + 500u * static_cast<std::uint32_t>(retry + 1u));
+    const auto retried = drain_decoded(fixture);
+    ASSERT_EQ(retried.size(), 1u) << "retry " << retry;
+    EXPECT_EQ(retried[0][2], kHelperSvcRequest);
+    EXPECT_EQ(retried[0][3], 0x00u) << "the retry keeps its rel seq";
+  }
+  fixture.advance_to(4600u);
+  const auto promoted = drain_decoded(fixture);
+  ASSERT_EQ(promoted.size(), 1u) << "the drop promotes the pending request";
+  EXPECT_EQ(promoted[0][2], kHelperSvcRequest);
+  EXPECT_EQ(promoted[0][3], 0x01u) << "the promoted request takes a fresh rel seq";
+  EXPECT_EQ(promoted[0][4], 0x05u);
+  EXPECT_EQ(promoted[0][5], 0x01u);
+  EXPECT_EQ(promoted[0][6], 0xBBu);
+  EXPECT_EQ(fixture.session().reliable_dropped(), 1u);
+}
+
+// covers: SVR-4, REL-2, REL-7
+TEST(ServiceExchange, PromotesTheReplacedPendingRequestAfterADrop)
+{
+  SessionConfig config = quiet_config();
+  config.link_timeout_ms = 3600000;
+  config.time_sync_enabled = false;
+  Fixture fixture{
+    [](const TopicInfo &) {return std::uint8_t{0};}, config, SessionEvents{},
+    [](const ServiceInfo &) {return kServiceStatusOk;}};
+  handshake_with_services(fixture);
+  EXPECT_TRUE(fixture.session().send_service_request(0u, 1u, {0xAAu}));
+  EXPECT_TRUE(fixture.session().send_service_request(1u, 2u, {0xBBu}));
+  EXPECT_TRUE(fixture.session().send_service_request(1u, 3u, {0xCCu}));
+  EXPECT_EQ(fixture.session().reliable_replaced(), 1u) << "the newer request replaces";
+  drain_decoded(fixture);
+  for (int retry = 0; retry < 3; ++retry) {
+    fixture.advance_to(2500u + 500u * static_cast<std::uint32_t>(retry + 1u));
+    EXPECT_EQ(drain_decoded(fixture).size(), 1u) << "retry " << retry;
+  }
+  fixture.advance_to(4600u);
+  const auto promoted = drain_decoded(fixture);
+  ASSERT_EQ(promoted.size(), 1u) << "the drop promotes the pending request";
+  EXPECT_EQ(promoted[0][2], kHelperSvcRequest);
+  EXPECT_EQ(promoted[0][3], 0x01u) << "the promoted request takes a fresh rel seq";
+  EXPECT_EQ(promoted[0][4], 0x03u) << "the replacing request wins over the replaced one";
+  EXPECT_EQ(promoted[0][5], 0x01u);
+  EXPECT_EQ(promoted[0][6], 0xCCu);
   EXPECT_EQ(fixture.session().reliable_dropped(), 1u);
 }
 
