@@ -65,7 +65,7 @@ void r2s_posix_options_init(struct r2s_posix_options *opts, const char *port);
  * log-text and time-now, --tick-skew-ppm and --log-lines, plus --help.
  * Anything else is left for the caller's own flags: --joints stays with
  * the runtime shape, --trigger with services, and the static shape never
- * calls this because it rejects every rename.
+ * calls this because it rejects every topic rename.
  *
  * \param[in,out] opts the options to fill.
  * \param[in] argc the argument count.
