@@ -30,7 +30,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from size_report import SizeError  # noqa: E402
+from size_report import esp32_ram  # noqa: E402
 from size_report import parse_avr_size  # noqa: E402
+from size_report import parse_sysv_size  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 # The example that exercises both directions: a 10 Hz /button publisher and an
@@ -418,8 +420,11 @@ def upload(board, port, sketch, build):
 def sizes(elf, board='uno'):
     """The flash and static RAM the linked firmware costs, in bytes.
 
-    The Berkeley table reads the same for every toolchain, so the parser
-    stays while the tool follows the board list prefix.
+    Flash stays text plus data from the Berkeley table on every toolchain.
+    Static RAM is data plus bss, except on ESP32 boards, where it sums the
+    .dram0.data, .dram0.bss and .noinit sections from size -A: the Berkeley
+    table sweeps in the linker script's reservation sections, while the
+    DRAM sum is the Global variables count arduino-cli prints.
 
     Args:
         elf: the linked firmware to measure.
@@ -431,10 +436,15 @@ def sizes(elf, board='uno'):
         # the way launch_bridge above numbers its own arguments.
         inner = f'source scripts/esp32-core.sh && exec {tool} "$1"'
         command = ['bash', '-c', inner, 'hardware-check-size', str(elf)]
+        sysv_inner = f'source scripts/esp32-core.sh && exec {tool} -A "$1"'
+        sysv_command = ['bash', '-c', sysv_inner, 'hardware-check-size', str(elf)]
     else:
         command = [tool, str(elf)]
     try:
-        return parse_avr_size(run(command, 'the size report'))
+        measured = parse_avr_size(run(command, 'the size report'))
+        if is_esp32(board):
+            measured['ram'] = esp32_ram(parse_sysv_size(run(sysv_command, 'the size report')))
+        return measured
     except SizeError as error:
         raise CheckError(str(error)) from None
 

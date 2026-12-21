@@ -25,8 +25,17 @@ add_subdirectory("${R2S_GENERATED_DIR}" generated)
 # interrupt into the core ring (see main.c).
 target_compile_definitions(r2s_generated PUBLIC R2S_WITH_SERVICES R2S_WITH_ACTIONS R2S_WITH_RX_RING)
 
+# R2S_WERROR=ON turns warnings into errors. It stays OFF by default so the
+# ROS build farm and users build with warnings on; our own CI passes
+# R2S_WERROR=ON, so a new warning from our code still fails a pull request.
+option(R2S_WERROR "Treat compiler warnings as errors" OFF)
+set(R2S_WERROR_FLAG "")
+if(R2S_WERROR)
+  set(R2S_WERROR_FLAG -Werror)
+endif()
+
 add_executable(custom_firmware.elf main.c)
 target_link_libraries(custom_firmware.elf PRIVATE r2s_generated)
 target_compile_options(custom_firmware.elf PRIVATE
-    -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow
+    -pedantic -Wall -Wextra ${R2S_WERROR_FLAG} -Wconversion -Wshadow
     -Wstrict-prototypes -Wmissing-prototypes -Wundef)
