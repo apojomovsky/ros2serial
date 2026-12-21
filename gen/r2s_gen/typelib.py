@@ -98,7 +98,6 @@ def plan(
     repository = layouts.repository(list(msg_paths), distro)
     carried = _carried_fields(roots, repository)
     configured = _merge(source, entries, flagged or {}, carried)
-    _check_carried(source, configured, carried)
     resolved = bounds_module.resolve(repository, roots, bounds=configured)
     types = tuple(sorted(roots))
     # The digest covers everything the emission keys on, so two libraries with
@@ -392,20 +391,6 @@ def _carried_fields(roots: Iterable[str], repository: msgs.MessageRepository) ->
             if field.type_name not in carried and '/' in field.type_name
         ]
     return carried
-
-
-def _check_carried(
-    source: str, configured: Mapping[str, object], carried: Mapping[str, set]
-) -> None:
-    """Refuse a bound on a field the library does not carry, naming both."""
-    for key in sorted(configured):
-        owner, _, field = key.rpartition('.')
-        if owner not in carried or field not in carried[owner]:
-            raise MessageError(
-                f'{source}: bounds',
-                f"'{key}' is not a field of a type this library carries",
-                'fix the field path, or add the type',
-            )
 
 
 def _digest(
