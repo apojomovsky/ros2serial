@@ -618,8 +618,6 @@ jobs:
         with:
           path: ~/.cache/ros2serial/arduino-esp32
           key: esp32-core-${{ hashFiles('ci/versions.env') }}
-          restore-keys: |
-            esp32-core-
       - run: make test ESP32=1
 
   # The PIC canary: the core and the static C++ sketch compile with
@@ -644,8 +642,6 @@ jobs:
         with:
           path: ~/.cache/ros2serial/epic-cc
           key: epic-cc-${{ hashFiles('ci/versions.env') }}
-          restore-keys: |
-            epic-cc-
       - run: make test PIC=1
   # The STM32 firmware: the core and the generated pair link with
   # arm-none-eabi-gcc for the Blue Pill. The toolchain ships in the
@@ -680,8 +676,6 @@ jobs:
         with:
           path: ~/.cache/ros2serial/pico-sdk-2.3.1
           key: pico-sdk-${{ hashFiles('ci/versions.env') }}
-          restore-keys: |
-            pico-sdk-
       - run: make test RP2040=1
 
   platformio:
@@ -698,8 +692,6 @@ jobs:
         with:
           path: ~/.cache/ros2serial/platformio
           key: platformio-${{ hashFiles('ci/versions.env') }}
-          restore-keys: |
-            platformio-
       - run: make test PLATFORMIO=1
 
   budgets:
@@ -723,8 +715,6 @@ jobs:
         with:
           path: ~/.cache/ros2serial/arduino-esp32
           key: esp32-core-${{ hashFiles('ci/versions.env') }}
-          restore-keys: |
-            esp32-core-
       - run: |
           range="$(bash scripts/pr-title-range.sh)" || exit 1
           export BASE="${range%%..*}"

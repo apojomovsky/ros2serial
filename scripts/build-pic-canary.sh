@@ -40,24 +40,43 @@ if [ -n "$epic_cc" ]; then
   }
 else
   # The bundle carries its own clang, so the cache holds one directory
-  # per pinned version and never touches the image.
+  # per pinned version and never touches the image. A cached bundle is
+  # untrusted until its zip matches the pinned hash: a one-time
+  # compromise of the cache entry must not persist across runs. A
+  # verified zip re-extracts every run, so an altered tree heals from
+  # the recorded hash; a missing or mismatched zip refetches, and a
+  # refetch the run cannot do fails instead of running unknown code.
   epic_cc="$cache/$archive/epic-cc"
-  if [ ! -x "$epic_cc" ]; then
+  bundle=$cache/$archive.zip
+  cached=0
+  { [ -e "$cache/$archive" ] || [ -e "$bundle" ]; } && cached=1
+  if [ -f "$bundle" ] &&
+    (cd "$cache" && echo "$sha  $archive.zip" | sha256sum -c - >/dev/null 2>&1); then
+    rm -rf "$cache/$archive" || exit 1
+    python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
+      "$bundle" "$cache" || exit 1
+    # The zip carries no permission bits, so the driver and its clang
+    # helpers land non-executable and the compile fails with denied.
+    chmod +x "$epic_cc" "$cache/$archive/clang/bin/"* || exit 1
+  else
+    rm -rf "$cache/$archive" "$bundle" || exit 1
     if ! command -v curl >/dev/null 2>&1; then
+      if [ "$cached" = 1 ]; then
+        echo "build-pic-canary: the cached bundle failed verification and no downloader can refetch it" >&2
+        exit 1
+      fi
       echo "pic-canary: no epic-cc and no downloader; skipping"
       exit 0
     fi
     mkdir -p "$cache" || exit 1
-    if ! curl -fsSL -o "$cache/$archive.zip" "$url"; then
+    if ! curl -fsSL -o "$bundle" "$url"; then
       echo "build-pic-canary: cannot fetch $url" >&2
       exit 1
     fi
     # A hash mismatch is a wrong bundle, not an absent one, so it fails.
     (cd "$cache" && echo "$sha  $archive.zip" | sha256sum -c -) || exit 1
     python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
-      "$cache/$archive.zip" "$cache" || exit 1
-    # The zip carries no permission bits, so the driver and its clang
-    # helpers land non-executable and the compile fails with denied.
+      "$bundle" "$cache" || exit 1
     chmod +x "$epic_cc" "$cache/$archive/clang/bin/"* || exit 1
     [ -x "$epic_cc" ] || {
       echo "build-pic-canary: $url holds no epic-cc binary" >&2
