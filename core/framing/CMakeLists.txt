@@ -27,4 +27,5 @@ set_target_properties(r2s_core_framing PROPERTIES
   POSITION_INDEPENDENT_CODE ON)
 target_compile_definitions(r2s_core_framing PUBLIC
   R2S_MAX_FRAME=${R2S_HOST_MAX_FRAME} R2S_MAX_LINKS=${R2S_HOST_MAX_LINKS})
-target_compile_options(r2s_core_framing PRIVATE -Wall -Wextra -Wpedantic -Werror)
+# The option lives in the core build above; this directory only follows it.
+target_compile_options(r2s_core_framing PRIVATE -Wall -Wextra -Wpedantic ${R2S_WERROR_FLAG})
