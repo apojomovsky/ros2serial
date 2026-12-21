@@ -1254,6 +1254,38 @@ void test_codec_buffer_too_small_fails_without_truncating(void)
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, rc);
 }
 
+/* covers: DSC-37 */
+void test_codec_late_entry_reports_saturated_field(void)
+{
+  test_holder_t in;
+  static uint8_t buf[512];
+  test_holder_t out;
+  int8_t rc;
+  uint8_t field = 0xFFu;
+  uint16_t len;
+  uint16_t i;
+
+  memset(&in, 0, sizeof in);
+  for (i = 0u; i < 2u; i++) {
+    in.fx[i].tag = (uint8_t)(0xA0u + i);
+    in.bd[i].tag = (uint8_t)(0xC0u + i);
+  }
+  for (i = 0u; i < 300u; i++) {
+    in.b16[i].tag = (uint8_t)i;
+  }
+  in.b16_n = 300u;
+  in.bd_n = 2u;
+  len = encode_here(&test_nest_table, 3u, &in, 0u, buf, (uint16_t)sizeof buf, &rc, &field);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, rc);
+  TEST_ASSERT_EQUAL_UINT16(307, len);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_DECODE,
+    decode_here(&test_nest_table, 3u, buf, (uint16_t)(len - 1u), 0u, &out, &field));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, field);
+  encode_here(&test_nest_table, 3u, &in, 0u, buf, (uint16_t)(len - 1u), &rc, &field);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, rc);
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, field);
+}
+
 /* covers: DSC-36 */
 void test_codec_truncated_payloads_report_their_entry(void)
 {
