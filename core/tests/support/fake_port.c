@@ -5,6 +5,7 @@
  * a settable tick and tx_free. */
 #include "fake_port.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "bytes.h"
@@ -28,10 +29,41 @@ static struct
   uint32_t tick[R2S_MAX_LINKS];
 } port;
 
+/* A build fixes the reset tick with -DFAKE_PORT_BASE_TICK=<ticks>; the
+ * R2S_FAKE_TICK_BASE environment setting overrides it for one run, in
+ * decimal or 0x hex. Anything else fails the test instead of ticking
+ * from a guess. */
+#ifndef FAKE_PORT_BASE_TICK
+#define FAKE_PORT_BASE_TICK 0u
+#endif
+
+uint32_t fake_port_base_tick(void)
+{
+  const char *env = getenv("R2S_FAKE_TICK_BASE");
+
+  if (env != NULL && env[0] != '\0') {
+    char *end = NULL;
+    unsigned long base = strtoul(env, &end, 0);
+
+    if (env[0] == '-' || end == NULL || *end != '\0' || base > 0xFFFFFFFFul) {
+      fake_port_fail("fake port: R2S_FAKE_TICK_BASE is not a 32-bit tick");
+      return (uint32_t)FAKE_PORT_BASE_TICK;
+    }
+    return (uint32_t)base;
+  }
+  return (uint32_t)FAKE_PORT_BASE_TICK;
+}
+
 void fake_port_reset(void)
 {
+  uint32_t base = fake_port_base_tick();
+  uint8_t link;
+
   memset(&port, 0, sizeof port);
   port.tx_free = TX_UNLIMITED;
+  for (link = 0u; link < R2S_MAX_LINKS; link++) {
+    port.tick[link] = base;
+  }
 }
 
 void fake_port_queue_rx_link(uint8_t link, const uint8_t *data, uint16_t len)

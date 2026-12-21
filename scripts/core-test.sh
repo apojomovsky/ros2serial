@@ -72,15 +72,31 @@ run_config() {
 }
 
 failed=()
+ran_gcc=0
 for c in "${configs[@]}"; do
   echo "-- core: $c"
   if run_config "$c"; then
     echo "-- core: $c ok"
+    [ "$c" = gcc ] && ran_gcc=1
   else
     echo "-- core: $c FAILED"
     failed+=("$c")
   fi
 done
+# The wrap leg reruns the gcc host tests with the fake clock starting just
+# below the 32-bit wrap, so a timer written as an absolute comparison fails
+# here while the unsigned-difference timers the core uses stay green. An
+# explicit R2S_FAKE_TICK_BASE narrows the run to that base instead.
+if [ "$build_only" = 0 ] && [ "$ran_gcc" = 1 ]; then
+  echo "-- core: wrap"
+  if R2S_FAKE_TICK_BASE=${R2S_FAKE_TICK_BASE:-4294967040} \
+      ctest --test-dir "$build/gcc" --output-on-failure --schedule-random; then
+    echo "-- core: wrap ok"
+  else
+    echo "-- core: wrap FAILED"
+    failed+=("wrap")
+  fi
+fi
 # The posix port's contract tests run once, under the default compiler: they
 # prove the firmware the end-to-end tests launch, not another core build.
 if [ "$build_only" = 0 ]; then

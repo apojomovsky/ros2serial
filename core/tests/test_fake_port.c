@@ -121,7 +121,7 @@ static uint32_t configured_base_tick(void)
   if (env != NULL && env[0] != '\0') {
     return (uint32_t)strtoul(env, NULL, 0);
   }
-  return 0u;
+  return fake_port_base_tick();
 }
 
 void test_fake_port_reset_starts_from_the_configured_base_tick(void)

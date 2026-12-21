@@ -13,9 +13,16 @@
 #define FAKE_PORT_CAPACITY 4096u
 #endif
 
-/* Empties RX and TX, sets the tick to 0 and tx_free to 0xFFFF (blocking
- * allowed). Called before every test. */
+/* Empties RX and TX, sets every link's tick to the base tick and tx_free
+ * to 0xFFFF (blocking allowed). Called before every test. */
 void fake_port_reset(void);
+
+/* The tick fake_port_reset() installs on every link: R2S_FAKE_TICK_BASE
+ * when set, else the build's FAKE_PORT_BASE_TICK (0 unless the build
+ * names one). Running the suite with a base just below the 32-bit wrap
+ * crosses the wrap in every timer the tests drive past it, so an
+ * absolute tick comparison fails there instead of shipping. */
+uint32_t fake_port_base_tick(void);
 
 /* Queues bytes for r2s_port_read(); queuing past the capacity fails the test. */
 void fake_port_queue_rx(const uint8_t *data, uint16_t len);
