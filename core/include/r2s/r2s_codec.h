@@ -114,7 +114,7 @@ typedef struct
  * \param[in,out] out where to write the payload.
  * \param[out] field where to name the offending entry on failure.
  * \return R2S_OK with out->len set, or R2S_ERR_BOUNDS, naming the offending
- * entry in *field ([DSC-37]). An entry past 255 saturates to 255.
+ * entry in *field ([DSC-37]). An entry past 255 saturates to 255 ([ERR-4]).
  * \pre The table is valid ([DSC-41]) and type is one of its records.
  */
 int8_t r2s_codec_encode(
