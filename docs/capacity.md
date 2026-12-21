@@ -46,27 +46,27 @@ the refresh can only correct the stamp's own banners.
 
 | frame | route | entity | RAM per entity | flash per entity |
 | --- | --- | --- | --- | --- |
-| 128 | xmacro | publisher | 12.4 | 65.9 |
-| 128 | xmacro | subscription | 12.4 | 132.7 |
-| 128 | runtime | publisher | 32.4 | 69.5 |
-| 128 | runtime | subscription | 44.4 | 45.0 |
-| 325 | xmacro | publisher | 12.4 | 65.9 |
-| 325 | xmacro | subscription | 12.4 | 132.5 |
-| 325 | runtime | publisher | 32.4 | 69.2 |
-| 325 | runtime | subscription | 44.4 | 45.2 |
+| 128 | xmacro | publisher | 12.4 | 66.0 |
+| 128 | xmacro | subscription | 12.4 | 132.8 |
+| 128 | runtime | publisher | 32.4 | 68.7 |
+| 128 | runtime | subscription | 44.4 | 45.3 |
+| 325 | xmacro | publisher | 12.4 | 66.0 |
+| 325 | xmacro | subscription | 12.4 | 132.6 |
+| 325 | runtime | publisher | 32.4 | 68.7 |
+| 325 | runtime | subscription | 44.4 | 45.3 |
 
 ### Marginal cost, Mega
 
 | frame | route | entity | RAM per entity | flash per entity |
 | --- | --- | --- | --- | --- |
-| 128 | xmacro | publisher | 12.4 | 66.0 |
-| 128 | xmacro | subscription | 12.4 | 137.7 |
-| 128 | runtime | publisher | 32.4 | 69.3 |
-| 128 | runtime | subscription | 44.4 | 48.8 |
-| 325 | xmacro | publisher | 12.4 | 66.0 |
-| 325 | xmacro | subscription | 12.4 | 137.4 |
-| 325 | runtime | publisher | 32.4 | 68.8 |
-| 325 | runtime | subscription | 44.4 | 49.3 |
+| 128 | xmacro | publisher | 12.4 | 66.1 |
+| 128 | xmacro | subscription | 12.4 | 137.8 |
+| 128 | runtime | publisher | 32.4 | 68.3 |
+| 128 | runtime | subscription | 44.4 | 49.2 |
+| 325 | xmacro | publisher | 12.4 | 66.1 |
+| 325 | xmacro | subscription | 12.4 | 137.5 |
+| 325 | runtime | publisher | 32.4 | 68.4 |
+| 325 | runtime | subscription | 44.4 | 49.2 |
 
 ### Services
 
