@@ -236,8 +236,14 @@ def measure(build_dir: Path) -> dict:
         else:
             size_tool, nm_tool = AVRSIZE, AVRNM
         sizes = parse_avr_size(_run(size_tool, str(elf)))
-        if machine == EM_XTENSA:
+        # The DRAM rule keys on the sections, not the machine: the C3
+        # builds are RISC-V like the CH32V ones, so only the .dram0
+        # sections tell an ESP32 reservation layout from a plain table.
+        try:
             sections = parse_sysv_size(_run(size_tool, '-A', str(elf)))
+        except SizeError:
+            sections = {}
+        if '.dram0.data' in sections and '.dram0.bss' in sections:
             sizes['ram'] = esp32_ram(sections)
         symbols = parse_nm_sizes(_run(nm_tool, '--print-size', str(elf)))
         if 'r2s_runtime_topics' in symbols:
