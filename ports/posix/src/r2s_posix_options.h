@@ -63,22 +63,21 @@ typedef void (*r2s_posix_parse_fn)(int argc, char **argv, struct r2s_posix_optio
  */
 void r2s_posix_options_init(struct r2s_posix_options *opts, const char *port);
 
-/// Parses one common flag at *i, when arg is one.
+/// Handles one common flag, or rejects the option.
 /**
  * Handles --node, --rate, the renames and drops for pub, sub, echo,
  * log-text and time-now, --tick-skew-ppm and --log-lines, plus --help.
- * Anything else is left for the caller's own flags: --joints stays with
- * the runtime shape and --trigger with services, while the static shape
- * rejects its topic renames and drops first and delegates the rest here.
+ * Anything else is rejected here, so the caller checks its own flags
+ * first and falls through to this call last.
  *
  * \param[in,out] opts the options to fill.
  * \param[in] argc the argument count.
  * \param[in] argv the arguments.
  * \param[in,out] i the flag's index, advanced past its value.
  * \param[in] usage the firmware's usage printer, for errors and --help.
- * \return Nonzero when argv[*i] was a common flag.
+ * \pre Exits 2 with usage on an unknown option.
  */
-int r2s_posix_parse_common(
+void r2s_posix_parse_common(
   struct r2s_posix_options *opts, int argc, char **argv, int *i,
   r2s_posix_usage_fn usage);
 

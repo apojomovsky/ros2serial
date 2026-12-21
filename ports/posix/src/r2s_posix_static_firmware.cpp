@@ -181,10 +181,8 @@ static void parse_options(int argc, char **argv, struct r2s_posix_options *opts)
     const char *arg = argv[i];
 
     /* The fixed topic list rejects every rename and drop first; the rest
-     * (--node, --rate, --tick-skew-ppm, --no-log-text, --log-lines and
-     * --help) behaves the same in every shape, so the shared parser takes
-     * it. Silencing log_text keeps the announced row, so --no-log-text
-     * stays shared too. */
+     * behaves the same in every shape, so the shared parser takes it:
+     * silencing log_text keeps the announced row. */
     if (strcmp(arg, "--pub") == 0) {
       reject_list_change(arg, r2s_posix_take_value(argc, argv, &i, arg, usage));
     } else if (strcmp(arg, "--sub") == 0) {
@@ -207,12 +205,8 @@ static void parse_options(int argc, char **argv, struct r2s_posix_options *opts)
       reject_list_change(arg, kDefaultTimeNow);
     } else if (strcmp(arg, "--no-joints") == 0) {
       reject_list_change(arg, "joints");
-    } else if (r2s_posix_parse_common(opts, argc, argv, &i, usage) != 0) {
-      continue;
     } else {
-      fprintf(stderr, "r2s_posix: unknown option '%s'\n", arg);
-      usage(stderr);
-      exit(2);
+      r2s_posix_parse_common(opts, argc, argv, &i, usage);
     }
   }
   check_node_name("--node", opts->node);

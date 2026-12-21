@@ -131,7 +131,7 @@ void r2s_posix_startup(
   }
 }
 
-int r2s_posix_parse_common(
+void r2s_posix_parse_common(
   struct r2s_posix_options *opts, int argc, char **argv, int *i,
   r2s_posix_usage_fn usage)
 {
@@ -174,7 +174,8 @@ int r2s_posix_parse_common(
     usage(stdout);
     exit(0);
   } else {
-    return 0;
+    fprintf(stderr, "r2s_posix: unknown option '%s'\n", arg);
+    usage(stderr);
+    exit(2);
   }
-  return 1;
 }

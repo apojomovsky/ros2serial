@@ -120,9 +120,6 @@ static void parse_options(int argc, char **argv, struct r2s_posix_options *opts)
   for (i = 2; i < argc; i++) {
     const char *arg = argv[i];
 
-    if (r2s_posix_parse_common(opts, argc, argv, &i, usage) != 0) {
-      continue;
-    }
     if (strcmp(arg, "--joints") == 0) {
       opts->joints = r2s_posix_take_value(argc, argv, &i, arg, usage);
       r2s_posix_check_name(arg, opts->joints, usage);
@@ -133,9 +130,7 @@ static void parse_options(int argc, char **argv, struct r2s_posix_options *opts)
     } else if (strcmp(arg, "--no-joints") == 0) {
       opts->joints = NULL;
     } else {
-      fprintf(stderr, "r2s_posix: unknown option '%s'\n", arg);
-      usage(stderr);
-      exit(2);
+      r2s_posix_parse_common(opts, argc, argv, &i, usage);
     }
   }
   if (opts->flood != 0u && opts->tx_cap == 0xFFFFu) {

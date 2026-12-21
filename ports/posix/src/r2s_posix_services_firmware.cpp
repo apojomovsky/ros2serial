@@ -123,15 +123,10 @@ static void parse_options(int argc, char **argv, struct r2s_posix_options *opts)
   for (i = 2; i < argc; i++) {
     const char *arg = argv[i];
 
-    if (r2s_posix_parse_common(opts, argc, argv, &i, usage) != 0) {
-      continue;
-    }
     if (strcmp(arg, "--trigger") == 0) {
       opts->trigger = 1u;
     } else {
-      fprintf(stderr, "r2s_posix: unknown option '%s'\n", arg);
-      usage(stderr);
-      exit(2);
+      r2s_posix_parse_common(opts, argc, argv, &i, usage);
     }
   }
   r2s_posix_check_name("--node", opts->node, usage);
