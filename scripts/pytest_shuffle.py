@@ -5,7 +5,7 @@
 
 conftest.py applies this after the shard filter, so CI shards keep their
 deterministic membership and shuffle only their order. R2S_TEST_SEED replays
-an order locally; unset, each run draws a fresh seed and prints it.
+an order locally; unset or empty, each run draws a fresh seed and prints it.
 """
 
 import os
@@ -17,7 +17,7 @@ MAX_SEED = 999999
 def parse_seed(env=None):
     """The order seed: R2S_TEST_SEED when set, else a fresh random one."""
     raw = (env if env is not None else os.environ).get('R2S_TEST_SEED')
-    if raw is None:
+    if raw is None or raw == '':
         return random.SystemRandom().randint(1, MAX_SEED)
     if not raw.isdigit():
         raise ValueError(f'R2S_TEST_SEED must be a non-negative integer, got {raw!r}')

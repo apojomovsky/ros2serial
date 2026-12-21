@@ -174,7 +174,7 @@ Alongside the levels, these test kinds apply where they fit:
 ### 5.2 Randomness
 
 - Property-based and fuzz tests use a fixed seed on PRs and a fresh seed nightly. Every random test prints its seed, and a failure is reproducible from the seed alone.
-- Test order is random too, under one seed. The core shuffles through `ctest --schedule-random`, the bridge gtests through `GTEST_SHUFFLE=1` with `GTEST_RANDOM_SEED`, and every pytest suite shuffles its collected items in conftest.py. Each run prints its seed, and one seed replays the order locally:
+- Test order is random too, under one seed. The core shuffles through `ctest --schedule-random`, the bridge gtests through `GTEST_SHUFFLE=1` with `GTEST_RANDOM_SEED`, and every pytest suite shuffles its collected items in conftest.py. Each run prints its seed, and one seed replays the gtest-case order inside each binary and the pytest-item order (ctest picks the binary order itself, outside the seed):
 
 ```console
 R2S_TEST_SEED=<n> make test GEN=1

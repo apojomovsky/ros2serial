@@ -71,7 +71,7 @@ cmake_args=(--cmake-args -DR2S_WERROR=ON)
 # R2S_TEST_SEED replays the order locally.
 seed=${R2S_TEST_SEED:-}
 if [ -n "$seed" ]; then
-  case $seed in '' | *[!0-9]*)
+  case $seed in *[!0-9]*)
     echo "R2S_TEST_SEED must be a non-negative integer (got '$seed')" >&2
     exit 2
     ;;

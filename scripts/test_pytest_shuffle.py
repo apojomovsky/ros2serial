@@ -38,6 +38,11 @@ def test_the_seed_honors_the_shared_variable():
     assert pytest_shuffle.parse_seed({'R2S_TEST_SEED': '7'}) == 7
 
 
+def test_the_seed_treats_empty_as_unset():
+    seed = pytest_shuffle.parse_seed({'R2S_TEST_SEED': ''})
+    assert 1 <= seed <= 999999
+
+
 def test_the_seed_fails_precisely_on_a_bad_value():
     with pytest.raises(ValueError, match='R2S_TEST_SEED'):
         pytest_shuffle.parse_seed({'R2S_TEST_SEED': 'abc'})
