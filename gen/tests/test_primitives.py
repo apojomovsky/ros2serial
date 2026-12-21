@@ -5,6 +5,7 @@
 
 import re
 
+import pytest
 from r2s_gen import bounds
 from r2s_gen import descriptors
 from r2s_gen import emit
@@ -87,6 +88,13 @@ def test_every_mapping_derives_from_the_table():
     assert reference_messages._FLOATS == {
         primitive.name: primitive.width for primitive in wire if primitive.family == 'float'
     }
+
+
+def test_an_unknown_kind_or_mode_is_an_error():
+    with pytest.raises(KeyError):
+        primitives.kind_symbol(13)
+    with pytest.raises(ValueError):
+        primitives.mode_symbol(0x43)
 
 
 def test_generated_entries_use_symbolic_kind_and_mode_names(tmp_path):
