@@ -240,11 +240,15 @@ def latest_platformio_platform(platform, get_json):
 
 
 def latest_dockerhub_digest(repo, tag, get_json):
-    """The digest a registry tag points at today."""
+    """The manifest digest a registry tag points at today.
+
+    The tag entry carries the multi-arch manifest digest beside its
+    per-architecture image list; the FROM pins name the manifest, so the
+    per-architecture entries would flag every pin stale on every run.
+    """
     try:
-        images = get_json(DOCKER_HUB_API.format(repo=repo, tag=tag))['images']
-        return images[0]['digest']
-    except (KeyError, TypeError, IndexError) as err:
+        return get_json(DOCKER_HUB_API.format(repo=repo, tag=tag))['digest']
+    except (KeyError, TypeError) as err:
         raise FetchError(f'no digest for {repo}:{tag}: {err}') from err
 
 
@@ -313,7 +317,11 @@ def scan_osv(pins, post_json):
         answer = post_json(
             OSV_API, {'package': {'name': source[1], 'ecosystem': 'PyPI'}, 'version': pins[pin]}
         )
+        if not isinstance(answer, dict):
+            raise FetchError(f'no vulns in the {source[1]} answer')
         for vuln in answer.get('vulns') or []:
+            if not isinstance(vuln, dict):
+                raise FetchError(f'no vulns in the {source[1]} answer')
             hits.append(
                 Advisory(
                     pin, pins[pin], vuln.get('id', 'unknown'), vuln.get('summary', '').strip()
@@ -407,17 +415,22 @@ def render_body(findings, advisories, unknown, run_ref, alerts=None):
 
 
 def open_issue_number(repo, run_gh):
-    """The number of the open freshness issue, or None."""
+    """The number of the open freshness issue, or None when none is open."""
     try:
         issues = json.loads(
             run_gh(['gh', 'issue', 'list', '--state', 'open', '--json', 'number,title'])
         )
-    except (ValueError, subprocess.CalledProcessError):
-        return None
+    except (ValueError, subprocess.CalledProcessError) as err:
+        raise FetchError(f'cannot list freshness issues: {err}') from err
     for issue in issues:
         if issue.get('title') == TITLE:
             return issue.get('number')
     return None
+
+
+def has_reportable(findings, advisories, alerts):
+    """Whether the review must file or keep the one freshness issue."""
+    return bool(findings or advisories or alerts)
 
 
 def sync_issue(repo, body, has_findings, run_gh):
@@ -426,17 +439,22 @@ def sync_issue(repo, body, has_findings, run_gh):
     with tempfile.NamedTemporaryFile('w', suffix='.md', delete=False) as handle:
         handle.write(body)
         path = handle.name
-    if has_findings and number is None:
-        run_gh(['gh', 'issue', 'create', '--title', TITLE, '--label', LABEL, '--body-file', path])
-        return 'created'
-    if has_findings:
-        run_gh(['gh', 'issue', 'comment', str(number), '--body-file', path])
-        return 'commented'
-    if number is not None:
-        run_gh(['gh', 'issue', 'comment', str(number), '--body-file', path])
-        run_gh(['gh', 'issue', 'close', str(number), '--reason', 'completed'])
-        return 'closed'
-    return 'none'
+    try:
+        if has_findings and number is None:
+            run_gh(
+                ['gh', 'issue', 'create', '--title', TITLE, '--label', LABEL, '--body-file', path]
+            )
+            return 'created'
+        if has_findings or number is not None:
+            run_gh(['gh', 'issue', 'edit', str(number), '--add-label', LABEL])
+            run_gh(['gh', 'issue', 'comment', str(number), '--body-file', path])
+            if has_findings:
+                return 'commented'
+            run_gh(['gh', 'issue', 'close', str(number), '--reason', 'completed'])
+            return 'closed'
+        return 'none'
+    finally:
+        os.unlink(path)
 
 
 def run_git_ls_remote(url):
@@ -484,7 +502,7 @@ def main(argv=None):
     if args.sync:
         if not repo:
             raise SystemExit('sync needs --repo or GH_REPO')
-        outcome = sync_issue(repo, body, bool(findings or advisories), run_text)
+        outcome = sync_issue(repo, body, has_reportable(findings, advisories, alerts), run_text)
     print(
         f'findings={len(findings)} advisories={len(advisories)} unknown={len(unknown)} {outcome}'
     )
