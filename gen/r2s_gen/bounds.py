@@ -9,8 +9,8 @@ its bound from its `.msg` definition or from the config by `package/msg/Type.fie
 and anything left unbounded is an error that names the field. A configured bound
 on a field the `.msg` already bounds is an error too, because a smaller MCU buffer
 cannot hold a message the host may legally send. A configured bound that names
-no carried field is an error as well, so a typo cannot pass as a cap. Wide characters have no wire form
-here, so they are rejected the same way.
+no carried field is an error as well, so a typo cannot pass as a cap.
+Wide characters have no wire form here, so they are rejected the same way.
 """
 
 from __future__ import annotations
