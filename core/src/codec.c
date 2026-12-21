@@ -192,17 +192,113 @@ static int8_t emit_varint(r2s_codec_out_t *out, uint16_t value)
   return R2S_OK;
 }
 
+/* Checks the stored count against the bound and emits it ([DSC-31]),
+ * reporting success with the count to send. The single sequence the encode
+ * interpreter shares for every bounded kind: the count member read lives
+ * here and nowhere else ([DSC-20]). The caller names the entry ([ERR-4]). */
+static int8_t encode_count(
+  r2s_codec_out_t *out, const uint8_t *at, uint16_t bound, uint16_t elem_size,
+  uint8_t mode, uint16_t *have)
+{
+  if (mode == R2S_CODEC_SCALAR) {
+    *have = 1u;
+    return R2S_OK;
+  }
+  if (mode == R2S_CODEC_FIXED) {
+    *have = bound;
+    return R2S_OK;
+  }
+  {
+    uint16_t member =
+      count_offset((uint32_t)bound * elem_size, (uint8_t)((mode & R2S_CODEC_COUNT16) != 0u));
+    uint16_t stored;
+
+    if ((mode & R2S_CODEC_COUNT16) != 0u) {
+      memcpy(&stored, at + member, 2u);
+    } else {
+      stored = at[member];
+    }
+    if (stored > bound) {
+      return R2S_ERR_BOUNDS;
+    }
+    if (emit_varint(out, stored) != R2S_OK) {
+      return R2S_ERR_BOUNDS;
+    }
+    *have = stored;
+    return R2S_OK;
+  }
+}
+
+/* Emits each element of a scalar field ([DSC-29]). The single value loop
+ * the encode interpreter shares. */
+static int8_t encode_items(
+  r2s_codec_out_t *out, const uint8_t *at, uint8_t kind, uint16_t width, uint16_t elems,
+  uint8_t narrow, uint8_t le, uint8_t entry, uint8_t *field)
+{
+  uint16_t i;
+
+  for (i = 0u; i < elems; i++) {
+    const uint8_t *item = at + (uint16_t)(i * width);
+    int8_t rc;
+
+    if (kind == R2S_CODEC_BOOL) {
+      if (*item > 1u) {
+        *field = entry;
+        return R2S_ERR_BOUNDS;
+      }
+      rc = emit_byte(out, *item);
+    } else if (kind == R2S_CODEC_F64 && narrow != 0u) {
+#if DBL_MANT_DIG == FLT_MANT_DIG
+      rc = emit_copy(out, item, 4u, le);
+#else
+      uint8_t ordered[8];
+      uint32_t hi;
+      uint32_t lo;
+      uint32_t bits;
+      uint16_t k;
+
+      /* GCOVR_EXCL_START: big-endian order, the coverage host is little-endian. */
+      for (k = 0u; k < 8u; k++) {
+        ordered[k] = (le != 0u) ? item[k] : item[7u - k];
+      }
+      /* GCOVR_EXCL_STOP */
+      lo = (uint32_t)ordered[0] | ((uint32_t)ordered[1] << 8u) | ((uint32_t)ordered[2] << 16u) |
+        ((uint32_t)ordered[3] << 24u);
+      hi = (uint32_t)ordered[4] | ((uint32_t)ordered[5] << 8u) | ((uint32_t)ordered[6] << 16u) |
+        ((uint32_t)ordered[7] << 24u);
+      bits = r2s_binary32_from_binary64(hi, lo);
+      rc = R2S_OK;
+      for (k = 0u; k < 4u; k++) {
+        if (emit_byte(out, (uint8_t)((bits >> (8u * k)) & 0xFFu)) != R2S_OK) {
+          rc = R2S_ERR_BOUNDS;
+          break;
+        }
+      }
+#endif
+    } else if (width == 8u) {
+      rc = emit_wide(out, item, le);
+    } else {
+      rc = emit_copy(out, item, width, le);
+    }
+    if (rc != R2S_OK) {
+      *field = entry;
+      return rc;
+    }
+  }
+  return R2S_OK;
+}
+
 /* Pushes the nested type for one element, refusing when the stack is full. */
 static int8_t push_nest(
   r2s_enc_frame_t *stack, uint16_t *sp, const r2s_codec_table_t *table, uint16_t nested,
-  const uint8_t *at, uint16_t left, uint16_t step, uint8_t *field, uint16_t visited)
+  const uint8_t *at, uint16_t left, uint16_t step, uint8_t entry, uint8_t *field)
 {
   uint16_t size;
   uint16_t first;
   uint8_t count;
 
   if ((uint16_t)(*sp + 1u) >= (uint16_t)R2S_MAX_NEST) {
-    *field = (uint8_t)(visited - 1u);
+    *field = entry;
     return R2S_ERR_BOUNDS;
   }
   read_record(table, nested, &size, &first, &count);
@@ -272,7 +368,6 @@ int8_t r2s_codec_encode(
     const uint8_t *at;
     uint16_t width;
     uint16_t elems;
-    uint16_t i;
 
     if (stack[sp].next == stack[sp].end) {
       if (drain_enc(stack, &sp, table) != 0u) {
@@ -281,47 +376,31 @@ int8_t r2s_codec_encode(
       continue;
     }
     read_entry(table, stack[sp].next, &kind, &mode, &offset, &count, &aux);
-    visited++;
+    /* The counter stops at 0x100, so (uint8_t)(visited - 1u) at the reports
+     * below names the entry saturated to the report's u8 ([DSC-37],
+     * [ERR-1]). No local holds it: one fewer live byte in this frame. */
+    if (visited <= 0xFFu) {
+      visited++;
+    }
     at = stack[sp].base + offset;
     if (kind == R2S_CODEC_NEST) {
       uint16_t nested_size;
       uint16_t nested_first;
       uint8_t nested_count;
-      uint16_t have;
 
       read_record(table, aux, &nested_size, &nested_first, &nested_count);
       (void)nested_first;
       (void)nested_count;
-      if (mode == R2S_CODEC_SCALAR) {
-        have = 1u;
-      } else if (mode == R2S_CODEC_FIXED) {
-        have = count;
-      } else {
-        uint32_t elems_end = (uint32_t)count * nested_size;
-        uint16_t member = count_offset(elems_end, (uint8_t)((mode & R2S_CODEC_COUNT16) != 0u));
-        uint16_t stored;
-
-        if ((mode & R2S_CODEC_COUNT16) != 0u) {
-          memcpy(&stored, at + member, 2u);
-        } else {
-          stored = at[member];
-        }
-        if (stored > count) {
-          *field = (uint8_t)(visited - 1u);
-          return R2S_ERR_BOUNDS;
-        }
-        if (emit_varint(out, stored) != R2S_OK) {
-          *field = (uint8_t)(visited - 1u);
-          return R2S_ERR_BOUNDS;
-        }
-        have = stored;
+      if (encode_count(out, at, count, nested_size, mode, &elems) != R2S_OK) {
+        *field = (uint8_t)(visited - 1u);
+        return R2S_ERR_BOUNDS;
       }
       stack[sp].next++;
-      if (have == 0u) {
+      if (elems == 0u) {
         continue;
       }
-      if (push_nest(stack, &sp, table, aux, at, (uint16_t)(have - 1u), nested_size, field,
-        visited) !=
+      if (push_nest(stack, &sp, table, aux, at, (uint16_t)(elems - 1u), nested_size,
+        (uint8_t)(visited - 1u), field) !=
         R2S_OK)
       {
         return R2S_ERR_BOUNDS;
@@ -330,36 +409,17 @@ int8_t r2s_codec_encode(
     }
     if (kind == R2S_CODEC_STR) {
       uint16_t stride = (uint16_t)(aux + 1u);
+      uint16_t i;
 
-      if (mode == R2S_CODEC_SCALAR) {
-        elems = 1u;
-      } else if (mode == R2S_CODEC_FIXED) {
-        elems = count;
-      } else {
-        uint32_t elems_end = (uint32_t)count * stride;
-        uint16_t member = count_offset(elems_end, (uint8_t)((mode & R2S_CODEC_COUNT16) != 0u));
-        uint16_t stored;
-
-        if ((mode & R2S_CODEC_COUNT16) != 0u) {
-          memcpy(&stored, at + member, 2u);
-        } else {
-          stored = at[member];
-        }
-        if (stored > count) {
-          *field = (uint8_t)(visited - 1u);
-          return R2S_ERR_BOUNDS;
-        }
-        if (emit_varint(out, stored) != R2S_OK) {
-          *field = (uint8_t)(visited - 1u);
-          return R2S_ERR_BOUNDS;
-        }
-        elems = stored;
+      if (encode_count(out, at, count, stride, mode, &elems) != R2S_OK) {
+        *field = (uint8_t)(visited - 1u);
+        return R2S_ERR_BOUNDS;
       }
       stack[sp].next++;
       for (i = 0u; i < elems; i++) {
         const uint8_t *item = at + (uint16_t)(i * stride);
         uint32_t n = 0u;
-        uint32_t k;
+        uint16_t k;
 
         while (n <= aux && item[n] != 0u) {
           n++;
@@ -382,76 +442,15 @@ int8_t r2s_codec_encode(
       continue;
     }
     width = elem_bytes(kind);
-    if (mode == R2S_CODEC_SCALAR) {
-      elems = 1u;
-    } else if (mode == R2S_CODEC_FIXED) {
-      elems = count;
-    } else {
-      uint32_t elems_end = (uint32_t)count * width;
-      uint16_t member = count_offset(elems_end, (uint8_t)((mode & R2S_CODEC_COUNT16) != 0u));
-      uint16_t stored;
-
-      if ((mode & R2S_CODEC_COUNT16) != 0u) {
-        memcpy(&stored, at + member, 2u);
-      } else {
-        stored = at[member];
-      }
-      if (stored > count) {
-        *field = (uint8_t)(visited - 1u);
-        return R2S_ERR_BOUNDS;
-      }
-      elems = stored;
-      if (emit_varint(out, stored) != R2S_OK) {
-        *field = (uint8_t)(visited - 1u);
-        return R2S_ERR_BOUNDS;
-      }
+    if (encode_count(out, at, count, width, mode, &elems) != R2S_OK) {
+      *field = (uint8_t)(visited - 1u);
+      return R2S_ERR_BOUNDS;
     }
     stack[sp].next++;
-    for (i = 0u; i < elems; i++) {
-      const uint8_t *item = at + (uint16_t)(i * width);
-      int8_t rc;
-
-      if (kind == R2S_CODEC_BOOL) {
-        if (*item > 1u) {
-          *field = (uint8_t)(visited - 1u);
-          return R2S_ERR_BOUNDS;
-        }
-        rc = emit_byte(out, *item);
-      } else if (kind == R2S_CODEC_F64 && narrow != 0u) {
-#if DBL_MANT_DIG == FLT_MANT_DIG
-        rc = emit_copy(out, item, 4u, le);
-#else
-        uint8_t ordered[8];
-        uint32_t hi;
-        uint32_t lo;
-        uint32_t bits;
-        uint16_t k;
-
-        for (k = 0u; k < 8u; k++) {
-          ordered[k] = (le != 0u) ? item[k] : item[7u - k];
-        }
-        lo = (uint32_t)ordered[0] | ((uint32_t)ordered[1] << 8u) | ((uint32_t)ordered[2] << 16u) |
-          ((uint32_t)ordered[3] << 24u);
-        hi = (uint32_t)ordered[4] | ((uint32_t)ordered[5] << 8u) | ((uint32_t)ordered[6] << 16u) |
-          ((uint32_t)ordered[7] << 24u);
-        bits = r2s_binary32_from_binary64(hi, lo);
-        rc = R2S_OK;
-        for (k = 0u; k < 4u; k++) {
-          if (emit_byte(out, (uint8_t)((bits >> (8u * k)) & 0xFFu)) != R2S_OK) {
-            rc = R2S_ERR_BOUNDS;
-            break;
-          }
-        }
-#endif
-      } else if (width == 8u) {
-        rc = emit_wide(out, item, le);
-      } else {
-        rc = emit_copy(out, item, width, le);
-      }
-      if (rc != R2S_OK) {
-        *field = (uint8_t)(visited - 1u);
-        return rc;
-      }
+    if (encode_items(out, at, kind, width, elems, narrow, le, (uint8_t)(visited - 1u), field) !=
+      R2S_OK)
+    {
+      return R2S_ERR_BOUNDS;
     }
   }
 }
@@ -514,17 +513,180 @@ static int8_t take_varint(const uint8_t **p, const uint8_t *end, uint16_t *value
   return R2S_OK;
 }
 
+/* Takes a bounded sequence count ([DSC-31]). The single place the decode
+ * interpreter reads a count member; the caller stores it. Scalar kinds
+ * carry no count, fixed kinds carry their bound. */
+static int8_t decode_take(
+  const uint8_t **p, const uint8_t *end, uint8_t mode, uint16_t bound,
+  uint8_t entry, uint8_t *field, uint16_t *taken)
+{
+  if (mode == R2S_CODEC_SCALAR) {
+    *taken = 1u;
+    return R2S_OK;
+  }
+  if (mode == R2S_CODEC_FIXED) {
+    *taken = bound;
+    return R2S_OK;
+  }
+  if (take_varint(p, end, taken) != R2S_OK) {
+    *field = entry;
+    return R2S_ERR_DECODE;
+  }
+  return R2S_OK;
+}
+
+/* Checks the taken count against the bound and stores it ([DSC-31]).
+ * The single place the decode interpreter writes a count member
+ * ([DSC-20]). Scalar kinds carry no count, fixed kinds carry their
+ * bound. */
+static int8_t decode_store(
+  uint8_t *at, uint16_t bound, uint16_t elem_size, uint8_t mode, uint16_t taken,
+  uint8_t entry, uint8_t *field, uint16_t *have)
+{
+  if (mode == R2S_CODEC_SCALAR) {
+    *have = 1u;
+    return R2S_OK;
+  }
+  if (mode == R2S_CODEC_FIXED) {
+    *have = bound;
+    return R2S_OK;
+  }
+  if (taken > bound) {
+    *field = entry;
+    return R2S_ERR_BOUNDS;
+  }
+  {
+    uint16_t member =
+      count_offset((uint32_t)bound * elem_size, (uint8_t)((mode & R2S_CODEC_COUNT16) != 0u));
+
+    if ((mode & R2S_CODEC_COUNT16) != 0u) {
+      memcpy(at + member, &taken, 2u);
+    } else {
+      at[member] = (uint8_t)taken;
+    }
+  }
+  *have = taken;
+  return R2S_OK;
+}
+
+/* Takes each element of a scalar field ([DSC-29]). The single value loop
+ * the decode interpreter shares. */
+static int8_t decode_items(
+  const uint8_t **p, const uint8_t *end, uint8_t *at, uint8_t kind, uint16_t width,
+  uint16_t elems, uint8_t narrow, uint8_t le, uint8_t entry, uint8_t *field)
+{
+  uint16_t i;
+
+  for (i = 0u; i < elems; i++) {
+    uint8_t *item = at + (uint16_t)(i * width);
+    int8_t rc;
+
+    if (kind == R2S_CODEC_BOOL) {
+      uint8_t byte;
+
+      if (take_byte(p, end, &byte) != R2S_OK) {
+        *field = entry;
+        return R2S_ERR_DECODE;
+      }
+      if (byte > 1u) {
+        *field = entry;
+        return R2S_ERR_DECODE;
+      }
+      *item = byte;
+      continue;
+    }
+    if (kind == R2S_CODEC_F64 && narrow != 0u) {
+#if DBL_MANT_DIG == FLT_MANT_DIG
+      rc = take_copy(p, end, item, 4u, le);
+#else
+      uint32_t bits = 0u;
+      uint16_t k;
+      uint8_t wide[8];
+
+      for (k = 0u; k < 4u; k++) {
+        uint8_t byte;
+
+        if (take_byte(p, end, &byte) != R2S_OK) {
+          *field = entry;
+          return R2S_ERR_DECODE;
+        }
+        bits |= (uint32_t)byte << (8u * k);
+      }
+      r2s_binary64_from_binary32(bits, wide);
+      /* GCOVR_EXCL_START: big-endian order, the coverage host is little-endian. */
+      if (le != 0u) {
+        memcpy(item, wide, 8u);
+      } else {
+        for (k = 0u; k < 8u; k++) {
+          item[k] = wide[7u - k];
+        }
+      }
+      /* GCOVR_EXCL_STOP */
+      continue;
+#endif
+    } else if (width == 8u) {
+      rc = take_wide(p, end, item, le);
+    } else {
+      rc = take_copy(p, end, item, width, le);
+    }
+    if (rc != R2S_OK) {
+      *field = entry;
+      return rc;
+    }
+  }
+  return R2S_OK;
+}
+
+/* Takes each string of a string field ([DSC-32]). The single string loop
+ * the decode interpreter shares. */
+static int8_t decode_strings(
+  const uint8_t **p, const uint8_t *end, uint8_t *at, uint16_t stride, uint16_t elems,
+  uint16_t aux, uint8_t entry, uint8_t *field)
+{
+  uint16_t i;
+
+  for (i = 0u; i < elems; i++) {
+    uint8_t *item = at + (uint16_t)(i * stride);
+    uint16_t length;
+    uint16_t k;
+
+    if (take_varint(p, end, &length) != R2S_OK) {
+      *field = entry;
+      return R2S_ERR_DECODE;
+    }
+    if (length > aux) {
+      *field = entry;
+      return R2S_ERR_BOUNDS;
+    }
+    for (k = 0u; k < length; k++) {
+      uint8_t byte;
+
+      if (take_byte(p, end, &byte) != R2S_OK) {
+        *field = entry;
+        return R2S_ERR_DECODE;
+      }
+      if (byte == 0u) {
+        *field = entry;
+        return R2S_ERR_DECODE;
+      }
+      item[k] = byte;
+    }
+    item[length] = 0u;
+  }
+  return R2S_OK;
+}
+
 static int8_t push_nest_dec(
   r2s_dec_frame_t *stack, uint16_t *sp, const r2s_codec_table_t *table,
-  uint16_t nested, uint8_t *at, uint16_t left, uint16_t step, uint8_t *field,
-  uint16_t visited)
+  uint16_t nested, uint8_t *at, uint16_t left, uint16_t step, uint8_t entry,
+  uint8_t *field)
 {
   uint16_t size;
   uint16_t first;
   uint8_t count;
 
   if ((uint16_t)(*sp + 1u) >= (uint16_t)R2S_MAX_NEST) {
-    *field = (uint8_t)(visited - 1u);
+    *field = entry;
     return R2S_ERR_BOUNDS;
   }
   read_record(table, nested, &size, &first, &count);
@@ -593,7 +755,7 @@ int8_t r2s_codec_decode(
     uint8_t *at;
     uint16_t width;
     uint16_t elems;
-    uint16_t i;
+    uint8_t entry;
 
     if (stack[sp].next == stack[sp].end) {
       if (drain_dec(stack, &sp, table) != 0u) {
@@ -608,47 +770,29 @@ int8_t r2s_codec_decode(
     read_entry(table, stack[sp].next, &kind, &mode, &offset, &count, &aux);
     visited++;
     at = stack[sp].base + offset;
+    /* The entry the reports below name: the visit count saturated to the
+     * report's u8 ([DSC-37], [ERR-1]). */
+    entry = (uint16_t)(visited - 1u) > 0xFFu ? 0xFFu : (uint8_t)(visited - 1u);
     if (kind == R2S_CODEC_NEST) {
       uint16_t nested_size;
       uint16_t nested_first;
       uint8_t nested_count;
-      uint16_t have;
 
       read_record(table, aux, &nested_size, &nested_first, &nested_count);
       (void)nested_first;
       (void)nested_count;
-      if (mode == R2S_CODEC_SCALAR) {
-        have = 1u;
-      } else if (mode == R2S_CODEC_FIXED) {
-        have = count;
-      } else {
-        uint16_t stored;
-
-        if (take_varint(&p, end, &stored) != R2S_OK) {
-          *field = (uint8_t)(visited - 1u);
-          return R2S_ERR_DECODE;
-        }
-        if (stored > count) {
-          *field = (uint8_t)(visited - 1u);
-          return R2S_ERR_BOUNDS;
-        }
-        if ((mode & R2S_CODEC_COUNT16) != 0u) {
-          uint16_t member = count_offset((uint32_t)count * nested_size, 1u);
-
-          memcpy(at + member, &stored, 2u);
-        } else {
-          uint16_t member = count_offset((uint32_t)count * nested_size, 0u);
-
-          at[member] = (uint8_t)stored;
-        }
-        have = stored;
+      if (decode_take(&p, end, mode, count, entry, field, &elems) != R2S_OK) {
+        return R2S_ERR_DECODE;
+      }
+      if (decode_store(at, count, nested_size, mode, elems, entry, field, &elems) != R2S_OK) {
+        return R2S_ERR_BOUNDS;
       }
       stack[sp].next++;
-      if (have == 0u) {
+      if (elems == 0u) {
         continue;
       }
-      if (push_nest_dec(stack, &sp, table, aux, at, (uint16_t)(have - 1u), nested_size, field,
-                              visited) != R2S_OK)
+      if (push_nest_dec(stack, &sp, table, aux, at, (uint16_t)(elems - 1u), nested_size, entry,
+                              field) != R2S_OK)
       {
         return R2S_ERR_BOUNDS;
       }
@@ -657,144 +801,35 @@ int8_t r2s_codec_decode(
     if (kind == R2S_CODEC_STR) {
       uint16_t stride = (uint16_t)(aux + 1u);
 
-      if (mode == R2S_CODEC_SCALAR) {
-        elems = 1u;
-      } else if (mode == R2S_CODEC_FIXED) {
-        elems = count;
-      } else {
-        uint16_t stored;
-
-        if (take_varint(&p, end, &stored) != R2S_OK) {
-          *field = (uint8_t)(visited - 1u);
-          return R2S_ERR_DECODE;
-        }
-        if (stored > count) {
-          *field = (uint8_t)(visited - 1u);
-          return R2S_ERR_BOUNDS;
-        }
-        if ((mode & R2S_CODEC_COUNT16) != 0u) {
-          uint16_t member = count_offset((uint32_t)count * stride, 1u);
-
-          memcpy(at + member, &stored, 2u);
-        } else {
-          uint16_t member = count_offset((uint32_t)count * stride, 0u);
-
-          at[member] = (uint8_t)stored;
-        }
-        elems = stored;
+      if (decode_take(&p, end, mode, count, entry, field, &elems) != R2S_OK) {
+        return R2S_ERR_DECODE;
+      }
+      if (decode_store(at, count, stride, mode, elems, entry, field, &elems) != R2S_OK) {
+        return R2S_ERR_BOUNDS;
       }
       stack[sp].next++;
-      for (i = 0u; i < elems; i++) {
-        uint8_t *item = at + (uint16_t)(i * stride);
-        uint16_t length;
-        uint16_t k;
+      {
+        int8_t seq = decode_strings(&p, end, at, stride, elems, aux, entry, field);
 
-        if (take_varint(&p, end, &length) != R2S_OK) {
-          *field = (uint8_t)(visited - 1u);
-          return R2S_ERR_DECODE;
+        if (seq != R2S_OK) {
+          return seq;
         }
-        if (length > aux) {
-          *field = (uint8_t)(visited - 1u);
-          return R2S_ERR_BOUNDS;
-        }
-        for (k = 0u; k < length; k++) {
-          uint8_t byte;
-
-          if (take_byte(&p, end, &byte) != R2S_OK) {
-            *field = (uint8_t)(visited - 1u);
-            return R2S_ERR_DECODE;
-          }
-          if (byte == 0u) {
-            *field = (uint8_t)(visited - 1u);
-            return R2S_ERR_DECODE;
-          }
-          item[k] = byte;
-        }
-        item[length] = 0u;
       }
       continue;
     }
     width = elem_bytes(kind);
-    if (mode == R2S_CODEC_SCALAR) {
-      elems = 1u;
-    } else if (mode == R2S_CODEC_FIXED) {
-      elems = count;
-    } else {
-      uint16_t stored;
-
-      if (take_varint(&p, end, &stored) != R2S_OK) {
-        *field = (uint8_t)(visited - 1u);
-        return R2S_ERR_DECODE;
-      }
-      if (stored > count) {
-        *field = (uint8_t)(visited - 1u);
-        return R2S_ERR_BOUNDS;
-      }
-      if ((mode & R2S_CODEC_COUNT16) != 0u) {
-        uint16_t member = count_offset((uint32_t)count * width, 1u);
-
-        memcpy(at + member, &stored, 2u);
-      } else {
-        uint16_t member = count_offset((uint32_t)count * width, 0u);
-
-        at[member] = (uint8_t)stored;
-      }
-      elems = stored;
+    if (decode_take(&p, end, mode, count, entry, field, &elems) != R2S_OK) {
+      return R2S_ERR_DECODE;
+    }
+    if (decode_store(at, count, width, mode, elems, entry, field, &elems) != R2S_OK) {
+      return R2S_ERR_BOUNDS;
     }
     stack[sp].next++;
-    for (i = 0u; i < elems; i++) {
-      uint8_t *item = at + (uint16_t)(i * width);
-      int8_t rc;
+    {
+      int8_t seq = decode_items(&p, end, at, kind, width, elems, narrow, le, entry, field);
 
-      if (kind == R2S_CODEC_BOOL) {
-        uint8_t byte;
-
-        if (take_byte(&p, end, &byte) != R2S_OK) {
-          *field = (uint8_t)(visited - 1u);
-          return R2S_ERR_DECODE;
-        }
-        if (byte > 1u) {
-          *field = (uint8_t)(visited - 1u);
-          return R2S_ERR_DECODE;
-        }
-        *item = byte;
-        continue;
-      }
-      if (kind == R2S_CODEC_F64 && narrow != 0u) {
-#if DBL_MANT_DIG == FLT_MANT_DIG
-        rc = take_copy(&p, end, item, 4u, le);
-#else
-        uint32_t bits = 0u;
-        uint16_t k;
-        uint8_t wide[8];
-
-        for (k = 0u; k < 4u; k++) {
-          uint8_t byte;
-
-          if (take_byte(&p, end, &byte) != R2S_OK) {
-            *field = (uint8_t)(visited - 1u);
-            return R2S_ERR_DECODE;
-          }
-          bits |= (uint32_t)byte << (8u * k);
-        }
-        r2s_binary64_from_binary32(bits, wide);
-        if (le != 0u) {
-          memcpy(item, wide, 8u);
-        } else {
-          for (k = 0u; k < 8u; k++) {
-            item[k] = wide[7u - k];
-          }
-        }
-        continue;
-#endif
-      } else if (width == 8u) {
-        rc = take_wide(&p, end, item, le);
-      } else {
-        rc = take_copy(&p, end, item, width, le);
-      }
-      if (rc != R2S_OK) {
-        *field = (uint8_t)(visited - 1u);
-        return rc;
+      if (seq != R2S_OK) {
+        return seq;
       }
     }
   }

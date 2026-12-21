@@ -211,6 +211,13 @@ std::size_t sat_mul(std::size_t a, std::size_t b)
   return a != 0 && b > kUnbounded / a ? kUnbounded : a * b;
 }
 
+// Names a failing entry the way the MCU codec does: the visit index
+// saturated to the report's u8, so entry 256 and past report 0xFF ([ERR-4]).
+std::uint8_t saturate_field(std::uint32_t here)
+{
+  return here > 0xFFu ? 0xFFu : static_cast<std::uint8_t>(here);
+}
+
 std::size_t scalar_min_wire(std::uint8_t type, bool narrow)
 {
   switch (type) {
@@ -279,7 +286,7 @@ ConvertFail decode_element(
     const ConvertFail fail =
       decode_scalar(op.type, narrow, reader, static_cast<std::uint8_t *>(op.get(base, i)));
     if (fail != ConvertFail::kNone) {
-      field = static_cast<std::uint8_t>(here);
+      field = saturate_field(here);
     }
     return fail;
   }
@@ -287,7 +294,7 @@ ConvertFail decode_element(
   const ConvertFail fail = decode_scalar(op.type, narrow, reader,
         reinterpret_cast<std::uint8_t *>(&value));
   if (fail != ConvertFail::kNone) {
-    field = static_cast<std::uint8_t>(here);
+    field = saturate_field(here);
     return fail;
   }
   op.assign(base, i, &value);
@@ -305,15 +312,15 @@ ConvertFail decode_ops(
       if (op.is_sequence) {
         const WireVarint outcome = reader.varint(count);
         if (outcome == WireVarint::kTruncated) {
-          field = static_cast<std::uint8_t>(here);
+          field = saturate_field(here);
           return ConvertFail::kTruncated;
         }
         if (outcome == WireVarint::kMalformed) {
-          field = static_cast<std::uint8_t>(here);
+          field = saturate_field(here);
           return ConvertFail::kBadVarint;
         }
         if (count > op.bound) {
-          field = static_cast<std::uint8_t>(here);
+          field = saturate_field(here);
           return ConvertFail::kOverBound;
         }
         // A zero minimum element is capped by the bound check above alone.
@@ -321,7 +328,7 @@ ConvertFail decode_ops(
         if (min_wire != 0) {
           const std::size_t remaining = reader.remaining();
           if (count > remaining / min_wire) {
-            field = static_cast<std::uint8_t>(here);
+            field = saturate_field(here);
             return ConvertFail::kTruncated;
           }
         }
@@ -343,7 +350,7 @@ ConvertFail decode_ops(
     } else {
       const ConvertFail fail = decode_scalar(op.type, narrow, reader, base + op.offset);
       if (fail != ConvertFail::kNone) {
-        field = static_cast<std::uint8_t>(here);
+        field = saturate_field(here);
         return fail;
       }
     }
@@ -655,7 +662,7 @@ ConvertFail encode_element(
     const ConvertFail fail =
       encode_scalar(op.type, narrow, op.get(const_cast<std::uint8_t *>(base), i), out);
     if (fail != ConvertFail::kNone) {
-      field = static_cast<std::uint8_t>(here);
+      field = saturate_field(here);
     }
     return fail;
   }
@@ -690,7 +697,7 @@ ConvertFail encode_ops(
         }
         const std::size_t have = op.size(base + op.offset);
         if (have > kMaxWireLength || (op.bound != kUnbounded && have > op.bound)) {
-          field = static_cast<std::uint8_t>(here);
+          field = saturate_field(here);
           return ConvertFail::kOverBound;
         }
         count = static_cast<std::uint32_t>(have);
@@ -711,7 +718,7 @@ ConvertFail encode_ops(
     } else {
       const ConvertFail fail = encode_scalar(op.type, narrow, base + op.offset, out);
       if (fail != ConvertFail::kNone) {
-        field = static_cast<std::uint8_t>(here);
+        field = saturate_field(here);
         return fail;
       }
     }

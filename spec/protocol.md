@@ -210,7 +210,7 @@ The MCU sends on this channel; the host does not.
 - [ERR-1] The payload is `code u8, topic_id u8, count u16, field u8`.
 - [ERR-2] A code is 1 for a bound violation on decode, 2 for an unknown topic ID, 3 for a receive overflow, 4 for a frame too large, 5 for a send while not connected and 6 for a busy transmitter.
 - [ERR-3] A send while not connected is reported once per connection, and a busy transmitter at most once per second.
-- [ERR-4] The `field` is the index of the offending field in depth-first declaration order over the type's field definitions, where the elements of an array are not counted separately, or 0xFF when the rule does not name a field.
+- [ERR-4] The `field` is the index of the offending field in depth-first declaration order over the type's field definitions, where the elements of an array are not counted separately, or 0xFF when the rule does not name a field. An index above 255 is reported as 255.
 - [ERR-5] The host computes the same field order with introspection, so that it can log the path of the offending field.
 - [ERR-6] The `count` is the number of times the error occurred since the last error report of that code, and it wraps at 65535. A code that [ERR-3] rate-limits is counted the same way and reported no more often than that.
 
@@ -470,7 +470,7 @@ The interpreter walks a type's entries from `first_field` in order. The field or
 - [DSC-34] A value is read from and written to the struct in the target's byte order and appears on the wire little-endian ([GEN-1]), so the interpreter swaps the bytes of every multi-byte kind on a big-endian target.
 - [DSC-35] A publish whose value does not fit a field's bound fails with `R2S_ERR_BOUNDS` and sends nothing: the interpreter never truncates a string or an array ([ENC-15]).
 - [DSC-36] A decode that breaks a rule of section 6 or of this section drops the payload, and the rule that broke is the reason ([ENC-6], [ENC-16], [ENC-17], [ENC-18]).
-- [DSC-37] The field an error names is [ERR-4]'s index: the number of field entries the interpreter visited before the offending one, counting the entries of the nested messages it entered and counting an array once, however many elements it has.
+- [DSC-37] The field an error names is [ERR-4]'s index: the number of field entries the interpreter visited before the offending one, counting the entries of the nested messages it entered and counting an array once, however many elements it has. An index above 255 is reported as 255.
 
 ### 9.5 Nesting
 

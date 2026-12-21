@@ -19,5 +19,5 @@
 # code shape changes; the gap is the same iselcore overflow either way.
 p16f1938 | core C sources | iselcore: gep offset overflow in r2s_spin_some::65
 p16f1938 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::65
-p18f4550 | core C sources | iselcore: gep offset overflow in r2s_spin_some::79
-p18f4550 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::79
+p18f4550 | core C sources | iselcore: gep offset overflow in r2s_spin_some::80
+p18f4550 | static C++ sketch | iselcore: gep offset overflow in r2s_spin_some::80
