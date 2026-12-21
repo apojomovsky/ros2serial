@@ -7,17 +7,24 @@ name: release
 # library zip from the G11 bundle and the Python sdist and wheel, and the
 # publish job attaches them to a GitHub release. PlatformIO consumes the
 # same zip, since it installs Arduino-format libraries, so there is no
-# separate PlatformIO package. A plain version tag becomes a full release
-# marked Latest, while a tag with a SemVer pre-release suffix (as in
-# v0.2.0-rc.1) becomes a pre-release. Only the publish job needs write
-# access, and only for a version tag: the build job stays read-only, so
-# pull requests touching this workflow or the artifact script, and manual
-# dispatches, run the same build without publishing. A rehearsal dispatch
-# walks the same job graph a tag run walks, up to and including the publish
-# job's guard, without minting the App token or creating a release: the
-# gates run, the build runs, and the publish job starts and stops before
-# the mint step. A rehearsal never pushes a tag, so a skipped or
-# unreachable publish shows up as a red run before the tag, not after it.
+# separate PlatformIO package. Only plain version tags publish, each as a
+# full release marked Latest: the artifact build and set_version take
+# major.minor.patch only, so a suffixed tag is refused before anything
+# publishes. Only the publish job needs write access, and only for a
+# version tag: the build job stays read-only, so pull requests touching
+# this workflow or the artifact script, and manual dispatches, run the
+# same build without publishing. A manual dispatch on a tag with
+# dry_run=false walks the tag run again and publishes: the publish guard
+# reads the typed inputs context, since the dispatch sends the event
+# payload as text and a string never equals the boolean false. A rehearsal
+# dispatch walks the same job graph a tag run walks, up to and including
+# the publish job's guard, without minting the App token or creating a
+# release: the gates run, the build runs, and the publish job starts and
+# stops before the mint step. A rehearsal never pushes a tag, so a skipped
+# or unreachable publish shows up as a red run before the tag, not after
+# it. Each ref runs in its own lane, and only pull requests cancel their
+# older runs, so a pull request never queues behind or cancels a pending
+# tag publish; the cut keeps its own lane in cut-release.yml.
 # The publish job alone
 # runs in the release environment, whose approval gate and secrets hold the
 # release credential: a GitHub App installation token minted per run for
@@ -46,7 +53,13 @@ on:
 permissions:
   contents: read
 
-concurrency: release
+# One lane per ref: a pull request touching this workflow builds without
+# ever queueing behind or cancelling a pending tag publish. Only pull
+# requests cancel their older runs; a tag publish or a dispatch is never
+# cancelled. The cut serializes under its own group in cut-release.yml.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The nightly jobs gate the publish, so no release ships with them red.
@@ -191,7 +204,7 @@ jobs:
     # below keep every guard: a red build or isolated build still skips.
     # A rehearsal dispatch starts the job without a tag and stops before
     # the mint step, so the run proves the graph reaches the publish.
-    if: always() && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true') && needs.build.result == 'success' && needs.isolated.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.dry_run == false || github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true')
+    if: always() && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true') && needs.build.result == 'success' && needs.isolated.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false || github.event.inputs.rehearsal == true || github.event.inputs.rehearsal == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The release environment holds the App credential, so the tag run
@@ -283,9 +296,6 @@ jobs:
         if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
-        run: |
-          case "$GITHUB_REF_NAME" in
-            *"-"*) flag=--prerelease ;;
-            *) flag=--latest ;;
-          esac
-          gh release create "$GITHUB_REF_NAME" "$flag" --title "$GITHUB_REF_NAME" --notes-file notes.md dist/*
+        # Plain tags only, so every release ships marked Latest: the
+        # artifact build and set_version refuse a suffix before this step.
+        run: gh release create "$GITHUB_REF_NAME" --latest --title "$GITHUB_REF_NAME" --notes-file notes.md dist/*
