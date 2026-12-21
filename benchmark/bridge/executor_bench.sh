@@ -46,6 +46,7 @@ colcon --log-base "$build/log" build \
   --base-paths "$root/benchmark/bridge/bench_pkg" \
   --build-base "$build/bench" \
   --install-base "$build/bench-install" \
+  --cmake-args -DR2S_WERROR=ON \
   --event-handlers console_direct+ || exit 1
 
 export R2S_BENCH_COMPONENT_LIB="$base/bridge/install/r2s_bridge/lib/libr2s_bridge_component.so"
