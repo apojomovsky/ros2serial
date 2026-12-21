@@ -39,7 +39,7 @@ mkdir -p "$build/core" "$build/scratch" || exit 1
 r2s_python=$(bash "$root/scripts/r2s-python.sh") || exit 1
 cmake -S core -B "$build/core" -G Ninja -DPython3_EXECUTABLE="$r2s_python" \
   -DCMAKE_C_COMPILER=s390x-linux-gnu-gcc -DCMAKE_CXX_COMPILER=s390x-linux-gnu-g++ \
-  -DCMAKE_BUILD_TYPE=MinSizeRel \
+  -DCMAKE_BUILD_TYPE=MinSizeRel -DR2S_WERROR=ON \
   "-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-s390x;-L;/usr/s390x-linux-gnu" \
   >"$build/core-configure.log" 2>&1 || { cat "$build/core-configure.log"; exit 1; }
 cmake --build "$build/core" >"$build/core-build.log" 2>&1 || { tail -20 "$build/core-build.log"; exit 1; }

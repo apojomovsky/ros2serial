@@ -116,7 +116,7 @@ measure_bridge() {
     --build-base "$workspace/build" \
     --install-base "$workspace/install" \
     --event-handlers console_direct+ \
-    --cmake-args -DCMAKE_CXX_FLAGS="--coverage -O0 -g" -DCMAKE_C_FLAGS="--coverage -O0 -g" \
+    --cmake-args -DR2S_WERROR=ON -DCMAKE_CXX_FLAGS="--coverage -O0 -g" -DCMAKE_C_FLAGS="--coverage -O0 -g" \
     -DCMAKE_EXE_LINKER_FLAGS="--coverage" -DCMAKE_SHARED_LINKER_FLAGS="--coverage" >&2 || return 1
   # shellcheck source=/dev/null
   set +u

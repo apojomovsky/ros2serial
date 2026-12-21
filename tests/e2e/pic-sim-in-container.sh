@@ -30,14 +30,32 @@ sha=$(sed -n 's/^EPIC_CC_SHA256=//p' "$root/ci/versions.env" | tail -1)
   exit 1
 }
 
-# The compiler bundle downloads into the build directory, never into the
-# image: the image carries the simulator, the pin here carries the compiler.
-mkdir -p "$build/epic-cc" || exit 1
-cache=$build/epic-cc/epic-cc-$ver-x86_64-linux
-epic_cc=$cache/epic-cc
-if [ ! -x "$epic_cc" ]; then
-  zip=$build/epic-cc/epic-cc-$ver-x86_64-linux.zip
-  url="https://github.com/apojomovsky/epic-cc/releases/download/v$ver/epic-cc-$ver-x86_64-linux.zip"
+# The compiler bundle downloads into a host cache directory mounted at
+# /epic-cc-cache, never into the image: the image carries the simulator,
+# the pin here carries the compiler. A caller without the mount keeps the
+# old build-local directory. A cached bundle is untrusted until its zip
+# matches the pinned hash, so a verified zip re-extracts every run and a
+# missing or mismatched one refetches; a refetch the run cannot do fails
+# instead of running unknown code.
+cache=${R2S_PIC_SIM_CACHE:-$build/epic-cc}
+mkdir -p "$cache" || exit 1
+dir=$cache/epic-cc-$ver-x86_64-linux
+epic_cc=$dir/epic-cc
+zip=$cache/epic-cc-$ver-x86_64-linux.zip
+url="https://github.com/apojomovsky/epic-cc/releases/download/v$ver/epic-cc-$ver-x86_64-linux.zip"
+verified=0
+if [ -f "$zip" ]; then
+  got=$(sha256sum "$zip" | awk '{ print $1 }')
+  [ "$got" = "$sha" ] && verified=1
+fi
+if [ "$verified" = 1 ]; then
+  rm -rf "$dir" || exit 1
+  unzip -q -o "$zip" -d "$cache" || exit 1
+  # The zip carries no permission bits, so the driver and its clang
+  # helpers land non-executable and the compile fails with denied.
+  chmod +x "$epic_cc" "$dir/clang/bin/"* || exit 1
+else
+  rm -rf "$dir" "$zip" || exit 1
   curl -fsSL "$url" -o "$zip" || {
     echo "pic-sim: cannot download $url" >&2
     exit 1
@@ -47,7 +65,8 @@ if [ ! -x "$epic_cc" ]; then
     echo "pic-sim: epic-cc $ver hashes to $got, ci/versions.env pins $sha" >&2
     exit 1
   }
-  unzip -q -o "$zip" -d "$build/epic-cc" || exit 1
+  unzip -q -o "$zip" -d "$cache" || exit 1
+  chmod +x "$epic_cc" "$dir/clang/bin/"* || exit 1
 fi
 [ -x "$epic_cc" ] || {
   echo "pic-sim: no epic-cc at $epic_cc" >&2

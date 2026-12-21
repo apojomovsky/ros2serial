@@ -171,7 +171,7 @@ EOF
 "$arm_gcc" -mcpu=cortex-m0plus -mthumb $cflags $extras -I "$stage" \
   -T "$stage/rp2040.ld" -nostartfiles $specs -Wl,--gc-sections,-Map,"$pico/firmware.map" \
   "$pico_obj/boot2_padded.o" $stage/firmware.c $stage/r2s_pico.c $stage/actions.c \
-  $stage/codec.c $stage/crc.c $stage/error.c $stage/framer.c $stage/log.c $stage/params.c \
+  $stage/codec.c $stage/crc.c $stage/error.c $stage/float.c $stage/framer.c $stage/log.c $stage/params.c \
   $stage/rcobs.c $stage/rx.c $stage/services.c $stage/session.c $stage/time.c \
   $stage/topics.c $stage/tx.c $stage/varint.c $stage/r2s_generated.c $stage/dispatch.c \
   -o "$pico/firmware.elf" || exit 1
