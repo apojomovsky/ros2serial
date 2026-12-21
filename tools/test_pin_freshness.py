@@ -1,0 +1,198 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+"""The monthly freshness review names every stale or advisory-hit pin.
+
+`tools/pin_freshness.py` compares each `ci/versions.env` pin against its
+upstream source and the pinned Python packages against the OSV advisory
+database, then files or updates one `needs-triage` issue. These tests pin
+that contract with stubbed fetchers, so no test needs the network.
+"""
+
+from pathlib import Path
+
+import pin_freshness
+
+ROOT = Path(__file__).resolve().parent.parent
+
+PYPI_RUFF = 'https://pypi.org/pypi/ruff/json'
+GITHUB_SHELLCHECK = 'https://api.github.com/repos/koalaman/shellcheck/releases/latest'
+DOCKER_ROS_JAZZY = 'https://hub.docker.com/v2/repositories/library/ros/tags/jazzy-ros-base-noble'
+
+
+def write_versions(tmp_path, text):
+    versions = tmp_path / 'ci' / 'versions.env'
+    versions.parent.mkdir(parents=True)
+    versions.write_text(text, encoding='utf-8')
+    return tmp_path
+
+
+def test_later_assignments_win_and_comments_are_skipped(tmp_path):
+    root = write_versions(tmp_path, '# a comment\nRUFF_VERSION=0.1.0\nRUFF_VERSION=0.2.0\n')
+    assert pin_freshness.read_pins(root)['RUFF_VERSION'] == '0.2.0'
+
+
+def test_versions_compare_across_schemes():
+    assert pin_freshness.compare_versions('1.2.3', '1.2.3') == 0
+    assert pin_freshness.compare_versions('v1.2.2', '1.2.3') == -1
+    assert pin_freshness.compare_versions('15.2.0-1', '15.2.0-2') == -1
+    assert pin_freshness.compare_versions('15.2.0-2', '15.2.0-1') == 1
+    assert pin_freshness.compare_versions('3.12.1', '3.12.12') == -1
+    assert (
+        pin_freshness.compare_versions('esp-develop-9.2.2-20261109', 'esp-develop-9.2.2-20261201')
+        == -1
+    )
+
+
+def test_every_pin_has_a_source_or_a_review_reason():
+    pins = pin_freshness.read_pins(ROOT)
+    uncovered = [
+        pin
+        for pin in pins
+        if pin.endswith(('_VERSION', '_COMMIT', '_IMAGE'))
+        and pin not in pin_freshness.SOURCES
+        and pin not in pin_freshness.MANUAL
+    ]
+    assert not uncovered, 'pins the freshness review never looks at: ' + ', '.join(uncovered)
+    for pin in list(pin_freshness.SOURCES) + list(pin_freshness.MANUAL):
+        assert pin in pins, f'the review names a pin versions.env dropped: {pin}'
+
+
+def stub_get(responses):
+    def get(url, **kwargs):
+        if url not in responses:
+            raise pin_freshness.FetchError(f'no stub for {url}')
+        response = responses[url]
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    return get
+
+
+def test_a_newer_pypi_release_is_a_finding():
+    get = stub_get({PYPI_RUFF: {'info': {'version': '0.18.0'}}})
+    findings, unknown = pin_freshness.scan({'RUFF_VERSION': '0.17.1'}, get, lambda url: '')
+    assert [finding.pin for finding in findings] == ['RUFF_VERSION']
+    assert findings[0].latest == '0.18.0'
+    assert not unknown
+
+
+def test_a_matching_pin_is_quiet_and_a_dead_source_is_unknown():
+    get = stub_get(
+        {
+            'https://pypi.org/pypi/ruff/json': {'info': {'version': '0.17.1'}},
+            GITHUB_SHELLCHECK: pin_freshness.FetchError('down'),
+        }
+    )
+    findings, unknown = pin_freshness.scan(
+        {'RUFF_VERSION': '0.17.1', 'SHELLCHECK_VERSION': '0.12.0'}, get, lambda url: ''
+    )
+    assert not findings
+    assert unknown == ['SHELLCHECK_VERSION']
+
+
+def test_a_newer_github_tag_strips_its_v():
+    get = stub_get(
+        {
+            'https://api.github.com/repos/koalaman/shellcheck/releases/latest': {
+                'tag_name': 'v0.13.0'
+            }
+        }
+    )
+    findings, _ = pin_freshness.scan({'SHELLCHECK_VERSION': '0.12.0'}, get, lambda url: '')
+    assert [(finding.pin, finding.latest) for finding in findings] == [
+        ('SHELLCHECK_VERSION', '0.13.0')
+    ]
+
+
+def test_a_moved_image_digest_is_a_finding():
+    get = stub_get({DOCKER_ROS_JAZZY: {'images': [{'digest': 'sha256:' + '1' * 64}]}})
+    pins = {'ROS_IMAGE': 'ros:jazzy-ros-base-noble@sha256:' + '0' * 64}
+    findings, _ = pin_freshness.scan(pins, get, lambda url: '')
+    assert [finding.pin for finding in findings] == ['ROS_IMAGE']
+
+
+def test_a_matching_digest_is_quiet():
+    digest = 'sha256:' + '0' * 64
+    get = stub_get({DOCKER_ROS_JAZZY: {'images': [{'digest': digest}]}})
+    pins = {'ROS_IMAGE': 'ros:jazzy-ros-base-noble@' + digest}
+    findings, unknown = pin_freshness.scan(pins, get, lambda url: '')
+    assert not findings and not unknown
+
+
+def test_osv_vulns_become_advisory_findings():
+    def post(url, payload):
+        assert url == 'https://api.osv.dev/v1/query'
+        assert payload['package'] == {'name': 'pyyaml', 'ecosystem': 'PyPI'}
+        return {'vulns': [{'id': 'GHSA-xxxx-yyyy', 'summary': 'bad parse'}]}
+
+    hits = pin_freshness.scan_osv({'PYYAML_VERSION': '6.0.3'}, post)
+    assert [(hit.pin, hit.advisory) for hit in hits] == [('PYYAML_VERSION', 'GHSA-xxxx-yyyy')]
+
+
+def test_a_clean_osv_answer_is_quiet():
+    hits = pin_freshness.scan_osv({'PYYAML_VERSION': '6.0.3'}, lambda url, payload: {})
+    assert not hits
+
+
+def test_the_body_names_every_finding_and_the_unknown():
+    findings = [pin_freshness.Finding('RUFF_VERSION', '0.17.1', '0.18.0', 'pypi:ruff')]
+    advisories = [pin_freshness.Advisory('PYYAML_VERSION', '6.0.3', 'GHSA-xxxx-yyyy', 'bad parse')]
+    body = pin_freshness.render_body(findings, advisories, ['SHELLCHECK_VERSION'], 'run-1')
+    for token in (
+        'RUFF_VERSION',
+        '0.17.1',
+        '0.18.0',
+        'GHSA-xxxx-yyyy',
+        'SHELLCHECK_VERSION',
+        'run-1',
+    ):
+        assert token in body, f'the body misses {token}'
+
+
+def run_gh_factory(state):
+    """A stub gh CLI: records calls, answers issue list from state."""
+
+    def run(argv):
+        state['calls'].append(argv)
+        if argv[:3] == ['gh', 'issue', 'list']:
+            return '[{"number": 7}]' if state['open'] else '[]'
+        return ''
+
+    return run
+
+
+def test_findings_create_the_issue_when_none_is_open():
+    state = {'open': False, 'calls': []}
+    outcome = pin_freshness.sync_issue('owner/repo', 'body', True, run_gh_factory(state))
+    assert outcome == 'created'
+    assert [
+        'gh',
+        'issue',
+        'create',
+        '--title',
+        pin_freshness.TITLE,
+        '--label',
+        'needs-triage',
+    ] == (state['calls'][-1][:6])
+
+
+def test_findings_comment_when_one_is_open():
+    state = {'open': True, 'calls': []}
+    outcome = pin_freshness.sync_issue('owner/repo', 'body', True, run_gh_factory(state))
+    assert outcome == 'commented'
+    assert ['gh', 'issue', 'comment', '7'] == state['calls'][-1][:4]
+
+
+def test_a_clean_run_closes_the_open_issue():
+    state = {'open': True, 'calls': []}
+    outcome = pin_freshness.sync_issue('owner/repo', 'body', False, run_gh_factory(state))
+    assert outcome == 'closed'
+    assert any(call[:3] == ['gh', 'issue', 'close'] for call in state['calls'])
+
+
+def test_a_clean_run_without_an_issue_does_nothing():
+    state = {'open': False, 'calls': []}
+    assert pin_freshness.sync_issue('owner/repo', 'body', False, run_gh_factory(state)) == 'none'
+    assert len(state['calls']) == 1
