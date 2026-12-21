@@ -93,7 +93,7 @@ build="$out/core-build"
 r2s_python=$(bash "$root/scripts/r2s-python.sh") || exit 1
 cmake -S core -B "$build" -G Ninja -DPython3_EXECUTABLE="$r2s_python" \
   -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
-  -DCMAKE_C_FLAGS="$plugin" -DCMAKE_CXX_FLAGS="$plugin" \
+  -DCMAKE_C_FLAGS="$plugin" -DCMAKE_CXX_FLAGS="$plugin" -DR2S_WERROR=ON \
   >"$out/core-configure.log" 2>&1 || { cat "$out/core-configure.log"; exit 1; }
 cmake --build "$build" >"$out/core-build.log" 2>&1 || { tail -20 "$out/core-build.log"; exit 1; }
 
