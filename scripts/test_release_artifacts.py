@@ -299,6 +299,32 @@ def test_a_missing_option_value_is_usage(tmp_path):
     assert result.returncode == 2 and 'usage' in result.stdout
 
 
+def test_a_suffixed_version_is_refused_before_any_artifact(tmp_path):
+    """Pre-releases ship nowhere: the artifact build and set_version both
+    take major.minor.patch only, the same plain versions the publish
+    attaches with its fixed Latest flag."""
+    stage = tmp_path / 'tree'
+    (stage / 'scripts').mkdir(parents=True)
+    shutil.copy2(SCRIPT, stage / 'scripts' / 'build-release-artifacts.sh')
+    (stage / 'VERSION').write_text('0.2.0-rc.1\n', encoding='utf-8')
+    build = subprocess.run(
+        ['bash', 'scripts/build-release-artifacts.sh', '--out', 'dist'],
+        cwd=stage,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 1, build.stdout + build.stderr
+    assert 'major.minor.patch' in build.stderr, build.stdout + build.stderr
+    assert not (stage / 'dist').exists(), 'a refused version still staged artifacts'
+    version = subprocess.run(
+        ['python3', str(ROOT / 'scripts' / 'set_version.py'), '0.2.0-rc.1', str(stage)],
+        capture_output=True,
+        text=True,
+    )
+    assert version.returncode == 2, version.stdout + version.stderr
+    assert 'not a version' in version.stderr, version.stdout + version.stderr
+
+
 def test_the_python_build_leaves_the_tree_alone(tmp_path):
     """The sdist and wheel build from a throwaway copy, so no staging lands in gen/."""
     out, result = build(tmp_path)

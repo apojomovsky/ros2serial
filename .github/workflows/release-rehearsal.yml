@@ -40,6 +40,7 @@ jobs:
         id: dispatch
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           before=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           gh workflow run release.yml --ref master -F rehearsal=true
@@ -51,7 +52,7 @@ jobs:
           done
           [ -n "$id" ] || { echo "no rehearsal run appeared after dispatch"; exit 1; }
           echo "run-id=$id" >> "$GITHUB_OUTPUT"
-          echo "Rehearsal run: $GITHUB_SERVER_URL/${{ github.repository }}/actions/runs/$id"
+          echo "Rehearsal run: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$id"
       - name: Watch the rehearsal to completion
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -82,6 +83,7 @@ jobs:
         id: dispatch
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           before=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           gh workflow run cut-release.yml --ref master -F dry_run=true -F bump=auto
@@ -93,7 +95,7 @@ jobs:
           done
           [ -n "$id" ] || { echo "no dry run appeared after dispatch"; exit 1; }
           echo "run-id=$id" >> "$GITHUB_OUTPUT"
-          echo "Cut dry run: $GITHUB_SERVER_URL/${{ github.repository }}/actions/runs/$id"
+          echo "Cut dry run: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$id"
       - name: Watch the dry run to completion
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
