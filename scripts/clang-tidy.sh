@@ -49,7 +49,7 @@ esac
 if [ "$#" -gt 0 ]; then
   files=("$@")
 else
-  mapfile -t files < <(find bridge/r2s_bridge/src cpp/src -name '*.cpp' | sort)
+  mapfile -t files < <(find "$root/bridge/r2s_bridge/src" "$root/cpp/src" -name '*.cpp' | sort)
 fi
 [ "${#files[@]}" -gt 0 ] || {
   echo "clang-tidy: no translation units found under bridge/ and cpp/" >&2
@@ -65,23 +65,24 @@ baseline=${R2S_CLANG_TIDY_BASELINE:-"$root/ci/clang-tidy-baseline.txt"}
 out=$(mktemp) || exit 1
 trap 'rm -f "$out"' EXIT
 "$tidy" --checks="$checks" --header-filter='.*' "${files[@]}" -- \
-  -std=c++17 -I core/include -I cpp/include \
-  -I bridge/r2s_bridge/include -I bridge/r2s_bridge/src >"$out" 2>&1 || true
+  -std=c++17 -I "$root/core/include" -I "$root/cpp/include" \
+  -I "$root/bridge/r2s_bridge/include" -I "$root/bridge/r2s_bridge/src" >"$out" 2>&1 || true
 
-# One line per finding: file | check | message, locations stripped, sorted
-# for a stable baseline. Only the three recorded check groups count, so a
-# missing third-party header stays an error in the log, never a finding.
+# One line per finding: path | check | message, locations stripped, sorted
+# for a stable baseline. Absolute paths lose the repository root, so the
+# entries stay relative and portable; locations go so line shifts never
+# match silently. Only the three recorded check groups count, so a missing
+# third-party header stays an error in the log, never a finding.
 norm=$(mktemp) || exit 1
 trap 'rm -f "$out" "$norm"' EXIT
 grep -E 'warning: .*\[((bugprone|cert|clang-analyzer)-[^]]*)\]' "$out" |
-  sed -E 's#^.*/([^/:]+):[0-9]+:[0-9]+: warning: (.*) \[([^]]+)\]$#\1 | \3 | \2#' |
+  sed -E -e "s#^${root}/##" -e 's#^([^:]+):[0-9]+:[0-9]+: warning: (.*) \[([^]]+)\]$#\1 | \3 | \2#' |
   sort -u >"$norm"
-mentioned=0
-for file in "${files[@]}"; do
-  base=${file##*/}
-  grep -q -F "$base" "$out" && mentioned=$((mentioned + 1)) && break
-done
-if [ "$mentioned" -eq 0 ]; then
+# A run that never reaches a translation unit fails instead of reporting
+# an empty baseline: only lines carrying a diagnostic location count, so
+# a prose mention of a file never passes as analysis.
+diagnosed=$(grep -E -c ':[0-9]+:[0-9]+: (warning|error):' "$out" || true)
+if [ "$diagnosed" -eq 0 ]; then
   echo "clang-tidy: analysed no translation unit; the tool never reached the files" >&2
   cat "$out" >&2
   exit 1
@@ -92,7 +93,7 @@ trap 'rm -f "$out" "$norm" "$recorded"' EXIT
 grep -v -E '^[[:space:]]*(#|$)' "$baseline" | sed -E 's/[[:space:]]+/ /g;s/^ //;s/ $//' | sort -u >"$recorded"
 count=$(wc -l <"$norm" | tr -d ' ')
 echo "== clang-tidy baseline (advisory, #876; $count findings)"
-echo '# file | check | message'
+echo '# path | check | message'
 cat "$recorded"
 while IFS= read -r line; do
   [ -n "$line" ] || continue

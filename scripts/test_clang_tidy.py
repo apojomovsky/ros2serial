@@ -105,7 +105,35 @@ def test_a_new_finding_warns_and_stays_green(tmp_path: Path):
 
     assert done.returncode == 0, done.stdout + done.stderr
     assert '::warning::clang-tidy' in done.stdout, done.stdout + done.stderr
-    assert 'probe.cpp | bugprone-stub-check | stub finding' in done.stdout
+    assert f'{fixture} | bugprone-stub-check | stub finding' in done.stdout
+
+
+def prose_stub(path: Path) -> Path:
+    """A fake clang-tidy that names the file in prose without analysing it."""
+    path.mkdir(parents=True, exist_ok=True)
+    tidy = path / 'clang-tidy'
+    tidy.write_text(
+        '#!/usr/bin/env bash\n'
+        'if [ "$1" = "--version" ]; then echo "stub clang-tidy version 18.0.0"; exit 0; fi\n'
+        'for arg in "$@"; do\n'
+        '    case "$arg" in *.cpp) echo "cannot open $arg: pretend" ;;\n'
+        '    esac\n'
+        'done\n'
+        'exit 0\n',
+        encoding='utf-8',
+    )
+    tidy.chmod(tidy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return tidy
+
+
+def test_a_prose_mention_of_a_file_is_not_analysis(tmp_path: Path):
+    tidy = prose_stub(tmp_path / 'bin')
+    fixture = tmp_path / 'probe.cpp'
+    fixture.write_text('int probe();\n', encoding='utf-8')
+    done = run_script({'R2S_CLANG_TIDY_BIN': str(tidy)}, str(fixture))
+
+    assert done.returncode != 0, done.stdout + done.stderr
+    assert 'analysed no translation unit' in done.stdout + done.stderr
 
 
 def test_a_silent_no_run_fails(tmp_path: Path):

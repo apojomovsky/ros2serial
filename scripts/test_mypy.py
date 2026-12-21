@@ -39,6 +39,13 @@ def test_the_mypy_version_is_pinned_in_versions_env():
     assert pinned(VERSIONS, 'MYPY_VERSION').count('.') == 2
 
 
+def test_the_gate_checks_the_pinned_mypy_version():
+    text = SCRIPT.read_text(encoding='utf-8')
+    assert 'MYPY_VERSION' in text
+    assert 'ci/versions.env' in text
+    assert 'mypy --version' in text
+
+
 def test_the_lock_tracks_the_mypy_pin():
     record = lock_record('mypy')
     assert f'mypy=={pinned(VERSIONS, "MYPY_VERSION")}' in record

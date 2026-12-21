@@ -566,7 +566,7 @@ def test_the_retry_timer_without_an_outstanding_action_response_is_an_error():
 def test_a_bool_default_of_the_wrong_type_is_refused():
     session = fresh()
     param = model.Param('led', model.PARAM_BOOL, 0, 0, 'on', 'on')
-    with pytest.raises(model.MessageError, match='not 0 or 1'):
+    with pytest.raises(model.MessageError, match='not an integer'):
         session._default_bytes(param)
 
 

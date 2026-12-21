@@ -11,10 +11,22 @@
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root" || exit 2
-if ! python3 -m mypy --version >/dev/null 2>&1; then
+ver=$(grep '^MYPY_VERSION=' "$root/ci/versions.env" | cut -d= -f2)
+[ -n "$ver" ] || {
+  echo "mypy: ci/versions.env names no MYPY_VERSION" >&2
+  exit 1
+}
+got=$(python3 -m mypy --version 2>&1) || {
   echo "mypy not found: install the versions pinned in ci/versions.env"
   exit 1
-fi
+}
+case "$got" in
+  "mypy $ver"*) ;;
+  *)
+    echo "mypy: version drift: want $ver, got $got" >&2
+    exit 1
+    ;;
+esac
 cache=${R2S_BUILD_DIR:-$HOME/.cache/ros2serial/build$(echo "$root" | tr / -)}/mypy
 mkdir -p "$cache" || exit 1
 extra=()

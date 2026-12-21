@@ -607,7 +607,7 @@ class McuSession:
             if not isinstance(param.initial, int):
                 raise MessageError(
                     'McuSession._default_bytes',
-                    'a bool default is not 0 or 1',
+                    'a bool default is not an integer',
                     'report the definition that reached this state',
                 )
             return bytes((param.initial,))
