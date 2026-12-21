@@ -42,7 +42,7 @@ colcon --log-base "$workspace/log" build \
   --base-paths "${base_paths[@]}" \
   --build-base "$workspace/build" \
   --install-base "$workspace/install" \
-  --cmake-args -DR2S_AMENT_LINT=ON \
+  --cmake-args -DR2S_AMENT_LINT=ON -DR2S_WERROR=ON \
   --event-handlers console_direct+ || exit 1
 
 pattern=$(printf '%s' "$linters" | tr ' ' '|')

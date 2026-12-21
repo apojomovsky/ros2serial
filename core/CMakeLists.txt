@@ -14,6 +14,14 @@ set(CMAKE_C_EXTENSIONS OFF)
 
 option(R2S_SANITIZE "Build with sanitizers: ON for AddressSanitizer and UndefinedBehaviorSanitizer, thread for ThreadSanitizer" OFF)
 option(R2S_COVERAGE "Build with line and branch coverage instrumentation" OFF)
+# R2S_WERROR=ON turns warnings into errors. It stays OFF by default so the
+# ROS build farm and users build with warnings on; our own CI passes
+# R2S_WERROR=ON, so a new warning from our code still fails a pull request.
+option(R2S_WERROR "Treat compiler warnings as errors" OFF)
+set(R2S_WERROR_FLAG "")
+if(R2S_WERROR)
+  set(R2S_WERROR_FLAG -Werror)
+endif()
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_package(ament_cmake QUIET)
@@ -36,7 +44,7 @@ foreach(entry IN LISTS R2S_FEATURE_LINES)
 endforeach()
 set(R2S_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 set(R2S_WARNINGS
-    -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow
+    -pedantic -Wall -Wextra ${R2S_WERROR_FLAG} -Wconversion -Wshadow
     -Wstrict-prototypes -Wmissing-prototypes -Wundef)
 
 if(R2S_SANITIZE STREQUAL "thread")
