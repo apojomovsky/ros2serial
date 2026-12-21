@@ -39,7 +39,6 @@ actions:
   - name: spin
     type: tf2_msgs/action/LookupTransform
 bounds:
-  std_msgs/msg/String.data: 8
   tf2_msgs/action/LookupTransform_Goal.target_frame: 16
   tf2_msgs/action/LookupTransform_Goal.source_frame: 16
   tf2_msgs/action/LookupTransform_Goal.fixed_frame: 16

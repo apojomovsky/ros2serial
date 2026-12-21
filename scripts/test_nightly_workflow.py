@@ -13,7 +13,7 @@ anything is published. These tests pin that contract from the files.
 from collections import defaultdict
 from pathlib import Path
 
-import yaml
+from repo_fixtures import load_workflow
 
 ROOT = Path(__file__).resolve().parent.parent
 CI = ROOT / '.github' / 'workflows' / 'ci.yml'
@@ -23,8 +23,7 @@ RELEASE = ROOT / '.github' / 'workflows' / 'release.yml'
 
 
 def workflow(path):
-    assert path.is_file(), f'{path.name} is missing'
-    return yaml.safe_load(path.read_text(encoding='utf-8'))
+    return load_workflow(path)
 
 
 def triggers(doc):

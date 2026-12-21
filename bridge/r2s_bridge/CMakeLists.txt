@@ -71,7 +71,8 @@ add_library(r2s_bridge_component SHARED
   src/termios_transport.cpp
   src/time_sync.cpp
   src/type_support.cpp
-  src/verdict_cache.cpp)
+  src/verdict_cache.cpp
+  src/wire_reader.cpp)
 target_include_directories(r2s_bridge_component PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
@@ -271,6 +272,14 @@ if(BUILD_TESTING)
       R2S_FRAMES_VECTOR_DIR="${R2S_VECTORS_DIR}/frames")
     target_link_libraries(test_session
       r2s_bridge_test_support r2s_core::r2s_core_framing yaml-cpp::yaml-cpp)
+
+    # The wire reader test decodes the spec varint vectors through the
+    # shared reader.
+    ament_add_gtest(test_wire_reader test/test_wire_reader.cpp)
+    target_compile_definitions(test_wire_reader PRIVATE
+      R2S_VARINT_VECTOR_DIR="${R2S_VECTORS_DIR}/varint")
+    target_link_libraries(test_wire_reader
+      r2s_bridge_component r2s_core::r2s_core_framing yaml-cpp::yaml-cpp)
   endif()
 
   # The type support test loads the installed message packages for real, so

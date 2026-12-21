@@ -15,41 +15,12 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from repo_fixtures import commit
+from repo_fixtures import fixture
+from repo_fixtures import git
+from repo_fixtures import run
 
 ROOT = Path(__file__).resolve().parent.parent
-
-
-def git(repo: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(['git', *args], cwd=repo, capture_output=True, text=True, check=True)
-
-
-def run(args, cwd, env_extra=None, stdin=None):
-    env = {**os.environ, **(env_extra or {})}
-    return subprocess.run(args, cwd=cwd, input=stdin, capture_output=True, text=True, env=env)
-
-
-def commit(repo: Path, files: dict[str, str], message: str) -> None:
-    for name, text in files.items():
-        (repo / name).parent.mkdir(parents=True, exist_ok=True)
-        (repo / name).write_text(text)
-    git(repo, 'add', '-A')
-    git(repo, 'commit', '-q', '-m', message)
-
-
-def fixture(tmp_path: Path) -> tuple[Path, Path]:
-    """A bare origin, a main clone on master, and a worktree on a branch."""
-    origin = tmp_path / 'origin.git'
-    git(tmp_path, 'init', '-q', '--bare', '-b', 'master', str(origin))
-    main = tmp_path / 'main'
-    main.mkdir()
-    git(main, 'init', '-q', '-b', 'master')
-    git(main, 'config', 'user.email', 't@example.com')
-    git(main, 'config', 'user.name', 't')
-    git(main, 'remote', 'add', 'origin', str(origin))
-    commit(main, {'README.md': '# x\n'}, 'chore: start')
-    git(main, 'push', '-q', 'origin', 'master')
-    git(main, 'worktree', 'add', '-q', '.worktrees/feat', '-b', 'feat/1-thing')
-    return main, main / '.worktrees' / 'feat'
 
 
 def pre_push(wt: Path, line: str, **env) -> subprocess.CompletedProcess:

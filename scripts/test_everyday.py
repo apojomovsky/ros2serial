@@ -8,6 +8,9 @@ import re
 import subprocess
 from pathlib import Path
 
+from repo_fixtures import git
+from repo_fixtures import init_repo
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -128,16 +131,8 @@ def test_one_test_scripts_share_the_suite_build_dir_default():
     assert _build_default(pytest_one, 'host') == _build_default(suite, 'host')
 
 
-def git(repo, *args):
-    subprocess.run(['git', *args], cwd=repo, check=True, capture_output=True, text=True)
-
-
 def fixture_repo(path):
-    repo = path / 'repo'
-    repo.mkdir()
-    git(repo, 'init', '-q', '-b', 'master')
-    git(repo, 'config', 'user.email', 't@example.com')
-    git(repo, 'config', 'user.name', 't')
+    repo = init_repo(path / 'repo')
     (repo / 'core').mkdir()
     (repo / 'core' / 'a.c').write_text('int x;\n')
     git(repo, 'add', '.')

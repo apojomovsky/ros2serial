@@ -236,13 +236,13 @@ def test_a_session_file_is_one_case_with_its_steps(tmp_path):
     assert re.search(r'r2s_vec_check_session\(&v_handshake\)', out)
     assert '{1u, 0u, v_handshake_s0_frame, 6u,' in out
     assert '{0u, 3u, v_handshake_s1_frame, 6u,' in out
-    assert '"handshake", v_handshake_steps, 2u, 0u, 0u' in out
+    assert '"handshake", v_handshake_steps, 2u, 0u, 0u, 0u' in out
 
 
 def test_a_session_file_without_features_carries_none(tmp_path):
     f = write(tmp_path, 'handshake.yaml', SESSION)
     out = unity_runner.vector_runner('session', [f])
-    assert re.search(r'v_handshake = \{[^}]*, 0u, 0u\}', out)
+    assert re.search(r'v_handshake = \{[^}]*, 0u, 0u, 0u\}', out)
 
 
 def test_a_session_features_set_encodes_the_ctl2_bits(tmp_path):
@@ -252,7 +252,7 @@ def test_a_session_features_set_encodes_the_ctl2_bits(tmp_path):
     )
     f = write(tmp_path, 'handshake.yaml', text)
     out = unity_runner.vector_runner('session', [f])
-    assert '"handshake", v_handshake_steps, 2u, 77u, 1u' in out
+    assert '"handshake", v_handshake_steps, 2u, 77u, 1u, 0u' in out
 
 
 def test_a_session_features_set_with_an_unknown_name_is_rejected(tmp_path):
@@ -262,6 +262,32 @@ def test_a_session_features_set_with_an_unknown_name_is_rejected(tmp_path):
     )
     f = write(tmp_path, 'bad.yaml', text)
     with pytest.raises(unity_runner.VectorError, match='unknown feature'):
+        unity_runner.vector_runner('session', [f])
+
+
+def test_a_session_file_without_bind_binds(tmp_path):
+    f = write(tmp_path, 'handshake.yaml', SESSION)
+    out = unity_runner.vector_runner('session', [f])
+    assert re.search(r'v_handshake = \{[^}]*, 0u, 0u, 0u\}', out)
+
+
+def test_a_session_bind_refuse_marks_the_table_refused(tmp_path):
+    text = SESSION.replace(
+        'covers: [SES-1]',
+        'covers: [SES-1]\nbind: refuse',
+    )
+    f = write(tmp_path, 'handshake.yaml', text)
+    out = unity_runner.vector_runner('session', [f])
+    assert '"handshake", v_handshake_steps, 2u, 0u, 0u, 1u' in out
+
+
+def test_a_session_bind_with_an_unknown_value_is_rejected(tmp_path):
+    text = SESSION.replace(
+        'covers: [SES-1]',
+        'covers: [SES-1]\nbind: maybe',
+    )
+    f = write(tmp_path, 'bad.yaml', text)
+    with pytest.raises(unity_runner.VectorError, match='bind must be'):
         unity_runner.vector_runner('session', [f])
 
 
@@ -320,6 +346,16 @@ def test_message_accept_vectors_carry_a_null_rule(tmp_path):
     f = write(tmp_path, 'float32_1_5.yaml', FLOAT32_VECTOR)
     out = unity_runner.vector_runner('messages', [f])
     assert re.search(r'"00 00 c0 3f", 0u, NULL\}', out), out
+
+
+def test_bare_and_bound_vectors_share_one_runner(tmp_path):
+    """One file's bare inline type resolves beside a bound snapshot type."""
+    a = write(tmp_path, 'float32_1_5.yaml', FLOAT32_VECTOR)
+    b = write(tmp_path, 'flag_reject.yaml', FLAG_REJECT_VECTOR)
+    out = unity_runner.vector_runner('messages', [a, b])
+
+    assert 'std_msgs__msg__Float32' in out
+    assert 'vec_msgs__msg__Flag' in out
 
 
 def test_a_message_vector_needs_a_message_or_rejects_but_not_both(tmp_path):

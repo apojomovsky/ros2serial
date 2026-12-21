@@ -34,6 +34,15 @@
         ]
       }
     },
+    "bind": {
+      "description": "Whether the announced table installs: ok binds, refuse expects the firmware to refuse it. Vectors that predate the key bind.",
+      "type": "string",
+      "enum": [
+        "ok",
+        "refuse"
+      ],
+      "default": "ok"
+    },
     "steps": {
       "type": "array",
       "minItems": 1,

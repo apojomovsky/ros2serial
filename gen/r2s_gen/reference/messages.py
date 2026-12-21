@@ -19,6 +19,7 @@ import struct
 from collections.abc import Mapping
 from typing import Any
 
+from r2s_gen import primitives
 from r2s_gen.msgs import Field
 from r2s_gen.msgs import Message
 from r2s_gen.msgs import MessageRepository
@@ -27,11 +28,11 @@ from r2s_gen.msgs import check_depth
 from . import varint
 from .errors import Rejected
 
-_SIGNED = {'int8': 1, 'int16': 2, 'int32': 4, 'int64': 8}
-_UNSIGNED = {'byte': 1, 'char': 1, 'uint8': 1, 'uint16': 2, 'uint32': 4, 'uint64': 8}
+_SIGNED = dict(primitives.SIGNED_WIDTHS)
+_UNSIGNED = dict(primitives.UNSIGNED_WIDTHS)
 _INTEGERS = {**_SIGNED, **_UNSIGNED}
-_FLOATS = {'float32': 4, 'float64': 8}
-_WIDE = frozenset({'wchar', 'wstring'})
+_FLOATS = dict(primitives.FLOAT_WIDTHS)
+_WIDE = primitives.WIDE
 
 
 def encode(
