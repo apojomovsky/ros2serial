@@ -66,6 +66,13 @@ where the pair is `[count, string_bound]` (`[6, 16]` reads "six names of up to
 named in `BUNDLE_BOUNDS`, which is why its limits are somebody's choice rather
 than the definitions'.
 
+## Bounds that name no carried field
+
+A bound whose path names no field the firmware carries is an error too, in
+`r2s-gen generate`, `r2s-gen check` and `r2s-gen types` alike. Most often this
+is a typo in the field name, and without the refusal the intended field would
+stay uncapped (or keep its own bound) while the configuration looks capped.
+
 ## The built-in types' limits
 
 The bundled Arduino library ships storage it chose, and those numbers may not
