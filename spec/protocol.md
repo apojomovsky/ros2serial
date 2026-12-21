@@ -210,7 +210,7 @@ The MCU sends on this channel; the host does not.
 - [ERR-1] The payload is `code u8, topic_id u8, count u16, field u8`.
 - [ERR-2] A code is 1 for a bound violation on decode, 2 for an unknown topic ID, 3 for a receive overflow, 4 for a frame too large, 5 for a send while not connected and 6 for a busy transmitter.
 - [ERR-3] A send while not connected is reported once per connection, and a busy transmitter at most once per second.
-- [ERR-4] The `field` is the index of the offending field in depth-first declaration order over the type's field definitions, where the elements of an array are not counted separately, or 0xFF when the rule does not name a field.
+- [ERR-4] The `field` is the index of the offending field in depth-first declaration order over the type's field definitions, where the elements of an array are not counted separately, or 0xFF when the rule does not name a field. An index above 255 is reported as 255.
 - [ERR-5] The host computes the same field order with introspection, so that it can log the path of the offending field.
 - [ERR-6] The `count` is the number of times the error occurred since the last error report of that code, and it wraps at 65535. A code that [ERR-3] rate-limits is counted the same way and reported no more often than that.
 

@@ -114,7 +114,7 @@ typedef struct
  * \param[in,out] out where to write the payload.
  * \param[out] field where to name the offending entry on failure.
  * \return R2S_OK with out->len set, or R2S_ERR_BOUNDS, naming the offending
- * entry in *field ([DSC-37]).
+ * entry in *field ([DSC-37]). An entry past 255 saturates to 255.
  * \pre The table is valid ([DSC-41]) and type is one of its records.
  */
 int8_t r2s_codec_encode(
@@ -132,7 +132,7 @@ int8_t r2s_codec_encode(
  * \param[in] narrow nonzero when the payload came from a narrow topic.
  * \param[out] msg where to write the decoded message.
  * \param[out] field where to name the offending entry, or 0xFF when no rule
- * names one ([ERR-4]).
+ * names one ([ERR-4]). An entry past 255 saturates to 255.
  * \return R2S_OK, R2S_ERR_BOUNDS for a bound the message exceeds ([ENC-16]),
  * or R2S_ERR_DECODE for a payload that breaks an encoding rule.
  */
