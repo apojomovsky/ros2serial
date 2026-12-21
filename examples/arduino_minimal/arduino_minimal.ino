@@ -42,22 +42,23 @@ void loop()
         return;
     }
     node.spin_some();
-    const unsigned long now = millis();
     // Off the link there is nothing to send: the deadline resets, so the
-    // reconnect waits a full period instead of replaying the gap.
+    // reconnect waits a full period instead of replaying the gap. Each
+    // branch reads the clock where it needs it, keeping a snapshot local
+    // out of loop's frame.
     if (!node.connected()) {
-        s_last_pub = now;
+        s_last_pub = millis();
         return;
     }
     // Ten hertz is plenty for a battery reading; a publish every loop
     // would flood the link and hit TX_BUSY instead.
-    if (now - s_last_pub < 100u) {
+    if (millis() - s_last_pub < 100u) {
         return;
     }
     battery.data = read_battery();
     // A fresh reading supersedes the last, so a refused frame waits for
     // the next period instead of blocking the link.
     if (battery_pub.publish(battery) == R2S_OK) {
-        s_last_pub = now;
+        s_last_pub = millis();
     }
 }
