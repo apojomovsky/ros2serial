@@ -11,6 +11,9 @@ import threading
 import time
 from pathlib import Path
 
+from repo_fixtures import git
+from repo_fixtures import init_repo
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -70,16 +73,9 @@ def test_doctor_names_a_missing_dependency(tmp_path):
 
 
 def make_repo_with_worktree(tmp_path: Path) -> Path:
-    repo = tmp_path / 'repo'
-    repo.mkdir()
-    for args in (
-        ['init', '-q', '-b', 'master'],
-        ['config', 'user.email', 't@example.com'],
-        ['config', 'user.name', 't'],
-        ['commit', '-q', '--allow-empty', '-m', 'chore: start'],
-        ['worktree', 'add', '-q', '.worktrees/feat-1', '-b', 'feat/1-x'],
-    ):
-        run(['git', *args], cwd=repo, check=True)
+    repo = init_repo(tmp_path / 'repo')
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'chore: start')
+    git(repo, 'worktree', 'add', '-q', '.worktrees/feat-1', '-b', 'feat/1-x')
     return repo
 
 
@@ -95,9 +91,7 @@ def test_guard_refuses_the_main_clone_while_worktrees_exist(tmp_path):
 
 
 def test_guard_allows_the_main_clone_without_worktrees(tmp_path):
-    repo = tmp_path / 'solo'
-    repo.mkdir()
-    run(['git', 'init', '-q', '-b', 'master'], cwd=repo, check=True)
+    repo = init_repo(tmp_path / 'solo')
     assert run(['bash', str(ROOT / 'scripts/check-main-clone-build.sh')], cwd=repo).returncode == 0
 
 
@@ -275,14 +269,7 @@ def test_pre_commit_treats_a_staged_python_name_with_metacharacters_as_one_path(
     exec` runs `bash -c` on it), so the test replays the recorded command
     the same way and reads back what the formatter received.
     """
-    repo = tmp_path / 'repo'
-    repo.mkdir()
-    for args in (
-        ['init', '-q', '-b', 'master'],
-        ['config', 'user.email', 't@example.com'],
-        ['config', 'user.name', 't'],
-    ):
-        run(['git', *args], cwd=repo, check=True)
+    repo = init_repo(tmp_path / 'repo')
     evil = 'a b;c$(echo d).py'
     (repo / evil).write_text('x = 1\n')
     run(['git', 'add', '-A'], cwd=repo, check=True)

@@ -17,7 +17,7 @@ import stat
 import subprocess
 from pathlib import Path
 
-import yaml
+from repo_fixtures import load_workflow
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / '.github' / 'workflows' / 'release-rehearsal.yml'
@@ -28,8 +28,7 @@ ISSUE_TITLE = 'Release rehearsal failed'
 
 
 def workflow():
-    assert WORKFLOW.is_file(), 'release-rehearsal.yml is missing'
-    return yaml.safe_load(WORKFLOW.read_text(encoding='utf-8'))
+    return load_workflow(WORKFLOW)
 
 
 def triggers(doc):
