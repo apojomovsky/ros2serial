@@ -17,9 +17,13 @@ from support import write_message
 
 
 def _table(tmp_path):
-    """A descriptor table with a scalar, a fixed array and a wide sequence."""
+    """A descriptor table with every array shape: scalar, fixed, bounded and wide."""
     root = tmp_path / 'messages'
-    write_message(root, 'pkg/msg/One', 'float32 scalar\nint16[<=300] wide\nuint8[4] fixed\n')
+    write_message(
+        root,
+        'pkg/msg/One',
+        'float32 scalar\nint16[<=300] wide\nuint8[4] fixed\nint8[<=4] narrow\n',
+    )
     repository = msgs.MessageRepository(msg_paths=[root])
     resolved = bounds.resolve(repository, ['pkg/msg/One'])
     return descriptors.build(resolved, ['pkg/msg/One'])
@@ -50,6 +54,11 @@ def test_the_header_agrees_with_the_primitive_kinds_and_modes():
 
 def test_every_mapping_derives_from_the_table():
     wire = [primitive for primitive in primitives.PRIMITIVES if primitive.codec is not None]
+    by_kind: dict[int, str] = {}
+    for primitive in wire:
+        assert by_kind.setdefault(primitive.kind, primitive.codec) == primitive.codec, (
+            primitive.name
+        )
     assert msgs.PRIMITIVES == {primitive.name for primitive in primitives.PRIMITIVES}
     assert msgs.WIDE_TYPES == {
         primitive.name for primitive in primitives.PRIMITIVES if primitive.codec is None
@@ -87,9 +96,11 @@ def test_generated_entries_use_symbolic_kind_and_mode_names(tmp_path):
         'R2S_CODEC_F32,',
         'R2S_CODEC_I16,',
         'R2S_CODEC_U8,',
+        'R2S_CODEC_I8,',
     ]
     assert [line.strip() for line in lines[1::8]] == [
         'R2S_CODEC_SCALAR,',
         '(R2S_CODEC_BOUNDED | R2S_CODEC_COUNT16),',
         'R2S_CODEC_FIXED,',
+        'R2S_CODEC_BOUNDED,',
     ]

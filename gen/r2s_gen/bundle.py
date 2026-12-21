@@ -654,7 +654,8 @@ def _bundled_c(
                 continue
             seen.add((entry.owner, entry.field))
             member = entry.offset.split(', ', 1)[1][:-1]
-            if entry.mode in (primitives.BOUNDED_MODE, descriptors._WIDE_MODE):
+            wide = primitives.BOUNDED_MODE | primitives.COUNT16_FLAG
+            if entry.mode in (primitives.BOUNDED_MODE, wide):
                 member = f'{entry.field}.size'
             lines.extend(
                 descriptors._check_lines(

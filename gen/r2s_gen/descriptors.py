@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from r2s_gen import primitives
 from r2s_gen.bounds import ResolvedField
 from r2s_gen.bounds import ResolvedMessage
 from r2s_gen.emit import _c_name
@@ -28,7 +29,6 @@ from r2s_gen.msgs import MessageError
 from r2s_gen.msgs import canonical_type_name
 from r2s_gen.msgs import check_depth
 from r2s_gen.version import __version__
-from r2s_gen import primitives
 
 KINDS = dict(primitives.CODEC_KINDS)
 

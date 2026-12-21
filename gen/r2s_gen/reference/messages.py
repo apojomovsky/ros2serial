@@ -19,11 +19,11 @@ import struct
 from collections.abc import Mapping
 from typing import Any
 
+from r2s_gen import primitives
 from r2s_gen.msgs import Field
 from r2s_gen.msgs import Message
 from r2s_gen.msgs import MessageRepository
 from r2s_gen.msgs import check_depth
-from r2s_gen import primitives
 
 from . import varint
 from .errors import Rejected

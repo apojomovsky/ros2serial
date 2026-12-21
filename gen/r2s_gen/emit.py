@@ -12,11 +12,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from r2s_gen import primitives
 from r2s_gen.bounds import ResolvedField
 from r2s_gen.bounds import ResolvedMessage
 from r2s_gen.msgs import check_depth
 from r2s_gen.version import __version__
-from r2s_gen import primitives
 
 INDENT = '  '
 
