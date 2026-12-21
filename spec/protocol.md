@@ -50,6 +50,8 @@ frame = rCOBS( topic_id u8 | seq u8 | payload | crc16 u16 ) 0x00
 
 Because the CRC is reflected and appended little-endian, a correct frame always leaves this zero residue, so a receiver needs no separate comparison.
 
+The check guards against line noise, not against forgery. It holds Hamming distance 4, so every frame corrupted in 1, 2 or 3 bits is dropped, only up to about 4 KB of decoded frame; past that the guarantee lapses and longer frames keep only the residual cover of a 16-bit check, about one missed corruption in 2^16. A build with `R2S_MAX_FRAME` past 4094 bytes warns at compile time, unless it defines `R2S_ACK_LARGE_FRAME` to own the weaker cover. A frame that passes the check is trusted: the receiver dispatches it and acts on it at once, with no authentication of the peer, so anything able to put bytes on the line can forge frames that pass.
+
 ## 4. rCOBS
 
 Reverse Consistent Overhead Byte Stuffing removes every `0x00` from the frame, so `0x00` can delimit frames. Unlike COBS, each code byte follows the block it describes, so an encoder needs no lookahead and no buffer. A decoder can write its output from the end of the buffer backwards, in place: the decoded frame ends where the encoded one ended.

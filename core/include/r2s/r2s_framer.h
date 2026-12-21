@@ -38,6 +38,15 @@ extern "C" {
 #error "R2S_MAX_FRAME is at most 65277 (FRM-9)"
 #endif
 
+/* The frame check holds Hamming distance 4 only to about 4 KB of decoded
+ * frame (spec/protocol.md, section 3). Past 4094 bytes a build still works,
+ * but the warning stays until the frame shrinks back inside the envelope or
+ * the build defines R2S_ACK_LARGE_FRAME to own the weaker cover. */
+#if R2S_MAX_FRAME > 4094 && !defined(R2S_ACK_LARGE_FRAME)
+#warning \
+  "R2S_MAX_FRAME is past the CRC-16 detection envelope of 4094 bytes (spec/protocol.md, section 3)"
+#endif
+
 /// The receive buffer.
 /**
  * The most encoded bytes a frame at the limit takes (COB-8). This is the
