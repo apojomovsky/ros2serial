@@ -322,6 +322,16 @@ def test_message_accept_vectors_carry_a_null_rule(tmp_path):
     assert re.search(r'"00 00 c0 3f", 0u, NULL\}', out), out
 
 
+def test_bare_and_bound_vectors_share_one_runner(tmp_path):
+    """One file's bare inline type resolves beside a bound snapshot type."""
+    a = write(tmp_path, 'float32_1_5.yaml', FLOAT32_VECTOR)
+    b = write(tmp_path, 'flag_reject.yaml', FLAG_REJECT_VECTOR)
+    out = unity_runner.vector_runner('messages', [a, b])
+
+    assert 'std_msgs__msg__Float32' in out
+    assert 'vec_msgs__msg__Flag' in out
+
+
 def test_a_message_vector_needs_a_message_or_rejects_but_not_both(tmp_path):
     f = write(tmp_path, 'neither.yaml', FLOAT32_VECTOR.replace('message: {data: 1.5}\n', ''))
     with pytest.raises(unity_runner.VectorError, match='neither.yaml: .*message or rejects'):

@@ -210,9 +210,10 @@ def test_a_bundled_field_without_its_entry_is_refused_naming_it(type_name, field
         key: value for key, value in bundle.BUNDLE_BOUNDS.items() if key != f'{type_name}.{field}'
     }
     repository = msgs.MessageRepository(distro='jazzy')
+    roots = [*bundle.BUNDLED_TYPES, *bundle.ACTION_NESTED_HEADERS]
 
     with pytest.raises(bundle.MessageError) as caught:
-        bounds.resolve(repository, [type_name], bounds=without)
+        bounds.resolve(repository, roots, bounds=without)
 
     assert str(caught.value) == (
         f"{type_name}.{field}: unbounded string; set bounds['{type_name}.{field}'];"
@@ -1335,6 +1336,7 @@ def test_a_scalar_only_bundle_compiles_under_the_ch32v_flags(tmp_path, monkeypat
     )
     monkeypatch.setattr(bundle, 'BUNDLED_ACTIONS', ())
     monkeypatch.setattr(bundle, 'ACTION_NESTED_HEADERS', ())
+    monkeypatch.setattr(bundle, 'BUNDLE_BOUNDS', {})
     root = sketch_dir(tmp_path, bundle.bundle())
     body = (
         '#define R2S_TOPICS(X) \\\n'
@@ -1505,7 +1507,7 @@ def test_the_action_header_tables_match_the_bundle_tables():
     repository = msgs.MessageRepository(distro='jazzy')
     resolved = bounds.resolve(
         repository,
-        list(ACTION_PARTS),
+        [*bundle.BUNDLED_TYPES, *bundle.ACTION_NESTED_HEADERS],
         bounds=dict(bundle.BUNDLE_BOUNDS),
     )
     table = descriptors.build(resolved, list(ACTION_PARTS))
