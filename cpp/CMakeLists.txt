@@ -49,7 +49,15 @@ add_compile_definitions(R2S_MAX_FRAME=512)
 # bundled closure: a stamp in a header in a stamped transform in a TFMessage.
 add_compile_definitions(R2S_WITH_CODEC R2S_MAX_NEST=4 R2S_WITH_LOG R2S_WITH_TIME R2S_WITH_ACTIONS R2S_WITH_SERVICES R2S_WITH_PARAMS)
 
-set(R2S_WARNINGS -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow -Wundef)
+# R2S_WERROR=ON turns warnings into errors. It stays OFF by default so the
+# ROS build farm and users build with warnings on; our own CI passes
+# R2S_WERROR=ON, so a new warning from our code still fails a pull request.
+option(R2S_WERROR "Treat compiler warnings as errors" OFF)
+set(R2S_WERROR_FLAG "")
+if(R2S_WERROR)
+  set(R2S_WERROR_FLAG -Werror)
+endif()
+set(R2S_WARNINGS -pedantic -Wall -Wextra ${R2S_WERROR_FLAG} -Wconversion -Wshadow -Wundef)
 
 option(R2S_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 if(R2S_SANITIZE)

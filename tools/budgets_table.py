@@ -32,11 +32,17 @@ through `scripts/build-examples-esp32.sh`, the CH32V firmware through
 `ports/rp2040/build.sh`, then measures the firmware
 with `tools/size_report.py` and `tools/stack_report.py`:
 
-* Flash is text plus data and static RAM is data plus bss, as `avr-size`
-  prints them. ESP32 firmware measures through the matching
-  `xtensa-esp32-elf-size`, STM32 and RP2040 firmware through
-  `arm-none-eabi-size`, and CH32V firmware through `riscv-none-elf-size`,
-  whose tables read the same way.
+* Flash is text plus data, as `avr-size` prints it, and static RAM is
+  data plus bss, except on ESP32 firmware, where RAM sums the
+  `.dram0.data`, `.dram0.bss` and `.noinit` sections from `size -A`:
+  the Berkeley data plus bss sweeps in the linker script's NOBITS
+  reservation sections (over half a megabyte on the S3), while the DRAM
+  sum is the Global variables count `arduino-cli` prints. The kept
+  text-plus-data flash figure runs a little above the Sketch size
+  `arduino-cli` prints (32 bytes on `button_led` for the S3). ESP32
+  firmware measures through the matching `xtensa-esp32-elf-size`, STM32
+  and RP2040 firmware through `arm-none-eabi-size`, and CH32V firmware
+  through `riscv-none-elf-size`, whose tables read the same way.
 * The stack column is the deepest static path from `main`, computed from
   `avr-gcc -fstack-usage` frames and the `avr-objdump -d` call graph.
   The core allows no recursion and no indirect calls, so the deepest

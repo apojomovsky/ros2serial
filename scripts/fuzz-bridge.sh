@@ -89,7 +89,7 @@ r2s_python=$(bash "$root/scripts/r2s-python.sh") || exit 1
 cmake -S "$root/core" -B "$build/r2s_core" -DPython3_EXECUTABLE="$r2s_python" \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
   -DCMAKE_C_FLAGS="-O1 -g" -DCMAKE_CXX_FLAGS="-O1 -g" \
-  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_BUILD_TYPE=Release -DR2S_WERROR=ON \
   -DCMAKE_INSTALL_PREFIX="$prefix" >/dev/null || {
   echo "-- fuzz-bridge: r2s_core configure FAILED"
   exit 1
@@ -106,7 +106,7 @@ cmake -S bridge/r2s_bridge -B "$build" \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
   -DCMAKE_C_FLAGS="-O1 -g" -DCMAKE_CXX_FLAGS="-O1 -g" \
   -DCMAKE_PREFIX_PATH="$prefix" \
-  -DR2S_BRIDGE_FUZZ=ON -DBUILD_TESTING=OFF >/dev/null || {
+  -DR2S_BRIDGE_FUZZ=ON -DBUILD_TESTING=OFF -DR2S_WERROR=ON >/dev/null || {
   echo "-- fuzz-bridge: configure FAILED"
   exit 1
 }

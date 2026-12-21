@@ -183,7 +183,7 @@ elf_has_symbol() {
 if ! skip_example cmake_minimal; then
   cmake -S examples/cmake_minimal -B "$build/cmake_minimal" \
     --toolchain "$root/examples/cmake_minimal/avr-toolchain.cmake" \
-    -DCMAKE_C_FLAGS="-fstack-usage" || status=1
+    -DR2S_WERROR=ON -DCMAKE_C_FLAGS="-fstack-usage" || status=1
   cmake --build "$build/cmake_minimal" || status=1
   if [ "$status" -eq 0 ]; then
     avr-size "$build/cmake_minimal/hello_cmake" || status=1
@@ -209,7 +209,7 @@ if ! skip_example r2s_examples; then
     --msg-path "$root/examples" --out "$custom_gen" --layout cmake || status=1
   cmake -S examples/r2s_examples/custom_firmware -B "$build/r2s_examples" \
     --toolchain "$root/examples/r2s_examples/custom_firmware/avr-toolchain.cmake" \
-    -DR2S_GENERATED_DIR="$custom_gen" -DCMAKE_C_FLAGS="-fstack-usage" || status=1
+    -DR2S_GENERATED_DIR="$custom_gen" -DR2S_WERROR=ON -DCMAKE_C_FLAGS="-fstack-usage" || status=1
   cmake --build "$build/r2s_examples" || status=1
   if [ "$status" -eq 0 ]; then
     avr-size "$build/r2s_examples/custom_firmware.elf" || status=1
