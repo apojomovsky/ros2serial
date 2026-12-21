@@ -58,7 +58,6 @@ class Advisory:
 # Every version, commit and image pin with the upstream that moves it.
 # Hash pins ride their version pin and need no entry of their own.
 SOURCES = {
-    'PYTHON_VERSION': ('endoflife', 'python', '3.12'),
     'SETUPTOOLS_VERSION': ('pypi', 'setuptools'),
     'RUFF_VERSION': ('pypi', 'ruff'),
     'PYTEST_VERSION': ('pypi', 'pytest'),
@@ -103,6 +102,7 @@ SOURCES = {
 # toolchain drifts, the RISC-V compiler asserts from its own tarball, and
 # the LLVM release rides the Mull debs that name it.
 MANUAL = {
+    'PYTHON_VERSION': 'series pin: setup-python floats the patch; a new cycle means a bump',
     'AVR_GCC_VERSION': 'Ubuntu noble archive; the image build fails when it drifts',
     'QEMU_VERSION': 'Ubuntu noble archive for the big-endian leg; apt carries no pin',
     'GCC_S390X_VERSION': 'Ubuntu noble archive for the big-endian leg; apt carries no pin',
@@ -138,7 +138,10 @@ def read_pins(root=ROOT):
 def split_version(text):
     """The numeric and text runs of a version, for ordering."""
     tokens = []
-    for chunk in str(text).strip().lstrip('vV').replace('-', '.').split('.'):
+    cleaned = str(text).strip()
+    if cleaned[:1] in ('v', 'V'):
+        cleaned = cleaned[1:]
+    for chunk in cleaned.replace('-', '.').split('.'):
         tokens.append(int(chunk) if chunk.isdigit() else chunk.lower())
     return tokens
 
@@ -166,6 +169,17 @@ def _get_json(url, token=None):
             return json.load(response)
     except Exception as err:
         raise FetchError(f'cannot read {url}: {err}') from err
+
+
+def make_getter(token=None):
+    """A JSON getter that authenticates GitHub API calls when a token is set."""
+
+    def get_json(url):
+        if token and url.startswith(GITHUB_API):
+            return _get_json(url, token)
+        return _get_json(url)
+
+    return get_json
 
 
 def _post_json(url, payload):
@@ -289,6 +303,9 @@ def scan(pins, get_json, run_git):
                 continue
             elif kind == 'dockerhub':
                 tag, pinned = split_image(current)
+                if not pinned:
+                    unknown.append(pin)
+                    continue
                 digest = latest_dockerhub_digest(source[1], tag, get_json)
                 if digest.lower() != pinned.lower():
                     findings.append(
@@ -420,7 +437,7 @@ def open_issue_number(repo, run_gh):
         issues = json.loads(
             run_gh(['gh', 'issue', 'list', '--state', 'open', '--json', 'number,title'])
         )
-    except (ValueError, subprocess.CalledProcessError) as err:
+    except (ValueError, OSError, subprocess.CalledProcessError) as err:
         raise FetchError(f'cannot list freshness issues: {err}') from err
     for issue in issues:
         if issue.get('title') == TITLE:
@@ -436,6 +453,8 @@ def has_reportable(findings, advisories, alerts):
 def sync_issue(repo, body, has_findings, run_gh):
     """Create, comment, or close the one freshness issue."""
     number = open_issue_number(repo, run_gh)
+    if not has_findings and number is None:
+        return 'none'
     with tempfile.NamedTemporaryFile('w', suffix='.md', delete=False) as handle:
         handle.write(body)
         path = handle.name
@@ -445,14 +464,12 @@ def sync_issue(repo, body, has_findings, run_gh):
                 ['gh', 'issue', 'create', '--title', TITLE, '--label', LABEL, '--body-file', path]
             )
             return 'created'
-        if has_findings or number is not None:
-            run_gh(['gh', 'issue', 'edit', str(number), '--add-label', LABEL])
-            run_gh(['gh', 'issue', 'comment', str(number), '--body-file', path])
-            if has_findings:
-                return 'commented'
-            run_gh(['gh', 'issue', 'close', str(number), '--reason', 'completed'])
-            return 'closed'
-        return 'none'
+        run_gh(['gh', 'issue', 'edit', str(number), '--add-label', LABEL])
+        run_gh(['gh', 'issue', 'comment', str(number), '--body-file', path])
+        if has_findings:
+            return 'commented'
+        run_gh(['gh', 'issue', 'close', str(number), '--reason', 'completed'])
+        return 'closed'
     finally:
         os.unlink(path)
 
@@ -480,12 +497,14 @@ def main(argv=None):
     parser.add_argument('--sync', action='store_true')
     args = parser.parse_args(argv)
     pins = parse_pins(Path(args.versions).read_text().splitlines())
-    findings, unknown = scan(pins, _get_json, run_git_ls_remote)
+    get_json = make_getter(os.environ.get('GH_TOKEN'))
+    findings, unknown = scan(pins, get_json, run_git_ls_remote)
     try:
         advisories = scan_osv(pins, _post_json)
     except FetchError:
         advisories = []
         unknown += [pin for pin in pins if pin in SOURCES and SOURCES[pin][0] == 'pypi']
+    unknown = sorted(set(unknown))
     repo = args.repo or os.environ.get('GH_REPO', '')
 
     def run_text(argv):
@@ -493,7 +512,7 @@ def main(argv=None):
         return out.stdout
 
     alerts = fetch_alerts(repo, run_text) if repo else None
-    body = render_body(findings, advisories, sorted(set(unknown)), args.run_ref, alerts)
+    body = render_body(findings, advisories, unknown, args.run_ref, alerts)
     if args.write:
         Path(args.write).write_text(body, encoding='utf-8')
     else:

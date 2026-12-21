@@ -12,9 +12,8 @@ that contract with stubbed fetchers, so no test needs the network.
 import subprocess
 from pathlib import Path
 
-import pytest
-
 import pin_freshness
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -125,11 +124,48 @@ def test_a_moved_image_digest_is_a_finding():
 
 def test_an_endoflife_cycle_reports_its_latest():
     get = stub_get({'https://endoflife.date/api/python/3.12.json': {'latest': '3.12.16'}})
+    assert pin_freshness.latest_endoflife('python', '3.12', get) == '3.12.16'
+
+
+def test_a_series_pin_stays_out_of_the_automatic_scan():
+    get = stub_get({})
     findings, unknown = pin_freshness.scan({'PYTHON_VERSION': '3.12'}, get, lambda url: '')
-    assert [(finding.pin, finding.latest) for finding in findings] == [
-        ('PYTHON_VERSION', '3.12.16')
-    ]
-    assert not unknown
+    assert not findings and not unknown
+    assert 'PYTHON_VERSION' in pin_freshness.MANUAL
+
+
+def test_the_github_getter_sends_the_token_only_to_github(monkeypatch):
+    seen = {}
+
+    def fake_get_json(url, token=None):
+        seen[url] = token
+        return {}
+
+    monkeypatch.setattr(pin_freshness, '_get_json', fake_get_json)
+    getter = pin_freshness.make_getter('secret')
+    getter('https://api.github.com/repos/o/r/releases/latest')
+    getter('https://pypi.org/pypi/ruff/json')
+    assert seen == {
+        'https://api.github.com/repos/o/r/releases/latest': 'secret',
+        'https://pypi.org/pypi/ruff/json': None,
+    }
+
+
+def test_an_image_without_a_digest_is_unknown_not_stale():
+    get = stub_get({})
+    findings, unknown = pin_freshness.scan(
+        {'ROS_IMAGE': 'ros:jazzy-ros-base'}, get, lambda url: ''
+    )
+    assert not findings
+    assert unknown == ['ROS_IMAGE']
+
+
+def test_a_missing_gh_cli_raises_instead_of_filing_a_duplicate():
+    def run(argv):
+        raise OSError('no gh on PATH')
+
+    with pytest.raises(pin_freshness.FetchError):
+        pin_freshness.open_issue_number('owner/repo', run)
 
 
 def test_a_release_outside_the_fork_prefix_is_unknown_not_stale():
