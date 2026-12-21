@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-# Monthly grouped updates for the registries Dependabot can parse. The pins
-# in ci/versions.env are invisible to it, so the scheduled pin-freshness
-# workflow reviews those separately. Updates land only through the usual
-# pull request gates: nothing here merges on its own.
+# Monthly grouped updates for the registries Dependabot can parse, held a
+# week past each release so the monthly run skips brand-new churn. The
+# pins in ci/versions.env are invisible to it, so the scheduled
+# pin-freshness workflow reviews those separately. Updates land only
+# through the usual pull request gates: nothing here merges on its own.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -15,6 +16,8 @@ updates:
       actions:
         patterns:
           - "*"
+    cooldown:
+      default-days: 7
   - package-ecosystem: docker
     directory: /
     schedule:
@@ -23,6 +26,8 @@ updates:
       images:
         patterns:
           - "*"
+    cooldown:
+      default-days: 7
   - package-ecosystem: docker
     directory: /docker/mutation
     schedule:
@@ -31,6 +36,8 @@ updates:
       images:
         patterns:
           - "*"
+    cooldown:
+      default-days: 7
   - package-ecosystem: docker
     directory: /docker/bigendian
     schedule:
@@ -39,6 +46,8 @@ updates:
       images:
         patterns:
           - "*"
+    cooldown:
+      default-days: 7
   - package-ecosystem: docker
     directory: /docker/esp32-qemu
     schedule:
@@ -47,3 +56,5 @@ updates:
       images:
         patterns:
           - "*"
+    cooldown:
+      default-days: 7

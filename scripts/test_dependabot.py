@@ -65,6 +65,12 @@ def test_every_dockerfile_directory_is_watched_monthly_and_grouped():
         assert entry.get('groups'), 'a docker entry carries no update groups'
 
 
+def test_every_entry_cools_down_new_releases():
+    for entry in dependabot().get('updates', []):
+        days = (entry.get('cooldown') or {}).get('default-days', 0)
+        assert days >= 7, 'an updates entry cools down for less than a week'
+
+
 def freshness_workflow():
     assert FRESHNESS.is_file(), '.github/workflows/pin-freshness.yml is missing'
     return yaml.safe_load(FRESHNESS.read_text(encoding='utf-8'))
