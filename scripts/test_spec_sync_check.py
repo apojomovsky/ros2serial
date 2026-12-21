@@ -9,9 +9,11 @@ starts with the `[host]` tag; a rule in any other section without the tag
 crosses the wire, and a change to one needs a change under `spec/vectors`.
 """
 
-import subprocess
 import sys
 from pathlib import Path
+
+from repo_fixtures import git
+from repo_fixtures import init_repo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -33,19 +35,13 @@ LOCAL = """# spec
 """
 
 
-def git(repo: Path, *args: str) -> None:
-    subprocess.run(['git', *args], cwd=repo, check=True, capture_output=True)
-
-
 def repo_with(tmp_path: Path, text: str, files: dict[str, str] | None = None) -> Path:
     (tmp_path / 'spec').mkdir(parents=True, exist_ok=True)
     (tmp_path / 'spec/protocol.md').write_text(text)
     for name, content in (files or {}).items():
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(content)
-    git(tmp_path, 'init', '-q')
-    git(tmp_path, 'config', 'user.email', 't@example.com')
-    git(tmp_path, 'config', 'user.name', 't')
+    init_repo(tmp_path)
     git(tmp_path, 'add', '.')
     git(tmp_path, 'commit', '-q', '-m', 'base')
     return tmp_path

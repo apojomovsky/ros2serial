@@ -13,28 +13,12 @@ staging without the downloads.
 """
 
 import json
-import subprocess
-import sys
 from pathlib import Path
+
+from repo_fixtures import run_build as run
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / 'scripts' / 'build-examples-pio.sh'
-
-
-def run(args, cwd, tmp_path, extra_env=None):
-    # The interpreter's directory first, as the suite runs it: the generate
-    # step validates the config, which needs the image's jsonschema.
-    path = [str(Path(sys.executable).parent), '/usr/bin', '/bin', '/usr/local/bin']
-    env = {
-        'PATH': ':'.join(path),
-        'HOME': str(tmp_path),
-        'R2S_BUILD_DIR': str(tmp_path / 'b'),
-        'R2S_CACHE_DIR': str(tmp_path / 'cache'),
-    }
-    if extra_env:
-        env.update(extra_env)
-    # A parse regression must fail, never hang the suite.
-    return subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, timeout=120)
 
 
 def stub_pio(bin_dir):

@@ -12,20 +12,15 @@ their reason in the script's allowlist instead.
 import subprocess
 from pathlib import Path
 
+from repo_fixtures import git
+from repo_fixtures import init_repo
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / 'tools' / 'taskfile_coverage.py'
 
 
-def git(repo, *args):
-    return subprocess.run(['git', *args], cwd=repo, capture_output=True, text=True, check=True)
-
-
 def tiny_repo(tmp_path, files):
-    repo = tmp_path / 'repo'
-    repo.mkdir()
-    git(tmp_path, 'init', '-q', '-b', 'master', str(repo))
-    git(repo, 'config', 'user.email', 't@example.com')
-    git(repo, 'config', 'user.name', 't')
+    repo = init_repo(tmp_path / 'repo')
     (repo / 'Taskfile.yml').write_text(
         "version: '3'\ntasks:\n"
         '  default:\n    cmds:\n      - true\n'
