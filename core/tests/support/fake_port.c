@@ -5,6 +5,7 @@
  * a settable tick and tx_free. */
 #include "fake_port.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -42,10 +43,16 @@ uint32_t fake_port_base_tick(void)
   const char *env = getenv("R2S_FAKE_TICK_BASE");
 
   if (env != NULL && env[0] != '\0') {
+    /* Set before the call: on a 32-bit build an overflowing setting
+     * clamps to ULONG_MAX instead of failing the range check below. */
     char *end = NULL;
-    unsigned long base = strtoul(env, &end, 0);
+    unsigned long base;
 
-    if (env[0] == '-' || end == NULL || *end != '\0' || base > 0xFFFFFFFFul) {
+    errno = 0;
+    base = strtoul(env, &end, 0);
+    if (env[0] == '-' || end == NULL || *end != '\0' || errno != 0 ||
+      base > 0xFFFFFFFFul)
+    {
       fake_port_fail("fake port: R2S_FAKE_TICK_BASE is not a 32-bit tick");
       return (uint32_t)FAKE_PORT_BASE_TICK;
     }

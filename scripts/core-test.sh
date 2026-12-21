@@ -83,13 +83,13 @@ for c in "${configs[@]}"; do
     failed+=("$c")
   fi
 done
-# The wrap leg reruns the gcc host tests with the fake clock starting just
-# below the 32-bit wrap, so a timer written as an absolute comparison fails
-# here while the unsigned-difference timers the core uses stay green. An
-# explicit R2S_FAKE_TICK_BASE narrows the run to that base instead.
+# The wrap leg reruns the gcc host tests with the fake clock starting 256
+# ticks below the 32-bit wrap, so a timer written as an absolute comparison
+# fails here while the unsigned-difference timers the core uses stay green.
+# An explicit R2S_FAKE_TICK_BASE narrows the run to that base instead.
 if [ "$build_only" = 0 ] && [ "$ran_gcc" = 1 ]; then
   echo "-- core: wrap"
-  if R2S_FAKE_TICK_BASE=${R2S_FAKE_TICK_BASE:-4294967040} \
+  if R2S_FAKE_TICK_BASE=${R2S_FAKE_TICK_BASE:-0xFFFFFF00} \
       ctest --test-dir "$build/gcc" --output-on-failure --schedule-random; then
     echo "-- core: wrap ok"
   else
