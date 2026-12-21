@@ -305,6 +305,20 @@ void test_topics_duplicate_id_is_refused(void)
   TEST_ASSERT_EQUAL_UINT8(0u, r2s_topic_find(R2S_HANDWRITTEN_BATTERY_ID));
 }
 
+/* covers: CTL-13 */
+void test_topics_same_id_in_both_directions_binds(void)
+{
+  static const r2s_topic_t both[] = {
+    {0x10u, 0x00u, {0u}, "t", "up"},
+    {0x10u, 0x01u, {0u}, "t", "down"},
+  };
+
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_handwritten_configure());
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_topics_configure_ram(both, 2u));
+  TEST_ASSERT_EQUAL_UINT8(2u, r2s_topic_count());
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_topic_find(0x10u));
+}
+
 /* covers: CTL-4 */
 void test_topics_reserved_flag_bits_are_refused(void)
 {

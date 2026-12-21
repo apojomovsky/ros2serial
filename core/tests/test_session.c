@@ -756,8 +756,8 @@ void test_session_topic_accessors_ignore_an_index_past_the_count(void)
 }
 
 /* A bind the topic table refuses leaves the announced table unchanged,
- * whatever the refusal names: a reserved id, a duplicate id or a reserved
- * flag bit. */
+ * whatever the refusal names: a reserved id, an id repeated in the same
+ * direction or a reserved flag bit. */
 void test_session_bind_refuses_a_reserved_id_a_duplicate_and_flag_bits(void)
 {
   static const r2s_topic_t reserved_id[] = {
