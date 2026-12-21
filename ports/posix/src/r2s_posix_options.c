@@ -15,6 +15,7 @@
 #include "r2s/r2s.h"
 
 #include "r2s_posix_options.h"
+#include "r2s_posix_port.h"
 
 void r2s_posix_options_init(struct r2s_posix_options *opts, const char *port)
 {
@@ -107,6 +108,27 @@ void r2s_posix_sleep_1ms(void)
   const struct timespec req = {0, 1000000L};
 
   (void)nanosleep(&req, NULL);
+}
+
+void r2s_posix_startup(
+  struct r2s_posix_options *opts, int argc, char **argv,
+  r2s_posix_usage_fn usage, r2s_posix_parse_fn parse)
+{
+  setvbuf(stderr, NULL, _IONBF, 0);
+  if (argc < 2) {
+    usage(stderr);
+    exit(2);
+  }
+  if (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0) {
+    usage(stdout);
+    exit(0);
+  }
+  parse(argc, argv, opts);
+  r2s_posix_set_tick_skew_ppm(opts->skew_ppm);
+  if (r2s_posix_open(opts->port) < 0) {
+    fprintf(stderr, "r2s_posix: cannot open '%s': %s\n", opts->port, strerror(errno));
+    exit(1);
+  }
 }
 
 int r2s_posix_parse_common(

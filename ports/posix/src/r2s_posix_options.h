@@ -48,6 +48,10 @@ struct r2s_posix_options
   uint8_t trigger;
 };
 
+/* A firmware's flag parser: the shared flags plus its own knobs, run
+ * after the usage checks. */
+typedef void (*r2s_posix_parse_fn)(int argc, char **argv, struct r2s_posix_options *opts);
+
 /// Installs every default for PORT.
 /**
  * The topic names start at the compiled defaults, the rate at 10 Hz and
@@ -133,6 +137,23 @@ void r2s_posix_emit_log_lines(void);
  * waits for the tick instead of burning the host.
  */
 void r2s_posix_sleep_1ms(void);
+
+/// Runs the common startup: options, skew and port.
+/**
+ * Handles the bare and --help calls, parses the flags, installs the
+ * tick skew and opens the port. The usage printer names the calling
+ * firmware, and the parser is its own flags over the shared ones.
+ *
+ * \param[out] opts the options to fill.
+ * \param[in] argc the argument count.
+ * \param[in] argv the arguments.
+ * \param[in] usage the firmware's usage printer, for errors and --help.
+ * \param[in] parse the firmware's flag parser, over the shared one.
+ * \pre Exits 0 on --help, 2 on bad flags or no port, 1 when the port fails.
+ */
+void r2s_posix_startup(
+  struct r2s_posix_options *opts, int argc, char **argv,
+  r2s_posix_usage_fn usage, r2s_posix_parse_fn parse);
 
 #ifdef __cplusplus
 }

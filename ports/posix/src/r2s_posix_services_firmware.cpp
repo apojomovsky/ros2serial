@@ -149,21 +149,7 @@ int main(int argc, char **argv)
   uint8_t trigger_called = 0u;
   uint64_t trigger_last_try = 0u;
 
-  setvbuf(stderr, NULL, _IONBF, 0);
-  if (argc < 2) {
-    usage(stderr);
-    return 2;
-  }
-  if (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0) {
-    usage(stdout);
-    return 0;
-  }
-  parse_options(argc, argv, &opts);
-  r2s_posix_set_tick_skew_ppm(opts.skew_ppm);
-  if (r2s_posix_open(opts.port) < 0) {
-    fprintf(stderr, "r2s_posix: cannot open '%s': %s\n", opts.port, strerror(errno));
-    return 1;
-  }
+  r2s_posix_startup(&opts, argc, argv, usage, parse_options);
   /* Function-local objects, so the command line is parsed before anything
    * registers: a dropped topic is never constructed. The services carry
    * their own records, so they live as long as the node spins. The names

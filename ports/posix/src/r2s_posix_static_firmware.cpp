@@ -228,21 +228,7 @@ int main(int argc, char **argv)
   uint32_t sent = 0u;
   uint8_t log_booted = 0u;
 
-  setvbuf(stderr, NULL, _IONBF, 0);
-  if (argc < 2) {
-    usage(stderr);
-    return 2;
-  }
-  if (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0) {
-    usage(stdout);
-    return 0;
-  }
-  parse_options(argc, argv, &opts);
-  r2s_posix_set_tick_skew_ppm(opts.skew_ppm);
-  if (r2s_posix_open(opts.port) < 0) {
-    fprintf(stderr, "r2s_posix: cannot open '%s': %s\n", opts.port, strerror(errno));
-    return 1;
-  }
+  r2s_posix_startup(&opts, argc, argv, usage, parse_options);
   /* The node names the session at runtime; the topics stay the compiled
    * rows. The option probe above refused an overlong name, so the first
    * spin binds the static topic table instead of meeting it unconnected.
