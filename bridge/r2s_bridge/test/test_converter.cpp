@@ -387,6 +387,29 @@ TEST(ConverterErrors, ReportsTheDepthFirstFieldIndex)
     EXPECT_EQ(result.field, 0xFFu);
 }
 
+TEST(ConverterErrors, SaturatesFieldIndexPast255)
+{
+  // A sequence of nested messages revisits its children per element, so 64
+  // point fields walk the counter to index 260: truncating the last name
+  // reports 0xFF ([ERR-4]), the way the MCU codec saturates, instead of
+  // wrapping past the u8. The sequence pre-check passes because the short
+  // read hides inside one long name.
+  Converter converter;
+  std::vector<std::uint8_t> payload(9 + 8, 0);
+  payload.push_back(0x40u);
+  for (int i = 0; i < 63; ++i) {
+    payload.push_back(0x00u);
+    payload.insert(payload.end(), 9, 0);
+  }
+  payload.push_back(0x64u);
+  payload.insert(payload.end(), 99, 0x78u);
+  std::vector<std::uint8_t> cdr;
+  const ConvertResult result = converter.to_cdr("sensor_msgs/msg/PointCloud2", false,
+    payload.data(), payload.size(), cdr);
+  EXPECT_EQ(result.fail, ConvertFail::kTruncated);
+  EXPECT_EQ(result.field, 0xFFu);
+}
+
 TEST(ConverterFieldPath, NamesTheOffendingField)
 {
     Converter converter;
