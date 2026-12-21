@@ -230,6 +230,10 @@ public:
   void close() override
   {
   }
+  int native_handle() const override
+  {
+    return inner_.native_handle();
+  }
 
 private:
   FakeTransport & inner_;

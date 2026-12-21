@@ -64,13 +64,14 @@ mkdir -p "$workspace" || exit 1
 export ROS_DOMAIN_ID=${R2S_E2E_DOMAIN_ID:?e2e-lease.sh provides it}
 echo "== bridge isolation: ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
 echo "== bridge: $ROS_DISTRO"
-cmake_args=()
+# R2S_WERROR=ON keeps our own builds strict; the farm proves the default.
+cmake_args=(--cmake-args -DR2S_WERROR=ON)
 if [ "$sanitize" = 1 ]; then
   echo "== bridge: ASan and UBSan on"
-  cmake_args=(--cmake-args -DR2S_SANITIZE=ON)
+  cmake_args+=( -DR2S_SANITIZE=ON)
 elif [ "$tsan" = 1 ]; then
   echo "== bridge: TSan on"
-  cmake_args=(--cmake-args -DR2S_SANITIZE=thread)
+  cmake_args+=( -DR2S_SANITIZE=thread)
 fi
 
 # The bridge links the installed r2s_core framing library, so its workspace

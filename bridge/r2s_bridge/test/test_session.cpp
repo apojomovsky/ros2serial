@@ -50,17 +50,6 @@ constexpr std::chrono::milliseconds kTick{1};
 constexpr std::uint8_t kControl = 0u;
 constexpr std::uint8_t kHeartbeat = 4u;
 
-std::vector<std::uint8_t> bytes_of(const std::string & hex)
-{
-  std::vector<std::uint8_t> bytes;
-  std::istringstream in(hex);
-  std::string pair;
-  while (in >> pair) {
-    bytes.push_back(static_cast<std::uint8_t>(std::stoul(pair, nullptr, 16)));
-  }
-  return bytes;
-}
-
 std::string hex_of(const std::vector<std::uint8_t> & bytes)
 {
   std::ostringstream out;
@@ -73,24 +62,6 @@ std::string hex_of(const std::vector<std::uint8_t> & bytes)
   return out.str();
 }
 
-// The wire form of a decoded frame: rCOBS and the delimiter, which is exactly
-// what a transcript's frame bytes are.
-std::vector<std::uint8_t> wire_of(const std::vector<std::uint8_t> & decoded)
-{
-  std::vector<std::uint8_t> wire;
-  r2s_rcobs_encoder_t encoder{};
-  r2s_rcobs_encoder_init(&encoder);
-  std::uint8_t chunk[R2S_RCOBS_MAX_EMIT]{};
-  for (const std::uint8_t byte : decoded) {
-    const std::uint8_t produced = r2s_rcobs_encode_byte(&encoder, byte, chunk);
-    wire.insert(wire.end(), chunk, chunk + produced);
-  }
-  const std::uint8_t produced = r2s_rcobs_encode_end(&encoder, chunk);
-  wire.insert(wire.end(), chunk, chunk + produced);
-  wire.push_back(0x00u);
-  return wire;
-}
-
 // A control payload as the decoded frame that carries it.
 std::vector<std::uint8_t> with_topic_frame(const std::vector<std::uint8_t> & payload)
 {
@@ -99,106 +70,43 @@ std::vector<std::uint8_t> with_topic_frame(const std::vector<std::uint8_t> & pay
   return frame;
 }
 
-// A decoded frame without its check, now with it ([CHK-3]).
-std::vector<std::uint8_t> with_check(std::vector<std::uint8_t> frame)
-{
-  const std::uint16_t crc =
-    r2s_crc16_update_buf(R2S_CRC16_INIT, frame.data(), static_cast<std::uint16_t>(frame.size()));
-  frame.push_back(static_cast<std::uint8_t>(crc & 0xFFu));
-  frame.push_back(static_cast<std::uint8_t>(crc >> 8u));
-  return frame;
-}
 // The wire form of a time-channel frame carrying the payload.
 std::vector<std::uint8_t> time_wire(std::uint8_t seq, const std::vector<std::uint8_t> & payload)
 {
   std::vector<std::uint8_t> decoded{0x01u, seq};
   decoded.insert(decoded.end(), payload.begin(), payload.end());
-  return wire_of(with_check(decoded));
+  return helper_wire_of(helper_with_check(decoded));
 }
 
-// The decoded frame behind one wire unit, checked: rCOBS without the
-// delimiter, exactly what the session wrote.
-std::vector<std::uint8_t> decoded_of(std::vector<std::uint8_t> unit)
-{
-  if (unit.empty() || unit.back() != 0x00u) {
-    throw std::invalid_argument("decoded_of needs one delimited unit");
-  }
-  unit.pop_back();
-  uint8_t *decoded = nullptr;
-  uint16_t decoded_len = 0;
-  if (r2s_rcobs_decode(unit.data(), static_cast<std::uint16_t>(unit.size()), &decoded,
-          &decoded_len) != 0)
-  {
-    throw std::invalid_argument("decoded_of refuses a bad encoding");
-  }
-  return std::vector<std::uint8_t>(decoded, decoded + decoded_len);
-}
-
-std::vector<std::vector<std::uint8_t>> units_of(const std::vector<std::uint8_t> & bytes)
-{
-  std::vector<std::vector<std::uint8_t>> units;
-  std::vector<std::uint8_t> current;
-  for (const std::uint8_t byte : bytes) {
-    current.push_back(byte);
-    if (byte == 0x00u) {
-      units.push_back(current);
-      current.clear();
-    }
-  }
-  if (!current.empty()) {
-    units.push_back(current);
-  }
-  return units;
-}
-
-// One HELLO payload: the fields of [CTL-16] and [CTL-18], with the defaults
-// a compliant MCU announces. The token is what the MCU echoes from RAM: 0
-// before the host assigns one. Walk counts default to 255 when their
-// feature bit is set, 0 otherwise, so older tests keep walking.
+// One HELLO payload over the shared builder: the wrapper keeps the version,
+// tick rate and receive capacity the refusal tests vary, while the shared
+// builder owns the layout.
 std::vector<std::uint8_t> hello_payload(
-  std::uint32_t token, std::uint8_t topics, std::uint8_t version = 5u,
+  std::uint32_t token, std::uint8_t topics, std::uint8_t version = R2S_PROTOCOL_VERSION,
   std::uint8_t features = 0u, std::uint32_t tick_hz = 1000000u,
   std::uint8_t param_count = 0xFFu, std::uint8_t service_count = 0xFFu,
   std::uint8_t action_count = 0xFFu, const std::string & node_name = "node",
   std::uint16_t max_frame = 512u, std::uint16_t rx_capacity = 515u)
 {
-  std::vector<std::uint8_t> p{0x02u, version, 0x00u};
-  const auto put_le = [&p](std::uint32_t value, int bytes) {
-      for (int i = 0; i < bytes; ++i) {
-        p.push_back(static_cast<std::uint8_t>((value >> (8 * i)) & 0xFFu));
-      }
-    };
-  put_le(token, 4);
-  put_le(max_frame, 2);
-  put_le(rx_capacity, 2);
-  put_le(tick_hz, 4);
-  p.push_back(features);
-  p.push_back(topics);
-  const auto bounded = [](std::uint8_t count, std::uint8_t bit, std::uint8_t feats) {
-      return (feats & bit) != 0u ? count : std::uint8_t{0u};
-    };
-  p.push_back(bounded(param_count, 0x04u, features));
-  p.push_back(bounded(service_count, 0x40u, features));
-  p.push_back(bounded(action_count, 0x80u, features));
-  p.push_back(static_cast<std::uint8_t>(node_name.size()));
-  p.insert(p.end(), node_name.begin(), node_name.end());
+  std::vector<std::uint8_t> p = helper_hello(token, topics, max_frame, features, node_name,
+    param_count, service_count, action_count);
+  p[1] = version;
+  p[9] = static_cast<std::uint8_t>(rx_capacity & 0xFFu);
+  p[10] = static_cast<std::uint8_t>(rx_capacity >> 8u);
+  for (int i = 0; i < 4; ++i) {
+    p[11 + i] = static_cast<std::uint8_t>((tick_hz >> (8 * i)) & 0xFFu);
+  }
   return p;
 }
 
+// One TOPIC announcement over the shared builder: the walk tests hash every
+// type as 0 to 7 and only vary the names.
 std::vector<std::uint8_t> topic_payload(
   std::uint8_t index, std::uint8_t topic_id, const std::string & name,
   std::uint8_t flags = 0x00u)
 {
-  std::vector<std::uint8_t> p{0x04u, index, topic_id, flags};
-  for (std::uint8_t i = 0; i < 8u; ++i) {
-    p.push_back(i);
-  }
-  const std::string type = "std_msgs/msg/Float32";
-  p.push_back(static_cast<std::uint8_t>(type.size()));
-  p.insert(p.end(), type.begin(), type.end());
-  p.push_back(static_cast<std::uint8_t>(name.size()));
-  p.insert(p.end(), name.begin(), name.end());
-  return p;
+  const std::uint8_t hash[8]{0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u};
+  return helper_topic(index, topic_id, flags, hash, "std_msgs/msg/Float32", name);
 }
 
 // One walk DECLARE for a service the test resolves as ok: the opcode, the
@@ -233,35 +141,6 @@ std::vector<std::uint8_t> act_declare_payload(
   return p;
 }
 
-// The session opens the test's own fake, so a reopen keeps its script and
-// capture. It never closes that fake.
-class Link final : public Transport
-{
-public:
-  explicit Link(FakeTransport & inner)
-  : inner_(inner)
-  {
-  }
-  IoResult read(std::uint8_t *buffer, std::size_t capacity) override
-  {
-    return inner_.read(buffer, capacity);
-  }
-  IoResult write(const std::uint8_t *data, std::size_t size) override
-  {
-    return inner_.write(data, size);
-  }
-  void close() override
-  {
-  }
-  int native_handle() const override
-  {
-    return inner_.native_handle();
-  }
-
-private:
-  FakeTransport & inner_;
-};
-
 // A session over the test's own fake link, driven by the test's clocks only.
 // Steady and ROS time advance together: the mapping test that separates them
 // is the estimator's own, in test_time_sync.cpp.
@@ -279,7 +158,7 @@ public:
       clock_,
       ros_clock_,
       [this]() {
-        return std::unique_ptr<Transport>(new Link(transport_));
+        return std::unique_ptr<Transport>(new HelperLink(transport_));
       },
       std::move(resolve),
       std::move(events),
@@ -301,7 +180,7 @@ public:
 
   void deliver(const std::vector<std::uint8_t> & decoded)
   {
-    transport_.script_read(wire_of(decoded));
+    transport_.script_read(helper_wire_of(decoded));
     session_->poll();
   }
 
@@ -313,12 +192,7 @@ public:
   {
     std::vector<std::uint8_t> decoded{topic_id, seq};
     decoded.insert(decoded.end(), payload.begin(), payload.end());
-    const std::uint16_t crc =
-      r2s_crc16_update_buf(R2S_CRC16_INIT, decoded.data(),
-            static_cast<std::uint16_t>(decoded.size()));
-    decoded.push_back(static_cast<std::uint8_t>(crc & 0xFFu));
-    decoded.push_back(static_cast<std::uint8_t>(crc >> 8u));
-    deliver(decoded);
+    deliver(helper_with_check(decoded));
   }
 
   // The host frames written since the last drain.
@@ -329,7 +203,7 @@ public:
       all.insert(all.end(), write.begin(), write.end());
     }
     transport_.discard_writes();
-    return units_of(all);
+    return helper_units_of(all);
   }
 
   // Caps the link so every write blocks, or opens it again. Pending frames
@@ -363,12 +237,7 @@ public:
   {
     std::vector<std::uint8_t> decoded{topic_id, seq};
     decoded.insert(decoded.end(), payload.begin(), payload.end());
-    const std::uint16_t crc =
-      r2s_crc16_update_buf(R2S_CRC16_INIT, decoded.data(),
-            static_cast<std::uint16_t>(decoded.size()));
-    decoded.push_back(static_cast<std::uint8_t>(crc & 0xFFu));
-    decoded.push_back(static_cast<std::uint8_t>(crc >> 8u));
-    transport_.script_read(wire_of(decoded));
+    transport_.script_read(helper_wire_of(helper_with_check(decoded)));
   }
 
   // The descriptor the fake reports, so a test can script the number the
@@ -472,7 +341,7 @@ std::pair<std::string, std::vector<Step>> load_steps(const std::string & path)
   for (const auto & node : root["steps"]) {
     Step step;
     step.from_host = node["from"].as<std::string>() == "host";
-    step.decoded = bytes_of(node["frame"].as<std::string>());
+    step.decoded = helper_bytes_of(node["frame"].as<std::string>());
     if (node["at_ms"]) {
       at_ms = node["at_ms"].as<std::uint32_t>();
     }
@@ -514,7 +383,7 @@ void replay_transcript(
       ASSERT_LT(next, expected.size()) << name << ": the session wrote more than the transcript";
       const Step & want = steps[expected[next]];
       // The capture is the wire form, and so is a transcript step's bytes.
-      EXPECT_EQ(hex_of(unit), hex_of(wire_of(want.decoded)))
+      EXPECT_EQ(hex_of(unit), hex_of(helper_wire_of(want.decoded)))
                 << name << " host step " << expected[next] << " at " << fixture.now_ms() << " ms";
       ++next;
     }
@@ -526,7 +395,7 @@ void replay_transcript(
     fixture.advance_to(steps.back().at_ms + 500);
     for (const auto & unit : fixture.drain_units()) {
       ASSERT_LT(next, expected.size()) << name << ": the session wrote more than the transcript";
-      EXPECT_EQ(hex_of(unit), hex_of(wire_of(steps[expected[next]].decoded)))
+      EXPECT_EQ(hex_of(unit), hex_of(helper_wire_of(steps[expected[next]].decoded)))
                 << name << " host step " << expected[next];
       ++next;
     }
@@ -798,7 +667,7 @@ TEST(SessionHandshake, NumbersReadyWithTheFullToken)
       ASSERT_EQ(fixture.session().state(), SessionState::kConnected)
           << "handshake " << i << " completes";
       for (const auto & unit : fixture.drain_units()) {
-        const std::vector<std::uint8_t> decoded = decoded_of(unit);
+        const std::vector<std::uint8_t> decoded = helper_decode_unit(unit);
         if (decoded.size() >= 7u && decoded[0] == kControl && decoded[2] == 0x06u) {
           ++readies;
           ready = decoded;
@@ -1004,12 +873,12 @@ TEST(SessionHandshake, RefusesAHelloOfAnotherProtocolVersion)
     FakeTransport transport;
     Session session(
     SessionConfig{}, clock, clock,
-    [&transport]() {return std::unique_ptr<Transport>(new Link(transport));},
+    [&transport]() {return std::unique_ptr<Transport>(new HelperLink(transport));},
     [](const TopicInfo &) {return std::uint8_t{0};}, events);
     const std::vector<std::uint8_t> hello = hello_payload(0x1000u, 0u, 1u);
     std::vector<std::uint8_t> frame{kControl, 0u};
     frame.insert(frame.end(), hello.begin(), hello.end());
-    transport.script_read(wire_of(with_check(frame)));
+    transport.script_read(helper_wire_of(helper_with_check(frame)));
     session.poll();
     EXPECT_EQ(session.state(), SessionState::kBootWait) << "a refused HELLO changes nothing";
     ASSERT_EQ(logged.size(), 1u);
@@ -1065,7 +934,7 @@ TEST(SessionHandshake, AcceptsAnMcuWhoseDoubleIs32Bits)
 TEST(SessionHandshake, AcceptsTheHelloOfTheMcusOwnVector)
 {
     const YAML::Node vector = YAML::LoadFile(std::string(R2S_FRAMES_VECTOR_DIR) + "/hello.yaml");
-    const std::vector<std::uint8_t> payload = bytes_of(vector["payload"].as<std::string>());
+    const std::vector<std::uint8_t> payload = helper_bytes_of(vector["payload"].as<std::string>());
     ASSERT_FALSE(payload.empty());
 
     Fixture fixture;
@@ -1099,7 +968,8 @@ TEST(SessionHandshake, SendsReadyAfterTheLastTopic)
     const auto units = fixture.drain_units();
     ASSERT_EQ(units.size(), 2u) << "the TOPIC_STATUS and then READY";
     EXPECT_EQ(hex_of(units[1]),
-              hex_of(wire_of(with_check({kControl, 2u, 0x06u, 0x01u, 0x00u, 0x00u, 0x00u}))))
+              hex_of(helper_wire_of(helper_with_check({kControl, 2u, 0x06u, 0x01u, 0x00u, 0x00u,
+                  0x00u}))))
         << "READY assigns token 1";
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
     EXPECT_EQ(fixture.session().token(), 1u);
@@ -1130,12 +1000,14 @@ TEST(SessionHandshake, RejectsOneTopicAndKeepsTheOthers)
     fixture.deliver_frame(kControl, 0u, topic_payload(0u, 0x10u, "battery"));
     const auto first = fixture.drain_units();
     ASSERT_EQ(first.size(), 2u) << "TOPIC_STATUS, then the next TOPIC_REQ";
-    EXPECT_EQ(hex_of(first[0]), hex_of(wire_of(with_check({kControl, 1u, 0x05u, 0x10u, 0x02u}))))
+    EXPECT_EQ(hex_of(first[0]),
+              hex_of(helper_wire_of(helper_with_check({kControl, 1u, 0x05u, 0x10u, 0x02u}))))
         << "the rejected topic answers 2 (hash mismatch)";
     fixture.deliver_frame(kControl, 0u, topic_payload(1u, 0x11u, "charge"));
     const auto last = fixture.drain_units();
     ASSERT_EQ(last.size(), 2u) << "TOPIC_STATUS, then READY";
-    EXPECT_EQ(hex_of(last[0]), hex_of(wire_of(with_check({kControl, 3u, 0x05u, 0x11u, 0x00u}))))
+    EXPECT_EQ(hex_of(last[0]),
+              hex_of(helper_wire_of(helper_with_check({kControl, 3u, 0x05u, 0x11u, 0x00u}))))
         << "the kept topic answers 0 (ok)";
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
     ASSERT_EQ(fixture.session().topics().size(), 2u);
@@ -1153,7 +1025,8 @@ TEST(SessionHandshake, AnswersUnknownTypeWithStatus1)
     fixture.deliver_frame(kControl, 0u, topic_payload(0u, 0x10u, "battery"));
     const auto units = fixture.drain_units();
     ASSERT_EQ(units.size(), 2u) << "TOPIC_STATUS, then READY";
-    EXPECT_EQ(hex_of(units[0]), hex_of(wire_of(with_check({kControl, 1u, 0x05u, 0x10u, 0x01u}))))
+    EXPECT_EQ(hex_of(units[0]),
+              hex_of(helper_wire_of(helper_with_check({kControl, 1u, 0x05u, 0x10u, 0x01u}))))
         << "the unknown type answers 1";
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
     ASSERT_EQ(fixture.session().topics().size(), 1u);
@@ -1170,7 +1043,7 @@ TEST(SessionHandshake, ReportsWhetherTheNewTableMatchesTheOldOne)
     std::uint32_t now = 0;
     Session session(
     SessionConfig{}, clock, clock,
-    [&transport]() {return std::unique_ptr<Transport>(new Link(transport));},
+    [&transport]() {return std::unique_ptr<Transport>(new HelperLink(transport));},
     [](const TopicInfo &) {return std::uint8_t{0};}, events);
 
     const auto advance = [&clock, &session, &now](std::uint32_t ms) {
@@ -1185,34 +1058,34 @@ TEST(SessionHandshake, ReportsWhetherTheNewTableMatchesTheOldOne)
     const std::vector<std::uint8_t> hello = hello_payload(0x1000u, 1u);
     std::vector<std::uint8_t> hello_frame{kControl, 0u};
     hello_frame.insert(hello_frame.end(), hello.begin(), hello.end());
-    transport.script_read(wire_of(with_check(hello_frame)));
+    transport.script_read(helper_wire_of(helper_with_check(hello_frame)));
     session.poll();
     advance(2500);
     const std::vector<std::uint8_t> first = topic_payload(0u, 0x10u, "battery");
     std::vector<std::uint8_t> frame{kControl, 0u};
     frame.insert(frame.end(), first.begin(), first.end());
-    transport.script_read(wire_of(with_check(frame)));
+    transport.script_read(helper_wire_of(helper_with_check(frame)));
     session.poll();
     ASSERT_EQ(identical.size(), 1u);
     EXPECT_FALSE(identical[0]) << "there was no previous table to match";
 
   // The same table comes back after a reset: kept, not rebuilt.
-    transport.script_read(wire_of(with_check(hello_frame)));
+    transport.script_read(helper_wire_of(helper_with_check(hello_frame)));
     session.poll();
     std::vector<std::uint8_t> again{kControl, 0u};
     again.insert(again.end(), first.begin(), first.end());
-    transport.script_read(wire_of(with_check(again)));
+    transport.script_read(helper_wire_of(helper_with_check(again)));
     session.poll();
     ASSERT_EQ(identical.size(), 2u);
     EXPECT_TRUE(identical[1]) << "an identical table keeps its publishers and subscriptions";
 
   // A different name changes the table.
     const std::vector<std::uint8_t> second = topic_payload(0u, 0x10u, "charge");
-    transport.script_read(wire_of(with_check(hello_frame)));
+    transport.script_read(helper_wire_of(helper_with_check(hello_frame)));
     session.poll();
     std::vector<std::uint8_t> changed{kControl, 0u};
     changed.insert(changed.end(), second.begin(), second.end());
-    transport.script_read(wire_of(with_check(changed)));
+    transport.script_read(helper_wire_of(helper_with_check(changed)));
     session.poll();
     ASSERT_EQ(identical.size(), 3u);
     EXPECT_FALSE(identical[2]);
@@ -1275,7 +1148,7 @@ TEST(SessionHandshake, AChangedNodeNameBreaksTheIdenticalTable)
     std::uint32_t now = 0;
     Session session(
     SessionConfig{}, clock, clock,
-    [&transport]() {return std::unique_ptr<Transport>(new Link(transport));},
+    [&transport]() {return std::unique_ptr<Transport>(new HelperLink(transport));},
     [](const TopicInfo &) {return std::uint8_t{0};}, events);
 
     const auto advance = [&clock, &session, &now](std::uint32_t ms) {
@@ -1289,7 +1162,7 @@ TEST(SessionHandshake, AChangedNodeNameBreaksTheIdenticalTable)
                          const std::vector<std::uint8_t> & topic) {
       std::vector<std::uint8_t> hello_frame{kControl, 0u};
       hello_frame.insert(hello_frame.end(), hello.begin(), hello.end());
-      transport.script_read(wire_of(with_check(hello_frame)));
+      transport.script_read(helper_wire_of(helper_with_check(hello_frame)));
       session.poll();
       // A HELLO during the transmit-silent boot wait is only recorded; the
       // walk starts at its expiry, so the answer waits for it ([SES-13]).
@@ -1298,7 +1171,7 @@ TEST(SessionHandshake, AChangedNodeNameBreaksTheIdenticalTable)
       }
       std::vector<std::uint8_t> frame{kControl, 0u};
       frame.insert(frame.end(), topic.begin(), topic.end());
-      transport.script_read(wire_of(with_check(frame)));
+      transport.script_read(helper_wire_of(helper_with_check(frame)));
       session.poll();
     };
     advance(10);
@@ -1370,14 +1243,16 @@ TEST(SessionConnected, ResetsOnAHelloWithTheSameToken)
     const auto first = fixture.drain_units();
     ASSERT_EQ(first.size(), 1u);
     EXPECT_EQ(hex_of(first[0]),
-              hex_of(wire_of(with_check({kControl, 0u, 0x06u, 0x01u, 0x00u, 0x00u, 0x00u}))));
+              hex_of(helper_wire_of(helper_with_check({kControl, 0u, 0x06u, 0x01u, 0x00u, 0x00u,
+                  0x00u}))));
     fixture.deliver_frame(kControl, 0u, hello_payload(1u, 0u));
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected)
         << "an empty table resolves at once, so the re-handshake is already done";
     const auto second = fixture.drain_units();
     ASSERT_EQ(second.size(), 1u) << "READY for the new handshake";
     EXPECT_EQ(hex_of(second[0]),
-              hex_of(wire_of(with_check({kControl, 0u, 0x06u, 0x02u, 0x00u, 0x00u, 0x00u}))))
+              hex_of(helper_wire_of(helper_with_check({kControl, 0u, 0x06u, 0x02u, 0x00u, 0x00u,
+                  0x00u}))))
         << "the new handshake assigns a fresh token";
     EXPECT_EQ(fixture.session().token(), 2u);
 }
@@ -1498,7 +1373,7 @@ TEST(SessionLink, DoesNotResumeAWalkOnAReopenedLink)
         SessionConfig{}, clock, clock,
     [&opens, &first, &second]() -> std::unique_ptr<Transport> {
       ++opens;
-      return std::unique_ptr<Transport>(new Link(opens == 1 ? first : second));
+      return std::unique_ptr<Transport>(new HelperLink(opens == 1 ? first : second));
         },
     [](const TopicInfo &) {return std::uint8_t{0};});
     const auto advance = [&clock, &session, &now](std::uint32_t ms) {
@@ -1509,7 +1384,8 @@ TEST(SessionLink, DoesNotResumeAWalkOnAReopenedLink)
       }
     };
     advance(100);
-    first.script_read(wire_of(with_check(with_topic_frame(hello_payload(0x1000u, 2u)))));
+    first.script_read(
+      helper_wire_of(helper_with_check(with_topic_frame(hello_payload(0x1000u, 2u)))));
     session->poll();
     first.script_read(IoStatus::kClosed);
     session->poll();
@@ -1518,7 +1394,7 @@ TEST(SessionLink, DoesNotResumeAWalkOnAReopenedLink)
   // go out: the dead link's walk must not resume here ([SES-13], [SES-14]).
     advance(3700);
     EXPECT_EQ(session->state(), SessionState::kHandshaking);
-    const std::vector<std::vector<std::uint8_t>> units = units_of([&second]() {
+    const std::vector<std::vector<std::uint8_t>> units = helper_units_of([&second]() {
         std::vector<std::uint8_t> all;
         for (const auto & write : second.writes()) {
           all.insert(all.end(), write.begin(), write.end());
@@ -1565,7 +1441,7 @@ TEST(SessionLink, RefusedHelloLogsAtErrorAgainAfterAReopen)
         SessionConfig{}, clock, clock,
     [&opens, &first, &second]() -> std::unique_ptr<Transport> {
       ++opens;
-      return std::unique_ptr<Transport>(new Link(opens == 1 ? first : second));
+      return std::unique_ptr<Transport>(new HelperLink(opens == 1 ? first : second));
         },
     [](const TopicInfo &) {return std::uint8_t{0};}, events);
     const auto advance = [&clock, &session, &now](std::uint32_t ms) {
@@ -1576,7 +1452,7 @@ TEST(SessionLink, RefusedHelloLogsAtErrorAgainAfterAReopen)
       }
     };
     const std::vector<std::uint8_t> wrong =
-    wire_of(with_check(with_topic_frame(hello_payload(0x1000u, 0u, 1u))));
+    helper_wire_of(helper_with_check(with_topic_frame(hello_payload(0x1000u, 0u, 1u))));
     first.script_read(wrong);
     session->poll();
     ASSERT_EQ(levels.size(), 1u);
@@ -1705,7 +1581,7 @@ TEST(SessionLink, ReopensThePortWhenItIsNotThereYet)
       if (opens == 1) {
         return nullptr;
       }
-      return std::unique_ptr<Transport>(new Link(transport));
+      return std::unique_ptr<Transport>(new HelperLink(transport));
     },
     [](const TopicInfo &) {return std::uint8_t{0};});
     EXPECT_EQ(session.state(), SessionState::kDisconnected);
@@ -1744,7 +1620,7 @@ TEST(SessionLink, LogsARepeatedOpenFailureOnceAtWarning)
       if (fail) {
         throw std::runtime_error(reason);
       }
-      return std::unique_ptr<Transport>(new Link(transport));
+      return std::unique_ptr<Transport>(new HelperLink(transport));
     },
     [](const TopicInfo &) {return std::uint8_t{0};}, events);
     const auto advance = [&clock, &session, &now](std::uint32_t ms) {
@@ -1830,10 +1706,12 @@ private:
     ++now;
     session.poll();
     }
-    incoming.script_read(wire_of(with_check(with_topic_frame(hello_payload(0x1000u, 1u)))));
+    incoming.script_read(
+      helper_wire_of(helper_with_check(with_topic_frame(hello_payload(0x1000u, 1u)))));
   // A second frame waits behind the one being answered: the loop must stop
   // at the close, not read it through the reader the close dropped.
-    incoming.script_read(wire_of(with_check(with_topic_frame(hello_payload(0x2000u, 0u)))));
+    incoming.script_read(
+      helper_wire_of(helper_with_check(with_topic_frame(hello_payload(0x2000u, 0u)))));
     session.poll();
     EXPECT_EQ(session.state(), SessionState::kDisconnected)
         << "reading after the close would hand the dead link's frame to the session";
@@ -1845,7 +1723,7 @@ TEST(SessionLink, ReturnsToDisconnectedOnAPortError)
     FakeTransport transport;
     Session session(
     SessionConfig{}, clock, clock,
-    [&transport]() {return std::unique_ptr<Transport>(new Link(transport));},
+    [&transport]() {return std::unique_ptr<Transport>(new HelperLink(transport));},
     [](const TopicInfo &) {return std::uint8_t{0};});
     clock.advance(std::chrono::milliseconds(100));
     session.poll();
@@ -2045,21 +1923,21 @@ TEST(SessionSend, RefusesFramesPastTheMcuCapacity)
     FakeTransport transport;
     Session session(
     SessionConfig{}, clock, clock,
-    [&transport]() {return std::unique_ptr<Transport>(new Link(transport));},
+    [&transport]() {return std::unique_ptr<Transport>(new HelperLink(transport));},
     [](const TopicInfo &) {return std::uint8_t{0};});
     clock.advance(std::chrono::milliseconds(10));
     session.poll();
     std::vector<std::uint8_t> hello{kControl, 0u};
     const std::vector<std::uint8_t> payload = hello_payload(0x1000u, 1u);
     hello.insert(hello.end(), payload.begin(), payload.end());
-    transport.script_read(wire_of(with_check(hello)));
+    transport.script_read(helper_wire_of(helper_with_check(hello)));
     session.poll();
     clock.advance(std::chrono::milliseconds(2490));
     session.poll();
     std::vector<std::uint8_t> topic{kControl, 1u};
     const std::vector<std::uint8_t> announced = topic_payload(0u, 16u, "x");
     topic.insert(topic.end(), announced.begin(), announced.end());
-    transport.script_read(wire_of(with_check(topic)));
+    transport.script_read(helper_wire_of(helper_with_check(topic)));
     session.poll();
     EXPECT_EQ(session.state(), SessionState::kConnected);
     EXPECT_EQ(session.mcu_max_frame(), 512u);
@@ -2589,7 +2467,8 @@ TEST(SessionConnected, QueuesHostFramesForTheMcu)
     EXPECT_TRUE(fixture.session().send_user(0x10u, {0x01u, 0x02u}));
     const auto units = fixture.drain_units();
     ASSERT_EQ(units.size(), 1u);
-    EXPECT_EQ(hex_of(units[0]), hex_of(wire_of(with_check({0x10u, 0u, 0x01u, 0x02u}))))
+    EXPECT_EQ(hex_of(units[0]),
+              hex_of(helper_wire_of(helper_with_check({0x10u, 0u, 0x01u, 0x02u}))))
         << "the user topic rides its own frame";
 }
 
@@ -2631,7 +2510,9 @@ TEST(SessionTimeSync, RefusesAPeriodOutside1To5000ms)
     ManualClock clock;
     ManualClock ros;
     FakeTransport transport;
-    const auto open = [&transport]() {return std::unique_ptr<Transport>(new Link(transport));};
+    const auto open = [&transport]() {
+      return std::unique_ptr<Transport>(new HelperLink(transport));
+    };
     const auto resolve = [](const TopicInfo &) {return std::uint8_t{0};};
     for (int bad : {0, -1, 6000}) {
     SessionConfig config;
@@ -2688,7 +2569,7 @@ public:
       };
     session_ = std::make_unique<Session>(
             SessionConfig{}, clock_, clock_,
-      [this]() {return std::unique_ptr<Transport>(new Link(transport_));},
+      [this]() {return std::unique_ptr<Transport>(new HelperLink(transport_));},
       [](const TopicInfo &) {return std::uint8_t{0};}, events);
   }
 
@@ -2696,7 +2577,7 @@ public:
   {
     std::vector<std::uint8_t> frame{kLogTopic, 0u};
     frame.insert(frame.end(), payload.begin(), payload.end());
-    transport_.script_read(wire_of(with_check(frame)));
+    transport_.script_read(helper_wire_of(helper_with_check(frame)));
     session_->poll();
   }
 
@@ -2825,12 +2706,12 @@ TEST(SessionLog, IgnoresLogLinesWithoutAMcuSink)
     FakeTransport transport;
     Session session(
     SessionConfig{}, clock, clock,
-    [&transport]() {return std::unique_ptr<Transport>(new Link(transport));},
+    [&transport]() {return std::unique_ptr<Transport>(new HelperLink(transport));},
     [](const TopicInfo &) {return std::uint8_t{0};}, events);
     std::vector<std::uint8_t> frame{2u, 0u};
     const std::vector<std::uint8_t> payload = log_payload(20u, "line");
     frame.insert(frame.end(), payload.begin(), payload.end());
-    transport.script_read(wire_of(with_check(frame)));
+    transport.script_read(helper_wire_of(helper_with_check(frame)));
     session.poll();
     EXPECT_TRUE(logged.empty()) << "a log line never reaches the bridge sink";
 }
@@ -2856,7 +2737,7 @@ public:
       };
     session_ = std::make_unique<Session>(
             SessionConfig{}, clock_, clock_,
-      [this]() {return std::unique_ptr<Transport>(new Link(transport_));},
+      [this]() {return std::unique_ptr<Transport>(new HelperLink(transport_));},
       [](const TopicInfo &) {return std::uint8_t{0};}, events);
   }
 
@@ -2864,7 +2745,7 @@ public:
   {
     std::vector<std::uint8_t> frame{kErrorTopic, 0u};
     frame.insert(frame.end(), payload.begin(), payload.end());
-    transport_.script_read(wire_of(with_check(frame)));
+    transport_.script_read(helper_wire_of(helper_with_check(frame)));
     session_->poll();
   }
 
@@ -3026,13 +2907,13 @@ TEST(SessionError, NamesTheTopicAndFieldPathWhenTheyResolve)
     FakeTransport transport;
     Session session(
     SessionConfig{}, clock, clock,
-    [&transport]() {return std::unique_ptr<Transport>(new Link(transport));},
+    [&transport]() {return std::unique_ptr<Transport>(new HelperLink(transport));},
     [](const TopicInfo &) {return std::uint8_t{0};}, events);
     const auto deliver = [&transport, &session](std::uint8_t topic_id, std::uint8_t seq,
     const std::vector<std::uint8_t> & payload) {
       std::vector<std::uint8_t> decoded{topic_id, seq};
       decoded.insert(decoded.end(), payload.begin(), payload.end());
-      transport.script_read(wire_of(with_check(decoded)));
+      transport.script_read(helper_wire_of(helper_with_check(decoded)));
       session.poll();
     };
     deliver(0u, 0u, hello_payload(0x1000u, 1u));
@@ -3061,13 +2942,13 @@ TEST(SessionError, NamesAKnownTopicForAnotherCode)
     FakeTransport transport;
     Session session(
     SessionConfig{}, clock, clock,
-    [&transport]() {return std::unique_ptr<Transport>(new Link(transport));},
+    [&transport]() {return std::unique_ptr<Transport>(new HelperLink(transport));},
     [](const TopicInfo &) {return std::uint8_t{0};}, events);
     const auto deliver = [&transport, &session](std::uint8_t topic_id, std::uint8_t seq,
     const std::vector<std::uint8_t> & payload) {
       std::vector<std::uint8_t> decoded{topic_id, seq};
       decoded.insert(decoded.end(), payload.begin(), payload.end());
-      transport.script_read(wire_of(with_check(decoded)));
+      transport.script_read(helper_wire_of(helper_with_check(decoded)));
       session.poll();
     };
     deliver(0u, 0u, hello_payload(0x1000u, 1u));
@@ -3094,13 +2975,13 @@ TEST(SessionError, OmitsTheFieldWhenTheRuleNamesNone)
     FakeTransport transport;
     Session session(
     SessionConfig{}, clock, clock,
-    [&transport]() {return std::unique_ptr<Transport>(new Link(transport));},
+    [&transport]() {return std::unique_ptr<Transport>(new HelperLink(transport));},
     [](const TopicInfo &) {return std::uint8_t{0};}, events);
     const auto deliver = [&transport, &session](std::uint8_t topic_id, std::uint8_t seq,
     const std::vector<std::uint8_t> & payload) {
       std::vector<std::uint8_t> decoded{topic_id, seq};
       decoded.insert(decoded.end(), payload.begin(), payload.end());
-      transport.script_read(wire_of(with_check(decoded)));
+      transport.script_read(helper_wire_of(helper_with_check(decoded)));
       session.poll();
     };
     deliver(0u, 0u, hello_payload(0x1000u, 1u));
@@ -3126,13 +3007,13 @@ TEST(SessionError, NamesAnUnknownTopicWhenTopicsAreKnown)
     FakeTransport transport;
     Session session(
     SessionConfig{}, clock, clock,
-    [&transport]() {return std::unique_ptr<Transport>(new Link(transport));},
+    [&transport]() {return std::unique_ptr<Transport>(new HelperLink(transport));},
     [](const TopicInfo &) {return std::uint8_t{0};}, events);
     const auto deliver = [&transport, &session](std::uint8_t topic_id, std::uint8_t seq,
     const std::vector<std::uint8_t> & payload) {
       std::vector<std::uint8_t> decoded{topic_id, seq};
       decoded.insert(decoded.end(), payload.begin(), payload.end());
-      transport.script_read(wire_of(with_check(decoded)));
+      transport.script_read(helper_wire_of(helper_with_check(decoded)));
       session.poll();
     };
     deliver(0u, 0u, hello_payload(0x1000u, 1u));
@@ -3158,13 +3039,13 @@ TEST(SessionError, FallsBackToTheFieldIndexWhenThePathMisses)
     FakeTransport transport;
     Session session(
     SessionConfig{}, clock, clock,
-    [&transport]() {return std::unique_ptr<Transport>(new Link(transport));},
+    [&transport]() {return std::unique_ptr<Transport>(new HelperLink(transport));},
     [](const TopicInfo &) {return std::uint8_t{0};}, events);
     const auto deliver = [&transport, &session](std::uint8_t topic_id, std::uint8_t seq,
     const std::vector<std::uint8_t> & payload) {
       std::vector<std::uint8_t> decoded{topic_id, seq};
       decoded.insert(decoded.end(), payload.begin(), payload.end());
-      transport.script_read(wire_of(with_check(decoded)));
+      transport.script_read(helper_wire_of(helper_with_check(decoded)));
       session.poll();
     };
     deliver(0u, 0u, hello_payload(0x1000u, 1u));
@@ -3229,7 +3110,7 @@ TEST(SessionTime, IgnoresTimeFramesBeforeTheHandshake)
 {
     Fixture fixture;
     fixture.advance_to(100);
-    fixture.deliver(with_check({0x01u, 0u, 0x01u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u}));
+    fixture.deliver(helper_with_check({0x01u, 0u, 0x01u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u}));
     EXPECT_EQ(fixture.session().state(),
           SessionState::kBootWait) << "time frames wait for the session";
 }
@@ -3242,8 +3123,8 @@ TEST(SessionTime, IgnoresNonPongTimeFrames)
     fixture.advance_to(2500);
     fixture.deliver_frame(kControl, 0u, topic_payload(0u, 0x10u, "battery"));
     ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
-    fixture.deliver(with_check({0x01u, 0u, 0x01u, 0x00u, 0x00u, 0x00u, 0x00u}));
-    fixture.deliver(with_check({0x01u, 1u, 0x07u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u}));
+    fixture.deliver(helper_with_check({0x01u, 0u, 0x01u, 0x00u, 0x00u, 0x00u, 0x00u}));
+    fixture.deliver(helper_with_check({0x01u, 1u, 0x07u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u}));
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected)
         << "a short frame and a foreign id never touch the estimator";
 }
@@ -3258,7 +3139,7 @@ TEST(SessionTime, SendsAPingOnceTimeSyncIsUp)
     ASSERT_EQ(fixture.session().state(), SessionState::kConnected);
     bool pinged = false;
     for (const auto & unit : fixture.drain_units()) {
-    const std::vector<std::uint8_t> decoded = decoded_of(unit);
+    const std::vector<std::uint8_t> decoded = helper_decode_unit(unit);
     pinged = pinged || (decoded.size() == 6u && decoded[0] == 0x01u && decoded[2] == 0x01u);
     }
     EXPECT_TRUE(pinged) << "the first connected poll sends a PING";
@@ -3284,12 +3165,13 @@ TEST(SessionTime, PublishesACorrectionAfterEightPongs)
     for (int step = 0; step < 200 && answers < 8; ++step) {
     fixture.advance_to(fixture.now_ms() + 10u);
     for (const auto & unit : fixture.drain_units()) {
-      const int id = ping_id_of(decoded_of(unit));
+      const int id = ping_id_of(helper_decode_unit(unit));
       if (id < 0) {
         continue;
       }
       tick += 50000u;
-      std::vector<std::uint8_t> pong = with_check({0x01u, 0u, 0x02u, static_cast<std::uint8_t>(id),
+      std::vector<std::uint8_t> pong =
+        helper_with_check({0x01u, 0u, 0x02u, static_cast<std::uint8_t>(id),
             static_cast<std::uint8_t>(tick & 0xFFu),
             static_cast<std::uint8_t>((tick >> 8u) & 0xFFu),
             static_cast<std::uint8_t>((tick >> 16u) & 0xFFu),
@@ -3302,7 +3184,7 @@ TEST(SessionTime, PublishesACorrectionAfterEightPongs)
     EXPECT_TRUE(fixture.session().time_available()) << "eight consistent PONGs anchor a correction";
     bool corrected = false;
     for (const auto & unit : fixture.drain_units()) {
-    const std::vector<std::uint8_t> decoded = decoded_of(unit);
+    const std::vector<std::uint8_t> decoded = helper_decode_unit(unit);
     corrected = corrected || (decoded.size() > 2u && decoded[0] == 0x01u && decoded[2] == 0x03u);
     }
     EXPECT_TRUE(corrected) << "the estimate goes out as a CORRECTION";
@@ -3380,7 +3262,7 @@ TEST(SessionLink, RetriesTheOpenWhenEverySlotIsTaken)
       holders.push_back(std::make_unique<Session>(
         SessionConfig{}, clock, clock,
         [&fakes, i]() -> std::unique_ptr<Transport> {
-          return std::unique_ptr<Transport>(new Link(fakes[i]));
+          return std::unique_ptr<Transport>(new HelperLink(fakes[i]));
         },
         resolve, SessionEvents{}));
       ASSERT_EQ(holders.back()->state(), SessionState::kBootWait);
@@ -3389,7 +3271,7 @@ TEST(SessionLink, RetriesTheOpenWhenEverySlotIsTaken)
     Session session(
       SessionConfig{}, clock, clock,
       [&spare]() -> std::unique_ptr<Transport> {
-        return std::unique_ptr<Transport>(new Link(spare));
+        return std::unique_ptr<Transport>(new HelperLink(spare));
       },
       resolve, events);
     EXPECT_EQ(session.state(), SessionState::kDisconnected);
@@ -3412,7 +3294,7 @@ TEST(SessionLink, RetriesTheOpenWhenEverySlotIsTaken)
     holders.push_back(std::make_unique<Session>(
       SessionConfig{}, clock, clock,
       [&extra]() -> std::unique_ptr<Transport> {
-        return std::unique_ptr<Transport>(new Link(extra));
+        return std::unique_ptr<Transport>(new HelperLink(extra));
       },
       resolve, SessionEvents{}));
     clock.advance(std::chrono::milliseconds(1000));
@@ -3542,7 +3424,7 @@ std::vector<std::vector<std::uint8_t>> drain_decoded(Fixture & fixture)
 {
   std::vector<std::vector<std::uint8_t>> out;
   for (const auto & unit : fixture.drain_units()) {
-    out.push_back(decoded_of(unit));
+    out.push_back(helper_decode_unit(unit));
   }
   return out;
 }
@@ -4075,7 +3957,7 @@ TEST(ReliableWalk, IgnoresWalkFramesForAnotherIndex)
     fixture.advance_to(2700);
     const auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 1u) << "the walk still waits on index 0";
-    EXPECT_EQ(units[0], with_check({kParams, 1u, kParamReq, 0x00u}));
+    EXPECT_EQ(units[0], helper_with_check({kParams, 1u, kParamReq, 0x00u}));
     EXPECT_EQ(fixture.session().state(), SessionState::kHandshaking);
 }
 
@@ -4090,7 +3972,7 @@ TEST(ReliableWalk, AdvancesOnAnAppliedStatus)
     fixture.deliver_frame(kParams, 0u, {kParamStatus, 0x00u, 0x00u, 0x00u});
     const auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 1u);
-    EXPECT_EQ(units[0], with_check({kParams, 1u, kParamReq, 0x01u}))
+    EXPECT_EQ(units[0], helper_with_check({kParams, 1u, kParamReq, 0x01u}))
         << "an applied STATUS walks to the next index";
 }
 
@@ -4111,7 +3993,7 @@ TEST(ReliableWalk, CoalescesParamReqBehindABlockedLink)
     const auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 3u);
     EXPECT_EQ(units[2],
-          with_check({kParams, 0u, kParamReq, 0x00u})) << "the REQ keeps the first seq";
+          helper_with_check({kParams, 0u, kParamReq, 0x00u})) << "the REQ keeps the first seq";
 }
 
 // covers: REL-2
@@ -4122,14 +4004,14 @@ TEST(ReliableSend, RetransmitsAndStopsOnAck)
     EXPECT_TRUE(fixture.session().send_param_set(0u, {0x00u}));
     auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 1u);
-    EXPECT_EQ(units[0], with_check({kParams, 0u, kParamSet, 0x00u, 0x00u, 0x00u}))
+    EXPECT_EQ(units[0], helper_with_check({kParams, 0u, kParamSet, 0x00u, 0x00u, 0x00u}))
         << "the SET carries rel seq 0";
     fixture.advance_to(2999);
     EXPECT_TRUE(drain_decoded(fixture).empty()) << "no retry before 500 ms";
     fixture.advance_to(3000);
     units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 1u);
-    EXPECT_EQ(units[0], with_check({kParams, 1u, kParamSet, 0x00u, 0x00u, 0x00u}))
+    EXPECT_EQ(units[0], helper_with_check({kParams, 1u, kParamSet, 0x00u, 0x00u, 0x00u}))
         << "the retry keeps rel seq 0 with the next frame seq";
     fixture.deliver_frame(kAck, 0u, {kParams, 0x00u});
     EXPECT_TRUE(drain_decoded(fixture).empty()) << "the ack clears the outstanding SET";
@@ -4173,7 +4055,8 @@ TEST(ReliableReceive, AcksEveryStatusAndAppliesOnce)
     fixture.deliver_frame(kParams, 0u, {kParamStatus, 0x00u, 0x00u, 0x00u});
     auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 1u);
-    EXPECT_EQ(units[0], with_check({kAck, 0u, kParams, 0x00u})) << "the ack names channel and rel";
+    EXPECT_EQ(units[0], helper_with_check({kAck, 0u, kParams,
+        0x00u})) << "the ack names channel and rel";
     ASSERT_EQ(statuses.size(), 1u);
     EXPECT_EQ(statuses[0], std::make_pair(std::uint8_t{0}, std::uint8_t{0}));
     fixture.deliver_frame(kParams, 1u, {kParamStatus, 0x00u, 0x00u, 0x00u});
@@ -4184,7 +4067,7 @@ TEST(ReliableReceive, AcksEveryStatusAndAppliesOnce)
     fixture.deliver_frame(kParams, 2u, {kParamStatus, 0x05u, 0x00u, 0x00u});
     units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 1u) << "a rel past a dropped one is acked too";
-    EXPECT_EQ(units[0], with_check({kAck, 2u, kParams, 0x05u}));
+    EXPECT_EQ(units[0], helper_with_check({kAck, 2u, kParams, 0x05u}));
     ASSERT_EQ(statuses.size(), 2u) << "and applies";
     EXPECT_EQ(statuses[1], std::make_pair(std::uint8_t{0}, std::uint8_t{0}));
 }
@@ -4202,7 +4085,7 @@ TEST(ReliableReceive, AcksTheLargestKnownStatus)
     fixture.deliver_frame(kParams, 0u, {kParamStatus, 0x00u, 0x00u, 0x04u});
     const auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 1u) << "status 4 is known, so it earns an ack";
-    EXPECT_EQ(units[0], with_check({kAck, 0u, kParams, 0x00u}));
+    EXPECT_EQ(units[0], helper_with_check({kAck, 0u, kParams, 0x00u}));
     ASSERT_EQ(statuses.size(), 1u);
     EXPECT_EQ(statuses[0], std::make_pair(std::uint8_t{0}, std::uint8_t{4}));
 }
@@ -4230,7 +4113,7 @@ TEST(ReliableReceive, AcksWithoutAnEventSink)
     fixture.deliver_frame(kParams, 1u, {kParamStatus, 0x00u, 0x00u, 0x00u});
     const auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 1u);
-    EXPECT_EQ(units[0], with_check({kAck, 0u, kParams, 0x00u}));
+    EXPECT_EQ(units[0], helper_with_check({kAck, 0u, kParams, 0x00u}));
 }
 
 // covers: REL-6
@@ -4260,7 +4143,7 @@ TEST(ReliableAck, IgnoresMismatchedAcks)
     fixture.advance_to(3000);
     const auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 1u) << "the outstanding SET still retries";
-    EXPECT_EQ(units[0], with_check({kParams, 1u, kParamSet, 0x00u, 0x00u, 0x00u}));
+    EXPECT_EQ(units[0], helper_with_check({kParams, 1u, kParamSet, 0x00u, 0x00u, 0x00u}));
     fixture.deliver_frame(kAck, 2u, {kParams, 0x00u});
     fixture.deliver_frame(kAck, 3u, {kParams, 0x00u});
     EXPECT_TRUE(drain_decoded(fixture).empty()) << "the second ack answers nothing";
@@ -4338,7 +4221,7 @@ TEST(ReliableSend, QueuesOnePendingSetPerIndex)
     fixture.deliver_frame(kAck, 0u, {kParams, 0x00u});
     const auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 1u) << "the pending SET goes out with the next rel seq";
-    EXPECT_EQ(units[0], with_check({kParams, 1u, kParamSet, 0x01u, 0x01u, 0x07u}));
+    EXPECT_EQ(units[0], helper_with_check({kParams, 1u, kParamSet, 0x01u, 0x01u, 0x07u}));
 }
 
 // covers: REL-2
@@ -4356,12 +4239,12 @@ TEST(ReliableSend, HoldsTheRetryWhileTheLinkIsBlocked)
     fixture.session().poll();
     const auto sent = drain_decoded(fixture);
     ASSERT_EQ(sent.size(), 2u) << "the queued SET and its overdue retry go out at once";
-    EXPECT_EQ(sent[0], with_check({kParams, 0u, kParamSet, 0x00u, 0x00u, 0x00u}));
-    EXPECT_EQ(sent[1], with_check({kParams, 1u, kParamSet, 0x00u, 0x00u, 0x00u}));
+    EXPECT_EQ(sent[0], helper_with_check({kParams, 0u, kParamSet, 0x00u, 0x00u, 0x00u}));
+    EXPECT_EQ(sent[1], helper_with_check({kParams, 1u, kParamSet, 0x00u, 0x00u, 0x00u}));
     fixture.advance_to(4900);
     const auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 1u) << "the next retry keeps its 500 ms cadence";
-    EXPECT_EQ(units[0], with_check({kParams, 2u, kParamSet, 0x00u, 0x00u, 0x00u}));
+    EXPECT_EQ(units[0], helper_with_check({kParams, 2u, kParamSet, 0x00u, 0x00u, 0x00u}));
     EXPECT_EQ(fixture.session().reliable_dropped(), 0u);
 }
 
@@ -4399,7 +4282,7 @@ TEST(ReliableSend, ReplacesAPendingSetForTheSameIndex)
     fixture.deliver_frame(kAck, 0u, {kParams, 0x00u});
     const auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 1u) << "the replacement goes out after the ack";
-    EXPECT_EQ(units[0], with_check({kParams, 1u, kParamSet, 0x01u, 0x00u, 0x02u}))
+    EXPECT_EQ(units[0], helper_with_check({kParams, 1u, kParamSet, 0x01u, 0x00u, 0x02u}))
         << "with the newest value and the next rel seq";
 }
 
@@ -4432,7 +4315,7 @@ TEST(ReliableReceive, IgnoresAnEmptyParamsPayload)
     fixture.deliver_frame(kParams, 1u, {kParamStatus, 0x00u, 0x00u, 0x00u});
     const auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 1u) << "the session still acks after the empty frame";
-    EXPECT_EQ(units[0], with_check({kAck, 0u, kParams, 0x00u}));
+    EXPECT_EQ(units[0], helper_with_check({kAck, 0u, kParams, 0x00u}));
 }
 
 // covers: REL-2
@@ -4448,7 +4331,7 @@ TEST(ReliableAck, IgnoresAWrongLengthAck)
     fixture.advance_to(3000);
     const auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 1u) << "the outstanding SET still retries";
-    EXPECT_EQ(units[0], with_check({kParams, 1u, kParamSet, 0x00u, 0x00u, 0x00u}));
+    EXPECT_EQ(units[0], helper_with_check({kParams, 1u, kParamSet, 0x00u, 0x00u, 0x00u}));
 }
 
 // covers: REL-7
@@ -4465,7 +4348,7 @@ TEST(ReliableSend, SendsWhileUserFramesAreQueued)
     const auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 2u);
     EXPECT_EQ(units[0][0], 16u) << "the user frame keeps its place ahead of the SET";
-    EXPECT_EQ(units[1], with_check({kParams, 0u, kParamSet, 0x00u, 0x00u, 0x00u}));
+    EXPECT_EQ(units[1], helper_with_check({kParams, 0u, kParamSet, 0x00u, 0x00u, 0x00u}));
 }
 
 // covers: REL-5
@@ -4488,7 +4371,7 @@ TEST(ReliableSend, DropsAPartialSetOnLinkTimeout)
     ASSERT_EQ(units.size(), 2u);
     EXPECT_EQ(units[0].size(), 3u) << "two stale bytes closed by the delimiter";
     EXPECT_EQ(units[0].back(), 0x00u);
-    const auto hello = decoded_of(units[1]);
+    const auto hello = helper_decode_unit(units[1]);
     EXPECT_EQ(hello[0], kControl) << "no SET survives the re-handshake";
     EXPECT_EQ(hello[2], 0x01u) << "the handshake starts over on a clean frame";
 }
@@ -4543,9 +4426,10 @@ TEST(ReliableWalk, KeepsAPartialReqAcrossTheLinkTimeout)
     fixture.session().poll();
     const auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 3u);
-    EXPECT_EQ(units[0], with_check({kControl, 0x01u, 0x05u, 0x10u, 0x00u}))
+    EXPECT_EQ(units[0], helper_with_check({kControl, 0x01u, 0x05u, 0x10u, 0x00u}))
         << "the topic answer flushed before the timeout";
-    EXPECT_EQ(units[1], with_check({kParams, 0u, kParamReq, 0x00u})) << "the partial REQ completes";
+    EXPECT_EQ(units[1], helper_with_check({kParams, 0u, kParamReq,
+        0x00u})) << "the partial REQ completes";
     EXPECT_EQ(units[2][2], 0x01u) << "and the handshake starts over";
 }
 
@@ -4568,7 +4452,8 @@ TEST(ReliableSend, KeepsAPartialAckAcrossTheLinkTimeout)
     fixture.session().poll();
     const auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 2u);
-    EXPECT_EQ(units[0], with_check({kAck, 0u, kParams, 0x00u})) << "the partial ack completes";
+    EXPECT_EQ(units[0], helper_with_check({kAck, 0u, kParams,
+        0x00u})) << "the partial ack completes";
     EXPECT_EQ(units[1][2], 0x01u) << "and the handshake starts over";
 }
 
@@ -5182,10 +5067,14 @@ TEST(ActionWalk, RecordsVerdicts)
   fixture.deliver_frame(kHelperActions, 4u, {kHelperActStatus, 0x00u, 0x04u, 0x01u});
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 9u);
-  EXPECT_EQ(units[0], with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u, 0x00u}));
-  EXPECT_EQ(units[2], with_check({kHelperActions, 3u, kHelperActStatus, 0x00u, 0x01u, 0x03u}));
-  EXPECT_EQ(units[4], with_check({kHelperActions, 5u, kHelperActStatus, 0x00u, 0x02u, 0x02u}));
-  EXPECT_EQ(units[6], with_check({kHelperActions, 7u, kHelperActStatus, 0x00u, 0x03u, 0x01u}));
+  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u,
+      0x00u}));
+  EXPECT_EQ(units[2], helper_with_check({kHelperActions, 3u, kHelperActStatus, 0x00u, 0x01u,
+      0x03u}));
+  EXPECT_EQ(units[4], helper_with_check({kHelperActions, 5u, kHelperActStatus, 0x00u, 0x02u,
+      0x02u}));
+  EXPECT_EQ(units[6], helper_with_check({kHelperActions, 7u, kHelperActStatus, 0x00u, 0x03u,
+      0x01u}));
   ASSERT_EQ(fixture.session().actions().size(), 4u);
   EXPECT_EQ(fixture.session().actions()[0].status, kActionStatusOk);
   EXPECT_EQ(fixture.session().actions()[1].status, kActionStatusNameConflict);
@@ -5236,7 +5125,8 @@ TEST(ActionWalk, ReportsUnknownTypeWithoutAResolver)
   fixture.deliver_frame(kHelperActions, 0u, act_declare(0u, "spin"));
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 2u);
-  EXPECT_EQ(units[0], with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u, 0x01u}));
+  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u,
+      0x01u}));
 }
 
 // covers: ACT-3, ACT-4
@@ -5263,9 +5153,9 @@ TEST(ActionExchange, SendsGoalsOnTheirOwnStream)
   EXPECT_TRUE(fixture.session().send_action_goal(0u, 0x00u, {0x05u}));
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 2u);
-  EXPECT_EQ(units[0], with_check({kHelperServices, 0u, kHelperSvcRequest, 0x00u, 0x09u, 0x00u,
-      0x01u}));
-  EXPECT_EQ(units[1], with_check({kHelperActions, 3u, kHelperActGoal, 0x00u, 0x00u, 0x00u,
+  EXPECT_EQ(units[0], helper_with_check({kHelperServices, 0u, kHelperSvcRequest, 0x00u, 0x09u,
+      0x00u, 0x01u}));
+  EXPECT_EQ(units[1], helper_with_check({kHelperActions, 3u, kHelperActGoal, 0x00u, 0x00u, 0x00u,
       0x05u})) << "the action frame seq continues the walk, its rel_seq starts at 0";
 }
 
@@ -5289,7 +5179,7 @@ TEST(ActionExchange, QueuesOnePendingGoalPerIndex)
   fixture.session().poll();
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 1u);
-  EXPECT_EQ(units[0], with_check({kHelperActions, 4u, kHelperActGoal, 0x01u, 0x02u, 0x00u,
+  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 4u, kHelperActGoal, 0x01u, 0x02u, 0x00u,
       0x03u}));
 }
 
@@ -5348,8 +5238,8 @@ TEST(ActionExchange, AppliesTheGoalResponseOnce)
   EXPECT_EQ(decision, 0x00u);
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 2u);
-  EXPECT_EQ(units[0], with_check({kAck, 0u, kHelperActions, 0x00u}));
-  EXPECT_EQ(units[1], with_check({kAck, 1u, kHelperActions, 0x00u}))
+  EXPECT_EQ(units[0], helper_with_check({kAck, 0u, kHelperActions, 0x00u}));
+  EXPECT_EQ(units[1], helper_with_check({kAck, 1u, kHelperActions, 0x00u}))
     << "every reliable frame is acked, even the duplicate";
 }
 
@@ -5451,7 +5341,7 @@ TEST(ActionExchange, ReportsFeedbackAndResult)
   EXPECT_EQ(result, std::vector<std::uint8_t>({0x07u}));
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 1u) << "only the RESULT is acked";
-  EXPECT_EQ(units[0], with_check({kAck, 0u, kHelperActions, 0x00u}));
+  EXPECT_EQ(units[0], helper_with_check({kAck, 0u, kHelperActions, 0x00u}));
 }
 
 // covers: ACT-6
@@ -5581,9 +5471,12 @@ TEST(ActionWalk, DropsMalformedDeclares)
   // Each DECLARE is answered and the walk queries on: three STATUS answers
   // interleaved with three QUERY frames, then the READY that ends it.
   ASSERT_EQ(units.size(), 7u);
-  EXPECT_EQ(units[0], with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u, 0x01u}));
-  EXPECT_EQ(units[2], with_check({kHelperActions, 3u, kHelperActStatus, 0x00u, 0x01u, 0x01u}));
-  EXPECT_EQ(units[4], with_check({kHelperActions, 5u, kHelperActStatus, 0x00u, 0x02u, 0x00u}));
+  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u,
+      0x01u}));
+  EXPECT_EQ(units[2], helper_with_check({kHelperActions, 3u, kHelperActStatus, 0x00u, 0x01u,
+      0x01u}));
+  EXPECT_EQ(units[4], helper_with_check({kHelperActions, 5u, kHelperActStatus, 0x00u, 0x02u,
+      0x00u}));
   EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
 }
 
@@ -5618,7 +5511,7 @@ TEST(ActionWalk, IgnoresABadStatusAndAdvancesOnZero)
   fixture.deliver_frame(kHelperActions, 7u, {kHelperActStatus, 0x00u, 0x00u, 0x00u});
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 1u);
-  EXPECT_EQ(units[0], with_check({kHelperActions, 1u, kHelperActQuery, 0x01u}))
+  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 1u, kHelperActQuery, 0x01u}))
     << "the walk asks for index 1 next";
   fixture.deliver_frame(kHelperActions, 8u, act_declare(1u, "spin"));
   fixture.deliver_frame(kHelperActions, 9u, {kHelperActStatus, 0x00u, 0x02u, 0x01u});
@@ -5684,8 +5577,10 @@ TEST(ActionWalk, RefusesADeclareWithATruncatedName)
   fixture.deliver_frame(kHelperActions, 2u, {kHelperActStatus, 0x00u, 0x02u, 0x01u});
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 5u);
-  EXPECT_EQ(units[0], with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u, 0x01u}));
-  EXPECT_EQ(units[2], with_check({kHelperActions, 3u, kHelperActStatus, 0x00u, 0x01u, 0x00u}));
+  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u,
+      0x01u}));
+  EXPECT_EQ(units[2], helper_with_check({kHelperActions, 3u, kHelperActStatus, 0x00u, 0x01u,
+      0x00u}));
   EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
 }
 
@@ -5713,8 +5608,10 @@ TEST(ActionWalk, RefusesADeclareWithTrailingBytes)
   fixture.deliver_frame(kHelperActions, 2u, {kHelperActStatus, 0x00u, 0x02u, 0x01u});
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 5u);
-  EXPECT_EQ(units[0], with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u, 0x01u}));
-  EXPECT_EQ(units[2], with_check({kHelperActions, 3u, kHelperActStatus, 0x00u, 0x01u, 0x00u}));
+  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u,
+      0x01u}));
+  EXPECT_EQ(units[2], helper_with_check({kHelperActions, 3u, kHelperActStatus, 0x00u, 0x01u,
+      0x00u}));
   EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
 }
 
@@ -5743,7 +5640,7 @@ TEST(ActionExchange, PromotesAPendingCancelOnAck)
   fixture.session().poll();
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 1u);
-  EXPECT_EQ(units[0], with_check({kHelperActions, 4u, kHelperActCancel, 0x01u, 0x01u}))
+  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 4u, kHelperActCancel, 0x01u, 0x01u}))
     << "the ack promotes the newest pending CANCEL";
 }
 
@@ -6035,10 +5932,14 @@ TEST(ServiceWalk, RecordsVerdicts)
   // a QUERY and a plain STATUS per index, and READY.
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 13u);
-  EXPECT_EQ(units[4], with_check({kHelperServices, 1u, kHelperSvcStatus, 0x00u, 0x00u, 0x00u}));
-  EXPECT_EQ(units[6], with_check({kHelperServices, 3u, kHelperSvcStatus, 0x00u, 0x01u, 0x03u}));
-  EXPECT_EQ(units[8], with_check({kHelperServices, 5u, kHelperSvcStatus, 0x00u, 0x02u, 0x02u}));
-  EXPECT_EQ(units[10], with_check({kHelperServices, 7u, kHelperSvcStatus, 0x00u, 0x03u, 0x01u}));
+  EXPECT_EQ(units[4], helper_with_check({kHelperServices, 1u, kHelperSvcStatus, 0x00u, 0x00u,
+      0x00u}));
+  EXPECT_EQ(units[6], helper_with_check({kHelperServices, 3u, kHelperSvcStatus, 0x00u, 0x01u,
+      0x03u}));
+  EXPECT_EQ(units[8], helper_with_check({kHelperServices, 5u, kHelperSvcStatus, 0x00u, 0x02u,
+      0x02u}));
+  EXPECT_EQ(units[10], helper_with_check({kHelperServices, 7u, kHelperSvcStatus, 0x00u, 0x03u,
+      0x01u}));
 }
 
 // covers: SVR-1, SVR-2, SVR-7
@@ -6080,10 +5981,14 @@ TEST(ServiceWalk, SkipsUnparseableDeclares)
   EXPECT_EQ(services[0].status, kServiceStatusOk);
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 9u);
-  EXPECT_EQ(units[0], with_check({kHelperServices, 1u, kHelperSvcStatus, 0x00u, 0x00u, 0x01u}));
-  EXPECT_EQ(units[2], with_check({kHelperServices, 3u, kHelperSvcStatus, 0x00u, 0x01u, 0x01u}));
-  EXPECT_EQ(units[4], with_check({kHelperServices, 5u, kHelperSvcStatus, 0x00u, 0x02u, 0x01u}));
-  EXPECT_EQ(units[6], with_check({kHelperServices, 7u, kHelperSvcStatus, 0x00u, 0x03u, 0x00u}));
+  EXPECT_EQ(units[0], helper_with_check({kHelperServices, 1u, kHelperSvcStatus, 0x00u, 0x00u,
+      0x01u}));
+  EXPECT_EQ(units[2], helper_with_check({kHelperServices, 3u, kHelperSvcStatus, 0x00u, 0x01u,
+      0x01u}));
+  EXPECT_EQ(units[4], helper_with_check({kHelperServices, 5u, kHelperSvcStatus, 0x00u, 0x02u,
+      0x01u}));
+  EXPECT_EQ(units[6], helper_with_check({kHelperServices, 7u, kHelperSvcStatus, 0x00u, 0x03u,
+      0x00u}));
 }
 
 // covers: SVR-7
@@ -6224,7 +6129,7 @@ TEST(ServiceWalk, ReportsUnknownTypeWithoutAResolver)
   });
   ASSERT_TRUE(status != units.end()) << "the walk answers the DECLARE";
   EXPECT_EQ(
-    *status, with_check({kHelperServices, 1u, kHelperSvcStatus, 0x00u, 0x00u, 0x01u}))
+    *status, helper_with_check({kHelperServices, 1u, kHelperSvcStatus, 0x00u, 0x00u, 0x01u}))
     << "no resolver means unknown type";
   fixture.deliver_frame(kHelperServices, 1u, {kHelperSvcStatus, 0x00u, 0x01u, 0x01u});
   EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
@@ -6254,7 +6159,7 @@ TEST(ServiceWalk, ReportsAResolverConflict)
   });
   ASSERT_TRUE(status != units.end()) << "the walk answers the DECLARE";
   EXPECT_EQ(
-    *status, with_check({kHelperServices, 1u, kHelperSvcStatus, 0x00u, 0x00u, 0x03u}))
+    *status, helper_with_check({kHelperServices, 1u, kHelperSvcStatus, 0x00u, 0x00u, 0x03u}))
     << "a resolver conflict answers conflict";
   fixture.deliver_frame(kHelperServices, 1u, {kHelperSvcStatus, 0x00u, 0x01u, 0x01u});
   EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
@@ -6284,8 +6189,9 @@ TEST(ServiceExchange, SendsRequestsOnTheirOwnStream)
   EXPECT_TRUE(fixture.session().send_service_request(0u, 9u, {}));
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 2u);
-  EXPECT_EQ(units[0], with_check({kParams, 0u, kParamSet, 0x00u, 0x00u, 0x01u}));
-  EXPECT_EQ(units[1], with_check({kHelperServices, 0u, kHelperSvcRequest, 0x00u, 0x09u, 0x00u}));
+  EXPECT_EQ(units[0], helper_with_check({kParams, 0u, kParamSet, 0x00u, 0x00u, 0x01u}));
+  EXPECT_EQ(units[1], helper_with_check({kHelperServices, 0u, kHelperSvcRequest, 0x00u, 0x09u,
+      0x00u}));
 }
 
 // covers: SVR-10
@@ -6310,7 +6216,7 @@ TEST(ServiceExchange, QueuesOnePendingRequestPerIndex)
   ASSERT_EQ(next.size(), 1u);
   EXPECT_EQ(
     next[0],
-    with_check({kHelperServices, 1u, kHelperSvcRequest, 0x01u, 0x03u, 0x01u, 0xCCu}));
+    helper_with_check({kHelperServices, 1u, kHelperSvcRequest, 0x01u, 0x03u, 0x01u, 0xCCu}));
 }
 
 // covers: SVR-5
@@ -6336,8 +6242,8 @@ TEST(ServiceExchange, AnswersOnlyTheOutstandingCall)
   EXPECT_EQ(requests.size(), 1u);
   const auto drops = drain_decoded(fixture);
   ASSERT_EQ(drops.size(), 2u);
-  EXPECT_EQ(drops[0], with_check({kAck, 0u, kHelperServices, 0x00u}));
-  EXPECT_EQ(drops[1], with_check({kAck, 1u, kHelperServices, 0x01u}));
+  EXPECT_EQ(drops[0], helper_with_check({kAck, 0u, kHelperServices, 0x00u}));
+  EXPECT_EQ(drops[1], helper_with_check({kAck, 1u, kHelperServices, 0x01u}));
   // The wrong req_id sends nothing.
   EXPECT_FALSE(fixture.session().send_service_response(8u, 0u, {}));
   // The outstanding one answers on the reliable channel, exactly once.
@@ -6348,14 +6254,14 @@ TEST(ServiceExchange, AnswersOnlyTheOutstandingCall)
   ASSERT_EQ(units.size(), 1u);
   EXPECT_EQ(
     units[0],
-    with_check({kHelperServices, 0u, kHelperSvcResponse, 0x00u, 0x07u, 0x00u, 0x01u}));
+    helper_with_check({kHelperServices, 0u, kHelperSvcResponse, 0x00u, 0x07u, 0x00u, 0x01u}));
   // A REQUEST for an index the walk never announced is acked and dropped:
   // nothing is served and no event fires.
   fixture.deliver_frame(kHelperServices, 2u, {kHelperSvcRequest, 0x02u, 0x09u, 0x09u});
   EXPECT_EQ(requests.size(), 1u);
   const auto unknowns = drain_decoded(fixture);
   ASSERT_EQ(unknowns.size(), 1u);
-  EXPECT_EQ(unknowns[0], with_check({kAck, 2u, kHelperServices, 0x02u}));
+  EXPECT_EQ(unknowns[0], helper_with_check({kAck, 2u, kHelperServices, 0x02u}));
 }
 
 // covers: SVR-5
@@ -6380,7 +6286,7 @@ TEST(ServiceExchange, DropsStaleMcuResponses)
   EXPECT_TRUE(responses.empty());
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 1u);
-  EXPECT_EQ(units[0], with_check({kAck, 0u, kHelperServices, 0x00u}));
+  EXPECT_EQ(units[0], helper_with_check({kAck, 0u, kHelperServices, 0x00u}));
   // The outstanding call still answers, on the next rel seq.
   fixture.deliver_frame(kHelperServices, 1u, {kHelperSvcResponse, 0x01u, 0x04u, 0x00u, 0x02u});
   ASSERT_EQ(responses.size(), 1u);
@@ -6459,8 +6365,8 @@ TEST(ServiceExchange, AppliesTheExchangeOnce)
   ASSERT_EQ(responses.size(), 1u);
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 2u);
-  EXPECT_EQ(units[0], with_check({kAck, 0u, kHelperServices, 0x00u}));
-  EXPECT_EQ(units[1], with_check({kAck, 1u, kHelperServices, 0x00u}));
+  EXPECT_EQ(units[0], helper_with_check({kAck, 0u, kHelperServices, 0x00u}));
+  EXPECT_EQ(units[1], helper_with_check({kAck, 1u, kHelperServices, 0x00u}));
 }
 
 // covers: REL-2
@@ -7125,7 +7031,9 @@ TEST(BoundWalk, RefusesWalkCapsOutside1To255)
   ManualClock clock;
   ManualClock ros;
   FakeTransport transport;
-  const auto open = [&transport]() {return std::unique_ptr<Transport>(new Link(transport));};
+  const auto open = [&transport]() {
+    return std::unique_ptr<Transport>(new HelperLink(transport));
+  };
   const auto resolve = [](const TopicInfo &) {return std::uint8_t{0};};
   for (int bad : {0, -1, 256, 1000}) {
     SessionConfig params_cap;
@@ -7151,7 +7059,9 @@ TEST(BoundWalk, AcceptsWalkCapsOfOne)
   ManualClock clock;
   ManualClock ros;
   FakeTransport transport;
-  const auto open = [&transport]() {return std::unique_ptr<Transport>(new Link(transport));};
+  const auto open = [&transport]() {
+    return std::unique_ptr<Transport>(new HelperLink(transport));
+  };
   const auto resolve = [](const TopicInfo &) {return std::uint8_t{0};};
   SessionConfig params_cap;
   params_cap.max_params = 1;
@@ -7322,7 +7232,7 @@ TEST(ServiceExchange, AppliesARequestPastAGiveupAndDropsItsDuplicate)
   ASSERT_EQ(requests.size(), 1u);
   EXPECT_EQ(std::get<1>(requests[0]), 0x07u);
   EXPECT_EQ(drain_decoded(fixture), std::vector<std::vector<std::uint8_t>>({
-    with_check({kAck, 0u, kHelperServices, 0x05u})}));
+    helper_with_check({kAck, 0u, kHelperServices, 0x05u})}));
   // Answer it so the next REQUEST has a free slot, then check the duplicate.
   EXPECT_TRUE(fixture.session().send_service_response(0x07u, 0u, {}));
   drain_decoded(fixture);
@@ -7330,13 +7240,13 @@ TEST(ServiceExchange, AppliesARequestPastAGiveupAndDropsItsDuplicate)
   fixture.deliver_frame(kHelperServices, 4u, {kHelperSvcRequest, 0x05u, 0x07u, 0x00u});
   EXPECT_EQ(requests.size(), 1u);
   EXPECT_EQ(drain_decoded(fixture), std::vector<std::vector<std::uint8_t>>({
-    with_check({kAck, 1u, kHelperServices, 0x05u})}));
+    helper_with_check({kAck, 1u, kHelperServices, 0x05u})}));
   // Rel 7 past the last applied rel 5 applies: rel 6 was given up.
   fixture.deliver_frame(kHelperServices, 5u, {kHelperSvcRequest, 0x07u, 0x08u, 0x00u});
   ASSERT_EQ(requests.size(), 2u);
   EXPECT_EQ(std::get<1>(requests[1]), 0x08u);
   EXPECT_EQ(drain_decoded(fixture), std::vector<std::vector<std::uint8_t>>({
-    with_check({kAck, 2u, kHelperServices, 0x07u})}));
+    helper_with_check({kAck, 2u, kHelperServices, 0x07u})}));
 }
 
 // covers: SVR-4
@@ -7475,7 +7385,7 @@ TEST(ServiceExchange, ReplacesAPendingAnswer)
   const auto answered = drain_decoded(fixture);
   ASSERT_EQ(answered.size(), 1u);
   EXPECT_EQ(answered[0],
-    with_check({kHelperServices, 1u, kHelperSvcResponse, 0x01u, 0x07u, 0x00u, 0x02u}));
+    helper_with_check({kHelperServices, 1u, kHelperSvcResponse, 0x01u, 0x07u, 0x00u, 0x02u}));
 }
 
 // covers: SVR-5, SVR-10
@@ -7501,8 +7411,9 @@ TEST(ServiceExchange, PrioritizesTheAnswerOverQueuedRequests)
   EXPECT_TRUE(fixture.session().send_service_request(1u, 2u, {}));
   const auto queued = drain_decoded(fixture);
   ASSERT_EQ(queued.size(), 2u);
-  EXPECT_EQ(queued[0], with_check({kHelperServices, 0u, kHelperSvcRequest, 0x00u, 0x01u, 0x00u}));
-  EXPECT_EQ(queued[1], with_check({kAck, 0u, kHelperServices, 0x00u}));
+  EXPECT_EQ(queued[0], helper_with_check({kHelperServices, 0u, kHelperSvcRequest, 0x00u, 0x01u,
+      0x00u}));
+  EXPECT_EQ(queued[1], helper_with_check({kAck, 0u, kHelperServices, 0x00u}));
   // The ack frees the stream: the answer goes out before the queued call,
   // each with the next rel seq.
   fixture.deliver_frame(kAck, 0u, {kHelperServices, 0x00u});
@@ -7510,11 +7421,12 @@ TEST(ServiceExchange, PrioritizesTheAnswerOverQueuedRequests)
   ASSERT_EQ(answered.size(), 1u);
   EXPECT_EQ(
     answered[0],
-    with_check({kHelperServices, 1u, kHelperSvcResponse, 0x01u, 0x07u, 0x00u, 0x01u}));
+    helper_with_check({kHelperServices, 1u, kHelperSvcResponse, 0x01u, 0x07u, 0x00u, 0x01u}));
   fixture.deliver_frame(kAck, 1u, {kHelperServices, 0x01u});
   const auto next = drain_decoded(fixture);
   ASSERT_EQ(next.size(), 1u);
-  EXPECT_EQ(next[0], with_check({kHelperServices, 2u, kHelperSvcRequest, 0x02u, 0x02u, 0x01u}));
+  EXPECT_EQ(next[0], helper_with_check({kHelperServices, 2u, kHelperSvcRequest, 0x02u, 0x02u,
+      0x01u}));
 }
 
 // The receive entry reads what arrived and runs no timer: a wakeup on the
@@ -7633,7 +7545,7 @@ TEST(SessionDeadline, RetryReportsItsDeadline)
     fixture.advance_to(3000);
     bool retried = false;
     for (const auto & unit : fixture.drain_units()) {
-      const std::vector<std::uint8_t> decoded = decoded_of(unit);
+      const std::vector<std::uint8_t> decoded = helper_decode_unit(unit);
       if (decoded.size() >= 4u && decoded[0] == 0x03u && decoded[2] == 0x03u) {
         retried = true;
       }
@@ -7655,7 +7567,7 @@ TEST(SessionDeadline, HandshakingRepeatsHelloReqOnSchedule)
     fixture.advance_to(3000);
     const auto units = fixture.drain_units();
     ASSERT_EQ(units.size(), 1u) << "the HELLO_REQ repeats on its deadline";
-    EXPECT_EQ(decoded_of(units[0])[2], 0x01u);
+    EXPECT_EQ(helper_decode_unit(units[0])[2], 0x01u);
 }
 
 // covers: SES-16
@@ -7674,7 +7586,7 @@ TEST(SessionDeadline, WalkReportsTheTopicDeadline)
     fixture.advance_to(2700);
     const auto units = fixture.drain_units();
     ASSERT_EQ(units.size(), 1u) << "the TOPIC_REQ retries on its deadline";
-    EXPECT_EQ(decoded_of(units[0])[2], 0x03u);
+    EXPECT_EQ(helper_decode_unit(units[0])[2], 0x03u);
 }
 
 // covers: SES-16
@@ -7692,7 +7604,7 @@ TEST(SessionDeadline, ParamWalkReportsItsDeadline)
     fixture.advance_to(2700);
     const auto units = fixture.drain_units();
     ASSERT_EQ(units.size(), 1u) << "the PARAM_REQ retries on its deadline";
-    const std::vector<std::uint8_t> decoded = decoded_of(units[0]);
+    const std::vector<std::uint8_t> decoded = helper_decode_unit(units[0]);
     EXPECT_EQ(decoded[0], 0x03u);
     EXPECT_EQ(decoded[2], 0x01u);
 }
@@ -7712,7 +7624,7 @@ TEST(SessionDeadline, ServiceWalkReportsItsDeadline)
     fixture.advance_to(2700);
     const auto units = fixture.drain_units();
     ASSERT_EQ(units.size(), 1u) << "the SVC_QUERY retries on its deadline";
-    const std::vector<std::uint8_t> decoded = decoded_of(units[0]);
+    const std::vector<std::uint8_t> decoded = helper_decode_unit(units[0]);
     EXPECT_EQ(decoded[0], 0x07u);
     EXPECT_EQ(decoded[2], 0x01u);
 }
@@ -7732,7 +7644,7 @@ TEST(SessionDeadline, ActionWalkReportsItsDeadline)
     fixture.advance_to(2700);
     const auto units = fixture.drain_units();
     ASSERT_EQ(units.size(), 1u) << "the ACT_QUERY retries on its deadline";
-    const std::vector<std::uint8_t> decoded = decoded_of(units[0]);
+    const std::vector<std::uint8_t> decoded = helper_decode_unit(units[0]);
     EXPECT_EQ(decoded[0], 0x08u);
     EXPECT_EQ(decoded[2], 0x01u);
 }
@@ -7762,7 +7674,7 @@ TEST(SessionDeadline, HeartbeatIsServedOnItsDeadline)
     fixture.advance_to(3000);
     const auto units = fixture.drain_units();
     ASSERT_EQ(units.size(), 1u) << "the heartbeat leaves on its deadline";
-    EXPECT_EQ(decoded_of(units[0])[0], 0x04u);
+    EXPECT_EQ(helper_decode_unit(units[0])[0], 0x04u);
 }
 
 // covers: REL-2
@@ -7805,7 +7717,7 @@ TEST(SessionDeadline, RetryIsServedOnItsDeadline)
     fixture.advance_to(3001);
     bool retried = false;
     for (const auto & unit : fixture.drain_units()) {
-      const std::vector<std::uint8_t> decoded = decoded_of(unit);
+      const std::vector<std::uint8_t> decoded = helper_decode_unit(unit);
       if (decoded.size() >= 4u && decoded[0] == 0x03u && decoded[2] == 0x03u) {
         retried = true;
       }
