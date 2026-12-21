@@ -10,8 +10,10 @@
 
 void setUp(void)
 {
-  r2s_test_reset();
+  /* The port first: a module reset anchors its timers at the current
+   * tick, so the suite's near-wrap leg starts every timer at its base. */
   fake_port_reset();
+  r2s_test_reset();
 }
 
 void tearDown(void)

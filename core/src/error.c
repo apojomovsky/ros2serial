@@ -114,7 +114,10 @@ void r2s_error_test_reset(void)
     error.field[code] = 0xFFu;
   }
   error.conn_reported = 0u;
-  error.busy_last = 0u;
+  /* A fresh boot owes no busy report: anchor the window at the current
+   * tick, so the first busy note waits out the full window at any reset
+   * base instead of only at tick 0. */
+  error.busy_last = r2s_port_tick();
   error.seq = 0u;
 }
 #endif
