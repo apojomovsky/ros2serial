@@ -8,8 +8,9 @@ Resolution walks the message graph from the generated topic types. A field takes
 its bound from its `.msg` definition or from the config by `package/msg/Type.field`,
 and anything left unbounded is an error that names the field. A configured bound
 on a field the `.msg` already bounds is an error too, because a smaller MCU buffer
-cannot hold a message the host may legally send. Wide characters have no wire form
-here, so they are rejected the same way.
+cannot hold a message the host may legally send. A configured bound that names
+no carried field is an error as well, so a typo cannot pass as a cap.
+Wide characters have no wire form here, so they are rejected the same way.
 """
 
 from __future__ import annotations
@@ -100,9 +101,12 @@ def resolve(
     :param type_names: the entry-point types to walk from.
     :param bounds: per-field capacities from the config, if any.
     :return: each reachable message with every field bounded.
-    :raises MessageError: if a field stays unbounded or breaks a rule above.
+    :raises MessageError: if a field stays unbounded, breaks a rule above,
+        or names no carried field.
     """
     configured = dict(bounds or {})
+    for key in sorted(set(configured) - carried_field_paths(repository, type_names)):
+        raise BoundsError(key, 'names no carried field', 'fix the field path, or add the type')
     resolved: dict[str, ResolvedMessage] = {}
 
     def visit(type_name: str, stack: tuple[str, ...]) -> None:
@@ -200,3 +204,30 @@ def resolve(
     for type_name in type_names:
         visit(canonical_type_name(type_name), ())
     return resolved
+
+
+def carried_field_paths(
+    repository: MessageRepository, type_names: list[str] | tuple[str, ...]
+) -> set[str]:
+    """
+    Every `package/msg/Type.field` path the roots carry, by canonical name.
+
+    :param repository: the messages to walk.
+    :param type_names: the entry-point types to walk from.
+    :return: each field path the resolver can consume a bound for.
+    :raises MessageError: if a type cannot be loaded.
+    """
+    paths: set[str] = set()
+    seen: set[str] = set()
+    pending = [canonical_type_name(name) for name in type_names]
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        message = repository.load(name)
+        for field in message.fields:
+            paths.add(f'{message.type_name}.{field.name}')
+            if '/' in field.type_name and field.type_name not in seen:
+                pending.append(field.type_name)
+    return paths
