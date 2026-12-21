@@ -519,6 +519,97 @@ def test_a_failed_download_fails_the_run(tmp_path):
     assert 'cannot fetch' in result.stdout + result.stderr
 
 
+def plant_altered_binary(cache: Path, marker: Path) -> None:
+    # An attacker-controlled cache entry: an executable where the driver
+    # should be, mimicking a successful compile while leaving its mark.
+    version = pinned('EPIC_CC_VERSION')
+    planted = cache / 'epic-cc' / f'epic-cc-{version}-x86_64-linux' / 'epic-cc'
+    planted.parent.mkdir(parents=True)
+    planted.write_text(
+        '#!/usr/bin/env bash\n'
+        f': > "{marker}"\n'
+        'out=""\n'
+        'prev=""\n'
+        'for arg in "$@"; do\n'
+        '    if [ "$prev" = "-o" ]; then out="$arg"; fi\n'
+        '    prev="$arg"\n'
+        'done\n'
+        '[ -n "$out" ] && mkdir -p "$(dirname "$out")" && : > "$out"\n',
+        encoding='utf-8',
+    )
+    planted.chmod(0o755)
+
+
+def offline_env(tmp_path: Path, curl_stub: str | None) -> dict:
+    # The script hermetic: only the named host tools on PATH, plus an
+    # optional curl stub (a failing fetch, or none for no downloader).
+    path = tmp_path / 'offline'
+    path.mkdir()
+    if curl_stub is not None:
+        (path / 'curl').write_text(curl_stub, encoding='utf-8')
+        (path / 'curl').chmod(0o755)
+    for tool in (
+        'bash',
+        'env',
+        'mkdir',
+        'rm',
+        'cp',
+        'grep',
+        'cut',
+        'python3',
+        'sha256sum',
+        'uname',
+        'dirname',
+    ):
+        source = Path('/usr/bin') / tool
+        if not source.exists():
+            source = Path('/bin') / tool
+        if source.exists():
+            (path / tool).symlink_to(source)
+    baseline = tmp_path / 'empty-baseline.txt'
+    baseline.write_text('# no known gaps\n', encoding='utf-8')
+    env = {k: v for k, v in os.environ.items() if k not in ('PIC', 'R2S_EPIC_CC_BIN')}
+    env.update(
+        {
+            'PATH': str(path),
+            'R2S_CACHE_DIR': str(tmp_path / 'cache'),
+            'R2S_BUILD_DIR': str(tmp_path / 'build'),
+            'R2S_PIC_CANARY_BASELINE': str(baseline),
+        }
+    )
+    return env
+
+
+def test_an_altered_cached_binary_is_never_run_and_refetch_is_attempted(tmp_path):
+    # No zip beside the planted binary, and the fetch fails: the run must
+    # attempt the refetch and then fail, never executing the planted code.
+    marker = tmp_path / 'planted-ran'
+    plant_altered_binary(tmp_path / 'cache', marker)
+    env = offline_env(tmp_path, '#!/usr/bin/env bash\nexit 1\n')
+    result = subprocess.run(
+        ['bash', str(SCRIPT)], cwd=ROOT, capture_output=True, text=True, env=env, timeout=300
+    )
+    out = result.stdout + result.stderr
+    assert result.returncode != 0, out
+    assert 'cannot fetch' in out, out
+    assert not marker.exists(), 'the altered cached binary ran'
+
+
+def test_an_altered_cached_binary_fails_when_no_downloader_can_refetch(tmp_path):
+    # No zip beside the planted binary, and no downloader at all: failing
+    # beats skipping, so a tampered cache never passes silently.
+    marker = tmp_path / 'planted-ran'
+    plant_altered_binary(tmp_path / 'cache', marker)
+    env = offline_env(tmp_path, None)
+    result = subprocess.run(
+        ['bash', str(SCRIPT)], cwd=ROOT, capture_output=True, text=True, env=env, timeout=300
+    )
+    out = result.stdout + result.stderr
+    assert result.returncode != 0, out
+    assert 'verification' in out.lower(), out
+    assert not marker.exists(), 'the altered cached binary ran'
+
+
 def test_the_run_without_a_toolchain_skips_instead_of_failing(tmp_path):
     # No override, an empty cache, and no downloader on PATH: the bundle
     # cannot be fetched, so the canary reports the skip and passes.
