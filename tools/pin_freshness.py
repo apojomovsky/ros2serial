@@ -96,6 +96,7 @@ SOURCES = {
     'ROSDOC2_VERSION': ('pypi', 'rosdoc2'),
     'MULL_VERSION': ('github-release', 'mull-project/mull'),
     'MUTMUT_VERSION': ('pypi', 'mutmut'),
+    'MYPY_VERSION': ('pypi', 'mypy'),
 }
 
 # Pins no public API moves past: the image build fails loudly when an apt
@@ -107,6 +108,7 @@ MANUAL = {
     'QEMU_VERSION': 'Ubuntu noble archive for the big-endian leg; apt carries no pin',
     'GCC_S390X_VERSION': 'Ubuntu noble archive for the big-endian leg; apt carries no pin',
     'CLANG_VERSION': 'Ubuntu noble archive for the nightly mutation image; major only',
+    'CLANG_TIDY_VERSION': 'Ubuntu noble archive; the image build fails when it drifts',
     'LLVM_VERSION': 'rides MULL_VERSION: the Mull debs name the LLVM they build against',
     'RISCV_GCC_VERSION': 'asserted from the RISC-V xPack tarball; follows RISCV_XPACK_VERSION',
 }
