@@ -102,6 +102,7 @@ add_executable(r2s_posix_runtime_firmware
     "${R2S_BUNDLE_DIR}/src/r2s_bundled.c"
     src/r2s_posix_port.c
     src/r2s_posix_params.c
+    src/r2s_posix_options.c
     src/r2s_posix_runtime_firmware.cpp)
 target_include_directories(r2s_posix_runtime_firmware PRIVATE
     "${R2S_REPO_ROOT}/core/include" "${R2S_REPO_ROOT}/cpp/include"
@@ -129,6 +130,7 @@ add_executable(r2s_posix_services_firmware
     "${R2S_BUNDLE_DIR}/src/r2s_bundled.c"
     src/r2s_posix_port.c
     src/r2s_posix_params.c
+    src/r2s_posix_options.c
     src/r2s_posix_services_firmware.cpp)
 target_include_directories(r2s_posix_services_firmware PRIVATE
     "${R2S_REPO_ROOT}/core/include" "${R2S_REPO_ROOT}/cpp/include"
@@ -152,6 +154,7 @@ add_executable(r2s_posix_static_firmware
     ${R2S_CORE_SOURCES}
     "${R2S_BUNDLE_DIR}/src/r2s_bundled.c"
     src/r2s_posix_port.c
+    src/r2s_posix_options.c
     src/r2s_posix_static_firmware.cpp)
 target_include_directories(r2s_posix_static_firmware PRIVATE
     "${R2S_REPO_ROOT}/core/include" "${R2S_REPO_ROOT}/cpp/include"
