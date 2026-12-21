@@ -14,7 +14,7 @@ alongside them.
 import sys
 from pathlib import Path
 
-import yaml
+from repo_fixtures import load_workflow
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -24,7 +24,7 @@ SCRIPT = ROOT / 'scripts' / 'farm-test.sh'
 
 
 def workflow():
-    return yaml.safe_load(WORKFLOW.read_text(encoding='utf-8'))
+    return load_workflow(WORKFLOW)
 
 
 def script_text():

@@ -13,36 +13,19 @@ without the downloads.
 """
 
 import os
-import subprocess
 import sys
 from pathlib import Path
+
+from repo_fixtures import pinned as versions_pinned
+from repo_fixtures import run_build as run
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / 'ports' / 'stm32' / 'build.sh'
 VERSIONS = ROOT / 'ci' / 'versions.env'
 
 
-def run(args, cwd, tmp_path, extra_env=None):
-    # This interpreter's directory first: the generate step needs the
-    # same third-party modules the suite runs with.
-    path = os.pathsep.join([str(Path(sys.executable).parent), '/usr/bin:/bin:/usr/local/bin'])
-    env = {
-        'PATH': path,
-        'HOME': str(tmp_path),
-        'R2S_BUILD_DIR': str(tmp_path / 'b'),
-        'R2S_CACHE_DIR': str(tmp_path / 'cache'),
-    }
-    if extra_env:
-        env.update(extra_env)
-    # A parse regression must fail, never hang the suite.
-    return subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, timeout=300)
-
-
 def pinned(name):
-    for line in VERSIONS.read_text(encoding='utf-8').splitlines():
-        if line.startswith(name + '='):
-            return line.split('=', 1)[1]
-    raise AssertionError(f'ci/versions.env names no {name}')
+    return versions_pinned(VERSIONS, name)
 
 
 def test_the_toolchain_version_is_pinned_in_versions_env():

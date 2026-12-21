@@ -113,7 +113,8 @@ uint8_t r2s_session_topic_flags(uint8_t index);
 
 /// The last TOPIC_STATUS of the topic at index.
 /**
- * 0xFF status means the host has not resolved the topic yet.
+ * 0xFF status means the host has not resolved the topic yet. An index at or
+ * past the count reads as 0xFF.
  *
  * \param[in] index which configured topic to read.
  * \return The topic's status.
@@ -143,7 +144,8 @@ void r2s_session_send_ack(uint8_t channel, uint8_t rel_seq);
 /// The seq the next publish on the topic at index will carry.
 
 /**
- * Without advancing the topic's counter ([FRM-4], [FRM-5]).
+ * Without advancing the topic's counter ([FRM-4], [FRM-5]). An index at or
+ * past the count reads as 0.
  *
  * \param[in] index which configured topic to read.
  * \return The next sequence number.
@@ -153,7 +155,7 @@ uint8_t r2s_session_tx_seq(uint8_t index);
 /// Advances the topic's seq past a frame the transmitter accepted.
 /**
  * So a frame that found no space keeps the number the next publish retries
- * with.
+ * with. An index at or past the count advances nothing.
  *
  * \param[in] index which configured topic to advance.
  */
@@ -161,7 +163,8 @@ void r2s_session_advance_tx_seq(uint8_t index);
 
 /// Counts a received frame on the topic at index against its expected seq.
 /**
- * A gap is not an error; only the count moves.
+ * A gap is not an error; only the count moves. An index at or past the
+ * count moves nothing and returns 0.
  *
  * \param[in] index which configured topic to count on.
  * \param[in] seq the received frame's sequence number.
@@ -172,7 +175,7 @@ uint16_t r2s_session_note_rx_seq(uint8_t index, uint8_t seq);
 /// The lost frames of the topic at index since boot.
 /**
  * The only observation of the [FRM-15] count, which no heartbeat counter
- * carries.
+ * carries. An index at or past the count reads as 0.
  *
  * \param[in] index which configured topic to read.
  * \return The topic's lost frames since boot.

@@ -6,19 +6,14 @@
 import subprocess
 from pathlib import Path
 
+from repo_fixtures import git
+from repo_fixtures import init_repo
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def git(repo: Path, *args: str) -> None:
-    subprocess.run(['git', *args], cwd=repo, check=True, capture_output=True)
-
-
 def changelog(tmp_path: Path, subjects: list[str]) -> str:
-    repo = tmp_path / 'repo'
-    repo.mkdir()
-    git(repo, 'init', '-q', '-b', 'master')
-    git(repo, 'config', 'user.email', 't@example.com')
-    git(repo, 'config', 'user.name', 't')
+    repo = init_repo(tmp_path / 'repo')
     for i, subject in enumerate(subjects):
         (repo / f'f{i}').write_text(subject)
         git(repo, 'add', '.')

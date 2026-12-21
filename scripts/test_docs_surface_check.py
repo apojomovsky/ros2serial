@@ -15,6 +15,7 @@ from pathlib import Path
 
 import docs_surface_check
 import pytest
+from repo_fixtures import init_repo
 
 ENTRIES = ['spec/protocol.md', 'core/include/', 'gen/r2s_gen/', 'examples/']
 
@@ -70,11 +71,7 @@ def test_an_examples_readme_alone_does_not_satisfy_the_check():
 
 
 def _repo(tmp_path: Path) -> Path:
-    repo = tmp_path / 'repo'
-    repo.mkdir()
-    subprocess.run(['git', 'init', '-q', '-b', 'master', str(repo)], check=True)
-    subprocess.run(['git', 'config', 'user.email', 't@example.com'], cwd=repo, check=True)
-    subprocess.run(['git', 'config', 'user.name', 't'], cwd=repo, check=True)
+    repo = init_repo(tmp_path / 'repo')
     (repo / 'ci').mkdir()
     (repo / 'ci' / 'docs-surface.txt').write_text('core/include/\n', encoding='utf-8')
     (repo / 'core' / 'include').mkdir(parents=True)

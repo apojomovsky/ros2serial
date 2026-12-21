@@ -13,15 +13,14 @@ on the forced path.
 
 from pathlib import Path
 
-import yaml
+from repo_fixtures import load_workflow
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / '.github' / 'workflows' / 'cut-release.yml'
 
 
 def workflow():
-    assert WORKFLOW.is_file(), 'cut-release.yml is missing'
-    return yaml.safe_load(WORKFLOW.read_text(encoding='utf-8'))
+    return load_workflow(WORKFLOW)
 
 
 def prepare_of(doc):

@@ -7,17 +7,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from repo_fixtures import run_build as run
 
 ROOT = Path(__file__).resolve().parent.parent
-
-
-def run(args: list[str], cwd: Path, tmp_path: Path) -> subprocess.CompletedProcess:
-    env = {
-        'PATH': '/usr/bin:/bin:/usr/local/bin',
-        'HOME': str(tmp_path),
-        'R2S_BUILD_DIR': str(tmp_path / 'b'),
-    }
-    return subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True)
 
 
 def test_core_test_rejects_unknown_configurations_from_any_directory(tmp_path):

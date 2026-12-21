@@ -17,6 +17,7 @@ import subprocess
 from pathlib import Path
 
 import yaml
+from repo_fixtures import pinned as versions_pinned
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / 'scripts' / 'build-pic-canary.sh'
@@ -68,10 +69,7 @@ def target_aware_stub(path: Path, message_for_target) -> Path:
 
 
 def pinned(name):
-    for line in VERSIONS.read_text(encoding='utf-8').splitlines():
-        if line.startswith(name + '='):
-            return line.split('=', 1)[1]
-    raise AssertionError(f'ci/versions.env names no {name}')
+    return versions_pinned(VERSIONS, name)
 
 
 def test_the_bundle_version_is_pinned_in_versions_env():
