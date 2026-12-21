@@ -370,9 +370,9 @@ struct DeclareWalk
 };
 
 // One reliable channel's outbound half: the stream plus the frame seq its
-// emissions number with and the topic they ride. A view only; the declare
-// walk above owns the seq, so the walk and the connected exchange share
-// one numbering.
+// emissions number with and the topic they ride. A view only; the seq is
+// owned beside it, in the declare walk for the service and action
+// channels and in the session for the parameter channel.
 struct ReliableOut
 {
   ReliableStream * stream = nullptr;
