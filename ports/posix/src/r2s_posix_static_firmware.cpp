@@ -14,7 +14,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <ctime>
 
 #define R2S_TOPICS(X) \
   X(Publisher, std_msgs::msg::Float32, battery_pub, "battery") \
@@ -35,11 +34,8 @@
 #include "r2s/r2s.h"
 #include "r2s/r2s_session.h"
 
+#include "r2s_posix_options.h"
 #include "r2s_posix_port.h"
-
-/* Publish rates in Hz, from once a second to the loop's 1 ms granularity. */
-#define RATE_MIN 1u
-#define RATE_MAX 100u
 
 /* Default topic names the command-line flags rename. */
 static const char *const kDefaultPub = "battery";
@@ -47,25 +43,6 @@ static const char *const kDefaultSub = "cmd_vel";
 static const char *const kDefaultEcho = "echo_vel";
 static const char *const kDefaultLogText = "log_text";
 static const char *const kDefaultTimeNow = "time_now";
-
-/* The skew range the wire correction carries (spec/protocol.md [TIM-4]):
- * past it the host must refuse the correction, so the knob stops here. */
-#define SKEW_MIN_PPM (-20000)
-#define SKEW_MAX_PPM 20000
-
-struct options
-{
-  const char *port;
-  const char *node;
-  const char *pub;
-  const char *sub;
-  const char *echo;
-  const char *log_text;
-  const char *time_now;
-  int32_t skew_ppm;
-  unsigned rate;
-  uint8_t log_lines;
-};
 
 /* The echo the callback publishes on: the static object always exists, so
  * a frame that arrives before the table closes is refused by the session
@@ -98,62 +75,6 @@ static void usage(FILE *out)
                  "           [--echo NAME | --no-echo] [--time-now NAME | --no-time-now]\n"
                  "           [--joints NAME | --no-joints]\n"
                  "           [--log-text NAME | --no-log-text] [--log-lines] [--tick-skew-ppm PPM]\n");
-}
-
-static const char * take_value(int argc, char **argv, int *i, const char *flag)
-{
-  if (*i + 1 >= argc) {
-    fprintf(stderr, "r2s_posix: %s needs a value\n", flag);
-    usage(stderr);
-    exit(2);
-  }
-  (*i)++;
-  return argv[*i];
-}
-
-static unsigned take_rate(const char *text)
-{
-  char *end;
-  long rate;
-
-  errno = 0;
-  rate = strtol(text, &end, 10);
-  if (end == text || *end != '\0' || errno == ERANGE || rate < (long)RATE_MIN ||
-    rate > (long)RATE_MAX)
-  {
-    fprintf(stderr, "r2s_posix: --rate needs %u..%u, got '%s'\n", RATE_MIN, RATE_MAX, text);
-    usage(stderr);
-    exit(2);
-  }
-  return (unsigned)rate;
-}
-
-static int32_t take_skew(const char *text)
-{
-  char *end;
-  long skew;
-
-  errno = 0;
-  skew = strtol(text, &end, 10);
-  if (end == text || *end != '\0' || errno == ERANGE || skew < (long)SKEW_MIN_PPM ||
-    skew > (long)SKEW_MAX_PPM)
-  {
-    fprintf(stderr, "r2s_posix: --tick-skew-ppm needs %d..%d, got '%s'\n", SKEW_MIN_PPM,
-      SKEW_MAX_PPM,
-                text);
-    usage(stderr);
-    exit(2);
-  }
-  return (int32_t)skew;
-}
-
-static void check_name(const char *flag, const char *name)
-{
-  if (name[0] == '\0') {
-    fprintf(stderr, "r2s_posix: %s needs a non-empty name\n", flag);
-    usage(stderr);
-    exit(2);
-  }
 }
 
 /* Scratch name the node probe below configures: overlong candidates are
@@ -208,7 +129,7 @@ static void check_node_name(const char *flag, const char *name)
   size_t len;
   size_t limit;
 
-  check_name(flag, name);
+  r2s_posix_check_name(flag, name, usage);
   len = strlen(name);
   limit = node_name_limit();
   if (len > limit) {
@@ -251,57 +172,32 @@ static bool publish_log_text(uint32_t value)
  * test sees every severity. Plain text, which the bridge renders verbatim. */
 #define LOG_PERIOD_MS 2000u
 
-static void emit_log_lines(void)
-{
-  R2S_LOG_DEBUG("r2s log debug");
-  R2S_LOG_INFO("r2s log info");
-  R2S_LOG_WARN("r2s log warn");
-  R2S_LOG_ERROR("r2s log error");
-  R2S_LOG_FATAL("r2s log fatal");
-}
-
-static void sleep_1ms(void)
-{
-  const struct timespec req = {0, 1000000L};
-
-  (void)nanosleep(&req, NULL);
-}
-
-static void parse_options(int argc, char **argv, struct options *opts)
+static void parse_options(int argc, char **argv, struct r2s_posix_options *opts)
 {
   int i;
 
-  opts->port = argv[1];
-  opts->node = "r2s_posix";
-  opts->pub = kDefaultPub;
-  opts->sub = kDefaultSub;
-  opts->echo = kDefaultEcho;
-  opts->log_text = kDefaultLogText;
-  opts->time_now = kDefaultTimeNow;
-  opts->skew_ppm = 0;
-  opts->rate = 10u;
-  opts->log_lines = 0u;
+  r2s_posix_options_init(opts, argv[1]);
   for (i = 2; i < argc; i++) {
     const char *arg = argv[i];
 
     if (strcmp(arg, "--node") == 0) {
-      opts->node = take_value(argc, argv, &i, arg);
+      opts->node = r2s_posix_take_value(argc, argv, &i, arg, usage);
     } else if (strcmp(arg, "--rate") == 0) {
-      opts->rate = take_rate(take_value(argc, argv, &i, arg));
+      opts->rate = r2s_posix_take_rate(r2s_posix_take_value(argc, argv, &i, arg, usage), usage);
     } else if (strcmp(arg, "--pub") == 0) {
-      reject_list_change(arg, take_value(argc, argv, &i, arg));
+      reject_list_change(arg, r2s_posix_take_value(argc, argv, &i, arg, usage));
     } else if (strcmp(arg, "--sub") == 0) {
-      reject_list_change(arg, take_value(argc, argv, &i, arg));
+      reject_list_change(arg, r2s_posix_take_value(argc, argv, &i, arg, usage));
     } else if (strcmp(arg, "--echo") == 0) {
-      reject_list_change(arg, take_value(argc, argv, &i, arg));
+      reject_list_change(arg, r2s_posix_take_value(argc, argv, &i, arg, usage));
     } else if (strcmp(arg, "--log-text") == 0) {
-      reject_list_change(arg, take_value(argc, argv, &i, arg));
+      reject_list_change(arg, r2s_posix_take_value(argc, argv, &i, arg, usage));
     } else if (strcmp(arg, "--time-now") == 0) {
-      reject_list_change(arg, take_value(argc, argv, &i, arg));
+      reject_list_change(arg, r2s_posix_take_value(argc, argv, &i, arg, usage));
     } else if (strcmp(arg, "--joints") == 0) {
-      reject_list_change(arg, take_value(argc, argv, &i, arg));
+      reject_list_change(arg, r2s_posix_take_value(argc, argv, &i, arg, usage));
     } else if (strcmp(arg, "--tick-skew-ppm") == 0) {
-      opts->skew_ppm = take_skew(take_value(argc, argv, &i, arg));
+      opts->skew_ppm = r2s_posix_take_skew(r2s_posix_take_value(argc, argv, &i, arg, usage), usage);
     } else if (strcmp(arg, "--no-pub") == 0) {
       reject_list_change(arg, kDefaultPub);
     } else if (strcmp(arg, "--no-sub") == 0) {
@@ -332,7 +228,7 @@ static void parse_options(int argc, char **argv, struct options *opts)
 
 int main(int argc, char **argv)
 {
-  struct options opts;
+  struct r2s_posix_options opts;
   uint32_t interval;
   uint32_t last_pub;
   uint32_t last_time;
@@ -376,11 +272,11 @@ int main(int argc, char **argv)
        * queueing a burst for the reconnect. */
       last_pub = now;
       last_time = now;
-      sleep_1ms();
+      r2s_posix_sleep_1ms();
       continue;
     }
     if (opts.log_lines != 0u && (uint32_t)(now - last_log) >= LOG_PERIOD_MS) {
-      emit_log_lines();
+      r2s_posix_emit_log_lines();
       last_log = now;
     }
     if (opts.log_text != NULL && log_booted == 0u) {

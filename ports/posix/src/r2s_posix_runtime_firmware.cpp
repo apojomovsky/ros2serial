@@ -14,7 +14,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <ctime>
 
 #include "ros2serial.h"
 
@@ -28,47 +27,14 @@
 #include "r2s/r2s.h"
 #include "r2s/r2s_session.h"
 
+#include "r2s_posix_options.h"
 #include "r2s_posix_params.h"
 #include "r2s_posix_port.h"
-
-/* Publish rates in Hz, from once a second to the loop's 1 ms granularity. */
-#define RATE_MIN 1u
-#define RATE_MAX 100u
 
 /* A flood pass publishes at most this many samples before returning to the
  * tick, and reports its cumulative totals at most this often in ms. */
 #define FLOOD_MAX_PER_PASS 64u
 #define FLOOD_REPORT_MS 2000u
-
-/* Default topic names the command-line flags rename. */
-static const char *const kDefaultPub = "battery";
-static const char *const kDefaultSub = "cmd_vel";
-static const char *const kDefaultEcho = "echo_vel";
-static const char *const kDefaultLogText = "log_text";
-static const char *const kDefaultTimeNow = "time_now";
-static const char *const kDefaultJoints = "joints";
-
-/* The skew range the wire correction carries (spec/protocol.md [TIM-4]):
- * past it the host must refuse the correction, so the knob stops here. */
-#define SKEW_MIN_PPM (-20000)
-#define SKEW_MAX_PPM 20000
-
-struct options
-{
-  const char *port;
-  const char *node;
-  const char *pub;
-  const char *sub;
-  const char *echo;
-  const char *log_text;
-  const char *time_now;
-  const char *joints;
-  int32_t skew_ppm;
-  unsigned rate;
-  uint16_t tx_cap;
-  uint8_t log_lines;
-  uint8_t flood;
-};
 
 /* The echo publisher the callback reaches: set once the topics register, so
  * a frame that arrives before the table closes has nowhere to go. */
@@ -105,62 +71,6 @@ static void usage(FILE *out)
                  "           [--joints NAME | --no-joints]\n"
                  "           [--log-text NAME | --no-log-text] [--log-lines] [--tick-skew-ppm PPM]\n"
                  "           [--tx-free N] [--flood]\n");
-}
-
-static const char * take_value(int argc, char **argv, int *i, const char *flag)
-{
-  if (*i + 1 >= argc) {
-    fprintf(stderr, "r2s_posix: %s needs a value\n", flag);
-    usage(stderr);
-    exit(2);
-  }
-  (*i)++;
-  return argv[*i];
-}
-
-static unsigned take_rate(const char *text)
-{
-  char *end;
-  long rate;
-
-  errno = 0;
-  rate = strtol(text, &end, 10);
-  if (end == text || *end != '\0' || errno == ERANGE || rate < (long)RATE_MIN ||
-    rate > (long)RATE_MAX)
-  {
-    fprintf(stderr, "r2s_posix: --rate needs %u..%u, got '%s'\n", RATE_MIN, RATE_MAX, text);
-    usage(stderr);
-    exit(2);
-  }
-  return (unsigned)rate;
-}
-
-static int32_t take_skew(const char *text)
-{
-  char *end;
-  long skew;
-
-  errno = 0;
-  skew = strtol(text, &end, 10);
-  if (end == text || *end != '\0' || errno == ERANGE || skew < (long)SKEW_MIN_PPM ||
-    skew > (long)SKEW_MAX_PPM)
-  {
-    fprintf(stderr, "r2s_posix: --tick-skew-ppm needs %d..%d, got '%s'\n", SKEW_MIN_PPM,
-      SKEW_MAX_PPM,
-                text);
-    usage(stderr);
-    exit(2);
-  }
-  return (int32_t)skew;
-}
-
-static void check_name(const char *flag, const char *name)
-{
-  if (name[0] == '\0') {
-    fprintf(stderr, "r2s_posix: %s needs a non-empty name\n", flag);
-    usage(stderr);
-    exit(2);
-  }
 }
 
 /* The per-tick byte budget: 1 to 65534, since 0 would wedge the link and
@@ -202,87 +112,26 @@ static bool publish_log_text(r2s::Publisher<std_msgs::msg::String> *pub, uint32_
  * test sees every severity. Plain text, which the bridge renders verbatim. */
 #define LOG_PERIOD_MS 2000u
 
-static void emit_log_lines(void)
-{
-  R2S_LOG_DEBUG("r2s log debug");
-  R2S_LOG_INFO("r2s log info");
-  R2S_LOG_WARN("r2s log warn");
-  R2S_LOG_ERROR("r2s log error");
-  R2S_LOG_FATAL("r2s log fatal");
-}
-
-static void sleep_1ms(void)
-{
-  const struct timespec req = {0, 1000000L};
-
-  (void)nanosleep(&req, NULL);
-}
-
-static void parse_options(int argc, char **argv, struct options *opts)
+static void parse_options(int argc, char **argv, struct r2s_posix_options *opts)
 {
   int i;
 
-  opts->port = argv[1];
-  opts->node = "r2s_posix";
-  opts->pub = kDefaultPub;
-  opts->sub = kDefaultSub;
-  opts->echo = kDefaultEcho;
-  opts->log_text = kDefaultLogText;
-  opts->time_now = kDefaultTimeNow;
-  opts->joints = kDefaultJoints;
-  opts->skew_ppm = 0;
-  opts->rate = 10u;
-  opts->tx_cap = 0xFFFFu;
-  opts->log_lines = 0u;
-  opts->flood = 0u;
+  r2s_posix_options_init(opts, argv[1]);
   for (i = 2; i < argc; i++) {
     const char *arg = argv[i];
 
-    if (strcmp(arg, "--node") == 0) {
-      opts->node = take_value(argc, argv, &i, arg);
-    } else if (strcmp(arg, "--rate") == 0) {
-      opts->rate = take_rate(take_value(argc, argv, &i, arg));
-    } else if (strcmp(arg, "--pub") == 0) {
-      opts->pub = take_value(argc, argv, &i, arg);
-      check_name(arg, opts->pub);
-    } else if (strcmp(arg, "--sub") == 0) {
-      opts->sub = take_value(argc, argv, &i, arg);
-      check_name(arg, opts->sub);
-    } else if (strcmp(arg, "--echo") == 0) {
-      opts->echo = take_value(argc, argv, &i, arg);
-      check_name(arg, opts->echo);
-    } else if (strcmp(arg, "--log-text") == 0) {
-      opts->log_text = take_value(argc, argv, &i, arg);
-      check_name(arg, opts->log_text);
-    } else if (strcmp(arg, "--time-now") == 0) {
-      opts->time_now = take_value(argc, argv, &i, arg);
-      check_name(arg, opts->time_now);
-    } else if (strcmp(arg, "--joints") == 0) {
-      opts->joints = take_value(argc, argv, &i, arg);
-      check_name(arg, opts->joints);
-    } else if (strcmp(arg, "--tick-skew-ppm") == 0) {
-      opts->skew_ppm = take_skew(take_value(argc, argv, &i, arg));
+    if (r2s_posix_parse_common(opts, argc, argv, &i, usage) != 0) {
+      continue;
+    }
+    if (strcmp(arg, "--joints") == 0) {
+      opts->joints = r2s_posix_take_value(argc, argv, &i, arg, usage);
+      r2s_posix_check_name(arg, opts->joints, usage);
     } else if (strcmp(arg, "--tx-free") == 0) {
-      opts->tx_cap = take_tx_cap(take_value(argc, argv, &i, arg));
+      opts->tx_cap = take_tx_cap(r2s_posix_take_value(argc, argv, &i, arg, usage));
     } else if (strcmp(arg, "--flood") == 0) {
       opts->flood = 1u;
-    } else if (strcmp(arg, "--no-pub") == 0) {
-      opts->pub = NULL;
-    } else if (strcmp(arg, "--no-sub") == 0) {
-      opts->sub = NULL;
-    } else if (strcmp(arg, "--no-echo") == 0) {
-      opts->echo = NULL;
-    } else if (strcmp(arg, "--no-log-text") == 0) {
-      opts->log_text = NULL;
-    } else if (strcmp(arg, "--no-time-now") == 0) {
-      opts->time_now = NULL;
     } else if (strcmp(arg, "--no-joints") == 0) {
       opts->joints = NULL;
-    } else if (strcmp(arg, "--log-lines") == 0) {
-      opts->log_lines = 1u;
-    } else if (strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0) {
-      usage(stdout);
-      exit(0);
     } else {
       fprintf(stderr, "r2s_posix: unknown option '%s'\n", arg);
       usage(stderr);
@@ -294,12 +143,12 @@ static void parse_options(int argc, char **argv, struct options *opts)
     usage(stderr);
     exit(2);
   }
-  check_name("--node", opts->node);
+  r2s_posix_check_name("--node", opts->node, usage);
 }
 
 int main(int argc, char **argv)
 {
-  struct options opts;
+  struct r2s_posix_options opts;
   uint32_t interval;
   uint32_t last_pub;
   uint32_t last_time;
@@ -391,7 +240,7 @@ int main(int argc, char **argv)
         cap_armed = 0u;
         r2s_posix_set_tx_cap(0xFFFFu);
       }
-      sleep_1ms();
+      r2s_posix_sleep_1ms();
       continue;
     }
     if (opts.tx_cap != 0xFFFFu && cap_armed == 0u) {
@@ -403,7 +252,7 @@ int main(int argc, char **argv)
     /* Applied SETs print here, so the suite reads the live values. */
     r2s_posix_params_report();
     if (opts.log_lines != 0u && (uint32_t)(now - last_log) >= LOG_PERIOD_MS) {
-      emit_log_lines();
+      r2s_posix_emit_log_lines();
       last_log = now;
     }
     if (opts.log_text != NULL && log_booted == 0u) {
@@ -460,7 +309,7 @@ int main(int argc, char **argv)
         }
       }
     } else {
-      sleep_1ms();
+      r2s_posix_sleep_1ms();
     }
     if (opts.time_now != NULL && r2s_time_synced() != 0u) {
       /* One stamp per interval, no catch-up: a stalled link skips
