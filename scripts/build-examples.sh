@@ -684,9 +684,11 @@ if [ -n "${R2S_STACK_BUILD:-}" ]; then
   done
 fi
 # The example timing tests drive each loop on the host against a scripted
-# tick: resync for the examples, catch-up for the slice. No DDS is involved.
+# tick: resync for the examples, catch-up for the slice. The runtime timing
+# tests pace each sketch against a scripted link. No DDS is involved.
 bash "$root/examples/tests/run.sh" || status=1
 python3 -m pytest "$root/examples/tests/test_button_led.py" -q || status=1
+python3 -m pytest "$root/examples/tests/test_runtime_timing.py" -q || status=1
 
 # Every Arduino example runs on an emulated Uno, so CI proves the link
 # beyond the compile for each sketch, not just the ones that need no
