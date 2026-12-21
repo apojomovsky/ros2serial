@@ -730,6 +730,57 @@ void test_session_flags_past_the_count_are_zero(void)
   TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_topic_flags(0xFFu));
 }
 
+/* Every other accessor ignores an index at or past the count the same way:
+ * past-count reads carry the reset value, and past-count writes change
+ * nothing the bound indexes observe. */
+void test_session_topic_accessors_ignore_an_index_past_the_count(void)
+{
+  const uint8_t ok[] = {0x05u, 0x10u, 0x00u};
+
+  configure(one_topic, 1);
+  feed_host(0, 0, ok, sizeof ok);
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_topic_status(0u));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, r2s_session_topic_status(1u));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, r2s_session_topic_status(0xFFu));
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_tx_seq(1u));
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_tx_seq(0xFFu));
+  TEST_ASSERT_EQUAL_UINT16(0u, r2s_session_rx_lost(1u));
+  TEST_ASSERT_EQUAL_UINT16(0u, r2s_session_rx_lost(0xFFu));
+  TEST_ASSERT_EQUAL_UINT16(0u, r2s_session_note_rx_seq(1u, 10u));
+  TEST_ASSERT_EQUAL_UINT16(0u, r2s_session_note_rx_seq(0xFFu, 10u));
+  r2s_session_advance_tx_seq(1u);
+  r2s_session_advance_tx_seq(0xFFu);
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_tx_seq(0u));
+  TEST_ASSERT_EQUAL_UINT16(0u, r2s_session_rx_lost(0u));
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_topic_status(0u));
+}
+
+/* A bind the topic table refuses leaves the announced table unchanged,
+ * whatever the refusal names: a reserved id, a duplicate id or a reserved
+ * flag bit. */
+void test_session_bind_refuses_a_reserved_id_a_duplicate_and_flag_bits(void)
+{
+  static const r2s_topic_t reserved_id[] = {
+    {0x0Fu, 0x00u, {0u}, "t", "n"},
+  };
+  static const r2s_topic_t dup[] = {
+    {0x10u, 0x00u, {0u}, "t", "a"},
+    {0x10u, 0x00u, {0u}, "t", "b"},
+  };
+  static const r2s_topic_t bad_flags[] = {
+    {0x10u, 0x80u, {0u}, "t", "n"},
+  };
+
+  configure(one_topic, 1);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_session_configure("other", reserved_id, 1u));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_session_configure("other", dup, 2u));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_session_configure("other", bad_flags, 1u));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_session_configure_ram("other", reserved_id, 1u));
+  TEST_ASSERT_EQUAL_UINT8(1u, r2s_topic_count());
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_find_topic(0x10u));
+  TEST_ASSERT_EQUAL_UINT8(0x03u, r2s_session_topic_flags(0u));
+}
+
 /* A RAM table announces exactly what it configures, like a flash table. */
 void test_session_a_ram_table_announces_what_it_configures(void)
 {
