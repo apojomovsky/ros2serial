@@ -410,6 +410,25 @@ TEST(ConverterErrors, SaturatesFieldIndexPast255)
   EXPECT_EQ(result.field, 0xFFu);
 }
 
+TEST(ConverterErrors, NamesSharedIndexInsideScalarArray)
+{
+  // Scalar array elements share their field's index: truncating the second
+  // name reports the name field, exercising the element error path.
+  Converter converter;
+  std::vector<std::uint8_t> payload(9, 0);
+  payload.push_back(0x02u);
+  payload.push_back(0x01u);
+  payload.push_back(0x61u);
+  payload.push_back(0x05u);
+  payload.push_back(0x61u);
+  payload.push_back(0x62u);
+  std::vector<std::uint8_t> cdr;
+  const ConvertResult result = converter.to_cdr("sensor_msgs/msg/JointState", false,
+    payload.data(), payload.size(), cdr);
+  EXPECT_EQ(result.fail, ConvertFail::kTruncated);
+  EXPECT_EQ(result.field, 5u);
+}
+
 TEST(ConverterFieldPath, NamesTheOffendingField)
 {
     Converter converter;
