@@ -19,8 +19,8 @@ def parse_seed(env=None):
     raw = (env if env is not None else os.environ).get('R2S_TEST_SEED')
     if raw is None or raw == '':
         return random.SystemRandom().randint(1, MAX_SEED)
-    if not raw.isdigit():
-        raise ValueError(f'R2S_TEST_SEED must be a non-negative integer, got {raw!r}')
+    if not raw.isdigit() or int(raw) < 1:
+        raise ValueError(f'R2S_TEST_SEED must be a positive integer, got {raw!r}')
     return int(raw)
 
 

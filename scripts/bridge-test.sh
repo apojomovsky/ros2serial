@@ -72,7 +72,15 @@ cmake_args=(--cmake-args -DR2S_WERROR=ON)
 seed=${R2S_TEST_SEED:-}
 if [ -n "$seed" ]; then
   case $seed in *[!0-9]*)
-    echo "R2S_TEST_SEED must be a non-negative integer (got '$seed')" >&2
+    echo "R2S_TEST_SEED must be a positive integer (got '$seed')" >&2
+    exit 2
+    ;;
+  esac
+  # GTEST_RANDOM_SEED=0 shuffles from the clock, so seed 0 could not replay.
+  case $seed in *[!0]*)
+    ;;
+  *)
+    echo "R2S_TEST_SEED must be a positive integer (got '$seed')" >&2
     exit 2
     ;;
   esac

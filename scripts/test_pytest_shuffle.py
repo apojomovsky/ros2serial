@@ -48,6 +48,12 @@ def test_the_seed_fails_precisely_on_a_bad_value():
         pytest_shuffle.parse_seed({'R2S_TEST_SEED': 'abc'})
 
 
+def test_the_seed_rejects_zero():
+    for raw in ('0', '00'):
+        with pytest.raises(ValueError, match='positive'):
+            pytest_shuffle.parse_seed({'R2S_TEST_SEED': raw})
+
+
 def test_conftest_shuffles_after_the_shard_filter():
     text = (ROOT / 'conftest.py').read_text()
     assert 'pytest_shuffle' in text

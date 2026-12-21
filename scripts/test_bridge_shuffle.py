@@ -28,6 +28,11 @@ def test_bridge_seeds_gtest_from_the_shared_seed():
     assert 'R2S_TEST_SEED' in bridge_test()
 
 
+def test_bridge_rejects_a_zero_seed():
+    assert 'positive integer' in bridge_test()
+    assert re.search(r'\*\[!0\]\*', bridge_test())
+
+
 def test_bridge_prints_its_seed_with_the_replay():
     assert re.search(r'replay with R2S_TEST_SEED=', bridge_test())
 
