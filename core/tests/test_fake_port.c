@@ -110,6 +110,24 @@ void test_fake_port_a_write_beyond_tx_free_is_recorded(void)
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_take_overruns());
 }
 
+void test_fake_port_reset_starts_from_the_configured_base_tick(void)
+{
+  /* The configured base, from R2S_FAKE_TICK_BASE or the build: every
+   * link resets to it. */
+  uint32_t base = fake_port_base_tick();
+  uint8_t link;
+
+  for (link = 0u; link < R2S_MAX_LINKS; link++) {
+    fake_port_set_tick_link(link, base + (uint32_t)(link + 1u));
+  }
+
+  fake_port_reset();
+
+  for (link = 0u; link < R2S_MAX_LINKS; link++) {
+    TEST_ASSERT_EQUAL_HEX32(base, r2s_port_tick_link(link));
+  }
+}
+
 void test_fake_port_reset_restores_every_control(void)
 {
   uint8_t b;
@@ -117,14 +135,14 @@ void test_fake_port_reset_restores_every_control(void)
   fake_port_queue_rx_hex("01");
   TEST_ASSERT_EQUAL_UINT16(1, r2s_port_read(&b, 8));
   r2s_port_write(&b, 1);
-  fake_port_set_tick(9);
+  fake_port_set_tick(fake_port_base_tick() + 9u);
   fake_port_set_tx_free(3);
 
   fake_port_reset();
 
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_rx_pending());
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_len());
-  TEST_ASSERT_EQUAL_HEX32(0, r2s_port_tick());
+  TEST_ASSERT_EQUAL_HEX32(fake_port_base_tick(), r2s_port_tick());
   TEST_ASSERT_EQUAL_UINT16(0xFFFF, r2s_port_tx_free());
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_take_overruns());
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_write_calls());

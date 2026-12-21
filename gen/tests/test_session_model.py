@@ -32,6 +32,7 @@ from hypothesis.stateful import invariant
 from hypothesis.stateful import rule
 from hypothesis.stateful import run_state_machine_as_test
 from r2s_gen.reference import host as host_mod
+from r2s_gen.reference import rcobs as rcobs_mod
 from r2s_gen.reference import session as model
 from session_harness import TOPIC_IDS
 from session_harness import Pair
@@ -555,6 +556,34 @@ def test_action_goal_and_cancel_duplicates_then_busy():
     pair.feed_frame(8, 4, bytes((model.OP_ACT_GOAL, 2, 2, 0)))
     pair.feed_frame(8, 5, bytes((model.OP_ACT_CANCEL, 3, 1)))
     pair.check('duplicates ack once, new frames past full slots report busy')
+
+
+def _busy_reports(frames: list[bytes]) -> bool:
+    """Whether any captured frame carries an error busy report."""
+    for frame in frames:
+        decoded = rcobs_mod.decode(bytes(frame))
+        if decoded[0] == model.ERROR_TOPIC and decoded[2] == model.ERR_TX_BUSY:
+            return True
+    return False
+
+
+# covers: ERR-3
+def test_busy_note_waits_out_its_window_after_a_nonzero_reboot():
+    pair = Pair()
+    pair.reset(5000)
+    handshake(pair)
+    pair.feed_frame(8, 0, bytes((model.OP_ACT_GOAL, 0, 0, 0)))
+    pair.feed_frame(8, 1, bytes((model.OP_ACT_GOAL, 0, 1, 0)))
+    pair.feed_frame(8, 2, bytes((model.OP_ACT_CANCEL, 1, 0)))
+    pair.feed_frame(8, 3, bytes((model.OP_ACT_CANCEL, 1, 0)))
+    pair.feed_frame(8, 4, bytes((model.OP_ACT_GOAL, 2, 2, 0)))
+    pair.feed_frame(8, 5, bytes((model.OP_ACT_CANCEL, 3, 1)))
+    pair.advance(999)
+    assert not _busy_reports(pair.last_host_tx), 'busy held inside the window'
+    assert not _busy_reports(pair.last_model_tx), 'busy held inside the window'
+    pair.advance(1)
+    assert _busy_reports(pair.last_host_tx), 'busy sent at the window'
+    assert _busy_reports(pair.last_model_tx), 'busy sent at the window'
 
 
 # covers: ACT-1, ACT-3

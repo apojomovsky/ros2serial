@@ -18,8 +18,10 @@ extern "C" void r2s_service_test_reset(void);
 
 extern "C" void setUp(void)
 {
-  r2s_test_reset();
+  /* The port first: a module reset anchors its timers at the current
+   * tick, so a near-wrap base starts every timer at its base. */
   fake_port_reset();
+  r2s_test_reset();
   r2s_runtime_test_reset();
   r2s_action_test_reset();
   r2s_service_test_reset();
