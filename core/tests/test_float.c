@@ -38,6 +38,8 @@ void test_float_narrow_rounds_binary64_to_binary32(void)
     {0xC7F2CED3u, 0x2A16A1B1u, 0xFF800000u},
     /* Rounding at the top overflows to infinity. */
     {0x47EFFFFFu, 0xF0000000u, 0x7F800000u},
+    /* A tie below the smallest normal rounds up into it. */
+    {0x380FFFFFu, 0xE0000000u, 0x00800000u},
     /* The smallest normal. */
     {0x38100000u, 0x00000000u, 0x00800000u},
     /* The smallest subnormal. */
@@ -48,6 +50,8 @@ void test_float_narrow_rounds_binary64_to_binary32(void)
     {0x36B40000u, 0x00000000u, 0x00000002u},
     /* A subnormal tie on an odd count rounds up. */
     {0x36BC0000u, 0x00000000u, 0x00000004u},
+    /* Just above a tie, the sticky bit rounds up. */
+    {0x36B40000u, 0x00000001u, 0x00000003u},
     /* A tie at 2^-150 rounds to zero. */
     {0x36900000u, 0x00000000u, 0x00000000u},
     /* Binary64 denormals are far below half the smallest binary32
