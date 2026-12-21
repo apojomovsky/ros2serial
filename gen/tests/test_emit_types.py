@@ -336,32 +336,32 @@ def unresolved_field(name, type_name, is_array, is_sequence, array_bound, string
     )
 
 
-def test_a_sequence_without_a_count_has_no_check_line():
+def test_a_sequence_without_a_count_is_refused():
     field = unresolved_field('values', 'uint8', True, True, None, None)
     message = bounds.ResolvedMessage('pkg/msg/Open', (field,))
     with pytest.raises(msgs.MessageError, match='no count'):
         emit._checks(message)
 
 
-def test_a_string_without_a_bound_has_no_member_line():
+def test_a_string_member_without_a_bound_is_refused():
     field = unresolved_field('text', 'string', False, False, None, None)
     with pytest.raises(msgs.MessageError, match='no bound'):
         emit.field_members(field, lambda name: name)
 
 
-def test_a_sequence_without_a_count_has_no_member_struct():
+def test_a_sequence_member_without_a_count_is_refused():
     field = unresolved_field('values', 'uint8', True, True, None, None)
     with pytest.raises(msgs.MessageError, match='no count'):
         emit.sequence_members(field, lambda name: name)
 
 
-def test_a_string_sequence_without_a_bound_has_no_member_struct():
+def test_a_string_sequence_member_without_a_bound_is_refused():
     field = unresolved_field('text', 'string', True, True, 4, None)
     with pytest.raises(msgs.MessageError, match='no bound'):
         emit.sequence_members(field, lambda name: name)
 
 
-def test_a_string_without_a_bound_has_no_element_type():
+def test_a_string_element_without_a_bound_is_refused():
     field = unresolved_field('text', 'string', False, False, None, None)
     with pytest.raises(msgs.MessageError, match='no bound'):
         emit.element_type(field, lambda name: name)
@@ -370,3 +370,15 @@ def test_a_string_without_a_bound_has_no_element_type():
 def test_a_bounded_string_has_a_char_array_element_type():
     field = unresolved_field('text', 'string', False, False, None, 8)
     assert emit.element_type(field, lambda name: name) == 'char[9]'
+
+
+def test_a_fixed_array_member_without_a_count_is_refused():
+    field = unresolved_field('values', 'uint8', True, False, None, None)
+    with pytest.raises(msgs.MessageError, match='no count'):
+        emit.field_members(field, lambda name: name)
+
+
+def test_a_string_fixed_array_member_without_a_count_is_refused():
+    field = unresolved_field('text', 'string', True, False, None, 8)
+    with pytest.raises(msgs.MessageError, match='no count'):
+        emit.field_members(field, lambda name: name)

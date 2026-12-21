@@ -179,11 +179,22 @@ def field_members(field: ResolvedField, spell) -> list[str]:
             )
         if not field.is_array:
             return [f'{INDENT}char {field.name}[{field.string_bound + 1}];']
-        count = field.array_bound
-        return [f'{INDENT}char {field.name}[{count}][{field.string_bound + 1}];']
+        if field.array_bound is None:
+            raise MessageError(
+                'emit.field_members',
+                'a fixed array carries no count',
+                'report the definition that reached this state',
+            )
+        return [f'{INDENT}char {field.name}[{field.array_bound}][{field.string_bound + 1}];']
     elements = element_type(field, spell)
     if not field.is_array:
         return [f'{INDENT}{elements} {field.name};']
+    if field.array_bound is None:
+        raise MessageError(
+            'emit.field_members',
+            'a fixed array carries no count',
+            'report the definition that reached this state',
+        )
     return [f'{INDENT}{elements} {field.name}[{field.array_bound}];']
 
 
