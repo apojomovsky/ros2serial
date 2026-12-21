@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-# The framing library the bridge links: the core's framer, rCOBS and CRC
-# compiled for the host, so the bridge and the MCU share one framing
-# implementation. This directory clears the host test build's definitions
-# first: the bridge compiles these sources with only the host frame and
-# link counts, so the library matches that build exactly.
+# The framing library the bridge links: the core's framer, rCOBS, CRC and
+# varint codec compiled for the host, so the bridge and the MCU share one
+# framing implementation. This directory clears the host test build's
+# definitions first: the bridge compiles these sources with only the host
+# frame and link counts, so the library matches that build exactly.
 set_property(DIRECTORY PROPERTY COMPILE_DEFINITIONS "")
 
 # The host's maximum decoded frame is 65277 and is not announced (FRM-10).
@@ -16,7 +16,8 @@ set(R2S_HOST_MAX_LINKS 16)
 add_library(r2s_core_framing STATIC
   ../src/crc.c
   ../src/framer.c
-  ../src/rcobs.c)
+  ../src/rcobs.c
+  ../src/varint.c)
 target_include_directories(r2s_core_framing PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>
   $<INSTALL_INTERFACE:include>)

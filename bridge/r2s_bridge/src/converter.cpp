@@ -4,6 +4,7 @@
 // Packed wire payloads to serialized CDR, through introspection with the plan
 // per type cached.
 #include "r2s_bridge/converter.hpp"
+#include "r2s_bridge/wire_reader.hpp"
 
 #include <cstring>
 #include <limits>
@@ -81,99 +82,16 @@ struct Converter::Plan
 namespace
 {
 
-struct Reader
-{
-  const std::uint8_t *at = nullptr;
-  const std::uint8_t *end = nullptr;
-};
-
-bool take_byte(Reader & reader, std::uint8_t & byte)
-{
-  if (reader.at == reader.end) {
-    return false;
-  }
-  byte = *reader.at++;
-  return true;
-}
-
-bool take_u16(Reader & reader, std::uint16_t & value)
-{
-  if (static_cast<std::size_t>(reader.end - reader.at) < 2) {
-    return false;
-  }
-  value = static_cast<std::uint16_t>(static_cast<std::uint16_t>(reader.at[0]) |
-    (static_cast<std::uint16_t>(reader.at[1]) << 8));
-  reader.at += 2;
-  return true;
-}
-
-bool take_u32(Reader & reader, std::uint32_t & value)
-{
-  if (static_cast<std::size_t>(reader.end - reader.at) < 4) {
-    return false;
-  }
-  value = static_cast<std::uint32_t>(reader.at[0]) | (static_cast<std::uint32_t>(reader.at[1]) <<
-    8) |
-    (static_cast<std::uint32_t>(reader.at[2]) << 16) |
-    (static_cast<std::uint32_t>(reader.at[3]) << 24);
-  reader.at += 4;
-  return true;
-}
-
-bool take_u64(Reader & reader, std::uint64_t & value)
-{
-  if (static_cast<std::size_t>(reader.end - reader.at) < 8) {
-    return false;
-  }
-  value = 0;
-  for (std::size_t i = 0; i < 8; ++i) {
-    value |= static_cast<std::uint64_t>(reader.at[i]) << (8 * i);
-  }
-  reader.at += 8;
-  return true;
-}
-
-enum class Varint : std::uint8_t
-{
-  kOk,
-  kTruncated,
-  kMalformed,
-};
-
-// Reads one [VAR-1] length. Malformed covers [VAR-2] and [VAR-4]; truncated is
-// [VAR-3], which wins when the payload ends first.
-Varint take_varint(Reader & reader, std::uint32_t & value)
-{
-  value = 0;
-  for (int shift = 0; shift < 21; shift += 7) {
-    std::uint8_t byte = 0;
-    if (!take_byte(reader, byte)) {
-      return Varint::kTruncated;
-    }
-    value |= static_cast<std::uint32_t>(byte & 0x7Fu) << shift;
-    if ((byte & 0x80u) == 0u) {
-      if (shift > 0 && value < (1u << shift)) {
-        return Varint::kMalformed;
-      }
-      if (value > 0xFFFFu) {
-        return Varint::kMalformed;
-      }
-      return Varint::kOk;
-    }
-  }
-  return Varint::kMalformed;
-}
-
 // Fills one scalar from the wire. Every multi-byte integer is assembled
 // little-endian into an exactly-sized value, so the host order never matters.
 // ROS_TYPE_CHAR is refused with the rest below: the installed generator maps
 // IDL char to UINT8, so no installed type carries it.
-ConvertFail decode_scalar(std::uint8_t type, bool narrow, Reader & reader, std::uint8_t *dst)
+ConvertFail decode_scalar(std::uint8_t type, bool narrow, WireReader & reader, std::uint8_t *dst)
 {
   switch (type) {
     case ROS_TYPE_BOOLEAN: {
         std::uint8_t byte = 0;
-        if (!take_byte(reader, byte)) {
+        if (!reader.u8(byte)) {
           return ConvertFail::kTruncated;
         }
         if (byte > 1u) {
@@ -186,7 +104,7 @@ ConvertFail decode_scalar(std::uint8_t type, bool narrow, Reader & reader, std::
     case ROS_TYPE_UINT8:
     case ROS_TYPE_INT8: {
         std::uint8_t byte = 0;
-        if (!take_byte(reader, byte)) {
+        if (!reader.u8(byte)) {
           return ConvertFail::kTruncated;
         }
         *dst = byte;
@@ -195,7 +113,7 @@ ConvertFail decode_scalar(std::uint8_t type, bool narrow, Reader & reader, std::
     case ROS_TYPE_UINT16:
     case ROS_TYPE_INT16: {
         std::uint16_t value = 0;
-        if (!take_u16(reader, value)) {
+        if (!reader.u16(value)) {
           return ConvertFail::kTruncated;
         }
         std::memcpy(dst, &value, sizeof value);
@@ -204,7 +122,7 @@ ConvertFail decode_scalar(std::uint8_t type, bool narrow, Reader & reader, std::
     case ROS_TYPE_UINT32:
     case ROS_TYPE_INT32: {
         std::uint32_t value = 0;
-        if (!take_u32(reader, value)) {
+        if (!reader.u32(value)) {
           return ConvertFail::kTruncated;
         }
         std::memcpy(dst, &value, sizeof value);
@@ -213,7 +131,7 @@ ConvertFail decode_scalar(std::uint8_t type, bool narrow, Reader & reader, std::
     case ROS_TYPE_UINT64:
     case ROS_TYPE_INT64: {
         std::uint64_t value = 0;
-        if (!take_u64(reader, value)) {
+        if (!reader.u64(value)) {
           return ConvertFail::kTruncated;
         }
         std::memcpy(dst, &value, sizeof value);
@@ -221,7 +139,7 @@ ConvertFail decode_scalar(std::uint8_t type, bool narrow, Reader & reader, std::
       }
     case ROS_TYPE_FLOAT: {
         std::uint32_t raw = 0;
-        if (!take_u32(reader, raw)) {
+        if (!reader.u32(raw)) {
           return ConvertFail::kTruncated;
         }
         float value = 0;
@@ -232,7 +150,7 @@ ConvertFail decode_scalar(std::uint8_t type, bool narrow, Reader & reader, std::
     case ROS_TYPE_DOUBLE: {
         if (narrow) {
           std::uint32_t raw = 0;
-          if (!take_u32(reader, raw)) {
+          if (!reader.u32(raw)) {
             return ConvertFail::kTruncated;
           }
           float narrow_value = 0;
@@ -241,7 +159,7 @@ ConvertFail decode_scalar(std::uint8_t type, bool narrow, Reader & reader, std::
           std::memcpy(dst, &value, sizeof value);
         } else {
           std::uint64_t raw = 0;
-          if (!take_u64(reader, raw)) {
+          if (!reader.u64(raw)) {
             return ConvertFail::kTruncated;
           }
           double value = 0;
@@ -252,23 +170,27 @@ ConvertFail decode_scalar(std::uint8_t type, bool narrow, Reader & reader, std::
       }
     case ROS_TYPE_STRING: {
         std::uint32_t length = 0;
-        switch (take_varint(reader, length)) {
-          case Varint::kOk:
+        switch (reader.varint(length)) {
+          case WireVarint::kOk:
             break;
-          case Varint::kTruncated:
+          case WireVarint::kTruncated:
             return ConvertFail::kTruncated;
-          case Varint::kMalformed:
+          case WireVarint::kMalformed:
             return ConvertFail::kBadVarint;
         }
-        if (static_cast<std::size_t>(reader.end - reader.at) < length) {
+        if (reader.remaining() < length) {
           return ConvertFail::kTruncated;
         }
-        if (std::memchr(reader.at, 0, length) != nullptr) {
-          return ConvertFail::kNulInString;
+        if (length > 0u) {
+          if (std::memchr(reader.position(), 0, length) != nullptr) {
+            return ConvertFail::kNulInString;
+          }
+          *reinterpret_cast<std::string *>(dst) =
+            std::string(reinterpret_cast<const char *>(reader.position()), length);
+          reader.advance(length);
+        } else {
+          reinterpret_cast<std::string *>(dst)->clear();
         }
-        *reinterpret_cast<std::string *>(dst) =
-          std::string(reinterpret_cast<const char *>(reader.at), length);
-        reader.at += length;
         return ConvertFail::kNone;
       }
   }
@@ -276,7 +198,7 @@ ConvertFail decode_scalar(std::uint8_t type, bool narrow, Reader & reader, std::
 }
 
 ConvertFail decode_ops(
-  const std::vector<Op> & ops, std::uint8_t *base, Reader & reader, bool narrow,
+  const std::vector<Op> & ops, std::uint8_t *base, WireReader & reader, bool narrow,
   std::uint32_t & counter, std::uint8_t & field);
 
 std::size_t sat_add(std::size_t a, std::size_t b)
@@ -343,7 +265,7 @@ std::size_t message_min_wire(const std::vector<Op> & ops, bool narrow)
 }
 
 ConvertFail decode_element(
-  const Op & op, std::uint8_t *base, std::uint32_t i, Reader & reader, bool narrow,
+  const Op & op, std::uint8_t *base, std::uint32_t i, WireReader & reader, bool narrow,
   std::uint32_t here, std::uint32_t & counter, std::uint8_t & field)
 {
   if (op.type == ROS_TYPE_MESSAGE) {
@@ -373,7 +295,7 @@ ConvertFail decode_element(
 }
 
 ConvertFail decode_ops(
-  const std::vector<Op> & ops, std::uint8_t *base, Reader & reader, bool narrow,
+  const std::vector<Op> & ops, std::uint8_t *base, WireReader & reader, bool narrow,
   std::uint32_t & counter, std::uint8_t & field)
 {
   for (const Op & op : ops) {
@@ -381,13 +303,13 @@ ConvertFail decode_ops(
     if (op.is_array) {
       std::uint32_t count = op.bound;
       if (op.is_sequence) {
-        switch (take_varint(reader, count)) {
-          case Varint::kOk:
+        switch (reader.varint(count)) {
+          case WireVarint::kOk:
             break;
-          case Varint::kTruncated:
+          case WireVarint::kTruncated:
             field = static_cast<std::uint8_t>(here);
             return ConvertFail::kTruncated;
-          case Varint::kMalformed:
+          case WireVarint::kMalformed:
             field = static_cast<std::uint8_t>(here);
             return ConvertFail::kBadVarint;
         }
@@ -398,7 +320,7 @@ ConvertFail decode_ops(
         // A zero minimum element is capped by the bound check above alone.
         const std::size_t min_wire = element_min_wire(op, narrow);
         if (min_wire != 0) {
-          const auto remaining = static_cast<std::size_t>(reader.end - reader.at);
+          const std::size_t remaining = reader.remaining();
           if (count > remaining / min_wire) {
             field = static_cast<std::uint8_t>(here);
             return ConvertFail::kTruncated;
@@ -607,7 +529,7 @@ void serialize_message(
   rmw_reset_error();   // GCOVR_EXCL_BR_LINE: a unit test cannot throw out of this call
   cdr.assign(guard.msg.buffer, guard.msg.buffer + guard.msg.buffer_length);
 }
-// The wire holds at most a 16-bit length: take_varint refuses more, so the
+// The wire holds at most a 16-bit length: the reader refuses more, so the
 // host never emits what its own decoder would reject.
 constexpr std::uint32_t kMaxWireLength = 0xFFFFu;
 
@@ -855,14 +777,14 @@ ConvertResult Converter::to_cdr(
   std::vector<std::uint8_t> storage(plan->members->size_of_);
   plan->members->init_function(storage.data(), MessageInitialization::ALL);
   const MessageGuard guard{plan->members, storage.data()};
-  Reader reader{data, data + size};
+  WireReader reader{data, size};
   std::uint32_t counter = 0;
   std::uint8_t field = 0xFFu;
   const ConvertFail fail = decode_ops(plan->fields, storage.data(), reader, narrow, counter, field);
   if (fail != ConvertFail::kNone) {
     return ConvertResult{fail, field};
   }
-  if (reader.at != reader.end) {
+  if (!reader.at_end()) {
     return ConvertResult{ConvertFail::kTrailing, 0xFFu};
   }
   if (plan->cpp_ts == nullptr) {
@@ -926,7 +848,7 @@ ConvertResult Converter::unpack_to_struct(
   if (plan == nullptr) {
     return ConvertResult{why, 0xFFu};
   }
-  Reader reader{data, data + size};
+  WireReader reader{data, size};
   std::uint32_t counter = 0;
   std::uint8_t field = 0xFFu;
   const ConvertFail fail = decode_ops(plan->fields, static_cast<std::uint8_t *>(storage), reader,
@@ -934,7 +856,7 @@ ConvertResult Converter::unpack_to_struct(
   if (fail != ConvertFail::kNone) {
     return ConvertResult{fail, field};
   }
-  if (reader.at != reader.end) {
+  if (!reader.at_end()) {
     return ConvertResult{ConvertFail::kTrailing, 0xFFu};
   }
   return ConvertResult{};
