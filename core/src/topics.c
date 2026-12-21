@@ -49,17 +49,6 @@ static uint8_t table_id(const r2s_topic_t *table, uint8_t index, uint8_t from_fl
   return table[index].topic_id;
 }
 
-/* One entry's CTL-4 flags, from flash or RAM like the ID above. The bind
- * tells a repeated ID apart by direction through it, so one user topic ID
- * serves both directions while a repeated direction does not bind. */
-static uint8_t table_flags(const r2s_topic_t *table, uint8_t index, uint8_t from_flash)
-{
-  if (from_flash != 0u) {
-    return R2S_FLASH_READ_BYTE(&table[index].flags);
-  }
-  return table[index].flags;
-}
-
 /* One TOPIC frame's fields (CTL-16): the opcode, the walk index, the id,
  * the flags, the hash and each name as its length varint and bytes. */
 void r2s_topic_write_declare(
@@ -95,14 +84,11 @@ static r2s_status_t bind(const r2s_topic_t *topics, uint8_t count, uint8_t from_
     if (entry.topic_id < 16u || (entry.flags & 0xF0u) != 0u) {
       return R2S_ERR_BOUNDS;
     }
-    /* A repeated ID in the same direction would dispatch to one index, so
-     * the host could never resolve the second entry ([CTL-13]). The same ID
-     * in the other direction serves the way back, as the mixed-direction
-     * session vector announces. */
+    /* A repeated ID would resolve every verdict and frame to the first
+     * entry, so the host could never resolve the second one and its
+     * verdict would land on the first ([CTL-13]). */
     for (j = 0u; j < i; j++) {
-      if (table_id(topics, j, from_flash) == entry.topic_id &&
-        (uint8_t)(table_flags(topics, j, from_flash) & 0x01u) == (uint8_t)(entry.flags & 0x01u))
-      {
+      if (table_id(topics, j, from_flash) == entry.topic_id) {
         return R2S_ERR_BOUNDS;
       }
     }
