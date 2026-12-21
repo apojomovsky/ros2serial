@@ -95,12 +95,18 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
 fi
 
 set +u
+# The compiler bundle lives in a host cache directory of its own, so the
+# CI cache holds only the toolchain: the build tree it used to live in
+# carries generated output no cache should keep.
+sim_cache=${R2S_PIC_SIM_CACHE:-${R2S_CACHE_DIR:-$HOME/.cache/ros2serial}/epic-cc-sim}
+mkdir -p "$sim_cache" || exit 1
 # The build directory mounts at /build, which is already the run's own
 # directory, so the container is told where it is instead of composing it.
 # Same uid as the caller, so the cache and the build tree stay host-owned:
 # the dev image does this for the same reason.
 exec docker run --rm --user "$(id -u):$(id -g)" \
-  -v "$root:/src" -v "$build:/build" -w /src \
+  -v "$root:/src" -v "$build:/build" -v "$sim_cache:/epic-cc-cache" -w /src \
   -e R2S_PIC_SIM_BUILD=/build \
+  -e R2S_PIC_SIM_CACHE=/epic-cc-cache \
   -e R2S_MAX_FRAME_DEF="$frame" -e R2S_MAX_NEST_DEF="$nest" \
   "$image" bash /src/tests/e2e/pic-sim-in-container.sh
