@@ -9,6 +9,7 @@ database, then files or updates one `needs-triage` issue. These tests pin
 that contract with stubbed fetchers, so no test needs the network.
 """
 
+import locale
 import subprocess
 from pathlib import Path
 
@@ -317,3 +318,14 @@ def test_a_clean_run_without_an_issue_does_nothing():
     state = {'open': False, 'calls': []}
     assert pin_freshness.sync_issue('owner/repo', 'body', False, run_gh_factory(state)) == 'none'
     assert len(state['calls']) == 1
+
+
+def test_a_non_ascii_body_syncs_under_the_c_locale():
+    previous = locale.setlocale(locale.LC_ALL)
+    locale.setlocale(locale.LC_ALL, 'C')
+    try:
+        state = {'open': False, 'calls': []}
+        outcome = pin_freshness.sync_issue('owner/repo', 'Grüße', True, run_gh_factory(state))
+    finally:
+        locale.setlocale(locale.LC_ALL, previous)
+    assert outcome == 'created'

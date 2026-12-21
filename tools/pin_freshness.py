@@ -445,7 +445,7 @@ def sync_issue(repo, body, has_findings, run_gh):
     number = open_issue_number(repo, run_gh)
     if not has_findings and number is None:
         return 'none'
-    with tempfile.NamedTemporaryFile('w', suffix='.md', delete=False) as handle:
+    with tempfile.NamedTemporaryFile('w', suffix='.md', delete=False, encoding='utf-8') as handle:
         handle.write(body)
         path = handle.name
     try:
