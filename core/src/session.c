@@ -242,6 +242,11 @@ uint8_t r2s_session_topic_flags(uint8_t index)
 
 uint8_t r2s_session_topic_status(uint8_t index)
 {
+  /* Past the count reads as unresolved, so a stray index never observes
+   * another topic's verdict. */
+  if (index >= r2s_topic_count()) {
+    return 0xFFu;
+  }
   return session.status[index];
 }
 
@@ -252,18 +257,29 @@ uint32_t r2s_session_token(void)
 
 uint8_t r2s_session_tx_seq(uint8_t index)
 {
+  /* Past the count reads as the reset seq, matching a bound topic's start. */
+  if (index >= r2s_topic_count()) {
+    return 0u;
+  }
   return session.tx_seq[index];
 }
 
 void r2s_session_advance_tx_seq(uint8_t index)
 {
+  if (index >= r2s_topic_count()) {
+    return;
+  }
   session.tx_seq[index] = (uint8_t)(session.tx_seq[index] + 1u);
 }
 
 uint16_t r2s_session_note_rx_seq(uint8_t index, uint8_t seq)
 {
   /* Both differences wrap mod 256 in uint8_t, which is the count [FRM-15]
-   * names; the widening sum keeps every gap. */
+   * names; the widening sum keeps every gap. Past the count the frame names
+   * no topic, so its seq moves nothing and counts nothing. */
+  if (index >= r2s_topic_count()) {
+    return 0u;
+  }
   session.rx_lost[index] += (uint16_t)(uint8_t)(seq - session.rx_expected[index]);
   session.rx_expected[index] = (uint8_t)(seq + 1u);
   return session.rx_lost[index];
@@ -271,6 +287,10 @@ uint16_t r2s_session_note_rx_seq(uint8_t index, uint8_t seq)
 
 uint16_t r2s_session_rx_lost(uint8_t index)
 {
+  /* Past the count reads as no loss, matching a bound topic's start. */
+  if (index >= r2s_topic_count()) {
+    return 0u;
+  }
   return session.rx_lost[index];
 }
 

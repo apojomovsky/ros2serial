@@ -213,6 +213,11 @@ static void configure_range(const r2s_vec_session_t *v, uint16_t lo, uint16_t hi
   if (top == 0u) {
     TEST_ASSERT_EQUAL_INT8_MESSAGE(R2S_OK, r2s_session_configure_ram(node_name, NULL, 0u),
       v->where);
+  } else if (v->bind_refused) {
+    /* The vector marks a table the firmware must refuse ([CTL-13]): no
+     * second entry exists for a verdict or a frame to reach. */
+    TEST_ASSERT_EQUAL_INT8_MESSAGE(R2S_ERR_BOUNDS,
+      r2s_session_configure_ram(node_name, replay_topics, top), v->where);
   } else {
     TEST_ASSERT_EQUAL_INT8_MESSAGE(R2S_OK, r2s_session_configure_ram(node_name, replay_topics, top),
                                        v->where);
@@ -494,6 +499,11 @@ void r2s_vec_check_session(const r2s_vec_session_t *v)
   }
   fake_port_set_tick(now * (uint32_t)(R2S_TICK_HZ / 1000u));
   configure_from_transcript(v);
+  if (v->bind_refused) {
+    /* The refusal above is the whole test: the transcript walks a table
+     * the firmware must not install, so there is nothing to replay. */
+    return;
+  }
   for (uint16_t i = 0u; i < v->nsteps; i++) {
     uint32_t prev = now;
 
