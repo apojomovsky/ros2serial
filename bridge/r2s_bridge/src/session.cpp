@@ -27,6 +27,7 @@
 #include "r2s_bridge/framing.hpp"
 #include "r2s_bridge/sanitize.hpp"
 #include "r2s_bridge/time_sync.hpp"
+#include "r2s_bridge/wire_reader.hpp"
 extern "C" {
 #include "r2s/r2s.h"
 #include "r2s/r2s_crc.h"
@@ -245,105 +246,6 @@ struct HelloFacts
   std::string node_name;
 };
 
-// Reads little-endian fields out of a payload, failing when the payload ends
-// first. A short payload is a malformed frame, never a partial HELLO.
-class Reader
-{
-public:
-  Reader(const std::uint8_t *data, std::uint16_t len)
-  : data_(data), len_(len)
-  {
-  }
-
-  bool u8(std::uint8_t & out)
-  {
-    if (left() < 1u) {
-      return false;
-    }
-    out = data_[pos_++];
-    return true;
-  }
-
-  bool u16(std::uint16_t & out)
-  {
-    if (left() < 2u) {
-      return false;
-    }
-    out = static_cast<std::uint16_t>(data_[pos_] | (data_[pos_ + 1u] << 8u));
-    pos_ += 2u;
-    return true;
-  }
-
-  bool u32(std::uint32_t & out)
-  {
-    if (left() < 4u) {
-      return false;
-    }
-    out = static_cast<std::uint32_t>(data_[pos_]) | (static_cast<std::uint32_t>(data_[pos_ + 1u]) <<
-      8u) |
-      (static_cast<std::uint32_t>(data_[pos_ + 2u]) << 16u) |
-      (static_cast<std::uint32_t>(data_[pos_ + 3u]) << 24u);
-    pos_ += 4u;
-    return true;
-  }
-
-  // A varint length and its bytes, as [ENC-7] lays a string out.
-  bool string(std::string & out)
-  {
-    std::uint32_t length = 0;
-    std::uint32_t shift = 0;
-    for (;; ) {
-      std::uint8_t byte = 0;
-      if (!u8(byte)) {
-        return false;
-      }
-      length |= static_cast<std::uint32_t>(byte & 0x7Fu) << shift;
-      if ((byte & 0x80u) == 0u) {
-        // A zero group above the first means the value had a shorter
-        // form, which [VAR-4] refuses.
-        if (shift != 0u && byte == 0u) {
-          return false;
-        }
-        break;
-      }
-      shift += 7u;
-      if (shift > 14u) {
-        return false;
-      }
-    }
-    if (length > left()) {
-      return false;
-    }
-    out.assign(reinterpret_cast<const char *>(data_ + pos_), length);
-    pos_ += static_cast<std::uint16_t>(length);
-    return true;
-  }
-
-  bool at_end() const
-  {
-    return pos_ == len_;
-  }
-
-  // The bytes past what u8/u16/u32/string consumed, for a trailing value
-  // the caller shapes itself.
-  bool rest(std::vector<std::uint8_t> & out)
-  {
-    out.assign(data_ + pos_, data_ + len_);
-    pos_ = len_;
-    return true;
-  }
-
-private:
-  std::uint16_t left() const
-  {
-    return static_cast<std::uint16_t>(len_ - pos_);
-  }
-
-  const std::uint8_t *data_;
-  std::uint16_t len_;
-  std::uint16_t pos_ = 0;
-};
-
 // tick_hz is 1000 times a divisor of 10^6 ([CTL-8]); anything else is refused
 // ([CTL-9]).
 bool tick_hz_is_valid(std::uint32_t tick_hz)
@@ -383,7 +285,7 @@ struct ReliableOut
 // The hash and names closing a service or action DECLARE: eight hash bytes
 // and two names with nothing left over.
 bool parse_declare_tail(
-  Reader & reader, std::array<std::uint8_t, 8> & hash, std::string & type_name,
+  WireReader & reader, std::array<std::uint8_t, 8> & hash, std::string & type_name,
   std::string & item_name)
 {
   for (std::size_t i = 0; i < hash.size(); ++i) {
@@ -421,7 +323,7 @@ struct SvcKind
   {
     ServiceInfo info;
     info.index = payload[1];
-    Reader reader(payload + 2u, static_cast<std::uint16_t>(len - 2u));
+    WireReader reader(payload + 2u, static_cast<std::uint16_t>(len - 2u));
     std::uint8_t role = 0;
     if (!reader.u8(role) || role > kServiceRoleClient) {
       return;
@@ -459,7 +361,7 @@ struct ActKind
   {
     ActionInfo info;
     info.index = payload[1];
-    Reader reader(payload + 2u, static_cast<std::uint16_t>(len - 2u));
+    WireReader reader(payload + 2u, static_cast<std::uint16_t>(len - 2u));
     if (!parse_declare_tail(reader, info.type_hash, info.type_name, info.action_name)) {
       return;
     }
@@ -1487,7 +1389,7 @@ struct Session::Impl
     if (len < 1u) {
       return false;
     }
-    Reader reader(payload + 1u, static_cast<std::uint16_t>(len - 1u));
+    WireReader reader(payload + 1u, static_cast<std::uint16_t>(len - 1u));
     HelloFacts facts;
     if (!reader.u8(facts.version) || !reader.u8(facts.mode) || !reader.u32(facts.token) ||
       !reader.u16(facts.max_frame) || !reader.u16(facts.rx_capacity) ||
@@ -1612,7 +1514,7 @@ struct Session::Impl
     if (!topic_walk_.active() || len < 1u) {  // GCOVR_EXCL_BR_LINE: on_control drops short frames
       return;
     }
-    Reader reader(payload + 1u, static_cast<std::uint16_t>(len - 1u));
+    WireReader reader(payload + 1u, static_cast<std::uint16_t>(len - 1u));
     TopicInfo info;
     std::uint8_t index = 0;
     if (!reader.u8(index) || !reader.u8(info.topic_id) || !reader.u8(info.flags)) {
@@ -1724,7 +1626,7 @@ struct Session::Impl
     // ([PAR-8]): the opcode and the declare index always parse.
     ParamInfo info;
     info.index = payload[1];
-    Reader reader(payload + 2u, static_cast<std::uint16_t>(len - 2u));
+    WireReader reader(payload + 2u, static_cast<std::uint16_t>(len - 2u));
     std::string name;
     std::vector<std::uint8_t> def;
     if (!reader.u8(info.type) || !reader.u8(info.flags) || !reader.string(name)) {
@@ -1746,7 +1648,7 @@ struct Session::Impl
         return;
       }
     } else {
-      Reader tail(def.data(), static_cast<std::uint16_t>(def.size()));
+      WireReader tail(def.data(), static_cast<std::uint16_t>(def.size()));
       std::string text;
       if (!tail.string(text) || !tail.at_end()) {
         return;
@@ -2115,7 +2017,7 @@ struct Session::Impl
       return;
     }
     ping_outstanding = false;
-    Reader reader(payload + 2u, 4u);
+    WireReader reader(payload + 2u, 4u);
     std::uint32_t tick = 0;
     if (!reader.u32(tick) || !reader.at_end()) {
       return;
@@ -2133,7 +2035,7 @@ struct Session::Impl
   // ([SYS-5]). Lines decode in any state, so boot lines are not lost.
   void on_log(const std::uint8_t *payload, std::uint16_t len)
   {
-    Reader reader(payload, len);
+    WireReader reader(payload, len);
     std::uint8_t level = 0;
     std::string text;
     std::uint8_t kind = 0;
@@ -2228,7 +2130,7 @@ struct Session::Impl
   // introspected path ([ERR-5]); otherwise both stay numeric.
   void on_error(const std::uint8_t *payload, std::uint16_t len)
   {
-    Reader reader(payload, len);
+    WireReader reader(payload, len);
     std::uint8_t code = 0;
     std::uint8_t topic = 0;
     std::uint16_t count = 0;
@@ -2314,7 +2216,7 @@ struct Session::Impl
       if (len != 8u) {
         return;
       }
-      Reader reader(payload, len);
+      WireReader reader(payload, len);
       McuCounters counters;
       (void)reader.u16(counters.rx_frames);
       (void)reader.u16(counters.crc_errors);
