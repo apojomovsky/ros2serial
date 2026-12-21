@@ -574,7 +574,10 @@ def test_busy_note_waits_out_its_window_after_a_nonzero_reboot():
     handshake(pair)
     pair.feed_frame(8, 0, bytes((model.OP_ACT_GOAL, 0, 0, 0)))
     pair.feed_frame(8, 1, bytes((model.OP_ACT_GOAL, 0, 1, 0)))
-    pair.feed_frame(8, 2, bytes((model.OP_ACT_GOAL, 2, 2, 0)))
+    pair.feed_frame(8, 2, bytes((model.OP_ACT_CANCEL, 1, 0)))
+    pair.feed_frame(8, 3, bytes((model.OP_ACT_CANCEL, 1, 0)))
+    pair.feed_frame(8, 4, bytes((model.OP_ACT_GOAL, 2, 2, 0)))
+    pair.feed_frame(8, 5, bytes((model.OP_ACT_CANCEL, 3, 1)))
     pair.advance(999)
     assert not _busy_reports(pair.last_host_tx), 'busy held inside the window'
     assert not _busy_reports(pair.last_model_tx), 'busy held inside the window'
