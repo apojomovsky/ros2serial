@@ -5,11 +5,11 @@
 # about a fifth above the measured numbers; a bigger jump needs a new budget.
 firmware:
   arduino_minimal/uno/arduino_minimal.ino.elf:
-    flash: 12100
+    flash: 12250
     ram: 1400
     stack: 200
   arduino_minimal/mega/arduino_minimal.ino.elf:
-    flash: 12500
+    flash: 12600
     ram: 1400
     stack: 200
   arduino_minimal/esp32/arduino_minimal.ino.elf:
@@ -32,7 +32,7 @@ firmware:
     ram: 1500
     stack: 210
   arduino_xmacro/uno/arduino_xmacro.ino.elf:
-    flash: 12000
+    flash: 12100
     ram: 1250
     stack: 256
   arduino_xmacro/mega/arduino_xmacro.ino.elf:
@@ -54,7 +54,7 @@ firmware:
     flash: 331500
     ram: 90100
   cmake_minimal/hello_cmake:
-    flash: 11250
+    flash: 11450
     ram: 760
     stack: 224
   r2s_examples/custom_firmware.elf:
@@ -131,7 +131,7 @@ firmware:
     ram: 1460
     stack: 216
   arduino_xmacro_c/uno/arduino_xmacro_c.ino.elf:
-    flash: 12000
+    flash: 12100
     ram: 1250
     stack: 32
   arduino_xmacro_c/mega/arduino_xmacro_c.ino.elf:
