@@ -521,6 +521,44 @@ int main() {
     _drive_sketch(tmp_path, 'examples/arduino_button/arduino_button.ino', body)
 
 
+def test_button_led_repeats_state_on_a_period_and_holds_it_off_the_link(tmp_path):
+    """State repeats ten times a second for late joiners, never off the link."""
+    body = r"""
+#include <cassert>
+int main() {
+    setup();
+    loop(); assert(r2s::Publisher<std_msgs::msg::Bool>::count_ == 0);
+    online = true; clock_ms = 50; loop();
+    assert(r2s::Publisher<std_msgs::msg::Bool>::count_ == 0);
+    clock_ms = 100; loop();
+    assert(r2s::Publisher<std_msgs::msg::Bool>::count_ == 1);
+    assert(r2s::Publisher<std_msgs::msg::Bool>::last_.data == 0);
+    input = LOW; clock_ms = 110; loop();
+    clock_ms = 120; loop();
+    assert(r2s::Publisher<std_msgs::msg::Bool>::count_ == 1);
+    clock_ms = 200; loop();
+    assert(r2s::Publisher<std_msgs::msg::Bool>::count_ == 2);
+    assert(r2s::Publisher<std_msgs::msg::Bool>::last_.data == 1);
+    busy = true; clock_ms = 300; loop();
+    assert(r2s::Publisher<std_msgs::msg::Bool>::count_ == 2);
+    busy = false; loop();
+    assert(r2s::Publisher<std_msgs::msg::Bool>::count_ == 3);
+    online = false; clock_ms = 1000; loop();
+    assert(r2s::Publisher<std_msgs::msg::Bool>::count_ == 3);
+    assert(r2s::Publisher<std_msgs::msg::Bool>::attempts_ == 4);
+    online = true; loop();
+    assert(r2s::Publisher<std_msgs::msg::Bool>::count_ == 4);
+    assert(r2s::Publisher<std_msgs::msg::Bool>::last_.data == 1);
+    std_msgs::msg::Bool on{1};
+    r2s::Subscription<std_msgs::msg::Bool>::saved_(on);
+    assert(written_value == HIGH);
+    reg_error = true; unsigned before = spins; loop();
+    assert(spins == before);
+}
+"""
+    _drive_sketch(tmp_path, 'examples/arduino_button_led/arduino_button_led.ino', body)
+
+
 def test_range_paces_readings_and_holds_them_off_the_link(tmp_path):
     """The sonar reading leaves at ten hertz, never while unconnected."""
     body = r"""
