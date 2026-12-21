@@ -38,6 +38,14 @@ if(R2S_TOPIC_MAX_COUNT_LINE)
   list(APPEND R2S_GENERATED_DEFS R2S_TOPIC_MAX_COUNT=${CMAKE_MATCH_1})
 endif()
 target_compile_definitions(r2s_generated PUBLIC ${R2S_GENERATED_DEFS})
+# R2S_WERROR=ON turns warnings into errors. It stays OFF by default so the
+# ROS build farm and users build with warnings on; our own CI passes
+# R2S_WERROR=ON, so a new warning from our code still fails a pull request.
+option(R2S_WERROR "Treat compiler warnings as errors" OFF)
+set(R2S_WERROR_FLAG "")
+if(R2S_WERROR)
+  set(R2S_WERROR_FLAG -Werror)
+endif()
 target_compile_options(r2s_generated PRIVATE
-    -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow
+    -pedantic -Wall -Wextra ${R2S_WERROR_FLAG} -Wconversion -Wshadow
     -Wstrict-prototypes -Wmissing-prototypes -Wundef)

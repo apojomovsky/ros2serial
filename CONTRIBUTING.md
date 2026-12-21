@@ -137,6 +137,21 @@ C++ layer, the examples and the distro pins. Touch one of those and the
 `docs-surface` check requires a change under `docs/` or `README.md`, or a
 `docs: not needed` line in the pull request body with the reason.
 
+### Warnings are errors in CI only
+
+CMake builds add `-Werror` only when configured with `-DR2S_WERROR=ON`,
+which stays off by default. The default keeps the ROS build farm and
+anyone building from source on a newer compiler or release going:
+warnings stay warnings there. Every build our own CI configures passes
+`-DR2S_WERROR=ON`, so a new warning from our code still fails a pull
+request, and the farm-shaped checks additionally scan the build log for
+warnings from our packages. To build strict locally, pass the flag to
+your own configure:
+
+```sh
+colcon build --cmake-args -DR2S_WERROR=ON
+```
+
 ### Git hooks
 
 `make bootstrap` points `core.hooksPath` at `.githooks`, so the hooks that
