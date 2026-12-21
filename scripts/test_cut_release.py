@@ -74,6 +74,17 @@ def test_the_forced_cut_records_the_bypass_in_the_run_summary():
         assert '|| true' in str(step.get('run', ''))
 
 
+def test_the_cut_serializes_with_itself_only():
+    """The cut waits behind no tag publish and no pull request dry run:
+    it keeps its own static lane while the release lanes per ref."""
+    concurrency = workflow().get('concurrency', '')
+    if isinstance(concurrency, dict):
+        group = str(concurrency.get('group', ''))
+    else:
+        group = str(concurrency)
+    assert group == 'cut-release', 'the cut shares a lane with the release: ' + group
+
+
 def test_the_dry_run_still_prints_the_version_without_a_gate():
     doc = workflow()
     assert inputs_of(doc)['dry_run']['default'] is True
