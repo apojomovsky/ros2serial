@@ -32,6 +32,8 @@ r2s::Subscription<geometry_msgs::msg::Twist> cmd_vel_sub(node, "cmd_vel", on_cmd
 
 std_msgs::msg::Float32 battery;
 
+static unsigned long s_last_pub;
+
 void setup() { node.begin(Serial, 115200); }
 void loop()
 {
@@ -39,10 +41,23 @@ void loop()
     if (node.registration_error()) {
         return;
     }
-    battery.data = read_battery();
-    // A fresh reading supersedes the last every loop, so a dropped frame
-    // needs no retry: the next loop publishes again.
-    r2s_status_t pub_rc = battery_pub.publish(battery);
-    (void)pub_rc;
     node.spin_some();
+    const unsigned long now = millis();
+    // Off the link there is nothing to send: the deadline resets, so the
+    // reconnect waits a full period instead of replaying the gap.
+    if (!node.connected()) {
+        s_last_pub = now;
+        return;
+    }
+    // Ten hertz is plenty for a battery reading; a publish every loop
+    // would flood the link and hit TX_BUSY instead.
+    if (now - s_last_pub < 100u) {
+        return;
+    }
+    battery.data = read_battery();
+    // A fresh reading supersedes the last, so a refused frame waits for
+    // the next period instead of blocking the link.
+    if (battery_pub.publish(battery) == R2S_OK) {
+        s_last_pub = now;
+    }
 }

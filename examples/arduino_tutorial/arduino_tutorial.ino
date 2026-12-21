@@ -28,13 +28,17 @@ void loop()
     if (node.registration_error()) {
         return;
     }
-    if (millis() - last >= 500u) {
-        last = millis();
-        std_msgs::msg::UInt32 msg = std_msgs::msg::UInt32::zeroed();
-        msg.data = count;
-        if (count_pub.publish(msg) == R2S_OK) {
-            count++;
-        }
-    }
     node.spin_some();
+    // Twice a second is plenty for a counter; a publish every loop
+    // would flood the link and hit TX_BUSY instead. Off the link there
+    // is nothing to send, so the handshake above runs alone.
+    if (!node.connected() || millis() - last < 500u) {
+        return;
+    }
+    last = millis();
+    std_msgs::msg::UInt32 msg = std_msgs::msg::UInt32::zeroed();
+    msg.data = count;
+    if (count_pub.publish(msg) == R2S_OK) {
+        count++;
+    }
 }

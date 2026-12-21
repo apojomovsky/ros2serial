@@ -52,6 +52,7 @@ void loop()
         std_srvs::srv::Trigger::Response res;
 
         req.structure_needs_at_least_one_member = 0u;
+        // A refused call waits out its five seconds: the next slot retries.
         bool called = trigger_cli.call(req, res);
         (void)called;
     }
