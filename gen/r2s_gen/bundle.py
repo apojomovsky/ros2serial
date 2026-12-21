@@ -26,6 +26,7 @@ from r2s_gen import emit
 from r2s_gen import escaping
 from r2s_gen import layouts
 from r2s_gen import msgs
+from r2s_gen import primitives
 from r2s_gen import static_api
 from r2s_gen import typehash
 from r2s_gen import wire
@@ -653,7 +654,7 @@ def _bundled_c(
                 continue
             seen.add((entry.owner, entry.field))
             member = entry.offset.split(', ', 1)[1][:-1]
-            if entry.mode in (2, 0x82):
+            if entry.mode in (primitives.BOUNDED_MODE, descriptors._WIDE_MODE):
                 member = f'{entry.field}.size'
             lines.extend(
                 descriptors._check_lines(

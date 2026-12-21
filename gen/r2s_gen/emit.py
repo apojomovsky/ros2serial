@@ -16,24 +16,11 @@ from r2s_gen.bounds import ResolvedField
 from r2s_gen.bounds import ResolvedMessage
 from r2s_gen.msgs import check_depth
 from r2s_gen.version import __version__
+from r2s_gen import primitives
 
 INDENT = '  '
 
-_SCALARS = {
-    'bool': 'uint8_t',
-    'byte': 'uint8_t',
-    'char': 'uint8_t',
-    'int8': 'int8_t',
-    'uint8': 'uint8_t',
-    'int16': 'int16_t',
-    'uint16': 'uint16_t',
-    'int32': 'int32_t',
-    'uint32': 'uint32_t',
-    'int64': 'int64_t',
-    'uint64': 'uint64_t',
-    'float32': 'float',
-    'float64': 'double',
-}
+_SCALARS = dict(primitives.C_TYPES)
 
 _ALIGNMENT_PROBE = """typedef struct
 {
