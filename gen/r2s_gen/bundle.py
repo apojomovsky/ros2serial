@@ -1021,25 +1021,98 @@ def _cxx_spelling_traps(library: Library) -> list[str]:
     return lines
 
 
-def _sketch_h_c(
-    library: Library,
-    tables: Mapping[str, descriptors.DescriptorTable],
-) -> list[str]:
+def _x_macro_rows(library: Library, *, cxx: bool) -> list[str]:
     """
-    Emit the C expansion for underscore rows.
+    Emit the X-macro row expansion shared by both sketch branches.
 
-    The table, the typed publish functions and dispatch in the sketch's own
-    translation unit.
+    The slot defines, the topic table, the publish wrappers and dispatch
+    expand once here instead of in each branch, so the two spellings cannot
+    drift apart. The flag picks the C++ scope map lookups or the C pasted
+    aliases wherever a row names its type, with the matching callback shape.
     """
+    if cxx:
+        scope_of = [
+            "/* One fact per paste: the row's type resolves its entity through the",
+            ' * package scope above, since the preprocessor cannot split pkg::msg::Type. */',
+            '#define R2S_HASH_0_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_0',
+            '#define R2S_HASH_1_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_1',
+            '#define R2S_HASH_2_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_2',
+            '#define R2S_HASH_3_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_3',
+            '#define R2S_HASH_4_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_4',
+            '#define R2S_HASH_5_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_5',
+            '#define R2S_HASH_6_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_6',
+            '#define R2S_HASH_7_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_7',
+            '#define R2S_TABLE_OF(CTYPE) R2S_MAP_ ## CTYPE ## _table',
+            '#define R2S_INDEX_OF(CTYPE) R2S_MAP_ ## CTYPE ## _index',
+            '#define R2S_NAME_OF(CTYPE) R2S_MAP_ ## CTYPE ## _name',
+        ]
+        hash_lines = [
+            '    {R2S_HASH_0_OF(CTYPE), R2S_HASH_1_OF(CTYPE), R2S_HASH_2_OF(CTYPE), '
+            'R2S_HASH_3_OF(CTYPE), \\',
+            '      R2S_HASH_4_OF(CTYPE), R2S_HASH_5_OF(CTYPE), R2S_HASH_6_OF(CTYPE), '
+            'R2S_HASH_7_OF(CTYPE)}, \\',
+            '    R2S_NAME_OF(CTYPE), \\',
+        ]
+        publish_decl = []
+        handler_tail = [
+            ' * defines it with no extern "C" block of its own, and the dispatch below',
+            ' * calls it directly instead of through a stored pointer. */',
+        ]
+        decode_tail = [
+            '      narrow, \\',
+            '                                 &r2s_rx_buf.ONAME, &field)) { \\',
+        ]
+        checks = _checks_cxx(library) if library.frame_checks else []
+        publish_ref = '             (uint16_t)R2S_INDEX_OF(CTYPE), msg, R2S_TABLE_OF(CTYPE)); \\'
+        handler_sub = (
+            '#define R2S_X_HANDLER_Subscription(CTYPE, ONAME, TOPIC, CB)'
+            ' void CB(const CTYPE & msg);'
+        )
+        zero_init = '        r2s_rx_buf.ONAME = CTYPE(); \\'
+        decode_head = (
+            '        switch (r2s_codec_decode(R2S_TABLE_OF(CTYPE), '
+            '(uint16_t)R2S_INDEX_OF(CTYPE), payload, len, \\'
+        )
+        callback_call = '        CB(r2s_rx_buf.ONAME); \\'
+    else:
+        scope_of = []
+        hash_lines = [
+            '    {R2S_CTYPE_HASH_ ## CTYPE}, \\',
+            '    R2S_CTYPE_NAME_ ## CTYPE, \\',
+        ]
+        publish_decl = [
+            '/* A wrapper is declared before it is defined, so a plain-C build does',
+            ' * not meet a definition without a visible prototype. */',
+            '#define R2S_X_PUBLISH_DECL(KIND, ...) R2S_X_PUBLISH_DECL_ ## KIND(__VA_ARGS__)',
+            '#define R2S_X_PUBLISH_DECL_Publisher(CTYPE, ONAME, TOPIC) \\',
+            '  r2s_status_t r2s_publish_ ## ONAME(const CTYPE * msg);',
+            '#define R2S_X_PUBLISH_DECL_Subscription(CTYPE, ONAME, TOPIC, CB)',
+            '#define R2S_X_PUBLISH_DECL_PUB(...) '
+            'R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
+            '#define R2S_X_PUBLISH_DECL_SUB(...) '
+            'R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
+            'R2S_TOPICS(R2S_X_PUBLISH_DECL)',
+        ]
+        handler_tail = [' * defines it with no extra declaration of its own. */']
+        decode_tail = [
+            '      payload, len, \\',
+            '                                 narrow, &r2s_rx_buf.ONAME, &field)) { \\',
+        ]
+        checks = _checks_c(library) if library.frame_checks else []
+        publish_ref = (
+            '             (uint16_t)R2S_CTYPE_INDEX_ ## CTYPE, msg, R2S_CTYPE_TABLE_ ## CTYPE); \\'
+        )
+        handler_sub = (
+            '#define R2S_X_HANDLER_Subscription(CTYPE, ONAME, TOPIC, CB)'
+            ' void CB(const CTYPE * msg);'
+        )
+        zero_init = '        r2s_rx_buf.ONAME = (CTYPE) {0}; \\'
+        decode_head = (
+            '        switch (r2s_codec_decode(R2S_CTYPE_TABLE_ ## CTYPE, '
+            '(uint16_t)R2S_CTYPE_INDEX_ ## CTYPE, \\'
+        )
+        callback_call = '        CB(&r2s_rx_buf.ONAME); \\'
     lines = [
-        '/* The bundled tables the passes below encode and decode with. */',
-        *[
-            f'extern const r2s_codec_table_t r2s_bundled_table_{_cname(name)};'
-            for name in library.types
-        ],
-        '',
-        *_c_type_aliases(library, tables),
-        *_c_spelling_traps(library),
         '/* One slot per row, in configuration order: user topic IDs run from 16. */',
         '#define R2S_X_SLOT(KIND, ...) R2S_X_SLOT_ ## KIND(__VA_ARGS__)',
         '#define R2S_X_SLOT_Publisher(CTYPE, ONAME, TOPIC) R2S_SLOT_ ## ONAME,',
@@ -1063,6 +1136,7 @@ def _sketch_h_c(
         '#define R2S_NARROW_FLAG 0x00u',
         '#endif',
         '',
+        *scope_of,
         '#define R2S_ID(ONAME) ((uint8_t)(16u + R2S_SLOT_ ## ONAME))',
         '',
         '/* The announced topics (CTL-4, CTL-12), in configuration order. */',
@@ -1070,14 +1144,12 @@ def _sketch_h_c(
         '#define R2S_X_TABLE_Publisher(CTYPE, ONAME, TOPIC) \\',
         '  {R2S_ID(ONAME), \\',
         '    (uint8_t)(0x00u | R2S_NARROW_FLAG), \\',
-        '    {R2S_CTYPE_HASH_ ## CTYPE}, \\',
-        '    R2S_CTYPE_NAME_ ## CTYPE, \\',
+        *hash_lines,
         '    TOPIC},',
         '#define R2S_X_TABLE_Subscription(CTYPE, ONAME, TOPIC, CB) \\',
         '  {R2S_ID(ONAME), \\',
         '    (uint8_t)(0x01u | R2S_NARROW_FLAG), \\',
-        '    {R2S_CTYPE_HASH_ ## CTYPE}, \\',
-        '    R2S_CTYPE_NAME_ ## CTYPE, \\',
+        *hash_lines,
         '    TOPIC},',
         '#define R2S_X_TABLE_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
         '#define R2S_X_TABLE_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
@@ -1144,29 +1216,19 @@ def _sketch_h_c(
         '  r2s_status_t r2s_publish_ ## ONAME(const CTYPE * msg) \\',
         '    { \\',
         '    return r2s_publish_one(R2S_ID(ONAME), r2s_session_find_topic(R2S_ID(ONAME)), \\',
-        '             (uint16_t)R2S_CTYPE_INDEX_ ## CTYPE, msg, R2S_CTYPE_TABLE_ ## CTYPE); \\',
+        publish_ref,
         '  }',
         '#define R2S_X_PUBLISH_Subscription(CTYPE, ONAME, TOPIC, CB)',
         '#define R2S_X_PUBLISH_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
         '#define R2S_X_PUBLISH_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '/* A wrapper is declared before it is defined, so a plain-C build does',
-        ' * not meet a definition without a visible prototype. */',
-        '#define R2S_X_PUBLISH_DECL(KIND, ...) R2S_X_PUBLISH_DECL_ ## KIND(__VA_ARGS__)',
-        '#define R2S_X_PUBLISH_DECL_Publisher(CTYPE, ONAME, TOPIC) \\',
-        '  r2s_status_t r2s_publish_ ## ONAME(const CTYPE * msg);',
-        '#define R2S_X_PUBLISH_DECL_Subscription(CTYPE, ONAME, TOPIC, CB)',
-        '#define R2S_X_PUBLISH_DECL_PUB(...) '
-        'R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_X_PUBLISH_DECL_SUB(...) '
-        'R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        'R2S_TOPICS(R2S_X_PUBLISH_DECL)',
+        *publish_decl,
         'R2S_TOPICS(R2S_X_PUBLISH)',
         '',
         '/* The callback each subscription row names: declared here, so the sketch',
-        ' * defines it with no extra declaration of its own. */',
+        *handler_tail,
         '#define R2S_X_HANDLER(KIND, ...) R2S_X_HANDLER_ ## KIND(__VA_ARGS__)',
         '#define R2S_X_HANDLER_Publisher(CTYPE, ONAME, TOPIC)',
-        '#define R2S_X_HANDLER_Subscription(CTYPE, ONAME, TOPIC, CB) void CB(const CTYPE * msg);',
+        handler_sub,
         '#define R2S_X_HANDLER_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
         '#define R2S_X_HANDLER_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
         'R2S_TOPICS(R2S_X_HANDLER)',
@@ -1187,7 +1249,7 @@ def _sketch_h_c(
         '',
         'static r2s_rx_buf_t r2s_rx_buf;',
         '',
-        *(_checks_c(library) if library.frame_checks else []),
+        *checks,
         '#define R2S_X_DISPATCH(KIND, ...) R2S_X_DISPATCH_ ## KIND(__VA_ARGS__)',
         '#define R2S_X_DISPATCH_Publisher(CTYPE, ONAME, TOPIC)',
         '#define R2S_X_DISPATCH_Subscription(CTYPE, ONAME, TOPIC, CB) \\',
@@ -1199,11 +1261,9 @@ def _sketch_h_c(
         '        } \\',
         '        narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u); \\',
         '        (void)r2s_session_note_rx_seq(index, seq); \\',
-        '        r2s_rx_buf.ONAME = (CTYPE) {0}; \\',
-        '        switch (r2s_codec_decode(R2S_CTYPE_TABLE_ ## CTYPE, (uint16_t)R2S_CTYPE_INDEX_ '
-        '## CTYPE, \\',
-        '      payload, len, \\',
-        '                                 narrow, &r2s_rx_buf.ONAME, &field)) { \\',
+        zero_init,
+        decode_head,
+        *decode_tail,
         '          case R2S_OK: \\',
         '            break; \\',
         '          case R2S_ERR_BOUNDS: \\',
@@ -1215,7 +1275,7 @@ def _sketch_h_c(
         '            return; \\',
         '        } \\',
         '        r2s_dispatch_enter(); \\',
-        '        CB(&r2s_rx_buf.ONAME); \\',
+        callback_call,
         '        r2s_dispatch_exit(); \\',
         '        return; \\',
         '    }',
@@ -1256,6 +1316,29 @@ def _sketch_h_c(
         '}',
     ]
     return lines
+
+
+def _sketch_h_c(
+    library: Library,
+    tables: Mapping[str, descriptors.DescriptorTable],
+) -> list[str]:
+    """
+    Emit the C expansion for underscore rows.
+
+    The table, the typed publish functions and dispatch in the sketch's own
+    translation unit.
+    """
+    return [
+        '/* The bundled tables the passes below encode and decode with. */',
+        *[
+            f'extern const r2s_codec_table_t r2s_bundled_table_{_cname(name)};'
+            for name in library.types
+        ],
+        '',
+        *_c_type_aliases(library, tables),
+        *_c_spelling_traps(library),
+        *_x_macro_rows(library, cxx=False),
+    ]
 
 
 def _sketch_h(
@@ -1352,229 +1435,7 @@ def _sketch_h(
         '',
         *_scope_maps(library, tables),
         *_cxx_spelling_traps(library),
-        '/* One slot per row, in configuration order: user topic IDs run from 16. */',
-        '#define R2S_X_SLOT(KIND, ...) R2S_X_SLOT_ ## KIND(__VA_ARGS__)',
-        '#define R2S_X_SLOT_Publisher(CTYPE, ONAME, TOPIC) R2S_SLOT_ ## ONAME,',
-        '#define R2S_X_SLOT_Subscription(CTYPE, ONAME, TOPIC, CB) R2S_SLOT_ ## ONAME,',
-        '#define R2S_X_SLOT_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_X_SLOT_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        'enum r2s_topic_slot { R2S_TOPICS(R2S_X_SLOT) R2S_SLOT_COUNT };',
-        '',
-        '/* IDs run 16 to 255 in configuration order, and the table fits the session. */',
-        'typedef char r2s_slot_count_check[(R2S_SLOT_COUNT <= 240) ? 1 : -1];',
-        'typedef char r2s_slot_fit_check[(unsigned)R2S_SLOT_COUNT <= R2S_TOPIC_MAX_COUNT '
-        '? 1 : -1];',
-        '',
-        "/* The sketch's topic count, for r2s_session_configure(). */",
-        '#define R2S_TOPIC_COUNT ((uint8_t)R2S_SLOT_COUNT)',
-        '',
-        '/* A build whose double is 32 bits travels narrow on every topic (ENC-12). */',
-        '#if DBL_MANT_DIG == FLT_MANT_DIG',
-        '#define R2S_NARROW_FLAG 0x02u',
-        '#else',
-        '#define R2S_NARROW_FLAG 0x00u',
-        '#endif',
-        '',
-        "/* One fact per paste: the row's type resolves its entity through the",
-        ' * package scope above, since the preprocessor cannot split pkg::msg::Type. */',
-        '#define R2S_HASH_0_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_0',
-        '#define R2S_HASH_1_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_1',
-        '#define R2S_HASH_2_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_2',
-        '#define R2S_HASH_3_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_3',
-        '#define R2S_HASH_4_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_4',
-        '#define R2S_HASH_5_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_5',
-        '#define R2S_HASH_6_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_6',
-        '#define R2S_HASH_7_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_7',
-        '#define R2S_TABLE_OF(CTYPE) R2S_MAP_ ## CTYPE ## _table',
-        '#define R2S_INDEX_OF(CTYPE) R2S_MAP_ ## CTYPE ## _index',
-        '#define R2S_NAME_OF(CTYPE) R2S_MAP_ ## CTYPE ## _name',
-        '#define R2S_ID(ONAME) ((uint8_t)(16u + R2S_SLOT_ ## ONAME))',
-        '',
-        '/* The announced topics (CTL-4, CTL-12), in configuration order. */',
-        '#define R2S_X_TABLE(KIND, ...) R2S_X_TABLE_ ## KIND(__VA_ARGS__)',
-        '#define R2S_X_TABLE_Publisher(CTYPE, ONAME, TOPIC) \\',
-        '  {R2S_ID(ONAME), \\',
-        '    (uint8_t)(0x00u | R2S_NARROW_FLAG), \\',
-        '    {R2S_HASH_0_OF(CTYPE), R2S_HASH_1_OF(CTYPE), R2S_HASH_2_OF(CTYPE), '
-        'R2S_HASH_3_OF(CTYPE), \\',
-        '      R2S_HASH_4_OF(CTYPE), R2S_HASH_5_OF(CTYPE), R2S_HASH_6_OF(CTYPE), '
-        'R2S_HASH_7_OF(CTYPE)}, \\',
-        '    R2S_NAME_OF(CTYPE), \\',
-        '    TOPIC},',
-        '#define R2S_X_TABLE_Subscription(CTYPE, ONAME, TOPIC, CB) \\',
-        '  {R2S_ID(ONAME), \\',
-        '    (uint8_t)(0x01u | R2S_NARROW_FLAG), \\',
-        '    {R2S_HASH_0_OF(CTYPE), R2S_HASH_1_OF(CTYPE), R2S_HASH_2_OF(CTYPE), '
-        'R2S_HASH_3_OF(CTYPE), \\',
-        '      R2S_HASH_4_OF(CTYPE), R2S_HASH_5_OF(CTYPE), R2S_HASH_6_OF(CTYPE), '
-        'R2S_HASH_7_OF(CTYPE)}, \\',
-        '    R2S_NAME_OF(CTYPE), \\',
-        '    TOPIC},',
-        '#define R2S_X_TABLE_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_X_TABLE_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '/* The sketch list never reaches the generator, so the header counts',
-        " * the rows itself: an empty list stops here with the generator's message. */",
-        '#define R2S_X_COUNT(KIND, ...) R2S_X_COUNT_ ## KIND(__VA_ARGS__)',
-        '#define R2S_X_COUNT_Publisher(CTYPE, ONAME, TOPIC) + 1',
-        '#define R2S_X_COUNT_Subscription(CTYPE, ONAME, TOPIC, CB) + 1',
-        '#define R2S_X_COUNT_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_X_COUNT_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_TOPIC_LIST_COUNT (0 R2S_TOPICS(R2S_X_COUNT))',
-        '#if R2S_TOPIC_LIST_COUNT == 0',
-        '#error "a node with no topics has nothing to announce; add at least one topic"',
-        '#endif',
-        '',
-        'const r2s_topic_t R2S_FLASH r2s_topics[] = {R2S_TOPICS(R2S_X_TABLE)};',
-        '',
-        '/* One publish path for every wrapper: measures the payload, reserves',
-        ' * its wire form, then streams it, so a failed publish writes nothing.',
-        ' * Inline, so a subscribe-only list leaves it unused without a warning. */',
-        'static inline r2s_status_t r2s_publish_one( \\',
-        '  uint8_t topic_id, uint8_t index, uint16_t type, const void *msg, \\',
-        '  const r2s_codec_table_t *table)',
-        '{',
-        '  r2s_codec_out_t out = {NULL, 0u, 0u, 0u};',
-        '  uint8_t narrow;',
-        '  uint8_t field = 0xFFu;',
-        '  uint8_t seq;',
-        '  int8_t rc;',
-        '',
-        '  if (r2s_connected() == 0u) {',
-        '    r2s_error_note(R2S_ERROR_NOT_CONNECTED, topic_id, 0xFFu, 1u);',
-        '    return R2S_ERR_NOT_CONNECTED;',
-        '  }',
-        '  if (index == 0xFFu) {',
-        '    return R2S_ERR_NOT_REGISTERED;',
-        '  }',
-        '  if (r2s_session_topic_status(index) != 0u) {',
-        '    return R2S_ERR_TOPIC_REJECTED;',
-        '  }',
-        '  narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);',
-        '  rc = r2s_codec_encode(table, type, msg, narrow, &out, &field);',
-        '  if (rc != R2S_OK) {',
-        '    return rc;',
-        '  }',
-        '  seq = r2s_session_tx_seq(index);',
-        '  rc = r2s_tx_begin(topic_id, seq, out.len);',
-        '  if (rc != R2S_OK) {',
-        '    if (rc == R2S_ERR_TX_BUSY) {',
-        '      r2s_error_note(R2S_ERROR_TX_BUSY, topic_id, 0xFFu, 1u);',
-        '    }',
-        '    return rc;',
-        '  }',
-        '  r2s_session_advance_tx_seq(index);',
-        '  out.to_tx = 1u;',
-        '  out.len = 0u;',
-        '  (void)r2s_codec_encode(table, type, msg, narrow, &out, &field);',
-        '  (void)r2s_tx_end();',
-        '  return R2S_OK;',
-        '}',
-        '',
-        '#define R2S_X_PUBLISH(KIND, ...) R2S_X_PUBLISH_ ## KIND(__VA_ARGS__)',
-        '#define R2S_X_PUBLISH_Publisher(CTYPE, ONAME, TOPIC) \\',
-        '  r2s_status_t r2s_publish_ ## ONAME(const CTYPE * msg) \\',
-        '    { \\',
-        '    return r2s_publish_one(R2S_ID(ONAME), r2s_session_find_topic(R2S_ID(ONAME)), \\',
-        '             (uint16_t)R2S_INDEX_OF(CTYPE), msg, R2S_TABLE_OF(CTYPE)); \\',
-        '  }',
-        '#define R2S_X_PUBLISH_Subscription(CTYPE, ONAME, TOPIC, CB)',
-        '#define R2S_X_PUBLISH_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_X_PUBLISH_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        'R2S_TOPICS(R2S_X_PUBLISH)',
-        '',
-        '/* The callback each subscription row names: declared here, so the sketch',
-        ' * defines it with no extern "C" block of its own, and the dispatch below',
-        ' * calls it directly instead of through a stored pointer. */',
-        '#define R2S_X_HANDLER(KIND, ...) R2S_X_HANDLER_ ## KIND(__VA_ARGS__)',
-        '#define R2S_X_HANDLER_Publisher(CTYPE, ONAME, TOPIC)',
-        '#define R2S_X_HANDLER_Subscription(CTYPE, ONAME, TOPIC, CB) void CB(const CTYPE & msg);',
-        '#define R2S_X_HANDLER_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_X_HANDLER_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        'R2S_TOPICS(R2S_X_HANDLER)',
-        '',
-        '/* One receive buffer shared by every subscription: only one dispatch',
-        ' * runs at a time, so one slot is enough. The spare member keeps a',
-        ' * publish-only sketch a valid union. */',
-        '#define R2S_X_BUF(KIND, ...) R2S_X_BUF_ ## KIND(__VA_ARGS__)',
-        '#define R2S_X_BUF_Publisher(CTYPE, ONAME, TOPIC)',
-        '#define R2S_X_BUF_Subscription(CTYPE, ONAME, TOPIC, CB) CTYPE ONAME;',
-        '#define R2S_X_BUF_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_X_BUF_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '',
-        'typedef union r2s_rx_buf {',
-        '  uint8_t r2s_empty;',
-        '  R2S_TOPICS(R2S_X_BUF)',
-        '} r2s_rx_buf_t;',
-        '',
-        'static r2s_rx_buf_t r2s_rx_buf;',
-        '',
-        *(_checks_cxx(library) if library.frame_checks else []),
-        '#define R2S_X_DISPATCH(KIND, ...) R2S_X_DISPATCH_ ## KIND(__VA_ARGS__)',
-        '#define R2S_X_DISPATCH_Publisher(CTYPE, ONAME, TOPIC)',
-        '#define R2S_X_DISPATCH_Subscription(CTYPE, ONAME, TOPIC, CB) \\',
-        '    case R2S_ID(ONAME): { \\',
-        '        index = r2s_session_find_topic(R2S_ID(ONAME)); \\',
-        '        if (index == 0xFFu || r2s_session_topic_status(index) != 0u) { \\',
-        '          r2s_framer_count_refused(); \\',
-        '          return; \\',
-        '        } \\',
-        '        narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u); \\',
-        '        (void)r2s_session_note_rx_seq(index, seq); \\',
-        '        r2s_rx_buf.ONAME = CTYPE(); \\',
-        '        switch (r2s_codec_decode(R2S_TABLE_OF(CTYPE), (uint16_t)R2S_INDEX_OF(CTYPE), '
-        'payload, len, \\',
-        '      narrow, \\',
-        '                                 &r2s_rx_buf.ONAME, &field)) { \\',
-        '          case R2S_OK: \\',
-        '            break; \\',
-        '          case R2S_ERR_BOUNDS: \\',
-        '            r2s_error_note(R2S_ERROR_BOUND, topic_id, field, 1u); \\',
-        '            r2s_framer_count_refused(); \\',
-        '            return; \\',
-        '          default: \\',
-        '            r2s_framer_count_refused(); \\',
-        '            return; \\',
-        '        } \\',
-        '        r2s_dispatch_enter(); \\',
-        '        CB(r2s_rx_buf.ONAME); \\',
-        '        r2s_dispatch_exit(); \\',
-        '        return; \\',
-        '    }',
-        '#define R2S_X_DISPATCH_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_X_DISPATCH_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '',
-        '/* Decodes the subscribed topics into the buffer above and calls the',
-        ' * callback the row names; anything else is refused and counted. */',
-        'void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, '
-        'uint16_t len)',
-        '{',
-        '  uint8_t index = 0xFFu;',
-        '  uint8_t narrow = 0u;',
-        '  uint8_t field = 0xFFu;',
-        '',
-        '  /* A publish-only list expands no case below, so every name here is',
-        '   * unused there; the casts keep that list warning-free. */',
-        '  /* GCOVR_EXCL_START: the casts emit no instructions. */',
-        '  (void)seq;',
-        '  (void)payload;',
-        '  (void)len;',
-        '  (void)index;',
-        '  (void)narrow;',
-        '  (void)field;',
-        '  (void)r2s_rx_buf;',
-        '  /* GCOVR_EXCL_STOP */',
-        '',
-        '  switch (topic_id) {',
-        '  R2S_TOPICS(R2S_X_DISPATCH)',
-        '    default: {',
-        '        if (r2s_session_find_topic(topic_id) == 0xFFu) {',
-        '          r2s_error_note(R2S_ERROR_UNKNOWN_TOPIC, topic_id, 0xFFu, 1u);',
-        '        }',
-        '        r2s_framer_count_refused();',
-        '        return;',
-        '      }',
-        '  }',
-        '}',
+        *_x_macro_rows(library, cxx=True),
         '}',
         '',
         "/* The sketch's objects: each row expands to the global publisher or",
