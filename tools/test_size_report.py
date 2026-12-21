@@ -17,6 +17,77 @@ NM_SIZES = """\
 00800460 000000e0 b r2s_runtime_topics
 """
 
+S3_BERKELEY = """\
+   text\t   data\t    bss\t    dec\t    hex\tfilename
+ 233871\t  72195\t 520110\t 826176\t  c9b40\tarduino_button_led.ino.elf
+"""
+
+S3_SYSV = """\
+arduino_button_led.ino.elf  :
+section                  size         addr
+.rtc.text                   0   1611653120
+.rtc.force_fast             0   1611653120
+.rtc_noinit                 0   1342177792
+.rtc.force_slow            32   1342177792
+.rtc_reserved              40   1611661272
+.iram0.vectors           1028   1077362688
+.iram0.text             67791   1077363716
+.dram0.dummy            52480   1070104576
+.dram0.data             14855   1070157056
+.noinit                     1   1070171911
+.dram0.bss               8824   1070171912
+.flash.text            160396   1107296288
+.flash_rodata_dummy    196608   1006632992
+.flash.appdesc            256   1006829600
+.flash.rodata           57308   1006829856
+.eh_frame                4400   1006887164
+.ext_ram.dummy         262112   1006632992
+.iram0.text_end            45   1077431507
+.dram0.heap_start           0   1070180736
+Total                 7297200
+"""
+
+S3_CLASSIC_SYSV = """\
+arduino_button_led.ino.elf  :
+section                 size         addr
+.rtc.force_slow           32   1342177792
+.rtc_fast_reserved        16   1073225712
+.rtc_slow_reserved        24   1342185448
+.iram0.vectors          1028   1074266112
+.iram0.text            62003   1074267140
+.dram0.data            16961   1073470304
+.ext_ram_noinit            0   1065353216
+.noinit                    3   1073487265
+.ext_ram.bss               0   1065353216
+.dram0.bss              6512   1073487272
+.flash.appdesc           256   1061158944
+.flash.rodata          52484   1061159200
+.eh_frame               3808   1061211684
+.flash.text           144728   1074593824
+.dram0.heap_start          0   1073493784
+Total                5760091
+"""
+
+C3_SYSV = """\
+arduino_button_led.ino.elf  :
+section                  size         addr
+.rtc.force_slow            32   1342177280
+.rtc_reserved              40   1342185432
+.iram0.text             57702   1077411840
+.iram0.text_end           154   1077469542
+.dram0.dummy            57856   1070071808
+.dram0.data              7954   1070129664
+.noinit                     2   1070137618
+.dram0.bss               7888   1070137632
+.flash.text            173106   1107296288
+.flash_rodata_dummy    196608   1006632992
+.flash.appdesc            256   1006829600
+.flash.rodata           55236   1006829856
+.eh_frame               12260   1006885372
+.dram0.heap_start           0   1070145520
+Total                 6596882
+"""
+
 
 def test_flash_is_text_plus_data_and_ram_is_data_plus_bss():
     sizes = size_report.parse_avr_size(AVR_SIZE)
@@ -143,11 +214,21 @@ def test_measure_uses_the_xtensa_tools_for_xtensa_firmware(tmp_path, monkeypatch
     firmware.parent.mkdir(parents=True)
     firmware.write_bytes(elf_bytes(0x5E))
     calls = []
-    monkeypatch.setattr(size_report, '_run', fake_run(calls))
+
+    def run(tool, *args):
+        calls.append(tool)
+        if args and args[0] == '-A':
+            return S3_SYSV
+        if '--print-size' in args:
+            return NM_SIZES
+        return S3_BERKELEY
+
+    monkeypatch.setattr(size_report, '_run', run)
     sizes = size_report.measure(tmp_path)['arduino_minimal/esp32/arduino_minimal.ino.elf']
     assert 'xtensa-esp32-elf-size' in calls
     assert 'avr-size' not in calls
-    assert sizes['flash'] == 8200
+    assert sizes['flash'] == 233871 + 72195
+    assert sizes['ram'] == 23680
 
 
 def test_measure_uses_the_riscv_tools_for_riscv_firmware(tmp_path, monkeypatch):
@@ -263,3 +344,60 @@ def test_xtensa_tool_overrides_win(tmp_path, monkeypatch):
     monkeypatch.setenv('R2S_XTENSA_NM', 'custom-nm')
     assert size_report.xtensa_size() == 'custom-size'
     assert size_report.xtensa_nm() == 'custom-nm'
+
+
+def test_sysv_maps_sections_to_byte_counts():
+    sections = size_report.parse_sysv_size(S3_SYSV)
+    assert sections['.dram0.data'] == 14855
+    assert sections['.dram0.bss'] == 8824
+    assert sections['.dram0.dummy'] == 52480
+    assert sections['.flash_rodata_dummy'] == 196608
+    assert sections['.ext_ram.dummy'] == 262112
+    assert '.debug_info' not in sections
+
+
+def test_sysv_rejects_garbage():
+    with pytest.raises(size_report.SizeError):
+        size_report.parse_sysv_size('not a size table\n')
+
+
+def test_esp32_ram_counts_dram_data_bss_and_noinit_only():
+    sections = size_report.parse_sysv_size(S3_SYSV)
+    assert size_report.esp32_ram(sections) == 23680
+
+
+def test_esp32_ram_matches_arduino_cli_on_the_classic_chip():
+    sections = size_report.parse_sysv_size(S3_CLASSIC_SYSV)
+    assert size_report.esp32_ram(sections) == 23476
+
+
+def test_esp32_ram_matches_arduino_cli_on_the_c3():
+    sections = size_report.parse_sysv_size(C3_SYSV)
+    assert size_report.esp32_ram(sections) == 15844
+
+
+def test_esp32_ram_refuses_an_elf_without_dram_sections():
+    with pytest.raises(size_report.SizeError):
+        size_report.esp32_ram(size_report.parse_sysv_size(AVR_SIZE))
+
+
+def test_measure_reports_dram_ram_for_xtensa_firmware(tmp_path, monkeypatch):
+    empty_data_dir(tmp_path, monkeypatch)
+    firmware = tmp_path / 'arduino_button_led' / 'esp32s3' / 'arduino_button_led.ino.elf'
+    firmware.parent.mkdir(parents=True)
+    firmware.write_bytes(elf_bytes(0x5E))
+    outputs = []
+
+    def run(tool, *args):
+        outputs.append((tool, args))
+        if args and args[0] == '-A':
+            return S3_SYSV
+        if '--print-size' in args:
+            return NM_SIZES
+        return S3_BERKELEY
+
+    monkeypatch.setattr(size_report, '_run', run)
+    sizes = size_report.measure(tmp_path)['arduino_button_led/esp32s3/arduino_button_led.ino.elf']
+    assert sizes['flash'] == 233871 + 72195
+    assert sizes['ram'] == 23680
+    assert any(args and args[0] == '-A' for _, args in outputs)
