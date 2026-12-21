@@ -968,7 +968,8 @@ TEST(SessionHandshake, SendsReadyAfterTheLastTopic)
     const auto units = fixture.drain_units();
     ASSERT_EQ(units.size(), 2u) << "the TOPIC_STATUS and then READY";
     EXPECT_EQ(hex_of(units[1]),
-              hex_of(helper_wire_of(helper_with_check({kControl, 2u, 0x06u, 0x01u, 0x00u, 0x00u, 0x00u}))))
+              hex_of(helper_wire_of(helper_with_check({kControl, 2u, 0x06u, 0x01u, 0x00u, 0x00u,
+                  0x00u}))))
         << "READY assigns token 1";
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
     EXPECT_EQ(fixture.session().token(), 1u);
@@ -999,12 +1000,14 @@ TEST(SessionHandshake, RejectsOneTopicAndKeepsTheOthers)
     fixture.deliver_frame(kControl, 0u, topic_payload(0u, 0x10u, "battery"));
     const auto first = fixture.drain_units();
     ASSERT_EQ(first.size(), 2u) << "TOPIC_STATUS, then the next TOPIC_REQ";
-    EXPECT_EQ(hex_of(first[0]), hex_of(helper_wire_of(helper_with_check({kControl, 1u, 0x05u, 0x10u, 0x02u}))))
+    EXPECT_EQ(hex_of(first[0]),
+              hex_of(helper_wire_of(helper_with_check({kControl, 1u, 0x05u, 0x10u, 0x02u}))))
         << "the rejected topic answers 2 (hash mismatch)";
     fixture.deliver_frame(kControl, 0u, topic_payload(1u, 0x11u, "charge"));
     const auto last = fixture.drain_units();
     ASSERT_EQ(last.size(), 2u) << "TOPIC_STATUS, then READY";
-    EXPECT_EQ(hex_of(last[0]), hex_of(helper_wire_of(helper_with_check({kControl, 3u, 0x05u, 0x11u, 0x00u}))))
+    EXPECT_EQ(hex_of(last[0]),
+              hex_of(helper_wire_of(helper_with_check({kControl, 3u, 0x05u, 0x11u, 0x00u}))))
         << "the kept topic answers 0 (ok)";
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
     ASSERT_EQ(fixture.session().topics().size(), 2u);
@@ -1022,7 +1025,8 @@ TEST(SessionHandshake, AnswersUnknownTypeWithStatus1)
     fixture.deliver_frame(kControl, 0u, topic_payload(0u, 0x10u, "battery"));
     const auto units = fixture.drain_units();
     ASSERT_EQ(units.size(), 2u) << "TOPIC_STATUS, then READY";
-    EXPECT_EQ(hex_of(units[0]), hex_of(helper_wire_of(helper_with_check({kControl, 1u, 0x05u, 0x10u, 0x01u}))))
+    EXPECT_EQ(hex_of(units[0]),
+              hex_of(helper_wire_of(helper_with_check({kControl, 1u, 0x05u, 0x10u, 0x01u}))))
         << "the unknown type answers 1";
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
     ASSERT_EQ(fixture.session().topics().size(), 1u);
@@ -1239,14 +1243,16 @@ TEST(SessionConnected, ResetsOnAHelloWithTheSameToken)
     const auto first = fixture.drain_units();
     ASSERT_EQ(first.size(), 1u);
     EXPECT_EQ(hex_of(first[0]),
-              hex_of(helper_wire_of(helper_with_check({kControl, 0u, 0x06u, 0x01u, 0x00u, 0x00u, 0x00u}))));
+              hex_of(helper_wire_of(helper_with_check({kControl, 0u, 0x06u, 0x01u, 0x00u, 0x00u,
+                  0x00u}))));
     fixture.deliver_frame(kControl, 0u, hello_payload(1u, 0u));
     EXPECT_EQ(fixture.session().state(), SessionState::kConnected)
         << "an empty table resolves at once, so the re-handshake is already done";
     const auto second = fixture.drain_units();
     ASSERT_EQ(second.size(), 1u) << "READY for the new handshake";
     EXPECT_EQ(hex_of(second[0]),
-              hex_of(helper_wire_of(helper_with_check({kControl, 0u, 0x06u, 0x02u, 0x00u, 0x00u, 0x00u}))))
+              hex_of(helper_wire_of(helper_with_check({kControl, 0u, 0x06u, 0x02u, 0x00u, 0x00u,
+                  0x00u}))))
         << "the new handshake assigns a fresh token";
     EXPECT_EQ(fixture.session().token(), 2u);
 }
@@ -1378,7 +1384,8 @@ TEST(SessionLink, DoesNotResumeAWalkOnAReopenedLink)
       }
     };
     advance(100);
-    first.script_read(helper_wire_of(helper_with_check(with_topic_frame(hello_payload(0x1000u, 2u)))));
+    first.script_read(
+      helper_wire_of(helper_with_check(with_topic_frame(hello_payload(0x1000u, 2u)))));
     session->poll();
     first.script_read(IoStatus::kClosed);
     session->poll();
@@ -1699,10 +1706,12 @@ private:
     ++now;
     session.poll();
     }
-    incoming.script_read(helper_wire_of(helper_with_check(with_topic_frame(hello_payload(0x1000u, 1u)))));
+    incoming.script_read(
+      helper_wire_of(helper_with_check(with_topic_frame(hello_payload(0x1000u, 1u)))));
   // A second frame waits behind the one being answered: the loop must stop
   // at the close, not read it through the reader the close dropped.
-    incoming.script_read(helper_wire_of(helper_with_check(with_topic_frame(hello_payload(0x2000u, 0u)))));
+    incoming.script_read(
+      helper_wire_of(helper_with_check(with_topic_frame(hello_payload(0x2000u, 0u)))));
     session.poll();
     EXPECT_EQ(session.state(), SessionState::kDisconnected)
         << "reading after the close would hand the dead link's frame to the session";
@@ -2458,7 +2467,8 @@ TEST(SessionConnected, QueuesHostFramesForTheMcu)
     EXPECT_TRUE(fixture.session().send_user(0x10u, {0x01u, 0x02u}));
     const auto units = fixture.drain_units();
     ASSERT_EQ(units.size(), 1u);
-    EXPECT_EQ(hex_of(units[0]), hex_of(helper_wire_of(helper_with_check({0x10u, 0u, 0x01u, 0x02u}))))
+    EXPECT_EQ(hex_of(units[0]),
+              hex_of(helper_wire_of(helper_with_check({0x10u, 0u, 0x01u, 0x02u}))))
         << "the user topic rides its own frame";
 }
 
@@ -2500,7 +2510,9 @@ TEST(SessionTimeSync, RefusesAPeriodOutside1To5000ms)
     ManualClock clock;
     ManualClock ros;
     FakeTransport transport;
-    const auto open = [&transport]() {return std::unique_ptr<Transport>(new HelperLink(transport));};
+    const auto open = [&transport]() {
+      return std::unique_ptr<Transport>(new HelperLink(transport));
+    };
     const auto resolve = [](const TopicInfo &) {return std::uint8_t{0};};
     for (int bad : {0, -1, 6000}) {
     SessionConfig config;
@@ -3158,7 +3170,8 @@ TEST(SessionTime, PublishesACorrectionAfterEightPongs)
         continue;
       }
       tick += 50000u;
-      std::vector<std::uint8_t> pong = helper_with_check({0x01u, 0u, 0x02u, static_cast<std::uint8_t>(id),
+      std::vector<std::uint8_t> pong =
+        helper_with_check({0x01u, 0u, 0x02u, static_cast<std::uint8_t>(id),
             static_cast<std::uint8_t>(tick & 0xFFu),
             static_cast<std::uint8_t>((tick >> 8u) & 0xFFu),
             static_cast<std::uint8_t>((tick >> 16u) & 0xFFu),
@@ -4042,7 +4055,8 @@ TEST(ReliableReceive, AcksEveryStatusAndAppliesOnce)
     fixture.deliver_frame(kParams, 0u, {kParamStatus, 0x00u, 0x00u, 0x00u});
     auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 1u);
-    EXPECT_EQ(units[0], helper_with_check({kAck, 0u, kParams, 0x00u})) << "the ack names channel and rel";
+    EXPECT_EQ(units[0], helper_with_check({kAck, 0u, kParams,
+        0x00u})) << "the ack names channel and rel";
     ASSERT_EQ(statuses.size(), 1u);
     EXPECT_EQ(statuses[0], std::make_pair(std::uint8_t{0}, std::uint8_t{0}));
     fixture.deliver_frame(kParams, 1u, {kParamStatus, 0x00u, 0x00u, 0x00u});
@@ -4414,7 +4428,8 @@ TEST(ReliableWalk, KeepsAPartialReqAcrossTheLinkTimeout)
     ASSERT_EQ(units.size(), 3u);
     EXPECT_EQ(units[0], helper_with_check({kControl, 0x01u, 0x05u, 0x10u, 0x00u}))
         << "the topic answer flushed before the timeout";
-    EXPECT_EQ(units[1], helper_with_check({kParams, 0u, kParamReq, 0x00u})) << "the partial REQ completes";
+    EXPECT_EQ(units[1], helper_with_check({kParams, 0u, kParamReq,
+        0x00u})) << "the partial REQ completes";
     EXPECT_EQ(units[2][2], 0x01u) << "and the handshake starts over";
 }
 
@@ -4437,7 +4452,8 @@ TEST(ReliableSend, KeepsAPartialAckAcrossTheLinkTimeout)
     fixture.session().poll();
     const auto units = drain_decoded(fixture);
     ASSERT_EQ(units.size(), 2u);
-    EXPECT_EQ(units[0], helper_with_check({kAck, 0u, kParams, 0x00u})) << "the partial ack completes";
+    EXPECT_EQ(units[0], helper_with_check({kAck, 0u, kParams,
+        0x00u})) << "the partial ack completes";
     EXPECT_EQ(units[1][2], 0x01u) << "and the handshake starts over";
 }
 
@@ -5051,10 +5067,14 @@ TEST(ActionWalk, RecordsVerdicts)
   fixture.deliver_frame(kHelperActions, 4u, {kHelperActStatus, 0x00u, 0x04u, 0x01u});
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 9u);
-  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u, 0x00u}));
-  EXPECT_EQ(units[2], helper_with_check({kHelperActions, 3u, kHelperActStatus, 0x00u, 0x01u, 0x03u}));
-  EXPECT_EQ(units[4], helper_with_check({kHelperActions, 5u, kHelperActStatus, 0x00u, 0x02u, 0x02u}));
-  EXPECT_EQ(units[6], helper_with_check({kHelperActions, 7u, kHelperActStatus, 0x00u, 0x03u, 0x01u}));
+  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u,
+      0x00u}));
+  EXPECT_EQ(units[2], helper_with_check({kHelperActions, 3u, kHelperActStatus, 0x00u, 0x01u,
+      0x03u}));
+  EXPECT_EQ(units[4], helper_with_check({kHelperActions, 5u, kHelperActStatus, 0x00u, 0x02u,
+      0x02u}));
+  EXPECT_EQ(units[6], helper_with_check({kHelperActions, 7u, kHelperActStatus, 0x00u, 0x03u,
+      0x01u}));
   ASSERT_EQ(fixture.session().actions().size(), 4u);
   EXPECT_EQ(fixture.session().actions()[0].status, kActionStatusOk);
   EXPECT_EQ(fixture.session().actions()[1].status, kActionStatusNameConflict);
@@ -5105,7 +5125,8 @@ TEST(ActionWalk, ReportsUnknownTypeWithoutAResolver)
   fixture.deliver_frame(kHelperActions, 0u, act_declare(0u, "spin"));
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 2u);
-  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u, 0x01u}));
+  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u,
+      0x01u}));
 }
 
 // covers: ACT-3, ACT-4
@@ -5132,8 +5153,8 @@ TEST(ActionExchange, SendsGoalsOnTheirOwnStream)
   EXPECT_TRUE(fixture.session().send_action_goal(0u, 0x00u, {0x05u}));
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 2u);
-  EXPECT_EQ(units[0], helper_with_check({kHelperServices, 0u, kHelperSvcRequest, 0x00u, 0x09u, 0x00u,
-      0x01u}));
+  EXPECT_EQ(units[0], helper_with_check({kHelperServices, 0u, kHelperSvcRequest, 0x00u, 0x09u,
+      0x00u, 0x01u}));
   EXPECT_EQ(units[1], helper_with_check({kHelperActions, 3u, kHelperActGoal, 0x00u, 0x00u, 0x00u,
       0x05u})) << "the action frame seq continues the walk, its rel_seq starts at 0";
 }
@@ -5450,9 +5471,12 @@ TEST(ActionWalk, DropsMalformedDeclares)
   // Each DECLARE is answered and the walk queries on: three STATUS answers
   // interleaved with three QUERY frames, then the READY that ends it.
   ASSERT_EQ(units.size(), 7u);
-  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u, 0x01u}));
-  EXPECT_EQ(units[2], helper_with_check({kHelperActions, 3u, kHelperActStatus, 0x00u, 0x01u, 0x01u}));
-  EXPECT_EQ(units[4], helper_with_check({kHelperActions, 5u, kHelperActStatus, 0x00u, 0x02u, 0x00u}));
+  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u,
+      0x01u}));
+  EXPECT_EQ(units[2], helper_with_check({kHelperActions, 3u, kHelperActStatus, 0x00u, 0x01u,
+      0x01u}));
+  EXPECT_EQ(units[4], helper_with_check({kHelperActions, 5u, kHelperActStatus, 0x00u, 0x02u,
+      0x00u}));
   EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
 }
 
@@ -5553,8 +5577,10 @@ TEST(ActionWalk, RefusesADeclareWithATruncatedName)
   fixture.deliver_frame(kHelperActions, 2u, {kHelperActStatus, 0x00u, 0x02u, 0x01u});
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 5u);
-  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u, 0x01u}));
-  EXPECT_EQ(units[2], helper_with_check({kHelperActions, 3u, kHelperActStatus, 0x00u, 0x01u, 0x00u}));
+  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u,
+      0x01u}));
+  EXPECT_EQ(units[2], helper_with_check({kHelperActions, 3u, kHelperActStatus, 0x00u, 0x01u,
+      0x00u}));
   EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
 }
 
@@ -5582,8 +5608,10 @@ TEST(ActionWalk, RefusesADeclareWithTrailingBytes)
   fixture.deliver_frame(kHelperActions, 2u, {kHelperActStatus, 0x00u, 0x02u, 0x01u});
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 5u);
-  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u, 0x01u}));
-  EXPECT_EQ(units[2], helper_with_check({kHelperActions, 3u, kHelperActStatus, 0x00u, 0x01u, 0x00u}));
+  EXPECT_EQ(units[0], helper_with_check({kHelperActions, 1u, kHelperActStatus, 0x00u, 0x00u,
+      0x01u}));
+  EXPECT_EQ(units[2], helper_with_check({kHelperActions, 3u, kHelperActStatus, 0x00u, 0x01u,
+      0x00u}));
   EXPECT_EQ(fixture.session().state(), SessionState::kConnected);
 }
 
@@ -5904,10 +5932,14 @@ TEST(ServiceWalk, RecordsVerdicts)
   // a QUERY and a plain STATUS per index, and READY.
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 13u);
-  EXPECT_EQ(units[4], helper_with_check({kHelperServices, 1u, kHelperSvcStatus, 0x00u, 0x00u, 0x00u}));
-  EXPECT_EQ(units[6], helper_with_check({kHelperServices, 3u, kHelperSvcStatus, 0x00u, 0x01u, 0x03u}));
-  EXPECT_EQ(units[8], helper_with_check({kHelperServices, 5u, kHelperSvcStatus, 0x00u, 0x02u, 0x02u}));
-  EXPECT_EQ(units[10], helper_with_check({kHelperServices, 7u, kHelperSvcStatus, 0x00u, 0x03u, 0x01u}));
+  EXPECT_EQ(units[4], helper_with_check({kHelperServices, 1u, kHelperSvcStatus, 0x00u, 0x00u,
+      0x00u}));
+  EXPECT_EQ(units[6], helper_with_check({kHelperServices, 3u, kHelperSvcStatus, 0x00u, 0x01u,
+      0x03u}));
+  EXPECT_EQ(units[8], helper_with_check({kHelperServices, 5u, kHelperSvcStatus, 0x00u, 0x02u,
+      0x02u}));
+  EXPECT_EQ(units[10], helper_with_check({kHelperServices, 7u, kHelperSvcStatus, 0x00u, 0x03u,
+      0x01u}));
 }
 
 // covers: SVR-1, SVR-2, SVR-7
@@ -5949,10 +5981,14 @@ TEST(ServiceWalk, SkipsUnparseableDeclares)
   EXPECT_EQ(services[0].status, kServiceStatusOk);
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 9u);
-  EXPECT_EQ(units[0], helper_with_check({kHelperServices, 1u, kHelperSvcStatus, 0x00u, 0x00u, 0x01u}));
-  EXPECT_EQ(units[2], helper_with_check({kHelperServices, 3u, kHelperSvcStatus, 0x00u, 0x01u, 0x01u}));
-  EXPECT_EQ(units[4], helper_with_check({kHelperServices, 5u, kHelperSvcStatus, 0x00u, 0x02u, 0x01u}));
-  EXPECT_EQ(units[6], helper_with_check({kHelperServices, 7u, kHelperSvcStatus, 0x00u, 0x03u, 0x00u}));
+  EXPECT_EQ(units[0], helper_with_check({kHelperServices, 1u, kHelperSvcStatus, 0x00u, 0x00u,
+      0x01u}));
+  EXPECT_EQ(units[2], helper_with_check({kHelperServices, 3u, kHelperSvcStatus, 0x00u, 0x01u,
+      0x01u}));
+  EXPECT_EQ(units[4], helper_with_check({kHelperServices, 5u, kHelperSvcStatus, 0x00u, 0x02u,
+      0x01u}));
+  EXPECT_EQ(units[6], helper_with_check({kHelperServices, 7u, kHelperSvcStatus, 0x00u, 0x03u,
+      0x00u}));
 }
 
 // covers: SVR-7
@@ -6154,7 +6190,8 @@ TEST(ServiceExchange, SendsRequestsOnTheirOwnStream)
   const auto units = drain_decoded(fixture);
   ASSERT_EQ(units.size(), 2u);
   EXPECT_EQ(units[0], helper_with_check({kParams, 0u, kParamSet, 0x00u, 0x00u, 0x01u}));
-  EXPECT_EQ(units[1], helper_with_check({kHelperServices, 0u, kHelperSvcRequest, 0x00u, 0x09u, 0x00u}));
+  EXPECT_EQ(units[1], helper_with_check({kHelperServices, 0u, kHelperSvcRequest, 0x00u, 0x09u,
+      0x00u}));
 }
 
 // covers: SVR-10
@@ -6994,7 +7031,9 @@ TEST(BoundWalk, RefusesWalkCapsOutside1To255)
   ManualClock clock;
   ManualClock ros;
   FakeTransport transport;
-  const auto open = [&transport]() {return std::unique_ptr<Transport>(new HelperLink(transport));};
+  const auto open = [&transport]() {
+    return std::unique_ptr<Transport>(new HelperLink(transport));
+  };
   const auto resolve = [](const TopicInfo &) {return std::uint8_t{0};};
   for (int bad : {0, -1, 256, 1000}) {
     SessionConfig params_cap;
@@ -7020,7 +7059,9 @@ TEST(BoundWalk, AcceptsWalkCapsOfOne)
   ManualClock clock;
   ManualClock ros;
   FakeTransport transport;
-  const auto open = [&transport]() {return std::unique_ptr<Transport>(new HelperLink(transport));};
+  const auto open = [&transport]() {
+    return std::unique_ptr<Transport>(new HelperLink(transport));
+  };
   const auto resolve = [](const TopicInfo &) {return std::uint8_t{0};};
   SessionConfig params_cap;
   params_cap.max_params = 1;
@@ -7370,7 +7411,8 @@ TEST(ServiceExchange, PrioritizesTheAnswerOverQueuedRequests)
   EXPECT_TRUE(fixture.session().send_service_request(1u, 2u, {}));
   const auto queued = drain_decoded(fixture);
   ASSERT_EQ(queued.size(), 2u);
-  EXPECT_EQ(queued[0], helper_with_check({kHelperServices, 0u, kHelperSvcRequest, 0x00u, 0x01u, 0x00u}));
+  EXPECT_EQ(queued[0], helper_with_check({kHelperServices, 0u, kHelperSvcRequest, 0x00u, 0x01u,
+      0x00u}));
   EXPECT_EQ(queued[1], helper_with_check({kAck, 0u, kHelperServices, 0x00u}));
   // The ack frees the stream: the answer goes out before the queued call,
   // each with the next rel seq.
@@ -7383,7 +7425,8 @@ TEST(ServiceExchange, PrioritizesTheAnswerOverQueuedRequests)
   fixture.deliver_frame(kAck, 1u, {kHelperServices, 0x01u});
   const auto next = drain_decoded(fixture);
   ASSERT_EQ(next.size(), 1u);
-  EXPECT_EQ(next[0], helper_with_check({kHelperServices, 2u, kHelperSvcRequest, 0x02u, 0x02u, 0x01u}));
+  EXPECT_EQ(next[0], helper_with_check({kHelperServices, 2u, kHelperSvcRequest, 0x02u, 0x02u,
+      0x01u}));
 }
 
 // The receive entry reads what arrived and runs no timer: a wakeup on the
