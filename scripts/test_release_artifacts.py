@@ -375,6 +375,9 @@ def test_installing_the_sdist_ships_no_firmware_trees(tmp_path):
             'install',
             '--no-index',
             '--no-build-isolation',
+            # The venv hides the image's pip packages, so an offline install
+            # takes no dependencies: the image already provides them.
+            '--no-deps',
             '--disable-pip-version-check',
             str(tarball),
         ],

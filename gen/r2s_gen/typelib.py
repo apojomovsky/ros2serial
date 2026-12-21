@@ -98,7 +98,6 @@ def plan(
     repository = layouts.repository(list(msg_paths), distro)
     carried = _carried_fields(roots, repository)
     configured = _merge(source, entries, flagged or {}, carried)
-    _check_carried(source, configured, carried)
     resolved = bounds_module.resolve(repository, roots, bounds=configured)
     types = tuple(sorted(roots))
     # The digest covers everything the emission keys on, so two libraries with
@@ -286,11 +285,19 @@ def _cmake_lists(library: Library) -> str:
         f'add_library({library.name} STATIC ${{R2S_CORE_SOURCES}} src/r2s_bundled.c)',
         f'target_include_directories({library.name} PUBLIC "${{R2S_CORE_DIR}}/include" '
         '"${CMAKE_CURRENT_SOURCE_DIR}/src")',
+        '# R2S_WERROR=ON turns warnings into errors. It stays OFF by default so the',
+        '# ROS build farm and users build with warnings on; our own CI passes',
+        '# R2S_WERROR=ON, so a new warning from our code still fails a pull request.',
+        'option(R2S_WERROR "Treat compiler warnings as errors" OFF)',
+        'set(R2S_WERROR_FLAG "")',
+        'if(R2S_WERROR)',
+        '  set(R2S_WERROR_FLAG -Werror)',
+        'endif()',
         *layouts.limit_defines(
             'src/r2s_bundled.h',
             library.name,
             [
-                '    -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow',
+                '    -pedantic -Wall -Wextra ${R2S_WERROR_FLAG} -Wconversion -Wshadow',
                 '    -Wstrict-prototypes -Wmissing-prototypes -Wundef',
             ],
         ),
@@ -392,20 +399,6 @@ def _carried_fields(roots: Iterable[str], repository: msgs.MessageRepository) ->
             if field.type_name not in carried and '/' in field.type_name
         ]
     return carried
-
-
-def _check_carried(
-    source: str, configured: Mapping[str, object], carried: Mapping[str, set]
-) -> None:
-    """Refuse a bound on a field the library does not carry, naming both."""
-    for key in sorted(configured):
-        owner, _, field = key.rpartition('.')
-        if owner not in carried or field not in carried[owner]:
-            raise MessageError(
-                f'{source}: bounds',
-                f"'{key}' is not a field of a type this library carries",
-                'fix the field path, or add the type',
-            )
 
 
 def _digest(

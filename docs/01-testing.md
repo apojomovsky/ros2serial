@@ -174,6 +174,13 @@ Alongside the levels, these test kinds apply where they fit:
 ### 5.2 Randomness
 
 - Property-based and fuzz tests use a fixed seed on PRs and a fresh seed nightly. Every random test prints its seed, and a failure is reproducible from the seed alone.
+- Test order is random too, under one seed. The core shuffles through `ctest --schedule-random`, the bridge gtests through `GTEST_SHUFFLE=1` with `GTEST_RANDOM_SEED`, and every pytest suite shuffles its collected items in conftest.py. Each run prints its seed, and one seed replays the gtest-case order inside each binary and the pytest-item order (ctest picks the binary order itself, outside the seed):
+
+```console
+R2S_TEST_SEED=<n> make test GEN=1
+R2S_TEST_SEED=<n> make test BRIDGE=1
+R2S_TEST_SEED=<n> make test-scripts
+```
 - Every input that ever failed is added permanently: to the hypothesis example database, the fuzz corpus or a vector file.
 - A fuzz failure replays from its seed alone. The log prints the seed as `-- fuzz: seed <n>`, and rerunning with that seed repeats the run, for one target or for all of them:
 
@@ -282,7 +289,8 @@ The core's host tests run on Unity, vendored unchanged at `core/tests/vendor/uni
 - **Fixtures are a separate tree.** `core/tests/fixtures/vectors/` holds files that exercise the runner, named `fixture_*`, and never counts as conformance or spec coverage.
 - **Must-fail tests.** Tests under `core/tests/must_fail/` pass only when they fail with the expected message, which proves the assertion helpers and checks can fail at all.
 - **One ctest entry per test function.** A generated runner runs one named test when given its name, and CMake registers each test function separately, so `ctest --schedule-random` runs every test alone, in a fresh process, in a random order. Vector runners stay one entry per kind: their checks hold no state.
-- **Reset by convention.** A stateful core module keeps its state in one static struct and defines `r2s_<module>_test_reset()` under `R2S_TESTING`; `r2s_test_reset()` calls each, and Unity's `setUp` calls it with `fake_port_reset()` before every test.
+- **Reset by convention.** A stateful core module keeps its state in one static struct and defines `r2s_<module>_test_reset()` under `R2S_TESTING`; `r2s_test_reset()` calls each, and Unity's `setUp` calls it after `fake_port_reset()` before every test, so a reset that anchors a timer reads the fresh tick.
+- **The suite also runs at a near-wrap tick base.** `fake_port_reset()` installs `R2S_FAKE_TICK_BASE` when set, else the build's `FAKE_PORT_BASE_TICK`, and `scripts/core-test.sh` reruns the gcc host tests with a base 256 ticks below the 32-bit wrap, so a timer written as an absolute comparison fails there while the unsigned-difference timers stay green.
 - **Configurations as builds.** One CMake project, configured once per CI configuration by `scripts/core-test.sh`: gcc and clang optimized, gcc `-m32`, clang with ASan and UBSan, and gcc with coverage held to the floors of section 6.
 - **One pinned interpreter.** Every core configure passes `-DPython3_EXECUTABLE` with the path `scripts/r2s-python.sh` prints: `R2S_PYTHON_EXECUTABLE` when set, else the first `python3` on `PATH` that imports the project's modules. CMake would otherwise pick the newest interpreter it finds, so a newer user install without those modules would shadow the build. To build with another interpreter, export `R2S_PYTHON_EXECUTABLE` to its path; `make` forwards it into the dev image.
 

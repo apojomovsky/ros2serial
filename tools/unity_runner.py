@@ -203,8 +203,10 @@ def _message_table(
 
     Roots are the vector types in file order, with the inline definitions
     laid over the snapshots; the table is what r2s-gen emits for a firmware
-    with the same types and bounds. A message the types do not resolve names
-    the vectors, not a single file, since any of them may pull it in.
+    with the same types and bounds. Each root resolves with the bounds its
+    own closure carries, so one file's types never answer for another
+    file's bounds. A message the types do not resolve names the vectors,
+    not a single file, since any of them may pull it in.
     """
     try:
         repository = _message_repository(_message_definitions(docs))
@@ -212,7 +214,10 @@ def _message_table(
         resolved: dict[str, _bounds.ResolvedMessage] = {}
         for (where, _), root in zip(docs, roots, strict=True):
             try:
-                resolved.update(_bounds.resolve(repository, [root], _MESSAGE_BOUNDS))
+                paths = _bounds.carried_field_paths(repository, [root])
+                wanted = sorted(paths & set(_MESSAGE_BOUNDS))
+                applicable = {key: _MESSAGE_BOUNDS[key] for key in wanted}
+                resolved.update(_bounds.resolve(repository, [root], applicable))
             except _msgs.MessageError as e:
                 raise VectorError(f'{where}: {e}') from None
         return resolved, _descriptors.build(resolved, roots)
@@ -397,7 +402,9 @@ def _session_case(where: str, prefix: str, doc: dict) -> tuple[str, str]:
     A step names its side, its time in milliseconds and its wire bytes with
     the delimiter. A step without its own time runs with the previous one,
     the way the host runner reads them. The C check replays the steps
-    through the MCU session.
+    through the MCU session. The optional `bind` key says whether the
+    announced table installs: `ok` binds, `refuse` expects the firmware
+    to refuse it; vectors that predate the key bind.
     """
     name = doc.get('name')
     if not isinstance(name, str) or not name:
@@ -418,6 +425,13 @@ def _session_case(where: str, prefix: str, doc: dict) -> tuple[str, str]:
         has_features = 1
     else:
         raise VectorError(f'{where}: features must be a list of feature names')
+    bind = doc.get('bind', 'ok')
+    if bind == 'ok':
+        bind_refused = 0
+    elif bind == 'refuse':
+        bind_refused = 1
+    else:
+        raise VectorError(f'{where}: bind must be ok or refuse, not {bind!r}')
     defs = ''
     inits = []
     prev_ms = 0
@@ -438,7 +452,10 @@ def _session_case(where: str, prefix: str, doc: dict) -> tuple[str, str]:
         host = '1u' if side == 'host' else '0u'
         inits.append(f'{{{host}, {at_ms}u, {blob}}}')
     defs += f'static const r2s_vec_session_step_t {prefix}_steps[] = {{{", ".join(inits)}}};\n'
-    fields = f'{_c_string(name)}, {prefix}_steps, {len(steps)}u, {features_byte}u, {has_features}u'
+    fields = (
+        f'{_c_string(name)}, {prefix}_steps, {len(steps)}u, {features_byte}u, '
+        f'{has_features}u, {bind_refused}u'
+    )
     return defs, fields
 
 

@@ -10,6 +10,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from repo_fixtures import git
+from repo_fixtures import init_repo
+
 ROOT = Path(__file__).resolve().parent.parent
 
 STAMPED = [
@@ -73,16 +76,8 @@ STAMPED = [
 ]
 
 
-def git(repo: Path, *args: str) -> None:
-    subprocess.run(['git', *args], cwd=repo, check=True, capture_output=True)
-
-
 def repo_with(tmp_path: Path, tag: str, subjects: list[str]) -> Path:
-    repo = tmp_path / 'repo'
-    repo.mkdir()
-    git(repo, 'init', '-q', '-b', 'master')
-    git(repo, 'config', 'user.email', 't@example.com')
-    git(repo, 'config', 'user.name', 't')
+    repo = init_repo(tmp_path / 'repo')
     version = tag.removeprefix('v')
     (repo / 'VERSION').write_text(version + '\n')
     (repo / 'core').mkdir(parents=True)
@@ -407,9 +402,7 @@ def cut_fixture_base(tmp_path, version=None):
     shutil.copytree(ROOT, cut, ignore=shutil.ignore_patterns('.git'))
     if version is not None:
         (cut / 'VERSION').write_text(f'{version}\n', encoding='utf-8')
-    git(cut, 'init', '-q', '-b', 'master')
-    git(cut, 'config', 'user.email', 't@example.com')
-    git(cut, 'config', 'user.name', 't')
+    init_repo(cut)
     git(cut, 'add', '.')
     git(cut, 'commit', '-q', '-m', 'chore: cut fixture base')
     # The last release is the tree's own VERSION: without its tag, git-cliff

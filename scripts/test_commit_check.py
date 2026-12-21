@@ -7,6 +7,8 @@ from pathlib import Path
 
 import commit_check
 import pytest
+from repo_fixtures import git as _git
+from repo_fixtures import init_repo
 
 GOOD = [
     'feat(core): add the rCOBS encoder',
@@ -58,15 +60,10 @@ def test_title_must_be_a_single_line():
 
 
 def test_a_title_problem_is_printed_once_however_many_commits_cause_it(tmp_path):
-    def git(*args):
-        subprocess.run(['git', *args], cwd=tmp_path, check=True, capture_output=True)
-
-    git('init', '-q', '-b', 'master')
-    git('config', 'user.email', 't@example.com')
-    git('config', 'user.name', 't')
-    git('commit', '-q', '--allow-empty', '-m', 'chore: start')
+    init_repo(tmp_path)
+    _git(tmp_path, 'commit', '-q', '--allow-empty', '-m', 'chore: start')
     for n in range(3):
-        git('commit', '-q', '--allow-empty', '-m', f'fix(core): thing {n}')
+        _git(tmp_path, 'commit', '-q', '--allow-empty', '-m', f'fix(core): thing {n}')
     script = Path(commit_check.__file__)
     out = subprocess.run(
         [

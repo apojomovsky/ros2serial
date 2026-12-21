@@ -46,7 +46,6 @@ services:
     type: demo_srvs/srv/Spin
     role: client
 bounds:
-  std_msgs/msg/String.data: 8
   demo_srvs/srv/Spin_Response.sequence: 4
 """
 

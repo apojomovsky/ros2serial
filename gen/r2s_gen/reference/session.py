@@ -294,7 +294,7 @@ class McuSession:
         self.err_topic = [0xFF] * 7
         self.err_field = [0xFF] * 7
         self.err_conn_reported = False
-        self.err_busy_last = 0
+        self.err_busy_last = self.tick
         self.err_seq = 0
         self.last_host = 0
         self.last_hello = self.tick

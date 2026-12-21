@@ -28,13 +28,17 @@ TF_BOUNDS = {
     'geometry_msgs/msg/TransformStamped.child_frame_id': 24,
     'tf2_msgs/msg/TFMessage.transforms': 4,
 }
+STAMPED_BOUNDS = {
+    **HEADER_BOUNDS,
+    'geometry_msgs/msg/TransformStamped.child_frame_id': 24,
+}
 
 GOLDEN_CASES = [
     pytest.param('std_msgs/msg/Float32', {}, 'float32.h', id='float32'),
     pytest.param('geometry_msgs/msg/Transform', {}, 'transform.h', id='transform'),
     pytest.param(
         'geometry_msgs/msg/TransformStamped',
-        TF_BOUNDS,
+        STAMPED_BOUNDS,
         'transform_stamped.h',
         id='transform_stamped',
     ),

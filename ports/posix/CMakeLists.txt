@@ -10,6 +10,15 @@ set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
+# R2S_WERROR=ON turns warnings into errors. It stays OFF by default so the
+# ROS build farm and users build with warnings on; our own CI passes
+# R2S_WERROR=ON, so a new warning from our code still fails a pull request.
+option(R2S_WERROR "Treat compiler warnings as errors" OFF)
+set(R2S_WERROR_FLAG "")
+if(R2S_WERROR)
+  set(R2S_WERROR_FLAG -Werror)
+endif()
+
 set(R2S_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 # test_reset.c is the host test builds' reset; the firmware never uses it.
 file(GLOB R2S_CORE_SOURCES CONFIGURE_DEPENDS "${R2S_REPO_ROOT}/core/src/*.c")
@@ -54,7 +63,7 @@ target_compile_definitions(r2s_posix_firmware PRIVATE
     # The harness resolves the sync bound: a 1 MHz tick from CLOCK_MONOTONIC.
     R2S_TICK_HZ=1000000)
 target_compile_options(r2s_posix_firmware PRIVATE
-    -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow
+    -pedantic -Wall -Wextra ${R2S_WERROR_FLAG} -Wconversion -Wshadow
     -Wstrict-prototypes -Wmissing-prototypes -Wundef)
 
 # The runtime registration path announces the same topics through the C++
@@ -93,6 +102,7 @@ add_executable(r2s_posix_runtime_firmware
     "${R2S_BUNDLE_DIR}/src/r2s_bundled.c"
     src/r2s_posix_port.c
     src/r2s_posix_params.c
+    src/r2s_posix_options.c
     src/r2s_posix_runtime_firmware.cpp)
 target_include_directories(r2s_posix_runtime_firmware PRIVATE
     "${R2S_REPO_ROOT}/core/include" "${R2S_REPO_ROOT}/cpp/include"
@@ -105,7 +115,7 @@ target_compile_definitions(r2s_posix_runtime_firmware PRIVATE
 target_compile_features(r2s_posix_runtime_firmware PRIVATE cxx_std_11)
 set_target_properties(r2s_posix_runtime_firmware PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_options(r2s_posix_runtime_firmware PRIVATE
-    -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow -Wundef)
+    -pedantic -Wall -Wextra ${R2S_WERROR_FLAG} -Wconversion -Wshadow -Wundef)
 
 # The native C++ services path announces the same topics as the runtime
 # shape, registered as r2s::Node objects, and carries r2s::Service and
@@ -120,6 +130,7 @@ add_executable(r2s_posix_services_firmware
     "${R2S_BUNDLE_DIR}/src/r2s_bundled.c"
     src/r2s_posix_port.c
     src/r2s_posix_params.c
+    src/r2s_posix_options.c
     src/r2s_posix_services_firmware.cpp)
 target_include_directories(r2s_posix_services_firmware PRIVATE
     "${R2S_REPO_ROOT}/core/include" "${R2S_REPO_ROOT}/cpp/include"
@@ -132,7 +143,7 @@ target_compile_definitions(r2s_posix_services_firmware PRIVATE
 target_compile_features(r2s_posix_services_firmware PRIVATE cxx_std_11)
 set_target_properties(r2s_posix_services_firmware PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_options(r2s_posix_services_firmware PRIVATE
-    -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow -Wundef)
+    -pedantic -Wall -Wextra ${R2S_WERROR_FLAG} -Wconversion -Wshadow -Wundef)
 
 # The static C++ path announces the same topics through an R2S_TOPICS list:
 # the rows expand to the global objects, so the end-to-end suite runs
@@ -143,6 +154,7 @@ add_executable(r2s_posix_static_firmware
     ${R2S_CORE_SOURCES}
     "${R2S_BUNDLE_DIR}/src/r2s_bundled.c"
     src/r2s_posix_port.c
+    src/r2s_posix_options.c
     src/r2s_posix_static_firmware.cpp)
 target_include_directories(r2s_posix_static_firmware PRIVATE
     "${R2S_REPO_ROOT}/core/include" "${R2S_REPO_ROOT}/cpp/include"
@@ -154,7 +166,7 @@ target_compile_definitions(r2s_posix_static_firmware PRIVATE
 target_compile_features(r2s_posix_static_firmware PRIVATE cxx_std_11)
 set_target_properties(r2s_posix_static_firmware PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_options(r2s_posix_static_firmware PRIVATE
-    -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow -Wundef)
+    -pedantic -Wall -Wextra ${R2S_WERROR_FLAG} -Wconversion -Wshadow -Wundef)
 
 enable_testing()
 # The tick lives in the port, not the core, so its checks link only the port
@@ -164,7 +176,7 @@ target_include_directories(r2s_posix_port_test PRIVATE "${R2S_REPO_ROOT}/core/in
 # The test pins the announced rate: it must build the port at that rate.
 target_compile_definitions(r2s_posix_port_test PRIVATE R2S_TICK_HZ=1000000)
 target_compile_options(r2s_posix_port_test PRIVATE
-    -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow
+    -pedantic -Wall -Wextra ${R2S_WERROR_FLAG} -Wconversion -Wshadow
     -Wstrict-prototypes -Wmissing-prototypes -Wundef)
 # The pin on the tick's clock source lives in the test's wrap of
 # clock_gettime, so only this target carries it; the firmware is untouched.

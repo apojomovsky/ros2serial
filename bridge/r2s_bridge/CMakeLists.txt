@@ -32,6 +32,16 @@ if(R2S_BRIDGE_FUZZ)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
+# R2S_WERROR=ON turns warnings into errors. It stays OFF by default so the
+# ROS build farm and users build with warnings on; our own CI passes
+# R2S_WERROR=ON, so a new warning from our code still fails a pull request.
+option(R2S_WERROR "Treat compiler warnings as errors" OFF)
+set(R2S_WERROR_FLAG "")
+if(R2S_WERROR)
+  set(R2S_WERROR_FLAG -Werror)
+endif()
+set(R2S_BRIDGE_WARNINGS -Wall -Wextra -Wpedantic ${R2S_WERROR_FLAG})
+
 find_package(ament_cmake REQUIRED)
 find_package(action_msgs REQUIRED)
 find_package(r2s_core REQUIRED)
@@ -61,7 +71,8 @@ add_library(r2s_bridge_component SHARED
   src/termios_transport.cpp
   src/time_sync.cpp
   src/type_support.cpp
-  src/verdict_cache.cpp)
+  src/verdict_cache.cpp
+  src/wire_reader.cpp)
 target_include_directories(r2s_bridge_component PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
@@ -74,7 +85,7 @@ target_link_libraries(r2s_bridge_component PUBLIC
   rmw::rmw
   rosidl_runtime_cpp::rosidl_runtime_cpp
   rosidl_typesupport_introspection_cpp::rosidl_typesupport_introspection_cpp)
-target_compile_options(r2s_bridge_component PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_compile_options(r2s_bridge_component PRIVATE ${R2S_BRIDGE_WARNINGS})
 
 # The core's framer, rCOBS and CRC come from the installed r2s_core package,
 # so the bridge and the MCU share one framing implementation
@@ -88,7 +99,7 @@ rclcpp_components_register_nodes(r2s_bridge_component "r2s_bridge::Bridge")
 
 add_executable(bridge src/main.cpp)
 target_link_libraries(bridge PRIVATE r2s_bridge_component)
-target_compile_options(bridge PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_compile_options(bridge PRIVATE ${R2S_BRIDGE_WARNINGS})
 
 install(TARGETS r2s_bridge_component
   EXPORT export_r2s_bridge
@@ -115,7 +126,7 @@ if(R2S_BRIDGE_FUZZ)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
   target_link_libraries(fuzz_bridge_session
     r2s_bridge_component r2s_core::r2s_core_framing)
-  target_compile_options(fuzz_bridge_session PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_compile_options(fuzz_bridge_session PRIVATE ${R2S_BRIDGE_WARNINGS})
   target_link_options(fuzz_bridge_session PRIVATE -fsanitize=fuzzer,address,undefined)
 
   add_executable(fuzz_bridge_router
@@ -126,7 +137,7 @@ if(R2S_BRIDGE_FUZZ)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/support)
   target_link_libraries(fuzz_bridge_router
     r2s_bridge_component r2s_core::r2s_core_framing)
-  target_compile_options(fuzz_bridge_router PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_compile_options(fuzz_bridge_router PRIVATE ${R2S_BRIDGE_WARNINGS})
   target_link_options(fuzz_bridge_router PRIVATE -fsanitize=fuzzer,address,undefined)
 
   add_executable(bridge_seed_probe
@@ -141,7 +152,7 @@ if(R2S_BRIDGE_FUZZ)
     sensor_msgs::sensor_msgs__rosidl_typesupport_cpp
     std_msgs::std_msgs__rosidl_typesupport_cpp
     tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
-  target_compile_options(bridge_seed_probe PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_compile_options(bridge_seed_probe PRIVATE ${R2S_BRIDGE_WARNINGS})
 
   add_executable(fuzz_bridge_converter fuzz/fuzz_bridge_converter.cpp)
   target_link_libraries(fuzz_bridge_converter
@@ -149,7 +160,7 @@ if(R2S_BRIDGE_FUZZ)
     sensor_msgs::sensor_msgs__rosidl_typesupport_cpp
     std_msgs::std_msgs__rosidl_typesupport_cpp
     tf2_msgs::tf2_msgs__rosidl_typesupport_cpp)
-  target_compile_options(fuzz_bridge_converter PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_compile_options(fuzz_bridge_converter PRIVATE ${R2S_BRIDGE_WARNINGS})
   target_link_options(fuzz_bridge_converter PRIVATE -fsanitize=fuzzer,address,undefined)
 endif()
 
@@ -191,7 +202,7 @@ if(BUILD_TESTING)
   target_include_directories(r2s_bridge_test_support PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/test/support>)
   target_link_libraries(r2s_bridge_test_support PUBLIC r2s_bridge_component)
-  target_compile_options(r2s_bridge_test_support PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_compile_options(r2s_bridge_test_support PRIVATE ${R2S_BRIDGE_WARNINGS})
 
   ament_add_gtest(test_parameters test/test_parameters.cpp)
   target_link_libraries(test_parameters r2s_bridge_component r2s_bridge_test_support)
@@ -231,7 +242,7 @@ if(BUILD_TESTING)
   ament_add_gtest(test_handshake_walk test/test_handshake_walk.cpp)
   target_include_directories(test_handshake_walk PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src)
-  target_compile_options(test_handshake_walk PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_compile_options(test_handshake_walk PRIVATE ${R2S_BRIDGE_WARNINGS})
 
   # The reliable stream is header-private plain C++ with no clock or link,
   # like the handshake walk, so its test includes the bridge sources directly
@@ -239,7 +250,7 @@ if(BUILD_TESTING)
   ament_add_gtest(test_reliable_stream test/test_reliable_stream.cpp)
   target_include_directories(test_reliable_stream PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src)
-  target_compile_options(test_reliable_stream PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_compile_options(test_reliable_stream PRIVATE ${R2S_BRIDGE_WARNINGS})
 
   ament_add_gtest(test_session_without_executor test/test_session_without_executor.cpp)
   target_link_libraries(test_session_without_executor r2s_bridge_test_support)
@@ -261,6 +272,14 @@ if(BUILD_TESTING)
       R2S_FRAMES_VECTOR_DIR="${R2S_VECTORS_DIR}/frames")
     target_link_libraries(test_session
       r2s_bridge_test_support r2s_core::r2s_core_framing yaml-cpp::yaml-cpp)
+
+    # The wire reader test decodes the spec varint vectors through the
+    # shared reader.
+    ament_add_gtest(test_wire_reader test/test_wire_reader.cpp)
+    target_compile_definitions(test_wire_reader PRIVATE
+      R2S_VARINT_VECTOR_DIR="${R2S_VECTORS_DIR}/varint")
+    target_link_libraries(test_wire_reader
+      r2s_bridge_component r2s_core::r2s_core_framing yaml-cpp::yaml-cpp)
   endif()
 
   # The type support test loads the installed message packages for real, so

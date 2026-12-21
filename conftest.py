@@ -24,6 +24,7 @@ for _var in _vars:
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'scripts'))
 
 import pytest  # noqa: E402
+import pytest_shuffle  # noqa: E402
 import shard_nodes  # noqa: E402
 
 
@@ -37,11 +38,22 @@ def pytest_addoption(parser):
 
 def pytest_collection_modifyitems(config, items):
     spec = config.getoption('shard')
-    if spec is None:
-        return
+    if spec is not None:
+        try:
+            shard = shard_nodes.parse_spec(spec)
+        except ValueError as err:
+            raise pytest.UsageError(str(err)) from err
+        wanted = set(shard_nodes.nodes_for_shard([item.nodeid for item in items], shard))
+        items[:] = [item for item in items if item.nodeid in wanted]
     try:
-        shard = shard_nodes.parse_spec(spec)
+        seed = pytest_shuffle.parse_seed()
     except ValueError as err:
         raise pytest.UsageError(str(err)) from err
-    wanted = set(shard_nodes.nodes_for_shard([item.nodeid for item in items], shard))
-    items[:] = [item for item in items if item.nodeid in wanted]
+    order = pytest_shuffle.shuffle_ids(list(range(len(items))), seed)
+    items[:] = [items[index] for index in order]
+    line = pytest_shuffle.report_line(seed)
+    reporter = config.pluginmanager.get_plugin('terminalreporter')
+    if reporter is not None:
+        reporter.write_line(line)
+    else:
+        print(line)

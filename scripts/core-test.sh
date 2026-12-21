@@ -30,11 +30,12 @@ flags() {
   case $1 in
     # Optimized builds, as on the targets, so the warnings that need the
     # optimizer's analysis fire too; the instrumented builds stay at -O0.
-    gcc) echo "-DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=MinSizeRel" ;;
-    clang) echo "-DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release" ;;
-    gcc-m32) echo "-DCMAKE_C_COMPILER=gcc -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DCMAKE_BUILD_TYPE=Debug" ;;
-    sanitize) echo "-DCMAKE_C_COMPILER=clang -DR2S_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug" ;;
-    coverage) echo "-DCMAKE_C_COMPILER=gcc -DR2S_COVERAGE=ON -DCMAKE_BUILD_TYPE=Debug" ;;
+    # R2S_WERROR=ON keeps our own builds strict; the farm proves the default.
+    gcc) echo "-DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=MinSizeRel -DR2S_WERROR=ON" ;;
+    clang) echo "-DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release -DR2S_WERROR=ON" ;;
+    gcc-m32) echo "-DCMAKE_C_COMPILER=gcc -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DCMAKE_BUILD_TYPE=Debug -DR2S_WERROR=ON" ;;
+    sanitize) echo "-DCMAKE_C_COMPILER=clang -DR2S_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug -DR2S_WERROR=ON" ;;
+    coverage) echo "-DCMAKE_C_COMPILER=gcc -DR2S_COVERAGE=ON -DCMAKE_BUILD_TYPE=Debug -DR2S_WERROR=ON" ;;
     *) return 1 ;;
   esac
 }
@@ -71,15 +72,31 @@ run_config() {
 }
 
 failed=()
+ran_gcc=0
 for c in "${configs[@]}"; do
   echo "-- core: $c"
   if run_config "$c"; then
     echo "-- core: $c ok"
+    [ "$c" = gcc ] && ran_gcc=1
   else
     echo "-- core: $c FAILED"
     failed+=("$c")
   fi
 done
+# The wrap leg reruns the gcc host tests with the fake clock starting 256
+# ticks below the 32-bit wrap, so a timer written as an absolute comparison
+# fails here while the unsigned-difference timers the core uses stay green.
+# An explicit R2S_FAKE_TICK_BASE narrows the run to that base instead.
+if [ "$build_only" = 0 ] && [ "$ran_gcc" = 1 ]; then
+  echo "-- core: wrap"
+  if R2S_FAKE_TICK_BASE=${R2S_FAKE_TICK_BASE:-0xFFFFFF00} \
+      ctest --test-dir "$build/gcc" --output-on-failure --schedule-random; then
+    echo "-- core: wrap ok"
+  else
+    echo "-- core: wrap FAILED"
+    failed+=("wrap")
+  fi
+fi
 # The posix port's contract tests run once, under the default compiler: they
 # prove the firmware the end-to-end tests launch, not another core build.
 if [ "$build_only" = 0 ]; then

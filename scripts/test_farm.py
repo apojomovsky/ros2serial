@@ -14,7 +14,7 @@ alongside them.
 import sys
 from pathlib import Path
 
-import yaml
+from repo_fixtures import load_workflow
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -24,7 +24,7 @@ SCRIPT = ROOT / 'scripts' / 'farm-test.sh'
 
 
 def workflow():
-    return yaml.safe_load(WORKFLOW.read_text(encoding='utf-8'))
+    return load_workflow(WORKFLOW)
 
 
 def script_text():
@@ -253,3 +253,61 @@ def test_every_released_package_carries_the_farm_metadata():
         assert '<maintainer' in text, manifest
         assert '<license>' in text, manifest
         assert '<export>' in text and 'build_type' in text, manifest
+
+
+def test_our_own_builds_treat_warnings_as_errors():
+    """Every build our CI configures passes R2S_WERROR=ON to CMake."""
+    scripts = (
+        'scripts/core-test.sh',
+        'scripts/cpp-test.sh',
+        'scripts/bridge-test.sh',
+        'ports/posix/run.sh',
+        'scripts/build-examples.sh',
+        'scripts/fuzz-bridge.sh',
+        'scripts/bigendian-suite.sh',
+        'scripts/coverage-gate.sh',
+        'scripts/ament-lint.sh',
+        'benchmark/bridge/executor_bench.sh',
+        'scripts/run-mutation.sh',
+    )
+    for script in scripts:
+        text = (ROOT / script).read_text(encoding='utf-8')
+        assert '-DR2S_WERROR=ON' in text, f'{script} must build with R2S_WERROR=ON'
+
+
+def test_the_farm_builds_prove_the_default_off_shape():
+    """The farm-shaped checks configure without R2S_WERROR, as the farm does."""
+    for script in ('scripts/farm-test.sh', 'scripts/isolated-package-build.sh'):
+        text = (ROOT / script).read_text(encoding='utf-8')
+        assert 'R2S_WERROR' not in text, f'{script} must prove the default configure the farm runs'
+
+
+def test_every_cmake_build_gates_werror_behind_one_option():
+    """Each CMake build adds -Werror only through R2S_WERROR, off by default."""
+    import re
+
+    optioned = (
+        'core/CMakeLists.txt',
+        'cpp/CMakeLists.txt',
+        'bridge/r2s_bridge/CMakeLists.txt',
+        'ports/posix/CMakeLists.txt',
+        'benchmark/bridge/bench_pkg/CMakeLists.txt',
+        'examples/r2s_examples/custom_firmware/CMakeLists.txt',
+        'examples/cmake_minimal/lib/CMakeLists.txt',
+        'gen/tests/golden/custom_firmware/CMakeLists.txt',
+    )
+    for name in optioned:
+        text = (ROOT / name).read_text(encoding='utf-8')
+        assert re.search(r'option\(R2S_WERROR.*?OFF', text, re.DOTALL), (
+            f'{name} must declare R2S_WERROR off by default'
+        )
+        for line in text.splitlines():
+            assert '-Werror' not in line or 'R2S_WERROR' in line, (
+                f'{name} adds a bare -Werror: {line.strip()}'
+            )
+    framing = (ROOT / 'core' / 'framing' / 'CMakeLists.txt').read_text(encoding='utf-8')
+    assert 'R2S_WERROR' in framing, 'framing must follow the core option'
+    for line in framing.splitlines():
+        assert '-Werror' not in line or 'R2S_WERROR' in line, (
+            f'framing adds a bare -Werror: {line.strip()}'
+        )
