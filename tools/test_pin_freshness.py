@@ -122,11 +122,6 @@ def test_a_moved_image_digest_is_a_finding():
     assert [finding.pin for finding in findings] == ['ROS_IMAGE']
 
 
-def test_an_endoflife_cycle_reports_its_latest():
-    get = stub_get({'https://endoflife.date/api/python/3.12.json': {'latest': '3.12.16'}})
-    assert pin_freshness.latest_endoflife('python', '3.12', get) == '3.12.16'
-
-
 def test_a_series_pin_stays_out_of_the_automatic_scan():
     get = stub_get({})
     findings, unknown = pin_freshness.scan({'PYTHON_VERSION': '3.12'}, get, lambda url: '')

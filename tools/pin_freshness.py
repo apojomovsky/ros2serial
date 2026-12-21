@@ -216,14 +216,6 @@ def latest_github_release(repo, get_json, only_prefix=None):
     return tag[1:] if tag.startswith('v') else tag
 
 
-def latest_endoflife(product, cycle, get_json):
-    """The newest release in a product cycle, from the endoflife.date tracker."""
-    try:
-        return get_json(f'https://endoflife.date/api/{product}/{cycle}.json')['latest']
-    except (KeyError, TypeError) as err:
-        raise FetchError(f'no latest in the {product} {cycle} answer: {err}') from err
-
-
 def latest_arduino(architecture, get_json):
     """The newest core for one architecture in its Arduino package index."""
     try:
@@ -287,8 +279,6 @@ def scan(pins, get_json, run_git):
                 latest = latest_pypi(source[1], get_json)
             elif kind == 'github-release':
                 latest = latest_github_release(source[1], get_json, *source[2:])
-            elif kind == 'endoflife':
-                latest = latest_endoflife(source[1], source[2], get_json)
             elif kind == 'arduino':
                 latest = latest_arduino(source[1], get_json)
             elif kind == 'platformio-platform':
