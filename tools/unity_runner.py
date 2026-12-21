@@ -402,7 +402,9 @@ def _session_case(where: str, prefix: str, doc: dict) -> tuple[str, str]:
     A step names its side, its time in milliseconds and its wire bytes with
     the delimiter. A step without its own time runs with the previous one,
     the way the host runner reads them. The C check replays the steps
-    through the MCU session.
+    through the MCU session. The optional `bind` key says whether the
+    announced table installs: `ok` binds, `refuse` expects the firmware
+    to refuse it; vectors that predate the key bind.
     """
     name = doc.get('name')
     if not isinstance(name, str) or not name:
@@ -423,6 +425,13 @@ def _session_case(where: str, prefix: str, doc: dict) -> tuple[str, str]:
         has_features = 1
     else:
         raise VectorError(f'{where}: features must be a list of feature names')
+    bind = doc.get('bind', 'ok')
+    if bind == 'ok':
+        bind_refused = 0
+    elif bind == 'refuse':
+        bind_refused = 1
+    else:
+        raise VectorError(f'{where}: bind must be ok or refuse, not {bind!r}')
     defs = ''
     inits = []
     prev_ms = 0
@@ -443,7 +452,10 @@ def _session_case(where: str, prefix: str, doc: dict) -> tuple[str, str]:
         host = '1u' if side == 'host' else '0u'
         inits.append(f'{{{host}, {at_ms}u, {blob}}}')
     defs += f'static const r2s_vec_session_step_t {prefix}_steps[] = {{{", ".join(inits)}}};\n'
-    fields = f'{_c_string(name)}, {prefix}_steps, {len(steps)}u, {features_byte}u, {has_features}u'
+    fields = (
+        f'{_c_string(name)}, {prefix}_steps, {len(steps)}u, {features_byte}u, '
+        f'{has_features}u, {bind_refused}u'
+    )
     return defs, fields
 
 

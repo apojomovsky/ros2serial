@@ -97,7 +97,9 @@ typedef struct
 
 /* A whole transcript: the file's name and its ordered steps. The features
  * byte is the CTL-2 set the transcript claims, meaningful only when
- * has_features is set; vectors that predate the key carry none. */
+ * has_features is set; vectors that predate the key carry none.
+ * bind_refused says the announced table must not install; vectors that
+ * predate the key bind. */
 typedef struct
 {
   const char *where;
@@ -107,6 +109,7 @@ typedef struct
   uint16_t nsteps;
   uint8_t features;
   uint8_t has_features;
+  uint8_t bind_refused;
 } r2s_vec_session_t;
 
 /* One time vector case: the tick rate, the correction, the tick to read and
