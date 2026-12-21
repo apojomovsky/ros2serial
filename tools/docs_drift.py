@@ -544,6 +544,30 @@ BOUND_ELSEWHERE = (
 )
 
 
+# The sketches a channel flag gates: the table rows that use one name the flag
+# and link its recipe, or a reader who copies the sketch from the row alone
+# gets a build that never compiles.
+EXAMPLE_FLAGS = (
+    ('service', 'R2S_WITH_SERVICES', 'services-and-parameters.md'),
+    ('action', 'R2S_WITH_ACTIONS', 'services-and-parameters.md'),
+)
+
+
+def check_example_flags() -> list[str]:
+    """A flag-gated sketch whose table row names no flag or links no recipe."""
+    text = _read('examples/README.md')
+    problems: list[str] = []
+    for short, flag, page in EXAMPLE_FLAGS:
+        if not (ROOT / f'examples/arduino_{short}').is_dir():
+            continue
+        rows = [line for line in text.splitlines() if f'`{short}`' in line]
+        if not any(flag in row for row in rows):
+            problems.append(f'examples/README.md: the {short} row names no {flag} flag')
+        if not any(page in row and '](' in row for row in rows):
+            problems.append(f'examples/README.md: the {short} row links no {page} recipe')
+    return problems
+
+
 def bounds_heading_ids(text: str) -> set[str]:
     """The anchors the bounds page's Markdown headings produce, GitHub style."""
     ids = set()
@@ -938,6 +962,7 @@ CHECKS = (
     check_macros,
     check_config_table,
     check_examples,
+    check_example_flags,
     check_bounds_links,
     check_docs_urls,
     check_pages_reachable,

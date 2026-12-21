@@ -29,10 +29,10 @@ ZIP. Nothing else needs configuring: the library carries its own
 | `range` | `range` (Range) | | Fill a sensor message; reading is a placeholder |
 | `minimal` | `battery` (Float32) | `cmd_vel` (Twist) | Typical robot interface |
 | `tutorial` | `count` (UInt32) | `led` (Bool) | First connection: counter and LED |
-| `service` | | serves `reset`, calls `trigger` (Trigger) | Serve a service; the MCU also calls `trigger` |
+| `service` | calls `trigger` (Trigger) | serves `reset` (Trigger) | Serve a service and call one; needs `R2S_WITH_SERVICES` and a 64-byte frame ([services recipe](../docs/services-and-parameters.md#services)) |
 | `static`, `xmacro`, `xmacro_c` | See sketch | See sketch | Static topic declarations; [choosing a route](../docs/declaring-topics.md) |
 | `xmacro_custom` | `reading` (custom message) | | A custom type from a library `r2s-gen types` emits |
-| `action` | Action feedback/result | Action goals | MCU action API over placeholder types; no ROS client drives it |
+| `action` | `spin` feedback/result (LookupTransform) | `spin` goals | Serve one action goal at a time; needs `R2S_WITH_ACTIONS` and a 128-byte frame ([actions recipe](../docs/services-and-parameters.md#actions)) |
 
 Compile topic examples with the library's required settings, then upload and
 launch the bridge as shown in the README:
