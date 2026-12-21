@@ -964,6 +964,7 @@ def test_core_codec_round_trips_generated_tables(narrow, tmp_path):
             str(driver),
             str(tmp_path / 'r2s_descriptors.c'),
             str(core / 'codec.c'),
+            str(core / 'float.c'),
             str(core / 'varint.c'),
             str(core / 'tx.c'),
             str(core / 'crc.c'),
