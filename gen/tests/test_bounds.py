@@ -3,9 +3,14 @@
 
 """Bounds resolution: every variable-length field gets a concrete bound or an error."""
 
+import argparse
+
 import pytest
 from r2s_gen import bounds
+from r2s_gen import config
+from r2s_gen import layouts
 from r2s_gen import msgs
+from r2s_gen import typelib
 from r2s_gen.docs import BOUNDS_URL
 from support import write_message
 
@@ -297,6 +302,90 @@ def test_a_sequence_bound_below_one_is_refused_by_the_resolver():
         'sensor_msgs/msg/JointState.position: the sequence bound must be at least 1; '
         f'raise it; see {BOUNDS_URL}'
     )
+
+
+def test_a_bound_naming_a_missing_field_is_an_error(tmp_path):
+    root = tmp_path / 'messages'
+    write_message(root, 'demo_msgs/msg/Note', 'string text\n')
+
+    with pytest.raises(msgs.MessageError) as caught:
+        bounds.resolve(
+            msgs.MessageRepository(msg_paths=[root]),
+            ['demo_msgs/msg/Note'],
+            bounds={'demo_msgs/msg/Note.text': 8, 'demo_msgs/msg/Note.missing': 4},
+        )
+
+    assert str(caught.value) == (
+        'demo_msgs/msg/Note.missing: names no carried field; '
+        f'fix the field path, or add the type; see {BOUNDS_URL}'
+    )
+
+
+def test_a_bound_on_a_type_nothing_carries_is_an_error(tmp_path):
+    root = tmp_path / 'messages'
+    write_message(root, 'demo_msgs/msg/Note', 'string text\n')
+
+    with pytest.raises(msgs.MessageError) as caught:
+        bounds.resolve(
+            msgs.MessageRepository(msg_paths=[root]),
+            ['demo_msgs/msg/Note'],
+            bounds={'demo_msgs/msg/Note.text': 8, 'demo_msgs/msg/Other.text': 8},
+        )
+
+    assert str(caught.value) == (
+        'demo_msgs/msg/Other.text: names no carried field; '
+        f'fix the field path, or add the type; see {BOUNDS_URL}'
+    )
+
+
+def test_generate_check_and_types_reject_a_stray_bound_with_the_same_message(tmp_path):
+    """One stray bound fails the same way on every route into the resolver."""
+    root = tmp_path / 'messages'
+    write_message(root, 'demo_msgs/msg/Note', 'string text\n')
+    stray = 'demo_msgs/msg/Note.missing'
+    expected = (
+        f'{stray}: names no carried field; fix the field path, or add the type; see {BOUNDS_URL}'
+    )
+    path = tmp_path / 'r2s.yaml'
+    path.write_text(
+        'node: demo\n'
+        'topics:\n'
+        '  - name: note\n'
+        '    type: demo_msgs/msg/Note\n'
+        '    direction: pub\n'
+        'bounds:\n'
+        '  demo_msgs/msg/Note.text: 8\n'
+        f'  {stray}: 4\n',
+        encoding='utf-8',
+    )
+
+    with pytest.raises(msgs.MessageError) as caught:
+        config.run(argparse.Namespace(config=str(path), msg_path=[str(root)]))
+
+    assert str(caught.value) == expected
+
+    with pytest.raises(msgs.MessageError) as caught:
+        layouts.run(
+            argparse.Namespace(
+                config=str(path),
+                out=str(tmp_path / 'out'),
+                msg_path=[str(root)],
+                layout='arduino',
+                source_root=None,
+                source_label=None,
+                depfile=None,
+            )
+        )
+
+    assert str(caught.value) == expected
+
+    with pytest.raises(msgs.MessageError) as caught:
+        typelib.plan(
+            (typelib.Entry('demo_msgs/msg/Note', {'text': 8, 'missing': 4}),),
+            msg_paths=[str(root)],
+        )
+
+    assert str(caught.value) == expected
 
 
 def test_a_string_pair_with_one_element_is_refused_by_the_resolver():
