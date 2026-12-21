@@ -76,8 +76,22 @@ static r2s_status_t bind(const r2s_topic_t *topics, uint8_t count, uint8_t from_
   for (i = 0u; i < count; i++) {
     r2s_topic_t entry;
     r2s_tx_builder_t measure;
+    uint8_t j;
 
     table_copy(topics, i, &entry, from_flash);
+    /* System ids never name a user topic ([FRM-3]), and the wire leaves the
+     * high flag bits reserved ([CTL-4]). */
+    if (entry.topic_id < 16u || (entry.flags & 0xF0u) != 0u) {
+      return R2S_ERR_BOUNDS;
+    }
+    /* A repeated ID would resolve every verdict and frame to the first
+     * entry, so the host could never resolve the second one and its
+     * verdict would land on the first ([CTL-13]). */
+    for (j = 0u; j < i; j++) {
+      if (table_id(topics, j, from_flash) == entry.topic_id) {
+        return R2S_ERR_BOUNDS;
+      }
+    }
     if (entry.type_name == NULL || entry.topic_name == NULL) {
       return R2S_ERR_BOUNDS;
     }
