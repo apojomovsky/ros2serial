@@ -750,6 +750,8 @@ void test_session_topic_accessors_ignore_an_index_past_the_count(void)
   TEST_ASSERT_EQUAL_UINT16(0u, r2s_session_note_rx_seq(0xFFu, 10u));
   r2s_session_advance_tx_seq(1u);
   r2s_session_advance_tx_seq(0xFFu);
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_tx_seq(1u));
+  TEST_ASSERT_EQUAL_UINT16(0u, r2s_session_rx_lost(1u));
   TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_tx_seq(0u));
   TEST_ASSERT_EQUAL_UINT16(0u, r2s_session_rx_lost(0u));
   TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_topic_status(0u));
