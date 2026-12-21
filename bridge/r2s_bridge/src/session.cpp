@@ -499,7 +499,7 @@ std::vector<std::uint8_t> frame2(
   frame.push_back(second);
   frame.insert(frame.end(), tail.begin(), tail.end());
   return frame;
-}
+}  // GCOVR_EXCL_LINE: the close executes on every return; gcovr leaves it cold
 
 // One outbound payload with one header byte after the opcode.
 std::vector<std::uint8_t> frame1(
@@ -511,7 +511,7 @@ std::vector<std::uint8_t> frame1(
   frame.push_back(first);
   frame.insert(frame.end(), tail.begin(), tail.end());
   return frame;
-}
+}  // GCOVR_EXCL_LINE: the close executes on every return; gcovr leaves it cold
 
 }  // namespace
 
