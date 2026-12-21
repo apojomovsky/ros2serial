@@ -17,27 +17,10 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-PRIMITIVES = frozenset(
-    {
-        'bool',
-        'byte',
-        'char',
-        'float32',
-        'float64',
-        'int8',
-        'uint8',
-        'int16',
-        'uint16',
-        'int32',
-        'uint32',
-        'int64',
-        'uint64',
-        'string',
-        'wchar',
-        'wstring',
-    }
-)
-WIDE_TYPES = frozenset({'wchar', 'wstring'})
+from r2s_gen import primitives
+
+PRIMITIVES = primitives.NAMES
+WIDE_TYPES = primitives.WIDE
 
 SNAPSHOTS = Path(__file__).resolve().parent / 'snapshots'
 
@@ -169,18 +152,7 @@ _RESERVED = frozenset(
 # bare name with the suffix stripped, the way rosidl_adapter checks it.
 _PART_SUFFIXES = ('_Request', '_Response', '_Goal', '_Result', '_Feedback')
 
-_INTEGER_RANGES = {
-    'byte': (0, 255),
-    'char': (0, 255),
-    'int8': (-128, 127),
-    'uint8': (0, 255),
-    'int16': (-32768, 32767),
-    'uint16': (0, 65535),
-    'int32': (-2147483648, 2147483647),
-    'uint32': (0, 4294967295),
-    'int64': (-9223372036854775808, 9223372036854775807),
-    'uint64': (0, 18446744073709551615),
-}
+_INTEGER_RANGES = dict(primitives.INTEGER_RANGES)
 
 
 class MessageError(Exception):
