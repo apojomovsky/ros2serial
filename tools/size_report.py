@@ -5,7 +5,13 @@
 
 avr-size prints the Berkeley text/data/bss split. Flash holds the image
 (the code plus the initialized data image) and static RAM holds data plus
-bss. Xtensa firmware (the ESP32 builds) measures through the matching
+bss, except on ESP32 firmware, where RAM sums the .dram0.data, .dram0.bss
+and .noinit sections from size -A: the Berkeley data plus bss sweeps in
+the linker script's NOBITS reservation sections (over half a megabyte on
+the S3), while the DRAM sum is the Global variables count arduino-cli
+prints. The kept text-plus-data flash figure runs a little above the
+Sketch size arduino-cli prints (32 bytes on button_led for the S3).
+Xtensa firmware (the ESP32 builds) measures through the matching
 xtensa-esp32-elf-size, and RISC-V firmware (the CH32V builds) through
 riscv-none-elf-size, whose Berkeley tables read the same way. Firmware
 the budgets file does not name is reported, never judged, so a new example
@@ -160,6 +166,37 @@ def parse_nm_sizes(text: str) -> dict:
     return sizes
 
 
+def parse_sysv_size(text: str) -> dict:
+    """Map section names to sizes from size -A output.
+
+    Only lines carrying a section, a decimal size and an address count, so
+    the filename line, the header and the Total line never enter the map.
+    """
+    sections = {}
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) == 3 and fields[1].isdigit():
+            sections[fields[0]] = int(fields[1])
+    if not sections:
+        raise SizeError(f'no size -A table in: {text.strip()[:120]}')
+    return sections
+
+
+def esp32_ram(sections: dict) -> int:
+    """The static RAM of ESP32 firmware from its size -A sections, in bytes.
+
+    The DRAM data, bss and noinit sections hold the live RAM; the .dram0
+    dummy reservation, the flash rodata dummy and the external RAM dummy
+    never do. The sum is the Global variables count arduino-cli prints.
+    """
+    try:
+        data = sections['.dram0.data']
+        bss = sections['.dram0.bss']
+    except KeyError as error:
+        raise SizeError(f'size -A names no {error} section') from None
+    return data + bss + sections.get('.noinit', 0)
+
+
 def _run(tool: str, *args: str) -> str:
     try:
         proc = subprocess.run([tool, *args], capture_output=True, text=True, check=False)
@@ -189,15 +226,25 @@ def measure(build_dir: Path) -> dict:
     measurements = {}
     for elf in sorted(elfs):
         name = elf.relative_to(build_dir).as_posix()
-        if elf_machine(elf) == EM_XTENSA:
+        machine = elf_machine(elf)
+        if machine == EM_XTENSA:
             size_tool, nm_tool = xtensa_size(), xtensa_nm()
-        elif elf_machine(elf) == EM_ARM:
+        elif machine == EM_ARM:
             size_tool, nm_tool = arm_size(), arm_nm()
-        elif elf_machine(elf) == EM_RISCV:
+        elif machine == EM_RISCV:
             size_tool, nm_tool = riscv_size(), riscv_nm()
         else:
             size_tool, nm_tool = AVRSIZE, AVRNM
         sizes = parse_avr_size(_run(size_tool, str(elf)))
+        # The DRAM rule keys on the sections, not the machine: the C3
+        # builds are RISC-V like the CH32V ones, so only the .dram0
+        # sections tell an ESP32 reservation layout from a plain table.
+        try:
+            sections = parse_sysv_size(_run(size_tool, '-A', str(elf)))
+        except SizeError:
+            sections = {}
+        if '.dram0.data' in sections and '.dram0.bss' in sections:
+            sizes['ram'] = esp32_ram(sections)
         symbols = parse_nm_sizes(_run(nm_tool, '--print-size', str(elf)))
         if 'r2s_runtime_topics' in symbols:
             sizes['topics_bytes'] = symbols['r2s_runtime_topics']

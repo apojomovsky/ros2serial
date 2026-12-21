@@ -14,7 +14,7 @@ firmware:
     stack: 200
   arduino_minimal/esp32/arduino_minimal.ino.elf:
     flash: 332500
-    ram: 90900
+    ram: 28200
   arduino_action/uno/arduino_action.ino.elf:
     flash: 17500
     ram: 1700
@@ -41,7 +41,7 @@ firmware:
     stack: 256
   arduino_xmacro/esp32/arduino_xmacro.ino.elf:
     flash: 332200
-    ram: 90700
+    ram: 27700
   arduino_static/uno/arduino_static.ino.elf:
     flash: 11200
     ram: 950
@@ -52,7 +52,7 @@ firmware:
     stack: 250
   arduino_static/esp32/arduino_static.ino.elf:
     flash: 331500
-    ram: 90100
+    ram: 27400
   cmake_minimal/hello_cmake:
     flash: 11450
     ram: 760
@@ -77,7 +77,7 @@ firmware:
     stack: 208
   arduino_hello/esp32/arduino_hello.ino.elf:
     flash: 330500
-    ram: 90600
+    ram: 28100
   arduino_blink/uno/arduino_blink.ino.elf:
     flash: 9900
     ram: 1300
@@ -88,7 +88,7 @@ firmware:
     stack: 32
   arduino_blink/esp32/arduino_blink.ino.elf:
     flash: 333400
-    ram: 91100
+    ram: 28200
   arduino_button/uno/arduino_button.ino.elf:
     flash: 10300
     ram: 1300
@@ -99,7 +99,7 @@ firmware:
     stack: 216
   arduino_button/esp32/arduino_button.ino.elf:
     flash: 333600
-    ram: 91100
+    ram: 28100
   arduino_servo/uno/arduino_servo.ino.elf:
     flash: 10900
     ram: 1320
@@ -110,7 +110,7 @@ firmware:
     stack: 32
   arduino_servo/esp32/arduino_servo.ino.elf:
     flash: 343300
-    ram: 93400
+    ram: 28400
   arduino_range/uno/arduino_range.ino.elf:
     flash: 9950
     ram: 1290
@@ -121,7 +121,7 @@ firmware:
     stack: 264
   arduino_range/esp32/arduino_range.ino.elf:
     flash: 330400
-    ram: 90700
+    ram: 28100
   arduino_tutorial/uno/arduino_tutorial.ino.elf:
     flash: 14200
     ram: 1460
@@ -148,7 +148,7 @@ firmware:
     stack: 180
   arduino_xmacro_c/esp32/arduino_xmacro_c.ino.elf:
     flash: 332100
-    ram: 90700
+    ram: 27700
   stm32/firmware.elf:
     flash: 8700
     ram: 470

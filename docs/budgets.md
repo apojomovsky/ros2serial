@@ -15,11 +15,17 @@ through `scripts/build-examples-esp32.sh`, the CH32V firmware through
 `ports/rp2040/build.sh`, then measures the firmware
 with `tools/size_report.py` and `tools/stack_report.py`:
 
-* Flash is text plus data and static RAM is data plus bss, as `avr-size`
-  prints them. ESP32 firmware measures through the matching
-  `xtensa-esp32-elf-size`, STM32 and RP2040 firmware through
-  `arm-none-eabi-size`, and CH32V firmware through `riscv-none-elf-size`,
-  whose tables read the same way.
+* Flash is text plus data, as `avr-size` prints it, and static RAM is
+  data plus bss, except on ESP32 firmware, where RAM sums the
+  `.dram0.data`, `.dram0.bss` and `.noinit` sections from `size -A`:
+  the Berkeley data plus bss sweeps in the linker script's NOBITS
+  reservation sections (over half a megabyte on the S3), while the DRAM
+  sum is the Global variables count `arduino-cli` prints. The kept
+  text-plus-data flash figure runs a little above the Sketch size
+  `arduino-cli` prints (32 bytes on `button_led` for the S3). ESP32
+  firmware measures through the matching `xtensa-esp32-elf-size`, STM32
+  and RP2040 firmware through `arm-none-eabi-size`, and CH32V firmware
+  through `riscv-none-elf-size`, whose tables read the same way.
 * The stack column is the deepest static path from `main`, computed from
   `avr-gcc -fstack-usage` frames and the `avr-objdump -d` call graph.
   The core allows no recursion and no indirect calls, so the deepest
@@ -43,38 +49,38 @@ base in the job summary.
 | --- | --- | --- | --- | --- | --- | --- |
 | arduino_action/mega/arduino_action.ino.elf | 16132 | 18000 | 1575 | 1700 | 173 | 210 |
 | arduino_action/uno/arduino_action.ino.elf | 15760 | 17500 | 1575 | 1700 | 165 | 200 |
-| arduino_blink/esp32/arduino_blink.ino.elf | 279000 | 333400 | 76013 | 91100 | n/a | n/a |
+| arduino_blink/esp32/arduino_blink.ino.elf | 279000 | 333400 | 23460 | 28200 | n/a | n/a |
 | arduino_blink/mega/arduino_blink.ino.elf | 9942 | 10800 | 1123 | 1300 | 16 | 32 |
 | arduino_blink/uno/arduino_blink.ino.elf | 9204 | 9900 | 1123 | 1300 | 13 | 32 |
-| arduino_button/esp32/arduino_button.ino.elf | 279012 | 333600 | 75965 | 91100 | n/a | n/a |
+| arduino_button/esp32/arduino_button.ino.elf | 279012 | 333600 | 23444 | 28100 | n/a | n/a |
 | arduino_button/mega/arduino_button.ino.elf | 10120 | 11200 | 1114 | 1300 | 190 | 216 |
 | arduino_button/uno/arduino_button.ino.elf | 9370 | 10300 | 1114 | 1300 | 181 | 208 |
-| arduino_button_led/esp32/arduino_button_led.ino.elf | 281392 | n/a | 76033 | n/a | n/a | n/a |
+| arduino_button_led/esp32/arduino_button_led.ino.elf | 281392 | n/a | 23476 | n/a | n/a | n/a |
 | arduino_button_led/mega/arduino_button_led.ino.elf | 13402 | n/a | 1220 | n/a | 191 | n/a |
 | arduino_button_led/uno/arduino_button_led.ino.elf | 12652 | n/a | 1220 | n/a | 182 | n/a |
-| arduino_hello/esp32/arduino_hello.ino.elf | 276408 | 330500 | 75621 | 90600 | n/a | n/a |
+| arduino_hello/esp32/arduino_hello.ino.elf | 276408 | 330500 | 23452 | 28100 | n/a | n/a |
 | arduino_hello/mega/arduino_hello.ino.elf | 10960 | 12200 | 1136 | 1320 | 179 | 208 |
 | arduino_hello/uno/arduino_hello.ino.elf | 10612 | 11800 | 1136 | 1320 | 171 | 192 |
-| arduino_minimal/esp32/arduino_minimal.ino.elf | 278404 | 332500 | 75817 | 90900 | n/a | n/a |
+| arduino_minimal/esp32/arduino_minimal.ino.elf | 278404 | 332500 | 23516 | 28200 | n/a | n/a |
 | arduino_minimal/mega/arduino_minimal.ino.elf | 12548 | 12600 | 1295 | 1400 | 182 | 200 |
 | arduino_minimal/uno/arduino_minimal.ino.elf | 12188 | 12250 | 1295 | 1400 | 173 | 200 |
-| arduino_range/esp32/arduino_range.ino.elf | 276328 | 330400 | 75693 | 90700 | n/a | n/a |
+| arduino_range/esp32/arduino_range.ino.elf | 276328 | 330400 | 23444 | 28100 | n/a | n/a |
 | arduino_range/mega/arduino_range.ino.elf | 9564 | 10400 | 1112 | 1290 | 232 | 264 |
 | arduino_range/uno/arduino_range.ino.elf | 9208 | 9950 | 1112 | 1290 | 223 | 256 |
 | arduino_service/mega/arduino_service.ino.elf | 14702 | 16500 | 1287 | 1500 | 178 | 210 |
 | arduino_service/uno/arduino_service.ino.elf | 14342 | 16000 | 1287 | 1500 | 170 | 200 |
-| arduino_servo/esp32/arduino_servo.ino.elf | 287283 | 343300 | 77889 | 93400 | n/a | n/a |
+| arduino_servo/esp32/arduino_servo.ino.elf | 287283 | 343300 | 23648 | 28400 | n/a | n/a |
 | arduino_servo/mega/arduino_servo.ino.elf | 10480 | 11400 | 1124 | 1320 | 16 | 32 |
 | arduino_servo/uno/arduino_servo.ino.elf | 9986 | 10900 | 1124 | 1320 | 13 | 32 |
-| arduino_static/esp32/arduino_static.ino.elf | 277028 | 331500 | 75145 | 90100 | n/a | n/a |
+| arduino_static/esp32/arduino_static.ino.elf | 277028 | 331500 | 22836 | 27400 | n/a | n/a |
 | arduino_static/mega/arduino_static.ino.elf | 11298 | 11600 | 877 | 950 | 232 | 250 |
 | arduino_static/uno/arduino_static.ino.elf | 10960 | 11200 | 877 | 950 | 225 | 240 |
 | arduino_tutorial/mega/arduino_tutorial.ino.elf | 13244 | 15100 | 1256 | 1460 | 190 | 216 |
 | arduino_tutorial/uno/arduino_tutorial.ino.elf | 12508 | 14200 | 1256 | 1460 | 181 | 208 |
-| arduino_xmacro/esp32/arduino_xmacro.ino.elf | 277588 | 332200 | 75633 | 90700 | n/a | n/a |
+| arduino_xmacro/esp32/arduino_xmacro.ino.elf | 277588 | 332200 | 23100 | 27700 | n/a | n/a |
 | arduino_xmacro/mega/arduino_xmacro.ino.elf | 12364 | 12500 | 1137 | 1250 | 242 | 256 |
 | arduino_xmacro/uno/arduino_xmacro.ino.elf | 12028 | 12100 | 1137 | 1250 | 235 | 256 |
-| arduino_xmacro_c/esp32/arduino_xmacro_c.ino.elf | 277492 | 332100 | 75637 | 90700 | n/a | n/a |
+| arduino_xmacro_c/esp32/arduino_xmacro_c.ino.elf | 277492 | 332100 | 23092 | 27700 | n/a | n/a |
 | arduino_xmacro_c/mega/arduino_xmacro_c.ino.elf | 12366 | 12500 | 1139 | 1250 | 16 | 32 |
 | arduino_xmacro_c/uno/arduino_xmacro_c.ino.elf | 12030 | 12100 | 1139 | 1250 | 13 | 32 |
 | arduino_xmacro_custom/mega/arduino_xmacro_custom.ino.elf | 8662 | 9800 | 560 | 650 | 150 | 180 |
