@@ -105,7 +105,7 @@ def resolve(
         or names no carried field.
     """
     configured = dict(bounds or {})
-    for key in sorted(set(configured) - _carried_field_paths(repository, type_names)):
+    for key in sorted(set(configured) - carried_field_paths(repository, type_names)):
         raise BoundsError(key, 'names no carried field', 'fix the field path, or add the type')
     resolved: dict[str, ResolvedMessage] = {}
 
@@ -206,10 +206,17 @@ def resolve(
     return resolved
 
 
-def _carried_field_paths(
+def carried_field_paths(
     repository: MessageRepository, type_names: list[str] | tuple[str, ...]
 ) -> set[str]:
-    """Every `package/msg/Type.field` path the resolver can consume a bound for."""
+    """
+    Every `package/msg/Type.field` path the roots carry, by canonical name.
+
+    :param repository: the messages to walk.
+    :param type_names: the entry-point types to walk from.
+    :return: each field path the resolver can consume a bound for.
+    :raises MessageError: if a type cannot be loaded.
+    """
     paths: set[str] = set()
     seen: set[str] = set()
     pending = [canonical_type_name(name) for name in type_names]
