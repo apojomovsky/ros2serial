@@ -50,6 +50,18 @@ TEST(WireReader, DecodesEveryBasicVector)
   }
 }
 
+TEST(WireReader, DecodesThroughTheCoreOnALongTail)
+{
+  // The decoder reads at most 3 bytes, so a tail longer than its length
+  // type still decodes through the core.
+  const std::vector<std::uint8_t> bytes(70000u, 0x00u);
+  WireReader reader(bytes.data(), bytes.size());
+  std::uint32_t value = 0;
+  EXPECT_EQ(reader.varint(value), WireVarint::kOk);
+  EXPECT_EQ(value, 0u);
+  EXPECT_EQ(reader.remaining(), bytes.size() - 1u);
+}
+
 TEST(WireReader, RejectsEveryInvalidVector)
 {
   const YAML::Node vectors =

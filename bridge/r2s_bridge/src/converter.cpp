@@ -4,13 +4,14 @@
 // Packed wire payloads to serialized CDR, through introspection with the plan
 // per type cached.
 #include "r2s_bridge/converter.hpp"
-#include "r2s_bridge/wire_reader.hpp"
 
 #include <cstring>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
+
+#include "r2s_bridge/wire_reader.hpp"
 
 #include "rclcpp/typesupport_helpers.hpp"
 #include "rcpputils/shared_library.hpp"
@@ -170,13 +171,12 @@ ConvertFail decode_scalar(std::uint8_t type, bool narrow, WireReader & reader, s
       }
     case ROS_TYPE_STRING: {
         std::uint32_t length = 0;
-        switch (reader.varint(length)) {
-          case WireVarint::kOk:
-            break;
-          case WireVarint::kTruncated:
-            return ConvertFail::kTruncated;
-          case WireVarint::kMalformed:
-            return ConvertFail::kBadVarint;
+        const WireVarint outcome = reader.varint(length);
+        if (outcome == WireVarint::kTruncated) {
+          return ConvertFail::kTruncated;
+        }
+        if (outcome == WireVarint::kMalformed) {
+          return ConvertFail::kBadVarint;
         }
         if (reader.remaining() < length) {
           return ConvertFail::kTruncated;
@@ -303,15 +303,14 @@ ConvertFail decode_ops(
     if (op.is_array) {
       std::uint32_t count = op.bound;
       if (op.is_sequence) {
-        switch (reader.varint(count)) {
-          case WireVarint::kOk:
-            break;
-          case WireVarint::kTruncated:
-            field = static_cast<std::uint8_t>(here);
-            return ConvertFail::kTruncated;
-          case WireVarint::kMalformed:
-            field = static_cast<std::uint8_t>(here);
-            return ConvertFail::kBadVarint;
+        const WireVarint outcome = reader.varint(count);
+        if (outcome == WireVarint::kTruncated) {
+          field = static_cast<std::uint8_t>(here);
+          return ConvertFail::kTruncated;
+        }
+        if (outcome == WireVarint::kMalformed) {
+          field = static_cast<std::uint8_t>(here);
+          return ConvertFail::kBadVarint;
         }
         if (count > op.bound) {
           field = static_cast<std::uint8_t>(here);
