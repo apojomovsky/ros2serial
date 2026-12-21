@@ -44,10 +44,14 @@ TF_BOUNDS = {
     'geometry_msgs/msg/TransformStamped.child_frame_id': 24,
     'tf2_msgs/msg/TFMessage.transforms': 4,
 }
+STAMPED_BOUNDS = {
+    **HEADER_BOUNDS,
+    'geometry_msgs/msg/TransformStamped.child_frame_id': 24,
+}
 TYPES_CASES = [
     ('std_msgs/msg/Float32', {}, 'float32.h'),
     ('geometry_msgs/msg/Transform', {}, 'transform.h'),
-    ('geometry_msgs/msg/TransformStamped', TF_BOUNDS, 'transform_stamped.h'),
+    ('geometry_msgs/msg/TransformStamped', STAMPED_BOUNDS, 'transform_stamped.h'),
     ('geometry_msgs/msg/Twist', {}, 'twist.h'),
     ('std_msgs/msg/Header', HEADER_BOUNDS, 'header.h'),
     ('tf2_msgs/msg/TFMessage', TF_BOUNDS, 'tf_message.h'),
@@ -192,7 +196,6 @@ actions:
   - name: spin
     type: tf2_msgs/action/LookupTransform
 bounds:
-  std_msgs/msg/String.data: 8
   tf2_msgs/action/LookupTransform_Goal.target_frame: 16
   tf2_msgs/action/LookupTransform_Goal.source_frame: 16
   tf2_msgs/action/LookupTransform_Goal.fixed_frame: 16
@@ -231,7 +234,6 @@ services:
     type: demo_srvs/srv/Spin
     role: client
 bounds:
-  std_msgs/msg/String.data: 8
   demo_srvs/srv/Spin_Response.sequence: 4
 """
 SPIN_SERVICE = 'int32 order\n---\nint32[] sequence\n'
