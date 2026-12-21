@@ -66,6 +66,22 @@ echo "== bridge isolation: ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
 echo "== bridge: $ROS_DISTRO"
 # R2S_WERROR=ON keeps our own builds strict; the farm proves the default.
 cmake_args=(--cmake-args -DR2S_WERROR=ON)
+# One seed for every shuffled suite: the bridge gtests share process-global
+# state, so each run shuffles them (GTEST_SHUFFLE=1) with a printed seed.
+# R2S_TEST_SEED replays the order locally.
+seed=${R2S_TEST_SEED:-}
+if [ -n "$seed" ]; then
+  case $seed in '' | *[!0-9]*)
+    echo "R2S_TEST_SEED must be a non-negative integer (got '$seed')" >&2
+    exit 2
+    ;;
+  esac
+else
+  seed=$(python3 -c 'import random; print(random.SystemRandom().randint(1, 999999))') || exit 1
+fi
+export GTEST_SHUFFLE=1
+export GTEST_RANDOM_SEED=$seed
+echo "== bridge: gtest shuffle seed $seed (replay with R2S_TEST_SEED=$seed)"
 if [ "$sanitize" = 1 ]; then
   echo "== bridge: ASan and UBSan on"
   cmake_args+=( -DR2S_SANITIZE=ON)
@@ -100,14 +116,15 @@ if [ "$tsan" = 1 ]; then
     --packages-select r2s_bridge \
     --event-handlers console_direct+ \
     --return-code-on-test-failure \
-    --ctest-args -R "$tsan_tests" || status=1
+    --ctest-args -R "$tsan_tests" --schedule-random || status=1
 else
   colcon --log-base "$workspace/log" test \
     --base-paths core bridge \
     --build-base "$workspace/build" \
     --install-base "$workspace/install" \
     --event-handlers console_direct+ \
-    --return-code-on-test-failure || status=1
+    --return-code-on-test-failure \
+    --ctest-args --schedule-random || status=1
 fi
 colcon --log-base "$workspace/log" test-result --test-result-base "$workspace/build" --all --verbose || status=1
 # The generator's hashes equal the installed type support's for every bundled
