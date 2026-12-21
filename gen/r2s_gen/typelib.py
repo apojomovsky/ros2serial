@@ -286,11 +286,19 @@ def _cmake_lists(library: Library) -> str:
         f'add_library({library.name} STATIC ${{R2S_CORE_SOURCES}} src/r2s_bundled.c)',
         f'target_include_directories({library.name} PUBLIC "${{R2S_CORE_DIR}}/include" '
         '"${CMAKE_CURRENT_SOURCE_DIR}/src")',
+        '# R2S_WERROR=ON turns warnings into errors. It stays OFF by default so the',
+        '# ROS build farm and users build with warnings on; our own CI passes',
+        '# R2S_WERROR=ON, so a new warning from our code still fails a pull request.',
+        'option(R2S_WERROR "Treat compiler warnings as errors" OFF)',
+        'set(R2S_WERROR_FLAG "")',
+        'if(R2S_WERROR)',
+        '  set(R2S_WERROR_FLAG -Werror)',
+        'endif()',
         *layouts.limit_defines(
             'src/r2s_bundled.h',
             library.name,
             [
-                '    -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow',
+                '    -pedantic -Wall -Wextra ${R2S_WERROR_FLAG} -Wconversion -Wshadow',
                 '    -Wstrict-prototypes -Wmissing-prototypes -Wundef',
             ],
         ),

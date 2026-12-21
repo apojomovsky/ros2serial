@@ -26,7 +26,8 @@ generator_args=()
 # The dev image carries ninja; images without it (lyrical CI) fall back to
 # the default generator, so the firmware builds in both.
 command -v ninja >/dev/null 2>&1 && generator_args=(-G Ninja)
-cmake -S ports/posix -B "$build" "${generator_args[@]}" >"$build.configure.log" 2>&1 \
+# R2S_WERROR=ON keeps our own builds strict; the farm proves the default.
+cmake -S ports/posix -B "$build" -DR2S_WERROR=ON "${generator_args[@]}" >"$build.configure.log" 2>&1 \
   || { cat "$build.configure.log"; exit 1; }
 cmake --build "$build" || exit 1
 [ "$build_only" = 1 ] && exit 0
