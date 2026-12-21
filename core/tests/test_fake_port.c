@@ -5,6 +5,8 @@
  * through r2s_port_* without hardware (docs/01-testing.md, section 2.1). */
 #include <string.h>
 
+#include <stdlib.h>
+
 #include "bytes.h"
 #include "fake_port.h"
 #include "r2s/r2s.h"
@@ -110,6 +112,29 @@ void test_fake_port_a_write_beyond_tx_free_is_recorded(void)
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_take_overruns());
 }
 
+/* The reset tick follows the configured base: R2S_FAKE_TICK_BASE when set,
+ * else the build's FAKE_PORT_BASE_TICK (0 unless the build names one). */
+static uint32_t configured_base_tick(void)
+{
+  const char *env = getenv("R2S_FAKE_TICK_BASE");
+
+  if (env != NULL && env[0] != '\0') {
+    return (uint32_t)strtoul(env, NULL, 0);
+  }
+  return 0u;
+}
+
+void test_fake_port_reset_starts_from_the_configured_base_tick(void)
+{
+  fake_port_set_tick(configured_base_tick() + 1u);
+  fake_port_set_tick_link(1u, configured_base_tick() + 2u);
+
+  fake_port_reset();
+
+  TEST_ASSERT_EQUAL_HEX32(configured_base_tick(), r2s_port_tick());
+  TEST_ASSERT_EQUAL_HEX32(configured_base_tick(), r2s_port_tick_link(1u));
+}
+
 void test_fake_port_reset_restores_every_control(void)
 {
   uint8_t b;
@@ -117,14 +142,14 @@ void test_fake_port_reset_restores_every_control(void)
   fake_port_queue_rx_hex("01");
   TEST_ASSERT_EQUAL_UINT16(1, r2s_port_read(&b, 8));
   r2s_port_write(&b, 1);
-  fake_port_set_tick(9);
+  fake_port_set_tick(configured_base_tick() + 9u);
   fake_port_set_tx_free(3);
 
   fake_port_reset();
 
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_rx_pending());
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_len());
-  TEST_ASSERT_EQUAL_HEX32(0, r2s_port_tick());
+  TEST_ASSERT_EQUAL_HEX32(configured_base_tick(), r2s_port_tick());
   TEST_ASSERT_EQUAL_UINT16(0xFFFF, r2s_port_tx_free());
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_take_overruns());
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_write_calls());
