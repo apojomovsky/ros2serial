@@ -16,6 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import golden_cases
 import pytest
 from r2s_gen import bounds
 from r2s_gen import config
@@ -37,21 +38,7 @@ def core_include() -> Path:
     return require_core_tree('include')
 
 
-POSIX_TEXT = """\
-node: r2s_posix
-topics:
-  - name: battery
-    type: std_msgs/msg/Float32
-    direction: pub
-  - name: cmd_vel
-    type: geometry_msgs/msg/Twist
-    direction: sub
-  - name: log_text
-    type: std_msgs/msg/String
-    direction: pub
-bounds:
-  std_msgs/msg/String.data: 8
-"""
+POSIX_TEXT = golden_cases.TOPICS_TEXT
 
 
 def load(text, tmp_path):

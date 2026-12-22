@@ -9,6 +9,7 @@ import struct
 import subprocess
 from pathlib import Path
 
+import golden_cases
 import pytest
 from r2s_gen import bounds
 from r2s_gen import descriptors
@@ -28,6 +29,7 @@ from support import write_message
 GOLDEN = Path(__file__).parent / 'golden' / 'descriptors'
 FLOAT32 = 'std_msgs/msg/Float32'
 TWIST = 'geometry_msgs/msg/Twist'
+DESCRIPTOR_ROOTS = golden_cases.DESCRIPTOR_ROOTS
 VECTOR3 = 'geometry_msgs/msg/Vector3'
 HEADER_BOUNDS = {'std_msgs/msg/Header.frame_id': 130}
 
@@ -560,7 +562,7 @@ def test_the_core_sees_the_header_nesting_bound(tmp_path):
 
 
 def test_the_emitted_descriptors_match_the_golden():
-    resolved, table = build([FLOAT32, TWIST])
+    resolved, table = build(list(DESCRIPTOR_ROOTS))
 
     assert descriptors.emit_c(table) == (GOLDEN / 'float32_twist.c').read_text(encoding='utf-8')
 

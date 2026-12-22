@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import golden_cases
 import pytest
 from r2s_gen import bounds
 from r2s_gen import emit
@@ -14,42 +15,14 @@ from r2s_gen import msgs
 from support import write_message
 
 GOLDEN = Path(__file__).parent / 'golden' / 'types'
-HEADER_BOUNDS = {'std_msgs/msg/Header.frame_id': 24}
-JOINT_STATE_BOUNDS = {
-    **HEADER_BOUNDS,
-    'sensor_msgs/msg/JointState.name': [4, 12],
-    'sensor_msgs/msg/JointState.position': 4,
-    'sensor_msgs/msg/JointState.velocity': 4,
-    'sensor_msgs/msg/JointState.effort': 4,
-}
-
-TF_BOUNDS = {
-    **HEADER_BOUNDS,
-    'geometry_msgs/msg/TransformStamped.child_frame_id': 24,
-    'tf2_msgs/msg/TFMessage.transforms': 4,
-}
-STAMPED_BOUNDS = {
-    **HEADER_BOUNDS,
-    'geometry_msgs/msg/TransformStamped.child_frame_id': 24,
-}
+HEADER_BOUNDS = golden_cases.HEADER_BOUNDS
+JOINT_STATE_BOUNDS = golden_cases.JOINT_STATE_BOUNDS
+TF_BOUNDS = golden_cases.TF_BOUNDS
+STAMPED_BOUNDS = golden_cases.STAMPED_BOUNDS
 
 GOLDEN_CASES = [
-    pytest.param('std_msgs/msg/Float32', {}, 'float32.h', id='float32'),
-    pytest.param('geometry_msgs/msg/Transform', {}, 'transform.h', id='transform'),
-    pytest.param(
-        'geometry_msgs/msg/TransformStamped',
-        STAMPED_BOUNDS,
-        'transform_stamped.h',
-        id='transform_stamped',
-    ),
-    pytest.param('geometry_msgs/msg/Twist', {}, 'twist.h', id='twist'),
-    pytest.param('std_msgs/msg/Header', HEADER_BOUNDS, 'header.h', id='header'),
-    pytest.param('tf2_msgs/msg/TFMessage', TF_BOUNDS, 'tf_message.h', id='tf_message'),
-    pytest.param(
-        'sensor_msgs/msg/JointState', JOINT_STATE_BOUNDS, 'joint_state.h', id='joint_state'
-    ),
-    pytest.param('sensor_msgs/msg/Imu', HEADER_BOUNDS, 'imu.h', id='imu'),
-    pytest.param('sensor_msgs/msg/Range', HEADER_BOUNDS, 'range.h', id='range'),
+    pytest.param(type_name, bound_map, golden, id=Path(golden).stem)
+    for type_name, bound_map, golden in golden_cases.TYPES_CASES
 ]
 
 
