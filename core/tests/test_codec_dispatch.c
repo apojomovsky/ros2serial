@@ -346,6 +346,78 @@ void test_codec_publish_message_over_bound_on_second_pass_fails_without_advancin
   TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
 }
 
+/* A bounded byte run past the largest frame: the measure pass accepts it, so
+ * only the frame bound in r2s_tx_begin refuses it, and that refusal is not a
+ * busy link. */
+typedef struct
+{
+  uint8_t data[600];
+  uint16_t size;
+} oversize_t;
+
+static const uint8_t oversize_types[] = {0x5Au, 0x02u, 0x00u, 0x00u, 0x01u};
+static const uint8_t oversize_fields[] = {
+  0x01u, 0x82u, 0x00u, 0x00u, 0x58u, 0x02u, 0x00u, 0x00u,   /* u8[<=600] at 0 */
+};
+static const r2s_codec_table_t oversize_table = {oversize_types, 1u, oversize_fields, 1u};
+
+/* covers: FRM-4, FRM-5 */
+void test_codec_publish_message_over_the_frame_bound_fails_without_advancing_seq(void)
+{
+  const uint8_t status_log_text[] = {0x05u, R2S_HANDWRITTEN_LOG_TEXT_ID, 0x00u};
+  static oversize_t big;
+  uint8_t index;
+  uint8_t before;
+
+  configure();
+  handshake();
+  feed_host(0, 6, status_log_text, sizeof status_log_text);
+  fake_port_tx_clear();
+  big.size = 600u;
+  index = r2s_session_find_topic(R2S_HANDWRITTEN_LOG_TEXT_ID);
+  before = r2s_session_tx_seq(index);
+  TEST_ASSERT_EQUAL_INT8(
+    R2S_ERR_BOUNDS, r2s_publish_msg(R2S_HANDWRITTEN_LOG_TEXT_ID, &oversize_table, 0u, &big));
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+  TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
+}
+
+/* covers: FRM-4, CTL-5 */
+void test_codec_dispatch_msg_refuses_an_unknown_topic(void)
+{
+  static const uint8_t payload[] = {0u};
+  std_msgs__msg__String text;
+  const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
+
+  configure();
+  handshake();
+  TEST_ASSERT_EQUAL_INT8(
+    R2S_ERR_TOPIC_REJECTED,
+    r2s_dispatch_msg(
+      99u, 0u, payload, sizeof payload, &R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_STRING, &text));
+  TEST_ASSERT_EQUAL_UINT16((uint16_t)(drops_before + 1u), r2s_framer_counters()->dropped_frames);
+}
+
+/* covers: FRM-4, CTL-5 */
+void test_codec_dispatch_msg_refuses_a_topic_the_host_rejected(void)
+{
+  const uint8_t status_rejected[] = {0x05u, R2S_HANDWRITTEN_CMD_STR_ID, 0x02u};
+  static const uint8_t payload[] = {0u};
+  std_msgs__msg__String text;
+  uint16_t drops_before;
+
+  configure();
+  handshake();
+  feed_host(0, 6, status_rejected, sizeof status_rejected);
+  drops_before = r2s_framer_counters()->dropped_frames;
+  TEST_ASSERT_EQUAL_INT8(
+    R2S_ERR_TOPIC_REJECTED,
+    r2s_dispatch_msg(
+      R2S_HANDWRITTEN_CMD_STR_ID, 0u, payload, sizeof payload, &R2S_HANDWRITTEN_TABLE,
+      R2S_HANDWRITTEN_STRING, &text));
+  TEST_ASSERT_EQUAL_UINT16((uint16_t)(drops_before + 1u), r2s_framer_counters()->dropped_frames);
+}
+
 /* The session returns the flags it was configured with, which publish and
  * dispatch read for the narrow decision. */
 void test_codec_announced_flags_carry_narrow_on_32_bit_doubles(void)

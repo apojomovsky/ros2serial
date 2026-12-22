@@ -98,7 +98,7 @@ failed=()
 # that decodes to nothing would pass every target silently.
 probe="$build/seed_probe"
 # shellcheck disable=SC2086 # sources holds several files.
-codec_sources="core/src/codec.c core/src/float.c core/src/tx.c core/src/rcobs.c core/src/crc.c core/src/varint.c"
+codec_sources="core/src/codec.c core/src/float.c core/src/tx.c core/src/rcobs.c core/src/crc.c core/src/varint.c core/fuzz/publish_stubs.c"
 clang -std=c99 -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow \
   -Wstrict-prototypes -Wmissing-prototypes -Wundef \
   "${defines[@]}" \
