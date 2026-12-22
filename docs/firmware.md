@@ -106,6 +106,8 @@ wait as a commented line in the same file, with the frame the channel needs
 beside it. [Enabling a channel](services-and-parameters.md#enabling-a-channel)
 describes the edit, which a library update overwrites.
 
+Frames past 4094 bytes build with a warning: the CRC-16 check holds its full Hamming distance 4 only to about 4 KB (spec section 3). A build that needs longer frames defines `R2S_ACK_LARGE_FRAME` to own the weaker cover.
+
 ## Message storage and limits
 
 Include the generated embedded header, such as `<sensor_msgs/msg/range.hpp>`.
