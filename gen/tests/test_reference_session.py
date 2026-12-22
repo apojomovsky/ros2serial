@@ -99,6 +99,26 @@ def test_ready_with_zero_token_is_refused():
     assert session.snapshot()['token'] == 0
 
 
+# covers: SYS-5
+def test_short_hello_req_is_refused_and_counted():
+    session = fresh()
+    session.feed(wire(0, 0, bytes((model.OP_HELLO_REQ,))))
+    session.spin()
+    assert session.take_tx() == []
+    assert session.snapshot()['connected'] == model.ANNOUNCING
+    assert session.counters['dropped'] == 1
+
+
+# covers: SYS-5
+def test_short_topic_req_is_refused_and_counted():
+    session = fresh()
+    session.feed(wire(0, 0, bytes((model.OP_TOPIC_REQ,))))
+    session.spin()
+    assert session.take_tx() == []
+    assert session.snapshot()['connected'] == model.ANNOUNCING
+    assert session.counters['dropped'] == 1
+
+
 # covers: SES-10
 def test_hello_echoes_the_last_ready_token():
     session = fresh()

@@ -13,6 +13,7 @@ selections, so this test pins that parity too.
 import ast
 from pathlib import Path
 
+import pytest
 import tomllib
 
 PACKAGE = Path(__file__).resolve().parent.parent / 'r2s_gen'
@@ -159,19 +160,32 @@ def test_no_import_cycles():
             visit(name)
 
 
+def _gen_ruff() -> dict:
+    """Read the gen-local ruff settings."""
+    path = PACKAGE.parent / 'pyproject.toml'
+    return tomllib.loads(path.read_text(encoding='utf-8'))['tool']['ruff']
+
+
+def test_gen_ruff_gate_selects_complexity_rules():
+    """The gen-local gate enables the two complexity rules, wherever the package builds."""
+    select = _gen_ruff()['lint']['select']
+    assert NEW_RULES <= set(select)
+
+
 def test_gen_ruff_gate_matches_root_plus_new_rules():
     """The gen-local gate restates the root selections and adds the two complexity rules."""
-    root = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
-    local = tomllib.loads((PACKAGE.parent / 'pyproject.toml').read_text(encoding='utf-8'))
-    assert set(local['tool']['ruff']['lint']['select']) == (
-        set(root['tool']['ruff']['lint']['select']) | NEW_RULES
-    )
+    root_config = ROOT / 'pyproject.toml'
+    if not root_config.is_file():
+        pytest.skip('the checkout root is absent from this build layout')
+    root = tomllib.loads(root_config.read_text(encoding='utf-8'))['tool']['ruff']
+    local = _gen_ruff()
+    assert set(local['lint']['select']) == set(root['lint']['select']) | NEW_RULES
     for section in (
-        ('tool', 'ruff', 'target-version'),
-        ('tool', 'ruff', 'line-length'),
-        ('tool', 'ruff', 'format', 'quote-style'),
-        ('tool', 'ruff', 'lint', 'flake8-quotes', 'inline-quotes'),
-        ('tool', 'ruff', 'lint', 'isort', 'force-single-line'),
+        ('target-version',),
+        ('line-length',),
+        ('format', 'quote-style'),
+        ('lint', 'flake8-quotes', 'inline-quotes'),
+        ('lint', 'isort', 'force-single-line'),
     ):
         node, leaf = root, local
         for key in section:
@@ -179,4 +193,4 @@ def test_gen_ruff_gate_matches_root_plus_new_rules():
         assert leaf == node, f'gen-local {".".join(section)} drifted from the root'
     # The root leaves the import roots at their default (the checkout root);
     # the gen-local config restates that root relative to gen/.
-    assert local['tool']['ruff']['src'] == ['..']
+    assert local['src'] == ['..']

@@ -239,10 +239,6 @@ def element_type(field: ResolvedField, spell) -> str:
     return spell(field.type_name)
 
 
-def _element(field: ResolvedField) -> str:
-    return element_type(field, c_name)
-
-
 def c_name(type_name: str) -> str:
     """Spell a canonical type as the rosidl C identifier, such as `package__msg__Type`."""
     if '/action/' in type_name:
