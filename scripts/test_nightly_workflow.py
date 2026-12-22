@@ -1169,3 +1169,9 @@ def test_no_other_job_logs_in_to_the_registry():
             if 'docker login' in str(step.get('run', '')):
                 logins[name].append(step)
     assert sorted(logins) == ['pic-sim'], f'only pic-sim logs in: {sorted(logins)}'
+
+
+def test_the_bridge_mutation_harness_builds_every_source_the_session_links():
+    """The session calls the shared wire reader, so the harness library must compile it."""
+    harness = (ROOT / 'mutation' / 'bridge' / 'CMakeLists.txt').read_text(encoding='utf-8')
+    assert '${R2S_BRIDGE_DIR}/src/wire_reader.cpp' in harness

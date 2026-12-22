@@ -172,12 +172,26 @@ def test_gen_ruff_gate_selects_complexity_rules():
     assert NEW_RULES <= set(select)
 
 
+def _root_ruff(root_config: Path) -> dict | None:
+    """Read the root ruff settings, or None when this layout carries none."""
+    if not root_config.is_file():
+        return None
+    return tomllib.loads(root_config.read_text(encoding='utf-8')).get('tool', {}).get('ruff')
+
+
+def test_root_ruff_absent_when_the_root_config_has_no_ruff_table(tmp_path):
+    """The mutation workspace swaps in a root config with no ruff table; that is not a failure."""
+    config = tmp_path / 'pyproject.toml'
+    config.write_text('[tool.mutmut]\nsource_paths = ["r2s_gen"]\n', encoding='utf-8')
+    assert _root_ruff(config) is None
+    assert _root_ruff(tmp_path / 'missing.toml') is None
+
+
 def test_gen_ruff_gate_matches_root_plus_new_rules():
     """The gen-local gate restates the root selections and adds the two complexity rules."""
-    root_config = ROOT / 'pyproject.toml'
-    if not root_config.is_file():
-        pytest.skip('the checkout root is absent from this build layout')
-    root = tomllib.loads(root_config.read_text(encoding='utf-8'))['tool']['ruff']
+    root = _root_ruff(ROOT / 'pyproject.toml')
+    if root is None:
+        pytest.skip('the checkout root carries no ruff settings in this build layout')
     local = _gen_ruff()
     assert set(local['lint']['select']) == set(root['lint']['select']) | NEW_RULES
     for section in (

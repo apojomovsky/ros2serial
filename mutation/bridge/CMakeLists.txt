@@ -49,6 +49,7 @@ add_library(r2s_bridge_under_test STATIC
   "${R2S_BRIDGE_DIR}/src/framing.cpp"
   "${R2S_BRIDGE_DIR}/src/core_port.cpp"
   "${R2S_BRIDGE_DIR}/src/session.cpp"
+  "${R2S_BRIDGE_DIR}/src/wire_reader.cpp"
   "${R2S_BRIDGE_DIR}/src/verdict_cache.cpp"
   "${R2S_BRIDGE_DIR}/src/sanitize.cpp")
 target_include_directories(r2s_bridge_under_test PUBLIC
