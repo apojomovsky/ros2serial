@@ -121,6 +121,7 @@ def test_files_for_names_the_exact_bundle_set():
         'src/std_srvs/srv/set_bool.hpp',
         'src/std_srvs/srv/trigger.hpp',
         'src/tf2_msgs/action/lookup_transform.hpp',
+        'r2s_sources.txt',
     )
 
 
@@ -136,7 +137,7 @@ def test_every_file_carries_the_version_and_distro_but_no_digest():
 
 
 def test_the_digest_lives_only_in_the_bundled_header():
-    digest = bundle._bundled_digest('jazzy')
+    digest = bundle._bundled_digest('jazzy', bundle.bundled_library('jazzy').sources)
     for name, text in files().items():
         if name == 'src/r2s_bundled.h':
             assert f'#define R2S_BUNDLE_HASH "{digest}"' in text, name
@@ -1632,6 +1633,7 @@ def test_a_bundled_header_without_the_closing_is_an_error(monkeypatch):
         resolved={},
         frame_checks=False,
         digest='deadbeef',
+        sources={},
     )
 
     with pytest.raises(bundle.MessageError) as caught:

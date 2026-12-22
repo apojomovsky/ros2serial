@@ -4,7 +4,7 @@
 
 /* The bundle's content hash, kept in this one place so adding a type
  * or bound does not rewrite every generated banner. */
-#define R2S_BUNDLE_HASH "743fa250a11078f8"
+#define R2S_BUNDLE_HASH "3fe86d54c4e191d9"
 
 #include <stddef.h>
 #include <stdint.h>

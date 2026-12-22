@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 from r2s_gen import descriptors
 from r2s_gen import emit
 from r2s_gen import escaping
+from r2s_gen import msgs
 from r2s_gen import typehash
 from r2s_gen import wire
 from r2s_gen.bounds import ResolvedMessage
@@ -882,7 +883,7 @@ def emit_c(table: TopicTable) -> str:
     return '\n'.join(lines)
 
 
-def config_hash(loaded: Config) -> str:
+def config_hash(loaded: Config, sources: Mapping[str, msgs.TypeSource] | None = None) -> str:
     """16 hex characters over the whole validated config, so any edit moves it."""
     lines = [
         loaded.node,
@@ -899,7 +900,24 @@ def config_hash(loaded: Config) -> str:
     lines += [f'{action.name} {action.type_name}' for action in loaded.actions]
     lines += [f'{key} {loaded.bounds[key]}' for key in sorted(loaded.bounds)]
     lines.append(str(loaded.max_frame))
+    # The banner names a config, so a definition the ambient prefixes shadow
+    # must move it: each resolved type joins with where it came from.
+    for name in sorted(sources or {}):
+        source = sources[name]
+        lines.append(f'{name} {source.kind} {source.package} {source.sha256}')
     return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()[:16]
+
+
+SOURCES_MANIFEST = 'r2s_sources.txt'
+
+
+def render_manifest(stamp: str, sources: Mapping[str, msgs.TypeSource]) -> str:
+    """Render the type sources manifest: the stamp plus one row per resolved type."""
+    lines = [stamp, 'type kind package sha256']
+    for name in sorted(sources):
+        source = sources[name]
+        lines.append(f'{name} {source.kind} {source.package} {source.sha256}')
+    return '\n'.join(lines) + '\n'
 
 
 def display_source(
@@ -954,14 +972,18 @@ def generate(
     *,
     source_root: str | None = None,
     source_label: str | None = None,
+    sources: Mapping[str, msgs.TypeSource] | None = None,
 ) -> tuple[str, str]:
     """Generate the firmware's header and source pair for `config`, descriptors first.
 
     The banner names the display form of the config path, so the same config
     generates byte-identical files from any directory; errors name the path.
+    The digest covers where each resolved type came from, which the sources
+    manifest records.
 
     :param source_root: the directory the banner shows the config relative to.
     :param source_label: the name the banner shows for the config.
+    :param sources: the per-type sources, resolved from the roots when omitted.
     """
     from r2s_gen import actions
     from r2s_gen import services
@@ -969,6 +991,8 @@ def generate(
     roots = [canonical_type_name(topic.type_name) for topic in config.topics]
     roots.extend(services.roots(config))
     roots.extend(actions.roots(config))
+    if sources is None:
+        sources = repository.closure_sources(roots)
     table = descriptors.build(resolved, roots)
     topic_table = build(config, resolved, repository, table, source)
     service_h, service_c = '', ''
@@ -979,7 +1003,7 @@ def generate(
     if config.actions:
         action_table = actions.build(config, resolved, repository, table, source)
         action_h, action_c = actions.emit_h(action_table), actions.emit_c(action_table)
-    digest = config_hash(config)
+    digest = config_hash(config, sources)
     display = display_source(source, source_root, source_label)
     base = _stamped(emit.emit_types(resolved, max_nest=table.max_nest), display, digest)
     closing = '#endif\n'

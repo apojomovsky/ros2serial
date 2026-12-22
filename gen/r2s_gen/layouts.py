@@ -20,7 +20,6 @@ import argparse
 import json
 import os
 import re
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -40,9 +39,19 @@ from r2s_gen.version import __version__
 LAYOUTS = ('arduino', 'cmake', 'platformio')
 
 _FILES = {
-    'cmake': ('r2s_generated.h', 'r2s_generated.c', 'CMakeLists.txt'),
-    'arduino': ('library.properties', 'src/r2s_generated.h', 'src/r2s_generated.c'),
-    'platformio': ('library.json', 'src/r2s_generated.h', 'src/r2s_generated.c'),
+    'cmake': ('r2s_generated.h', 'r2s_generated.c', 'CMakeLists.txt', topics.SOURCES_MANIFEST),
+    'arduino': (
+        'library.properties',
+        'src/r2s_generated.h',
+        'src/r2s_generated.c',
+        topics.SOURCES_MANIFEST,
+    ),
+    'platformio': (
+        'library.json',
+        'src/r2s_generated.h',
+        'src/r2s_generated.c',
+        topics.SOURCES_MANIFEST,
+    ),
 }
 
 
@@ -113,7 +122,7 @@ def generate(
     :param source: the file the errors name.
     :param source_root: the directory the banners show the config relative to.
     :param source_label: the name the banners show for the config.
-    :return: relative path to file text, in build order.
+    :return: relative path to file text, in build order, the sources manifest last.
     :raises MessageError: if the layout or handshake is unsupported.
     """
     files_for(layout)
@@ -123,6 +132,12 @@ def generate(
             'compact handshakes need the node map, which generate does not emit yet',
             'use handshake: full',
         )
+    roots = (
+        [topic.type_name for topic in loaded.topics]
+        + services.roots(loaded)
+        + actions.roots(loaded)
+    )
+    sources = repository.closure_sources(roots)
     header, code = topics.generate(
         loaded,
         resolved,
@@ -130,25 +145,30 @@ def generate(
         source,
         source_root=source_root,
         source_label=source_label,
+        sources=sources,
     )
-    digest = topics.config_hash(loaded)
+    digest = topics.config_hash(loaded, sources)
     display = topics.display_source(source, source_root, source_label)
+    manifest = topics.render_manifest(topics.banner('', display, digest).strip(), sources)
     if layout == 'cmake':
         return {
             'r2s_generated.h': header,
             'r2s_generated.c': code,
             'CMakeLists.txt': _cmake_lists(display, digest),
+            topics.SOURCES_MANIFEST: manifest,
         }
     if layout == 'platformio':
         return {
             'library.json': _library_json(loaded.node, display, digest, build_defines(header)),
             'src/r2s_generated.h': header,
             'src/r2s_generated.c': code,
+            topics.SOURCES_MANIFEST: manifest,
         }
     return {
         'library.properties': _library_properties(loaded.node, display, digest),
         'src/r2s_generated.h': header,
         'src/r2s_generated.c': code,
+        topics.SOURCES_MANIFEST: manifest,
     }
 
 
@@ -279,6 +299,11 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         help='search DIR for message packages; repeatable',
     )
     parser.add_argument(
+        '--hermetic',
+        action='store_true',
+        help='ignore AMENT_PREFIX_PATH and resolve from --msg-path and the snapshot only',
+    )
+    parser.add_argument(
         '--layout',
         default='arduino',
         help='the wrapper to emit: arduino, cmake or platformio (default arduino)',
@@ -355,30 +380,7 @@ def run(args: argparse.Namespace) -> int:
     return 0
 
 
-def repository(msg_paths: list[str], distro: str) -> msgs.MessageRepository:
-    """Build the repository from the message paths, the sourced prefixes and the distro."""
-    for entry in msg_paths:
-        if not Path(entry).is_dir():
-            raise MessageError(
-                '--msg-path',
-                f"'{entry}' is not a directory",
-                'pass a directory holding message packages',
-            )
-    prefixes = [
-        Path(entry) for entry in os.environ.get('AMENT_PREFIX_PATH', '').split(os.pathsep) if entry
-    ]
-    sourced = sourced_distro()
-    if not prefixes:
-        sourced = None
-    found = msgs.MessageRepository(
-        msg_paths=msg_paths,
-        ament_prefix_path=prefixes,
-        distro=distro,
-        sourced_distro=sourced,
-    )
-    for warning in found.warnings:
-        print(f'r2s-gen: warning: {warning}', file=sys.stderr)
-    return found
+repository = msgs.repository
 
 
 def sourced_distro() -> str | None:
@@ -413,7 +415,7 @@ def limit_defines(header: str, name: str, options: list[str]) -> list[str]:
 
 def _repository(args: argparse.Namespace, distro: str) -> msgs.MessageRepository:
     """Build the repository from the parsed arguments."""
-    return repository(args.msg_path, distro)
+    return repository(args.msg_path, distro, hermetic=getattr(args, 'hermetic', False))
 
 
 def _write(out: str, files: dict[str, str]) -> None:
