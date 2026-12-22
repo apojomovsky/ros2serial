@@ -56,29 +56,14 @@ def docs_updated(changed: list[str]) -> bool:
     return any(path == 'README.md' or path.startswith('docs/') for path in changed)
 
 
-def marker_reason(body: str) -> str | None:
+def marker_reason(body: str, marker: re.Pattern[str] = MARKER) -> str | None:
     """The reason after the marker line, or None without a marker or a reason."""
-    prose = pr_body_check._without_code(body)
-    lines = prose.splitlines()
-    for at, line in enumerate(lines):
-        found = MARKER.search(line)
-        if not found:
-            continue
-        same = line[found.end() :].strip(' :.-')
-        if same:
-            return same
-        following = []
-        for later in lines[at + 1 :]:
-            if not later.strip():
-                break
-            following.append(later.strip())
-        return ' '.join(following) or None
-    return None
+    return pr_body_check.marker_reason(body, marker)
 
 
 def marker_present(body: str) -> bool:
     """Whether the body carries the marker, even without a reason."""
-    return MARKER.search(pr_body_check._without_code(body)) is not None
+    return pr_body_check.marker_present(body, MARKER)
 
 
 def evaluate(changed: list[str], body: str, entries: list[str]) -> list[str]:

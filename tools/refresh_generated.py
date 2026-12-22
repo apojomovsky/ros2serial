@@ -45,6 +45,19 @@ DESCRIPTOR_ROOTS = list(golden_cases.DESCRIPTOR_ROOTS)
 TOPICS_TEXT = golden_cases.TOPICS_TEXT
 
 
+def _write(path: Path, text: str) -> bool:
+    """Write the regenerated file, reporting whether it changed."""
+    try:
+        old = path.read_text(encoding='utf-8')
+    except OSError:
+        old = None
+    if old == text:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding='utf-8')
+    return True
+
+
 def _resolve(loaded: config.Config) -> tuple[msgs.MessageRepository, dict[str, ResolvedMessage]]:
     # The snapshots carry no services, so service definitions resolve from
     # the installed distro, the same source the firmware's distro reads.
@@ -60,29 +73,30 @@ def _resolve(loaded: config.Config) -> tuple[msgs.MessageRepository, dict[str, R
     return repository, bounds.resolve(repository, roots, bounds=dict(loaded.bounds))
 
 
-def _refresh_types() -> None:
+def _refresh_types() -> bool:
+    changed = False
     for type_name, bound_map, golden in TYPES_CASES:
         resolved = bounds.resolve(msgs.MessageRepository(), [type_name], bounds=bound_map)
-        (GOLDEN / 'types' / golden).write_text(emit.emit_types(resolved), encoding='utf-8')
+        changed |= _write(GOLDEN / 'types' / golden, emit.emit_types(resolved))
+    return changed
 
 
 ACTION_BOUNDS = dict(golden_cases.ACTION_BOUNDS)
 ACTION_ROOTS = list(golden_cases.ACTION_ROOTS)
 
 
-def _refresh_actions() -> None:
+def _refresh_actions() -> bool:
     repository = msgs.MessageRepository()
     resolved = bounds.resolve(repository, ACTION_ROOTS, bounds=ACTION_BOUNDS)
     actions = GOLDEN / 'actions'
-    actions.mkdir(parents=True, exist_ok=True)
-    (actions / 'lookup_transform.hpp').write_text(
+    changed = _write(
+        actions / 'lookup_transform.hpp',
         cpp.emit_action_hpp(
             resolved,
             golden_cases.ACTION_NAME,
             repository,
             bundle.banner(bundle.bundled_library()),
         ),
-        encoding='utf-8',
     )
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / 'messages'
@@ -96,24 +110,23 @@ def _refresh_actions() -> None:
             user_roots,
             bounds=dict(golden_cases.SPIN_USER_BOUNDS),
         )
-        (actions / 'spin.hpp').write_text(
+        changed |= _write(
+            actions / 'spin.hpp',
             cpp.emit_action_hpp(
                 user_resolved,
                 golden_cases.SPIN_ACTION_NAME,
                 user_repo,
                 bundle.banner(bundle.bundled_library()),
             ),
-            encoding='utf-8',
         )
+    return changed
 
 
-def _refresh_descriptors() -> None:
+def _refresh_descriptors() -> bool:
     repository = msgs.MessageRepository()
     resolved = bounds.resolve(repository, DESCRIPTOR_ROOTS, bounds={})
     table = descriptors.build(resolved, DESCRIPTOR_ROOTS)
-    (GOLDEN / 'descriptors' / 'float32_twist.c').write_text(
-        descriptors.emit_c(table), encoding='utf-8'
-    )
+    return _write(GOLDEN / 'descriptors' / 'float32_twist.c', descriptors.emit_c(table))
 
 
 def _load_text(text: str) -> config.Config:
@@ -126,7 +139,7 @@ def _load_text(text: str) -> config.Config:
 ACTION_EMIT_TEXT = golden_cases.ACTION_EMIT_TEXT
 
 
-def _refresh_action_emit() -> None:
+def _refresh_action_emit() -> bool:
     loaded = _load_text(ACTION_EMIT_TEXT)
     repository = msgs.MessageRepository(distro=loaded.distro)
     resolved = bounds.resolve(
@@ -136,9 +149,9 @@ def _refresh_action_emit() -> None:
     )
     table = actions.build(loaded, resolved, repository)
     target = GOLDEN / 'actions_emit'
-    target.mkdir(parents=True, exist_ok=True)
-    (target / 'actions.h').write_text(actions.emit_h(table), encoding='utf-8')
-    (target / 'actions.c').write_text(actions.emit_c(table), encoding='utf-8')
+    changed = _write(target / 'actions.h', actions.emit_h(table))
+    changed |= _write(target / 'actions.c', actions.emit_c(table))
+    return changed
 
 
 SERVICE_EMIT_TEXT = golden_cases.SERVICE_EMIT_TEXT
@@ -153,7 +166,7 @@ def _write_type(root: Path, type_name: str, text: str) -> None:
     path.write_text(text, encoding='utf-8')
 
 
-def _refresh_service_emit() -> None:
+def _refresh_service_emit() -> bool:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         _write_type(root, 'demo_srvs/srv/Spin', SPIN_SERVICE)
@@ -169,66 +182,69 @@ def _refresh_service_emit() -> None:
         )
         table = services.build(loaded, resolved, repository)
     target = GOLDEN / 'services'
-    target.mkdir(parents=True, exist_ok=True)
-    (target / 'services.h').write_text(services.emit_h(table), encoding='utf-8')
-    (target / 'services.c').write_text(services.emit_c(table), encoding='utf-8')
+    changed = _write(target / 'services.h', services.emit_h(table))
+    changed |= _write(target / 'services.c', services.emit_c(table))
+    return changed
 
 
-def _refresh_topics() -> None:
+def _refresh_topics() -> bool:
     loaded = _load_text(TOPICS_TEXT)
     repository, resolved = _resolve(loaded)
     header, source = topics.generate(loaded, resolved, repository)
-    (GOLDEN / 'topics' / 'posix.h').write_text(header, encoding='utf-8')
-    (GOLDEN / 'topics' / 'posix.c').write_text(source, encoding='utf-8')
+    changed = _write(GOLDEN / 'topics' / 'posix.h', header)
+    changed |= _write(GOLDEN / 'topics' / 'posix.c', source)
+    return changed
 
 
-def _refresh_bundle() -> None:
+def _refresh_bundle() -> bool:
+    changed = False
     for name, text in bundle.bundle().items():
         if name in ('library.properties', topics.SOURCES_MANIFEST):
-            (GOLDEN / 'bundle' / name).write_text(text, encoding='utf-8')
+            changed |= _write(GOLDEN / 'bundle' / name, text)
         elif name == 'src/r2s_config.h':
             # The limits header belongs to the staged library alone. cpp/ is
             # the C++ layer's include root, which other builds put on their
             # path with no limits of their own, so a copy here would configure
             # them behind their back (the PIC tier S build).
-            (GOLDEN / 'bundle' / Path(name).name).write_text(text, encoding='utf-8')
+            changed |= _write(GOLDEN / 'bundle' / Path(name).name, text)
         elif name in (
             'src/ros2serial.h',
             'src/ros2serial.hpp',
             'src/r2s_bundled.h',
             'src/r2s_bundled.c',
         ):
-            (GOLDEN / 'bundle' / Path(name).name).write_text(text, encoding='utf-8')
+            changed |= _write(GOLDEN / 'bundle' / Path(name).name, text)
             if name != 'src/r2s_bundled.c':
-                (CPP / 'include' / Path(name).name).write_text(text, encoding='utf-8')
+                changed |= _write(CPP / 'include' / Path(name).name, text)
         else:
             target = CPP / 'include' / Path(name).relative_to('src')
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(text, encoding='utf-8')
+            changed |= _write(target, text)
+    return changed
 
 
-def _refresh_layouts() -> None:
+def _refresh_layouts() -> bool:
     config_path = EXAMPLES / 'cmake_minimal' / 'r2s.yaml'
     loaded = config.load(config_path)
     repository, resolved = _resolve(loaded)
     files = layouts.generate(loaded, resolved, repository, 'arduino', source=config_path.name)
-    (GOLDEN / 'layouts' / 'library.properties').write_text(
-        files['library.properties'], encoding='utf-8'
-    )
+    changed = _write(GOLDEN / 'layouts' / 'library.properties', files['library.properties'])
     pio_files = layouts.generate(
         loaded, resolved, repository, 'platformio', source=config_path.name
     )
-    (GOLDEN / 'layouts' / 'library.json').write_text(pio_files['library.json'], encoding='utf-8')
+    changed |= _write(GOLDEN / 'layouts' / 'library.json', pio_files['library.json'])
+    return changed
 
 
-def _refresh_example(name: str, layout: str) -> None:
+def _refresh_example(name: str, layout: str) -> bool:
     loaded = config.load(EXAMPLES / name / 'r2s.yaml')
     repository, resolved = _resolve(loaded)
+    changed = False
     for rel, text in layouts.generate(loaded, resolved, repository, layout).items():
-        (EXAMPLES / name / 'lib' / rel).write_text(text, encoding='utf-8')
+        changed |= _write(EXAMPLES / name / 'lib' / rel, text)
+    return changed
 
 
-def _refresh_custom_example() -> None:
+def _refresh_custom_example() -> bool:
     """The custom-interface example's pair, pinned under the goldens.
 
     The example's types come from the package beside it, so the repository
@@ -249,41 +265,67 @@ def _refresh_custom_example() -> None:
     )
     resolved = bounds.resolve(repository, roots, bounds=dict(loaded.bounds))
     target = GOLDEN / 'custom_firmware'
-    target.mkdir(parents=True, exist_ok=True)
+    changed = False
     for rel, text in layouts.generate(
         loaded, resolved, repository, 'cmake', source=config_path.name
     ).items():
-        (target / rel).write_text(text, encoding='utf-8')
+        changed |= _write(target / rel, text)
+    return changed
 
 
-def _refresh_posix() -> None:
+def _refresh_posix() -> bool:
     loaded = config.load(POSIX / 'r2s.yaml')
     repository, resolved = _resolve(loaded)
     header, source = topics.generate(loaded, resolved, repository)
-    (POSIX / 'src' / 'r2s_generated.h').write_text(header, encoding='utf-8')
-    (POSIX / 'src' / 'r2s_generated.c').write_text(source, encoding='utf-8')
+    changed = _write(POSIX / 'src' / 'r2s_generated.h', header)
+    changed |= _write(POSIX / 'src' / 'r2s_generated.c', source)
+    return changed
 
 
-def _refresh_limits() -> None:
+def _refresh_limits() -> bool:
     target = GOLDEN / 'limits'
-    target.mkdir(parents=True, exist_ok=True)
+    changed = False
     for distro in bundle.DISTROS:
-        (target / f'{distro}.txt').write_text(limits.table(distro), encoding='utf-8')
+        changed |= _write(target / f'{distro}.txt', limits.table(distro))
+    return changed
+
+
+def _refresh_all() -> list[str]:
+    """Run every refresh group, returning the names of the groups that changed."""
+    groups = []
+    if _refresh_types():
+        groups.append('types')
+    if _refresh_actions():
+        groups.append('actions')
+    if _refresh_action_emit():
+        groups.append('actions_emit')
+    if _refresh_descriptors():
+        groups.append('descriptors')
+    if _refresh_service_emit():
+        groups.append('services')
+    if _refresh_topics():
+        groups.append('topics')
+    if _refresh_bundle():
+        groups.append('bundle')
+    if _refresh_limits():
+        groups.append('limits')
+    if _refresh_layouts():
+        groups.append('layouts')
+    if _refresh_example('cmake_minimal', 'cmake'):
+        groups.append('cmake_minimal')
+    if _refresh_custom_example():
+        groups.append('custom_firmware')
+    if _refresh_posix():
+        groups.append('posix')
+    return groups
 
 
 def main() -> int:
-    _refresh_types()
-    _refresh_actions()
-    _refresh_action_emit()
-    _refresh_descriptors()
-    _refresh_service_emit()
-    _refresh_topics()
-    _refresh_bundle()
-    _refresh_limits()
-    _refresh_layouts()
-    _refresh_example('cmake_minimal', 'cmake')
-    _refresh_custom_example()
-    _refresh_posix()
+    changed = _refresh_all()
+    if changed:
+        print(f'regen: changed {" ".join(changed)}')
+    else:
+        print('regen: no changes')
     return 0
 
 

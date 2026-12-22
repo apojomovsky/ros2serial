@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 
 import docs_surface_check
+import pr_body_check
 from repo_fixtures import load_workflow
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -172,3 +173,25 @@ def test_the_release_file_list_passes_with_the_auto_body():
     )
     body = auto_body_of(workflow())
     assert docs_surface_check.evaluate(listed, body, entries) == []
+
+
+def test_the_auto_release_body_names_its_golden_reason():
+    """The release stages goldens, so its body carries a Goldens: reason."""
+    body = auto_body_of(workflow())
+    assert pr_body_check.marker_reason(body, pr_body_check.GOLDENS_MARKER), (
+        'the auto release body carries no golden reason'
+    )
+
+
+def test_the_release_file_list_passes_the_golden_check_with_the_auto_body():
+    files = ROOT / 'scripts' / 'release-files.list'
+    listed = [
+        line
+        for line in files.read_text(encoding='utf-8').splitlines()
+        if line and not line.startswith('#')
+    ]
+    assert pr_body_check.touched(listed, pr_body_check.GOLDEN_PREFIX), (
+        'the release stages no golden: the reason test is vacuous'
+    )
+    body = auto_body_of(workflow())
+    assert pr_body_check.evaluate_changed(listed, body) == []

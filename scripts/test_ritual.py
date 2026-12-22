@@ -1115,3 +1115,28 @@ def test_a_dirty_push_reruns_the_suite(tmp_path):
     line = f'refs/heads/feat/1-thing {head} refs/heads/feat/1-thing {"0" * 40}\n'
     assert pre_push(wt, line, R2S_PRE_PUSH_SUITE=f'bash {recorder}').returncode == 0
     assert suite_log.read_text().split() == ['ran', 'ran'], 'a dirty push skipped its checks'
+
+
+def test_a_golden_change_without_a_reason_fails_the_takeoff(tmp_path):
+    """A golden diff without a Goldens: line blocks the takeoff."""
+    _, wt, body = ready(
+        tmp_path,
+        {'gen/tests/golden/types/float32.h': '/* changed */\n'},
+        'feat(gen): change a golden',
+    )
+    result = ritual(wt, PR_BODY=str(body))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert 'Goldens:' in result.stdout
+
+
+def test_a_golden_change_with_a_reason_passes_the_takeoff(tmp_path):
+    """A golden diff with a Goldens: reason takes off."""
+    text = GOOD_BODY + '\nGoldens: regenerated for the new bound.\n'
+    _, wt, body = ready(
+        tmp_path,
+        {'gen/tests/golden/types/float32.h': '/* changed */\n'},
+        'feat(gen): change a golden',
+        body_text=text,
+    )
+    result = ritual(wt, PR_BODY=str(body))
+    assert result.returncode == 0, result.stdout + result.stderr
