@@ -40,7 +40,8 @@ endif()
 add_library(r2s_core_framing STATIC
   "${R2S_CORE_DIR}/src/crc.c"
   "${R2S_CORE_DIR}/src/framer.c"
-  "${R2S_CORE_DIR}/src/rcobs.c")
+  "${R2S_CORE_DIR}/src/rcobs.c"
+  "${R2S_CORE_DIR}/src/varint.c")
 target_include_directories(r2s_core_framing PUBLIC "${R2S_CORE_DIR}/include")
 
 add_library(r2s_bridge_under_test STATIC

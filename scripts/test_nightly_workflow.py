@@ -10,6 +10,7 @@ issue when the scheduled run fails; release.yml calls it on a tag before
 anything is published. These tests pin that contract from the files.
 """
 
+import re
 from collections import defaultdict
 from pathlib import Path
 
@@ -1175,3 +1176,11 @@ def test_the_bridge_mutation_harness_builds_every_source_the_session_links():
     """The session calls the shared wire reader, so the harness library must compile it."""
     harness = (ROOT / 'mutation' / 'bridge' / 'CMakeLists.txt').read_text(encoding='utf-8')
     assert '${R2S_BRIDGE_DIR}/src/wire_reader.cpp' in harness
+
+
+def test_the_bridge_mutation_harness_framing_library_matches_the_bridge_framing_library():
+    """The harness compiles the same core sources as core/framing, so a new one cannot link-fail it."""
+    framing = (ROOT / 'core' / 'framing' / 'CMakeLists.txt').read_text(encoding='utf-8')
+    harness = (ROOT / 'mutation' / 'bridge' / 'CMakeLists.txt').read_text(encoding='utf-8')
+    for source in re.findall(r'\.\./src/(\w+\.c)\b', framing):
+        assert f'${{R2S_CORE_DIR}}/src/{source}' in harness, source
