@@ -19,6 +19,7 @@ gen/tests/golden/bundle/library.properties
 gen/tests/golden/bundle/r2s_bundled.c
 gen/tests/golden/bundle/r2s_bundled.h
 gen/tests/golden/bundle/r2s_config.h
+gen/tests/golden/bundle/r2s_sources.txt
 gen/tests/golden/bundle/ros2serial.h
 gen/tests/golden/bundle/ros2serial.hpp
 gen/tests/golden/actions/lookup_transform.hpp
@@ -31,6 +32,7 @@ gen/tests/golden/descriptors/float32_twist.c
 gen/tests/golden/custom_firmware/CMakeLists.txt
 gen/tests/golden/custom_firmware/r2s_generated.c
 gen/tests/golden/custom_firmware/r2s_generated.h
+gen/tests/golden/custom_firmware/r2s_sources.txt
 gen/tests/golden/layouts/library.properties
 gen/tests/golden/layouts/library.json
 gen/tests/golden/topics/posix.c
@@ -47,6 +49,7 @@ gen/tests/golden/types/twist.h
 examples/cmake_minimal/lib/CMakeLists.txt
 examples/cmake_minimal/lib/r2s_generated.c
 examples/cmake_minimal/lib/r2s_generated.h
+examples/cmake_minimal/lib/r2s_sources.txt
 ports/posix/src/r2s_generated.c
 ports/posix/src/r2s_generated.h
 cpp/include/builtin_interfaces/msg/duration.hpp
