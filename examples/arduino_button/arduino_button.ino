@@ -36,7 +36,9 @@ void loop()
         s_since = millis();
     }
     s_last = reading;
-    if (reading != s_stable && (millis() - s_since) > 20u) {
+    // The edge waits for the link: publishing while unconnected only
+    // reports an error, and the next loop retries once connected.
+    if (reading != s_stable && (millis() - s_since) > 20u && node.connected()) {
         msg.data = (uint8_t)(reading == LOW ? 1u : 0u);
         if (button_pub.publish(msg) == R2S_OK) {
             s_stable = reading;

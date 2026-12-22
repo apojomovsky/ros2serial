@@ -63,6 +63,10 @@ r2s::action::Server<tf2_msgs::action::LookupTransform> spin(node, "spin", on_spi
 static tf2_msgs::action::LookupTransform::Feedback s_feedback;
 static tf2_msgs::action::LookupTransform::Result s_result;
 
+/* The last feedback's tick: ten hertz bounds the feedback, so a goal
+ * never floods the link faster than the other examples publish. */
+static unsigned long s_last_fb;
+
 void setup() { node.begin(Serial, 115200); }
 void loop()
 {
@@ -77,6 +81,11 @@ void loop()
         s_goal = nullptr;
         return;
     }
+    // Off the link there is nothing to send; the lost callback drops the
+    // goal once the session notices, and the branch above stops the work.
+    if (!node.connected()) {
+        return;
+    }
     if (s_goal->is_canceling()) {
         /* The wire form is the whole message, so every field starts known:
          * an unset stamp would ride the frame as stack bytes. */
@@ -86,6 +95,12 @@ void loop()
         s_goal = nullptr;
         return;
     }
+    // The goal paces its feedback like the other examples pace their
+    // readings; a dropped one only delays the count below.
+    if (millis() - s_last_fb < 100u) {
+        return;
+    }
+    s_last_fb = millis();
     memset(&s_feedback, 0, sizeof s_feedback);
     r2s_status_t fb_rc = s_goal->publish_feedback(s_feedback);
     (void)fb_rc;

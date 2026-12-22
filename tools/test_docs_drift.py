@@ -346,6 +346,46 @@ def test_an_example_named_nowhere_is_named(tmp_path, monkeypatch):
     assert found == ['examples/README.md: the arduino_hello example is not listed']
 
 
+def test_a_service_row_without_its_flag_and_recipe_is_named(tmp_path, monkeypatch):
+    """The service sketch needs a channel flag, so its row carries both."""
+    files = _with(
+        'examples/README.md',
+        BASE['examples/README.md'] + '| `service` | | serves `reset` | no flag |\n',
+    )
+    files['examples/arduino_service/arduino_service.ino'] = 'void setup() {}\n'
+    repo = _tree(tmp_path, files)
+    found = _check(repo, monkeypatch, docs_drift.check_example_flags)
+    assert found == [
+        'examples/README.md: the service row names no R2S_WITH_SERVICES flag',
+        'examples/README.md: the service row links no services-and-parameters.md recipe',
+    ]
+
+
+def test_a_flag_without_its_recipe_link_is_named(tmp_path, monkeypatch):
+    """The flag alone is no build recipe: the row must link the page."""
+    files = _with(
+        'examples/README.md',
+        BASE['examples/README.md'] + '| `action` | | | needs `R2S_WITH_ACTIONS`, no link |\n',
+    )
+    files['examples/arduino_action/arduino_action.ino'] = 'void setup() {}\n'
+    repo = _tree(tmp_path, files)
+    found = _check(repo, monkeypatch, docs_drift.check_example_flags)
+    assert found == [
+        'examples/README.md: the action row links no services-and-parameters.md recipe'
+    ]
+
+
+def test_a_flagged_service_row_with_its_recipe_passes(tmp_path, monkeypatch):
+    row = (
+        '| `service` | | | needs `R2S_WITH_SERVICES` '
+        '([recipe](services-and-parameters.md#services)) |\n'
+    )
+    files = _with('examples/README.md', BASE['examples/README.md'] + row)
+    files['examples/arduino_service/arduino_service.ino'] = 'void setup() {}\n'
+    repo = _tree(tmp_path, files)
+    assert _check(repo, monkeypatch, docs_drift.check_example_flags) == []
+
+
 def test_a_phantom_job_the_design_table_names_is_named(tmp_path, monkeypatch):
     text = BASE['docs/00-design.md'].replace('| Push | `lint`', '| Push | `ghost`, `lint`')
     repo = _tree(tmp_path, _with('docs/00-design.md', text))
