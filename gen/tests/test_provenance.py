@@ -34,10 +34,12 @@ def test_no_other_module_instantiates_a_repository():
             continue
         tree = ast.parse(path.read_text(encoding='utf-8'))
         for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Call)
-                and getattr(node.func, 'attr', '') == 'MessageRepository'
-            ):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if isinstance(func, ast.Attribute) and func.attr == 'MessageRepository':
+                offenders.append(path.name)
+            if isinstance(func, ast.Name) and func.id == 'MessageRepository':
                 offenders.append(path.name)
     assert offenders == []
 

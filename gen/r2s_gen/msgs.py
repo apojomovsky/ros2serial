@@ -238,7 +238,7 @@ class Action:
 
 @dataclass(frozen=True)
 class TypeSource:
-    """Where one type definition was resolved from: the definition kind, package and hash."""
+    """Which definition one type name resolved to: its kind, package and hash."""
 
     kind: str
     package: str
@@ -1015,8 +1015,11 @@ class MessageRepository:
         """
         Return the source of every message the roots reach, keyed by type.
 
+        A service or action name expands to its parts, so only messages land
+        in the mapping, each carrying its whole definition's digest.
+
         :param roots: the entry-point types to walk from.
-        :return: one source per reachable message, services and actions included.
+        :return: one source per reachable message.
         :raises MessageError: if a type has no definition.
         """
         found: dict[str, TypeSource] = {}
