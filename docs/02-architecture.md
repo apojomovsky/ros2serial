@@ -32,7 +32,7 @@ turns the topic list into C sources the firmware compiles, so no Python
 ships on either side of the wire. The wire format is defined in
 [spec/protocol.md](../spec/protocol.md). Parameters and services use the reliable
 channel; the bridge presents MCU actions as ROS 2 action servers.
-For user setup, start with the [README](../README.md); this page describes
+For user setup, start with the [walkthrough](walkthrough.md); this page describes
 implementation boundaries. See [Part I, Architecture](00-design.md#architecture)
 and [Part I, Declaring topics](00-design.md#declaring-topics).
 
@@ -86,8 +86,9 @@ and [Part II, Test strategy](00-design.md#test-strategy).
 | Spec and vectors | `spec/` | every scope, via vectors |
 | Generator | `gen/r2s_gen` | `GEN=1` |
 
-`ports/avr` and `ports/epic-hal` hold the planned AVR and PIC ports; each
-currently carries only a `.gitkeep`. `ports/ch32v` holds the CH32V003 glue,
+`ports/avr` holds the planned AVR port; it currently carries only a
+`.gitkeep`. `ports/epic-hal` holds the PIC18F4550 glue, host-tested in CI.
+`ports/ch32v` holds the CH32V003 glue,
 built with the pinned RISC-V toolchain and judged by the budgets gate.
 `ports/stm32` and `ports/rp2040` hold the STM32F103 and RP2040 glue;
 `ports/common` holds the firmware the two share.
@@ -124,7 +125,7 @@ Layouts include
 firmware announces each topic in a TOPIC frame; the bridge resolves the
 type support, compares the hash, and answers TOPIC_STATUS. Sketches that
 skip the generator use the X-macro list instead and announce the same
-frames. C++ output (`--cpp`) is not emitted yet. See
+frames. See
 [Part I, Declaring topics](00-design.md#declaring-topics) and
 [Part II, Code generator specification](00-design.md#code-generator-specification).
 

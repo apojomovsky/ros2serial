@@ -8,14 +8,17 @@ Covers the G10 output contract: cmake writes the generated pair plus a
 CMakeLists static library, arduino writes library.properties plus the pair
 under src/, platformio writes library.json plus the pair under src/, every
 file names the generator version and the config hash, and unsupported
-layouts, C++ output and compact handshakes fail precisely.
+layouts and compact handshakes fail precisely. The help text is pinned, with
+no C++ flag.
 """
 
+import argparse
 import re
 import subprocess
 from dataclasses import replace
 from pathlib import Path
 
+import golden_cases
 import pytest
 from r2s_gen import bounds
 from r2s_gen import cli
@@ -47,21 +50,7 @@ def examples() -> Path:
     return require_checkout('examples')
 
 
-POSIX_TEXT = """\
-node: r2s_posix
-topics:
-  - name: battery
-    type: std_msgs/msg/Float32
-    direction: pub
-  - name: cmd_vel
-    type: geometry_msgs/msg/Twist
-    direction: sub
-  - name: log_text
-    type: std_msgs/msg/String
-    direction: pub
-bounds:
-  std_msgs/msg/String.data: 8
-"""
+POSIX_TEXT = golden_cases.TOPICS_TEXT
 
 
 def write_config(text, tmp_path):
@@ -81,6 +70,20 @@ def resolve_for(loaded):
     return repository, resolved
 
 
+def digest_for(loaded):
+    """The banner digest the generator stamps: the config plus where each type came from."""
+    from r2s_gen import actions
+    from r2s_gen import services
+
+    repository = msgs.MessageRepository()
+    roots = (
+        [topic.type_name for topic in loaded.topics]
+        + services.roots(loaded)
+        + actions.roots(loaded)
+    )
+    return topics.config_hash(loaded, repository.closure_sources(roots))
+
+
 def generated(layout, tmp_path, text=POSIX_TEXT):
     loaded = load(text, tmp_path)
     repository, resolved = resolve_for(loaded)
@@ -88,7 +91,12 @@ def generated(layout, tmp_path, text=POSIX_TEXT):
 
 
 def test_cmake_layout_names_its_exact_file_set():
-    assert layouts.files_for('cmake') == ('r2s_generated.h', 'r2s_generated.c', 'CMakeLists.txt')
+    assert layouts.files_for('cmake') == (
+        'r2s_generated.h',
+        'r2s_generated.c',
+        'CMakeLists.txt',
+        'r2s_sources.txt',
+    )
 
 
 def test_arduino_layout_names_its_exact_file_set():
@@ -96,6 +104,7 @@ def test_arduino_layout_names_its_exact_file_set():
         'library.properties',
         'src/r2s_generated.h',
         'src/r2s_generated.c',
+        'r2s_sources.txt',
     )
 
 
@@ -137,7 +146,7 @@ def test_generate_is_byte_identical_run_to_run(tmp_path):
 
 def test_every_file_names_the_version_and_the_config_hash(tmp_path):
     loaded, files = generated('cmake', tmp_path)
-    digest = topics.config_hash(loaded)
+    digest = digest_for(loaded)
 
     assert len(digest) == 16
     for name, text in files.items():
@@ -304,14 +313,55 @@ def test_the_config_hash_moves_with_every_field(mutate):
     assert topics.config_hash(mutate(base)) != topics.config_hash(base)
 
 
-def test_cpp_output_is_rejected_precisely(tmp_path):
-    loaded = load(POSIX_TEXT, tmp_path)
-    repository, resolved = resolve_for(loaded)
+def _generate_help(monkeypatch) -> str:
+    """The generate help at a fixed width, so the golden pins every line."""
+    monkeypatch.setenv('COLUMNS', '80')
+    parser = cli.build_parser()
+    subparsers = next(
+        action for action in parser._actions if isinstance(action, argparse._SubParsersAction)
+    )
+    return subparsers.choices['generate'].format_help()
 
-    with pytest.raises(MessageError) as caught:
-        layouts.generate(loaded, resolved, repository, 'cmake', cpp=True)
 
-    assert str(caught.value) == '--cpp: C++ output is not emitted yet; drop --cpp'
+def test_generate_help_is_pinned_and_names_no_cpp(monkeypatch):
+    help_text = _generate_help(monkeypatch)
+
+    assert '--cpp' not in help_text
+    assert help_text == (GOLDEN / 'generate_help.txt').read_text(encoding='utf-8')
+
+
+def test_the_cpp_flag_is_not_accepted(tmp_path, capsys):
+    out = tmp_path / 'out'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(write_config(POSIX_TEXT, tmp_path)),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--cpp',
+            ]
+        )
+        == 2
+    )
+    assert 'unrecognized arguments: --cpp' in capsys.readouterr().err
+
+
+def test_no_assert_remains_in_the_generator_package():
+    """Asserts vanish under -O, so every guard raises instead: none remain."""
+    root = Path(layouts.__file__).resolve().parent
+    offenders = sorted(
+        f'{path.relative_to(root.parent)}:{number}'
+        for path in root.rglob('*.py')
+        for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1)
+        if re.match(r'\s*assert(\s|\(|$)', line)
+    )
+
+    assert offenders == []
 
 
 def test_a_compact_handshake_is_rejected_precisely(tmp_path):
@@ -351,7 +401,179 @@ def test_the_generate_command_writes_the_cmake_layout(tmp_path, capsys):
         'CMakeLists.txt',
         'r2s_generated.c',
         'r2s_generated.h',
+        'r2s_sources.txt',
     ]
+
+
+def test_generate_from_two_absolute_directories_is_byte_identical(tmp_path):
+    first = tmp_path / 'first-checkout'
+    second = tmp_path / 'second-checkout'
+    first.mkdir()
+    second.mkdir()
+    (first / 'r2s.yaml').write_text(POSIX_TEXT, encoding='utf-8')
+    (second / 'r2s.yaml').write_text(POSIX_TEXT, encoding='utf-8')
+    first_out = tmp_path / 'first-out'
+    second_out = tmp_path / 'second-out'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(first / 'r2s.yaml'),
+                '--out',
+                str(first_out),
+                '--layout',
+                'cmake',
+            ]
+        )
+        == 0
+    )
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(second / 'r2s.yaml'),
+                '--out',
+                str(second_out),
+                '--layout',
+                'cmake',
+            ]
+        )
+        == 0
+    )
+
+    first_files = {path.name: path.read_bytes() for path in sorted(first_out.iterdir())}
+    second_files = {path.name: path.read_bytes() for path in sorted(second_out.iterdir())}
+    assert first_files == second_files
+    header = (first_out / 'r2s_generated.h').read_text(encoding='utf-8')
+    assert str(first) not in header
+    assert 'from r2s.yaml (config ' in header.splitlines()[0]
+
+
+def test_generate_source_root_names_a_relative_path(tmp_path):
+    package = tmp_path / 'pkg' / 'fw'
+    package.mkdir(parents=True)
+    (package / 'r2s.yaml').write_text(POSIX_TEXT, encoding='utf-8')
+    out = tmp_path / 'out'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(package / 'r2s.yaml'),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--source-root',
+                str(tmp_path / 'pkg'),
+            ]
+        )
+        == 0
+    )
+
+    header = (out / 'r2s_generated.h').read_text(encoding='utf-8')
+    assert 'from fw/r2s.yaml (config ' in header.splitlines()[0]
+    assert str(tmp_path) not in header
+
+
+def test_generate_source_label_overrides_the_path(tmp_path):
+    path = write_config(POSIX_TEXT, tmp_path)
+    out = tmp_path / 'out'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(path),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--source-root',
+                str(tmp_path),
+                '--source-label',
+                'fw/r2s.yaml',
+            ]
+        )
+        == 0
+    )
+
+    header = (out / 'r2s_generated.h').read_text(encoding='utf-8')
+    assert 'from fw/r2s.yaml (config ' in header.splitlines()[0]
+    assert str(tmp_path) not in header
+    wrapper = (out / 'CMakeLists.txt').read_text(encoding='utf-8')
+    assert 'from fw/r2s.yaml (config ' in wrapper.splitlines()[0]
+
+
+def test_generate_empty_source_names_fall_back_to_the_basename(tmp_path):
+    path = write_config(POSIX_TEXT, tmp_path)
+    out = tmp_path / 'out'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(path),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--source-root',
+                '',
+                '--source-label',
+                '',
+            ]
+        )
+        == 0
+    )
+
+    header = (out / 'r2s_generated.h').read_text(encoding='utf-8')
+    assert 'from r2s.yaml (config ' in header.splitlines()[0]
+    assert str(tmp_path) not in header
+
+
+def test_generate_hostile_source_label_stays_inside_the_comment(tmp_path):
+    path = write_config(POSIX_TEXT, tmp_path)
+    out = tmp_path / 'out'
+
+    assert (
+        cli.main(
+            [
+                'generate',
+                '--config',
+                str(path),
+                '--out',
+                str(out),
+                '--layout',
+                'cmake',
+                '--source-label',
+                'x */ \n /* injected',
+            ]
+        )
+        == 0
+    )
+
+    header = (out / 'r2s_generated.h').read_text(encoding='utf-8')
+    assert header.splitlines()[0].endswith('do not edit. */')
+    wrapper = (out / 'CMakeLists.txt').read_text(encoding='utf-8')
+    assert wrapper.splitlines()[0].endswith('do not edit.')
+    assert 'x * /' in wrapper
+    build = tmp_path / 'hostile'
+    build.mkdir()
+    completed = run_encode(
+        build,
+        header,
+        (out / 'r2s_generated.c').read_text(encoding='utf-8'),
+        layouts.build_defines(header),
+    )
+
+    assert completed.returncode == 0
 
 
 SERVICE_TEXT = """\
@@ -651,6 +873,7 @@ def test_platformio_layout_names_its_exact_file_set():
         'library.json',
         'src/r2s_generated.h',
         'src/r2s_generated.c',
+        'r2s_sources.txt',
     )
 
 
@@ -712,7 +935,7 @@ def test_the_platformio_manifest_carries_the_build_flags(tmp_path):
 
 def test_every_platformio_file_names_the_version_and_the_config_hash(tmp_path):
     loaded, files = generated('platformio', tmp_path)
-    digest = topics.config_hash(loaded)
+    digest = digest_for(loaded)
 
     assert len(digest) == 16
     for name, text in files.items():

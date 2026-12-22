@@ -42,6 +42,22 @@ setup(
     version=__version__,
     description='The ros2serial code generator',
     license='MIT',
+    # The release stages the MIT licence and the third-party notices beside
+    # setup.py, so the sdist and the wheel carry both as licence files. A
+    # plain build from gen/ alone omits the missing names instead of
+    # warning, and ships the same payload either way.
+    license_files=[name for name in ('LICENSE', 'THIRD_PARTY_NOTICES') if (HERE / name).is_file()],
+    # Plain `colcon test` runs pytest only for a package naming pytest as a
+    # test dependency; without it colcon falls back to unittest, which
+    # collects none of the pytest-style tests and fails the package (#1003).
+    # A test extra declares that dependency where colcon's runner selection
+    # reads it, unlike the deprecated tests_require spelling.
+    extras_require={'test': ['pytest']},
+    # The config pipeline reads YAML and validates it against the schema, so
+    # a pip install carries both libraries. The floors track the
+    # PYYAML_VERSION and JSONSCHEMA_VERSION pins in ci/versions.env, checked
+    # by gen/tests/test_packaging.py; a pin bump moves them in the same PR.
+    install_requires=['pyyaml>=6.0.3', 'jsonschema>=4.26.0'],
     packages=packages,
     package_dir=package_dir,
     package_data=package_data,

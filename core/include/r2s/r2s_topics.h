@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include "r2s/r2s.h"
+#include "r2s/r2s_tx.h"
 
 /// The CTL-4 flag bit for narrow float64 travel (ENC-12).
 /**
@@ -34,6 +35,9 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/// The TOPIC frame opcode: the MCU answers a TOPIC_REQ with one (CTL-16).
+#define R2S_TOPIC_OP_DECLARE 0x04u
 
 /// Topics the core can hold per-topic state for.
 /**
@@ -66,9 +70,10 @@ typedef struct
  * The table outlives the call: the static paths pass their constant table in
  * flash. The bind is the single gate: it refuses a missing table, a count
  * above R2S_TOPIC_MAX_COUNT, a missing name, a name beyond the varint range,
- * or an entry that does not fit the announce frame, leaving the previous
- * binding unchanged. A RAM table binds through r2s_topics_configure_ram
- * instead, since the readers cannot tell flash from RAM on AVR.
+ * an entry that does not fit the announce frame, a topic id below 16, a
+ * repeated topic id, or a reserved flag bit, leaving the previous binding
+ * unchanged. A RAM table binds through r2s_topics_configure_ram instead,
+ * since the readers cannot tell flash from RAM on AVR.
  *
  * \param[in] topics the table to bind.
  * \param[in] count how many entries topics holds.
@@ -81,7 +86,8 @@ r2s_status_t r2s_topics_configure(const r2s_topic_t *topics, uint8_t count);
 /**
  * The same gate as r2s_topics_configure(), with plain reads: the right entry
  * point for a table the firmware wrote at runtime rather than carrying in
- * flash.
+ * flash. It refuses the same tables, including a topic id below 16, a
+ * repeated topic id and a reserved flag bit.
  *
  * \param[in] topics the table to bind.
  * \param[in] count how many entries topics holds.
@@ -127,6 +133,19 @@ r2s_status_t r2s_topic_copy(uint8_t index, r2s_topic_t *out);
  * \return The entry index, or 0xFF when the table names no such topic.
  */
 uint8_t r2s_topic_find(uint8_t topic_id);
+
+/// Writes one TOPIC frame's fields to the builder.
+/**
+ * The walk answer and the bind check share this writer: the bind measures
+ * the length, the sender measures, reserves and emits it, so the two never
+ * disagree.
+ *
+ * \param[in,out] b the builder running the pass.
+ * \param[in] index the topic's walk index.
+ * \param[in] topic the entry to announce.
+ */
+void r2s_topic_write_declare(
+  r2s_tx_builder_t *b, uint8_t index, const r2s_topic_t *topic);
 
 #ifdef R2S_TESTING
 /// Unbinds the table for host test builds.

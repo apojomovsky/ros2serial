@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import golden_cases
 import pytest
 from r2s_gen import bounds
 from r2s_gen import emit
@@ -14,38 +15,14 @@ from r2s_gen import msgs
 from support import write_message
 
 GOLDEN = Path(__file__).parent / 'golden' / 'types'
-HEADER_BOUNDS = {'std_msgs/msg/Header.frame_id': 24}
-JOINT_STATE_BOUNDS = {
-    **HEADER_BOUNDS,
-    'sensor_msgs/msg/JointState.name': [4, 12],
-    'sensor_msgs/msg/JointState.position': 4,
-    'sensor_msgs/msg/JointState.velocity': 4,
-    'sensor_msgs/msg/JointState.effort': 4,
-}
-
-TF_BOUNDS = {
-    **HEADER_BOUNDS,
-    'geometry_msgs/msg/TransformStamped.child_frame_id': 24,
-    'tf2_msgs/msg/TFMessage.transforms': 4,
-}
+HEADER_BOUNDS = golden_cases.HEADER_BOUNDS
+JOINT_STATE_BOUNDS = golden_cases.JOINT_STATE_BOUNDS
+TF_BOUNDS = golden_cases.TF_BOUNDS
+STAMPED_BOUNDS = golden_cases.STAMPED_BOUNDS
 
 GOLDEN_CASES = [
-    pytest.param('std_msgs/msg/Float32', {}, 'float32.h', id='float32'),
-    pytest.param('geometry_msgs/msg/Transform', {}, 'transform.h', id='transform'),
-    pytest.param(
-        'geometry_msgs/msg/TransformStamped',
-        TF_BOUNDS,
-        'transform_stamped.h',
-        id='transform_stamped',
-    ),
-    pytest.param('geometry_msgs/msg/Twist', {}, 'twist.h', id='twist'),
-    pytest.param('std_msgs/msg/Header', HEADER_BOUNDS, 'header.h', id='header'),
-    pytest.param('tf2_msgs/msg/TFMessage', TF_BOUNDS, 'tf_message.h', id='tf_message'),
-    pytest.param(
-        'sensor_msgs/msg/JointState', JOINT_STATE_BOUNDS, 'joint_state.h', id='joint_state'
-    ),
-    pytest.param('sensor_msgs/msg/Imu', HEADER_BOUNDS, 'imu.h', id='imu'),
-    pytest.param('sensor_msgs/msg/Range', HEADER_BOUNDS, 'range.h', id='range'),
+    pytest.param(type_name, bound_map, golden, id=Path(golden).stem)
+    for type_name, bound_map, golden in golden_cases.TYPES_CASES
 ]
 
 
@@ -318,3 +295,63 @@ def test_a_wide_bounded_sequence_of_nested_messages_compiles_on_the_host_and_on_
         )
 
         assert compiled.returncode == 0, f'{compiler}: {compiled.stderr}'
+
+
+def unresolved_field(name, type_name, is_array, is_sequence, array_bound, string_bound):
+    """One resolved field with the given bounds, bypassing bounds.resolve."""
+    return bounds.ResolvedField(
+        name=name,
+        type_name=type_name,
+        is_array=is_array,
+        is_sequence=is_sequence,
+        array_bound=array_bound,
+        string_bound=string_bound,
+    )
+
+
+def test_a_sequence_without_a_count_is_refused():
+    field = unresolved_field('values', 'uint8', True, True, None, None)
+    message = bounds.ResolvedMessage('pkg/msg/Open', (field,))
+    with pytest.raises(msgs.MessageError, match='no count'):
+        emit._checks(message)
+
+
+def test_a_string_member_without_a_bound_is_refused():
+    field = unresolved_field('text', 'string', False, False, None, None)
+    with pytest.raises(msgs.MessageError, match='no bound'):
+        emit.field_members(field, lambda name: name)
+
+
+def test_a_sequence_member_without_a_count_is_refused():
+    field = unresolved_field('values', 'uint8', True, True, None, None)
+    with pytest.raises(msgs.MessageError, match='no count'):
+        emit.sequence_members(field, lambda name: name)
+
+
+def test_a_string_sequence_member_without_a_bound_is_refused():
+    field = unresolved_field('text', 'string', True, True, 4, None)
+    with pytest.raises(msgs.MessageError, match='no bound'):
+        emit.sequence_members(field, lambda name: name)
+
+
+def test_a_string_element_without_a_bound_is_refused():
+    field = unresolved_field('text', 'string', False, False, None, None)
+    with pytest.raises(msgs.MessageError, match='no bound'):
+        emit.element_type(field, lambda name: name)
+
+
+def test_a_bounded_string_has_a_char_array_element_type():
+    field = unresolved_field('text', 'string', False, False, None, 8)
+    assert emit.element_type(field, lambda name: name) == 'char[9]'
+
+
+def test_a_fixed_array_member_without_a_count_is_refused():
+    field = unresolved_field('values', 'uint8', True, False, None, None)
+    with pytest.raises(msgs.MessageError, match='no count'):
+        emit.field_members(field, lambda name: name)
+
+
+def test_a_string_fixed_array_member_without_a_count_is_refused():
+    field = unresolved_field('text', 'string', True, False, None, 8)
+    with pytest.raises(msgs.MessageError, match='no count'):
+        emit.field_members(field, lambda name: name)

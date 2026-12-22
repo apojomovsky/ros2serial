@@ -352,15 +352,31 @@ def test_the_report_field_order_carries_the_core():
     assert 'core' in hardware_check.FIELD_ORDER
 
 
-def test_an_esp32_size_measures_the_elf_through_the_core(monkeypatch, tmp_path):
+S3_BERKELEY = '233871 72195 520110 dec hex firmware\n'
+
+S3_SYSV = """\
+arduino_button_led.ino.elf  :
+section                  size         addr
+.iram0.text             67791   1077362688
+.dram0.dummy            52480   1070104576
+.dram0.data             14855   1070157056
+.noinit                     1   1070171911
+.dram0.bss               8824   1070171912
+.flash_rodata_dummy    196608   1006632992
+.flash.rodata           57308   1006829856
+.ext_ram.dummy         262112   1006632992
+Total                 7297200
+"""
+
+
+def test_an_esp32_size_reports_dram_ram_through_the_core(monkeypatch, tmp_path):
     elf = tmp_path / 'arduino_button_led.ino.elf'
     elf.write_bytes(b'ELF')
     commands = []
-    output = '100 20 30 dec hex firmware\n'
 
     def fake_run(command, what, cwd=None):
         commands.append(command)
-        return output
+        return S3_SYSV if command[2].endswith('-A "$1"') else S3_BERKELEY
 
     monkeypatch.setattr(hardware_check, 'run', fake_run)
     measured = hardware_check.sizes(elf, 'esp32s3')
@@ -371,10 +387,33 @@ def test_an_esp32_size_measures_the_elf_through_the_core(monkeypatch, tmp_path):
             'source scripts/esp32-core.sh && exec xtensa-esp32s3-elf-size "$1"',
             'hardware-check-size',
             str(elf),
-        ]
+        ],
+        [
+            'bash',
+            '-c',
+            'source scripts/esp32-core.sh && exec xtensa-esp32s3-elf-size -A "$1"',
+            'hardware-check-size',
+            str(elf),
+        ],
     ]
-    assert measured['flash'] == 120
-    assert measured['ram'] == 50
+    assert measured['flash'] == 233871 + 72195
+    assert measured['ram'] == 23680
+
+
+def test_a_c3_size_reports_dram_ram_through_the_riscv_tool(monkeypatch, tmp_path):
+    elf = tmp_path / 'arduino_button_led.ino.elf'
+    elf.write_bytes(b'ELF')
+    commands = []
+
+    def fake_run(command, what, cwd=None):
+        commands.append(command)
+        return S3_SYSV if command[2].endswith('-A "$1"') else S3_BERKELEY
+
+    monkeypatch.setattr(hardware_check, 'run', fake_run)
+    measured = hardware_check.sizes(elf, 'esp32c3-usb')
+    assert all('riscv32-esp-elf-size' in command[2] for command in commands)
+    assert len(commands) == 2
+    assert measured['ram'] == 23680
 
 
 def test_an_avr_size_calls_the_tool_directly(monkeypatch, tmp_path):

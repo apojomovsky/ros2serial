@@ -102,6 +102,59 @@ done
 touch "${out:?}"
 """
 
+# A minimal mutmut package for the below-floor run: the dev image carries
+# no mutmut (it lives in the mutation image), so the generator step would
+# fail its import before the triage gate. The stub reports no mutants,
+# which the gate reads as no data and never fails on.
+MUTMUT_PKG = {
+    'mutmut/__init__.py': '',
+    'mutmut/stats.py': 'status_by_exit_code = {}\n',
+    'mutmut/mutation/__init__.py': '',
+    'mutmut/mutation/data.py': (
+        'class SourceFileMutationData:\n'
+        '    def __init__(self, path=None):\n'
+        '        self.exit_code_by_key = {}\n'
+        '\n'
+        '    def load(self):\n'
+        '        pass\n'
+    ),
+    'mutmut/utils/__init__.py': '',
+    'mutmut/utils/file_utils.py': 'def walk_mutatable_files():\n    return []\n',
+}
+
+
+def write_mutmut_pkg(root):
+    for name, body in MUTMUT_PKG.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body)
+
+
+# The core reporter variant for the below-floor run: one surviving mutant
+# scores 0% against the core floor, while the bridge report stays empty.
+BELOW_FLOOR_MULL = (
+    RECORD
+    + """
+dir=.
+name=
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --report-dir) dir=$2; shift 2 ;;
+    --report-name) name=$2; shift 2 ;;
+    *) shift ;;
+  esac
+done
+if [ "$name" = mull ]; then
+  printf '%s%s%s' '{"files": {"core/src/crc.c": {"mutants": [' \
+    '{"status": "Survived", ' \
+    '"location": {"start": {"line": 42}}, "mutatorName": "cxx_add_to_sub"}]}}}' \
+    >"$dir/$name.json" || exit 1
+else
+  printf '{"files": {}}' >"$dir/$name.json" || exit 1
+fi
+"""
+)
+
 
 def write_stubs(bindir):
     stubs = {
@@ -118,19 +171,22 @@ def write_stubs(bindir):
         (bindir / name).chmod(0o755)
 
 
-def run_runner(bindir, report_dir, calls_file):
+def run_runner(bindir, report_dir, calls_file, extra_env=None):
+    env = {
+        **os.environ,
+        'PATH': f'{bindir}:{os.environ["PATH"]}',
+        'R2S_MUTATION_OUT': str(report_dir),
+        'STUB_CALLS': str(calls_file),
+    }
+    if extra_env:
+        env.update(extra_env)
     return subprocess.run(
         ['bash', str(RUNNER)],
         capture_output=True,
         text=True,
         cwd=ROOT,
         timeout=600,
-        env={
-            **os.environ,
-            'PATH': f'{bindir}:{os.environ["PATH"]}',
-            'R2S_MUTATION_OUT': str(report_dir),
-            'STUB_CALLS': str(calls_file),
-        },
+        env=env,
     )
 
 
@@ -177,6 +233,27 @@ def test_every_report_lands_in_the_report_directory(tmp_path):
     assert stray.exists() == existed, f'the run wrote {stray}'
 
 
+def test_the_cpp_report_lands_in_the_report_directory(tmp_path):
+    """The C++ layer loop normalizes into cpp.json beside the other rows."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    pkg = tmp_path / 'pypkg'
+    pkg.mkdir()
+    write_mutmut_pkg(pkg)
+    pythonpath = str(pkg) + os.pathsep + os.environ.get('PYTHONPATH', '')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
+    assert result.returncode == 0, result.stderr + result.stdout
+    landed = sorted(path.name for path in report_dir.glob('mull-cpp*')) + sorted(
+        path.name for path in report_dir.glob('cpp.json')
+    )
+    assert 'mull-cpp.sqlite' in landed, landed
+    assert 'mull-cpp.json' in landed, landed
+    assert 'cpp.json' in landed, landed
+
+
 def test_the_generator_stage_reaches_its_end(tmp_path):
     """Every mutmut call the runner makes must succeed in the staged workspace.
 
@@ -199,6 +276,111 @@ def test_the_generator_stage_reaches_its_end(tmp_path):
     assert (report_dir / 'mutmut-cicd-stats.json').is_file()
 
 
+def test_a_below_floor_score_fails_the_run_after_printing_the_report(tmp_path):
+    """The triage gate status is the run's status.
+
+    The report path print was once the run's last command, so a
+    below-floor score still exited 0 and the nightly stayed green while
+    core and bridge scored under their floors. The run now exits with
+    the gate's status after printing the report path.
+    """
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    (bindir / 'mull-reporter').write_text(BELOW_FLOOR_MULL)
+    pkg = tmp_path / 'pypkg'
+    pkg.mkdir()
+    write_mutmut_pkg(pkg)
+    pythonpath = str(pkg) + os.pathsep + os.environ.get('PYTHONPATH', '')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
+    assert result.returncode != 0, result.stdout
+    assert f'report: {report_dir}/report.md' in result.stdout, result.stdout
+
+
+# A ctest listing with a script test beside the binaries: the core build
+# registers params_const_rejected with no executable behind it, while every
+# binary group the cmake stub builds keeps its test_foo stand-in. Every
+# enumerated tree (core, bridge, cpp) lists the extra entry, so the run
+# proves the shared script-test list filters it in all three loops.
+SCRIPT_CTEST = """#!/bin/bash
+echo 'Test project /tmp/build'
+echo '  Test   #1: test_foo.test_bar'
+echo '  Test   #2: __EXTRA__'
+"""
+
+
+def write_ctest_with_extra(bindir, extra):
+    (bindir / 'ctest').write_text(SCRIPT_CTEST.replace('__EXTRA__', extra))
+    (bindir / 'ctest').chmod(0o755)
+
+
+def test_the_mutation_run_accepts_a_script_test_without_a_binary(tmp_path):
+    """params_const_rejected is a script test with no built binary on
+    purpose: every enumeration must skip it instead of failing the
+    nightly on `binary not built`."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    write_ctest_with_extra(bindir, 'params_const_rejected')
+    pkg = tmp_path / 'pypkg'
+    pkg.mkdir()
+    write_mutmut_pkg(pkg)
+    pythonpath = str(pkg) + os.pathsep + os.environ.get('PYTHONPATH', '')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert 'binary not built' not in result.stderr
+
+
+def test_the_mutation_run_still_fails_on_a_missing_binary(tmp_path):
+    """A test that should have a binary and has none fails loudly: the
+    script-test list must not swallow a genuinely missing executable."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    write_ctest_with_extra(bindir, 'test_ghost.test_probe')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls)
+    assert result.returncode != 0
+    assert 'binary not built: test_ghost' in result.stderr, result.stderr
+
+
+def test_the_bridge_mutation_runs_name_an_explicit_timeout(tmp_path):
+    """Mull times out a run past 3 s by default, and a warmup or baseline
+    timeout is fatal: the runner exits before any mutant runs. The bridge
+    test_session binary holds hundreds of gtest cases and needs longer
+    even unmutated, so every bridge mull-runner call names a timeout with
+    room for a loaded runner."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    pkg = tmp_path / 'pypkg'
+    pkg.mkdir()
+    write_mutmut_pkg(pkg)
+    pythonpath = str(pkg) + os.pathsep + os.environ.get('PYTHONPATH', '')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
+    assert result.returncode == 0, result.stderr + result.stdout
+    bridge_calls = []
+    for line in calls.read_text().splitlines():
+        if not line.startswith('mull-runner'):
+            continue
+        fields = line.split()
+        name = fields[fields.index('--report-name') + 1]
+        if name == 'mull-bridge':
+            bridge_calls.append(fields)
+    assert bridge_calls, calls.read_text()
+    for fields in bridge_calls:
+        assert '--timeout' in fields, ' '.join(fields)
+        timeout_ms = int(fields[fields.index('--timeout') + 1])
+        assert timeout_ms >= 30000, ' '.join(fields)
+
+
 def test_the_mutation_run_refuses_a_report_dir_that_is_a_file(tmp_path):
     """A path that cannot hold the reports fails before any tool is called.
 
@@ -215,6 +397,87 @@ def test_the_mutation_run_refuses_a_report_dir_that_is_a_file(tmp_path):
     assert result.returncode != 0, result.stdout
     assert str(blocker) in result.stderr, result.stderr
     assert 'report directory' in result.stderr, result.stderr
+    assert not calls.exists(), calls.read_text() if calls.exists() else ''
+
+
+def suite_calls(calls_file, prefix):
+    """Every stub call for one mutation stage, split into fields."""
+    return [
+        line.split() for line in calls_file.read_text().splitlines() if line.startswith(prefix)
+    ]
+
+
+def test_a_single_suite_runs_only_that_stage(tmp_path):
+    """The nightly matrix measures one suite per leg (#1125): a leg runs
+    its own stage and normalizes its own report, and leaves the other
+    three stages and the triage gate to the merge job."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'R2S_MUTATION_SUITE': 'core'})
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert suite_calls(calls, 'mull-runner'), calls.read_text()
+    text = calls.read_text()
+    assert 'mull-bridge' not in text, text
+    assert 'mull-cpp' not in text, text
+    assert not suite_calls(calls, 'mutmut '), text
+    assert (report_dir / 'mull.json').is_file()
+    assert not (report_dir / 'report.md').exists()
+
+
+def test_a_single_suite_records_its_wall_time(tmp_path):
+    """Each leg leaves its suite's wall time behind, so the merged report
+    shows the margin each suite keeps inside its timeout."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'R2S_MUTATION_SUITE': 'bridge'})
+    assert result.returncode == 0, result.stderr + result.stdout
+    import json
+
+    timings = json.loads((report_dir / 'timings.json').read_text())
+    assert set(timings) == {'bridge'}, timings
+    assert isinstance(timings['bridge'], int) and timings['bridge'] >= 0
+
+
+def test_the_full_run_records_every_suite_time_and_gates(tmp_path):
+    """The default run still measures all four suites, records each wall
+    time, and gates on the triage report once it is written."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    (bindir / 'mull-reporter').write_text(BELOW_FLOOR_MULL)
+    pkg = tmp_path / 'pypkg'
+    pkg.mkdir()
+    write_mutmut_pkg(pkg)
+    pythonpath = str(pkg) + os.pathsep + os.environ.get('PYTHONPATH', '')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
+    import json
+
+    timings = json.loads((report_dir / 'timings.json').read_text())
+    assert set(timings) == {'core', 'bridge', 'cpp', 'gen'}, timings
+    assert result.returncode != 0, result.stdout
+    assert f'report: {report_dir}/report.md' in result.stdout, result.stdout
+
+
+def test_an_unknown_suite_fails_before_any_tool_runs(tmp_path):
+    """A misspelled suite must fail with the valid suites, not silently run
+    nothing or everything."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'R2S_MUTATION_SUITE': 'bogus'})
+    assert result.returncode != 0, result.stdout
+    assert 'bogus' in result.stderr, result.stderr
+    assert 'core' in result.stderr and 'gen' in result.stderr, result.stderr
     assert not calls.exists(), calls.read_text() if calls.exists() else ''
 
 

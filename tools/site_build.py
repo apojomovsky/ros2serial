@@ -28,7 +28,30 @@ class Page:
 
 
 PAGES = (
-    Page('README.md', 'walkthrough.html', 'Walkthrough', 'Install, run and flash the examples.'),
+    Page(
+        'docs/walkthrough.md',
+        'walkthrough.html',
+        'Walkthrough',
+        'Install, run and flash the examples.',
+    ),
+    Page(
+        'docs/index.md',
+        'docs-index.html',
+        'Documentation index',
+        'Every page in one place.',
+    ),
+    Page(
+        'docs/tutorial.md',
+        'tutorial.html',
+        'Tutorial',
+        'Your first connection in 15 minutes.',
+    ),
+    Page(
+        'docs/tutorial-screenshots.md',
+        'tutorial-screenshots.html',
+        'Tutorial screenshots',
+        'The shots the tutorial page reserves.',
+    ),
     Page(
         'docs/installation.md',
         'installation.html',
@@ -64,6 +87,12 @@ PAGES = (
         'robot-integration.html',
         'Robot integration',
         'Launch, namespace and configure your boards.',
+    ),
+    Page(
+        'docs/security.md',
+        'device-trust.html',
+        'Device and graph trust',
+        'What the bridge enforces, and what SROS2 covers.',
     ),
     Page(
         'docs/custom-interfaces.md',
@@ -124,13 +153,37 @@ PAGES = (
         'docs/03-port-rosserial-sketch.md',
         'port-guide.html',
         'Port a rosserial sketch',
-        'Map every call onto the native API, rule by rule.',
+        'Port a rosserial sketch onto the native API.',
     ),
     Page(
         'docs/04-porting.md',
         'porting.html',
         'Port to a new board',
         'The contract, the budgets and the template skeleton.',
+    ),
+    Page(
+        'docs/05-ch32v-family.md',
+        'ch32v-family.html',
+        'CH32V family target',
+        'Which CH32V parts are supported, and what each one proves.',
+    ),
+    Page(
+        'docs/06-stm32-hal.md',
+        'stm32-hal.html',
+        'STM32 HAL port',
+        'Which STM32 parts the HAL route covers, and what each one proves.',
+    ),
+    Page(
+        'docs/ch32v-platformio.md',
+        'ch32v-platformio.html',
+        'CH32V on PlatformIO',
+        'Build the CH32V example with the community platform.',
+    ),
+    Page(
+        'docs/06-rp2040-rp2350.md',
+        'rp2040-rp2350.html',
+        'RP2040 and RP2350 targets',
+        'Which Pico routes are supported, and what each one proves.',
     ),
     Page(
         'spec/protocol.md',
@@ -214,6 +267,18 @@ PAGES = (
         'security.html',
         'Security policy',
         'Report a vulnerability privately.',
+    ),
+    Page(
+        'docs/releasing.md',
+        'releasing.html',
+        'Release policy',
+        'Distros, cadence, versions and artifacts.',
+    ),
+    Page(
+        'docs/release-signoff.md',
+        'release-signoff.html',
+        'Release sign-off',
+        'The signed audit of this release.',
     ),
     Page('LICENSE', 'license.html', 'License', 'The MIT terms.'),
 )
@@ -561,6 +626,14 @@ def build_site(root: Path, outdir: Path, pages: tuple[Page, ...] = PAGES) -> lis
     artwork = root / 'docs' / 'artwork'
     if artwork.is_dir():
         shutil.copytree(artwork, outdir / 'docs' / 'artwork', dirs_exist_ok=True)
+    images = root / 'docs' / 'images'
+    if images.is_dir():
+        shutil.copytree(images, outdir / 'docs' / 'images', dirs_exist_ok=True)
+    # The committed last-good badges ride with the site; the pages refresh
+    # step overlays the fresh figures from the latest green coverage job.
+    badges = root / 'docs' / 'coverage'
+    if badges.is_dir():
+        shutil.copytree(badges, outdir / 'coverage', dirs_exist_ok=True)
     for page in pages:
         source = root / page.source
         if not source.is_file():

@@ -174,6 +174,7 @@ LEAKY_VARS = (
     'RP2040',
     'BUDGETS',
     'FUZZ',
+    'ISOLATED',
     'README',
     'NIGHTLY',
     'SOAK',
@@ -214,7 +215,9 @@ def test_a_gen_test_edit_reruns_gen_and_coverage_besides_the_standing_gates(tmp_
 
     Lint and commits always run: they are the standing cheap gates, as
     CHEAP was before them. The coverage gate measures the gen tests, so it
-    reruns with them. Every other task stays quiet.
+    reruns with them. The isolated task lists the same test for the plan
+    map, but it is not a default task, so this run stays quiet.
+    Every other task stays quiet.
     """
     repo = fixture(tmp_path)
     ran = run_task(repo)
@@ -223,7 +226,16 @@ def test_a_gen_test_edit_reruns_gen_and_coverage_besides_the_standing_gates(tmp_
     assert gen_tests, 'the gen task lists no gen test inputs'
     edited = probe_for(gen_tests[0])
     for name, task in tasks().items():
-        if name in ('default', 'local', 'gen', 'coverage', 'ament_lint', 'lint', 'commits'):
+        if name in (
+            'default',
+            'local',
+            'gen',
+            'coverage',
+            'ament_lint',
+            'lint',
+            'commits',
+            'isolated',
+        ):
             continue
         assert not matches(task, edited), f'{edited} also matches {name}'
     (repo / edited).write_text('probe\nprobe again\n')
@@ -305,49 +317,73 @@ def test_a_pio_script_edit_reruns_platformio_and_scripts_besides_lint(tmp_path):
 
 @needs_task
 def test_an_stm32_script_edit_reruns_stm32_and_budgets_besides_lint(tmp_path):
-    """Editing the STM32 build stales its task and the budgets gate that
-    calls it. The port glue lives under ports/, which the scripts task
-    does not own, so scripts stays quiet. Lint and commits always run.
+    """Editing the STM32 build stales its task, the core task that runs
+    its host test, and the budgets gate that calls it. The port glue
+    lives under ports/, which the scripts task does not own, so scripts
+    stays quiet. The isolated task lists the same glue for the plan map,
+    but it is not a default task, so this run stays quiet.
+    Lint and commits always run.
     """
     repo = fixture(tmp_path)
     ran = run_task(repo)
     assert 'STM32=1' in ran, ran
     edited = 'ports/stm32/build.sh'
     for name, task in tasks().items():
-        if name in ('default', 'stm32', 'budgets', 'lint', 'commits'):
+        if name in (
+            'default',
+            'stm32',
+            'core',
+            'budgets',
+            'lint',
+            'commits',
+            'isolated',
+        ):
             continue
         assert not matches(task, edited), f'{edited} also matches {name}'
     (repo / edited).parent.mkdir(parents=True, exist_ok=True)
     (repo / edited).write_text('probe\nprobe again\n')
     reran = run_task(repo)
-    assert sorted(reran) == ['BUDGETS=1', 'COMMITS=1', 'LINT=1', 'STM32=1'], reran
+    assert sorted(reran) == ['BUDGETS=1', 'COMMITS=1', 'CORE=1', 'LINT=1', 'STM32=1'], reran
 
 
 @needs_task
-def test_an_rp2040_script_edit_reruns_rp2040_and_budgets_besides_lint(tmp_path):
-    """Editing the RP2040 build stales its task and the budgets gate that
-    calls it. The STM32 task stays quiet: each port owns its directory,
-    and only the shared common sources wake both.
+def test_an_rp2040_script_edit_reruns_rp2040_core_and_budgets_besides_lint(tmp_path):
+    """Editing the RP2040 build stales its task, the core scope that runs
+    its host test, and the budgets gate that calls it. The STM32 task
+    stays quiet: each port owns its directory, and only the shared
+    common sources wake both. The isolated task lists the same glue
+    for the plan map, but it is not a default task, so this run
+    stays quiet.
     """
     repo = fixture(tmp_path)
     ran = run_task(repo)
     assert 'RP2040=1' in ran, ran
     edited = 'ports/rp2040/build.sh'
     for name, task in tasks().items():
-        if name in ('default', 'rp2040', 'budgets', 'lint', 'commits'):
+        if name in (
+            'default',
+            'rp2040',
+            'core',
+            'budgets',
+            'lint',
+            'commits',
+            'isolated',
+        ):
             continue
         assert not matches(task, edited), f'{edited} also matches {name}'
     (repo / edited).parent.mkdir(parents=True, exist_ok=True)
     (repo / edited).write_text('probe\nprobe again\n')
     reran = run_task(repo)
-    assert sorted(reran) == ['BUDGETS=1', 'COMMITS=1', 'LINT=1', 'RP2040=1'], reran
+    assert sorted(reran) == ['BUDGETS=1', 'COMMITS=1', 'CORE=1', 'LINT=1', 'RP2040=1'], reran
 
 
 @needs_task
 def test_a_common_source_edit_reruns_both_ports_and_budgets(tmp_path):
     """The shared firmware is one source for both ports: editing it stales
     the stm32 task, the rp2040 task and the budgets gate that calls both
-    builds. Lint and commits always run; every other task stays quiet.
+    builds. The isolated task lists the same source for the plan map,
+    but it is not a default task, so this run stays quiet.
+    Lint and commits always run; every other task stays quiet.
     """
     repo = fixture(tmp_path)
     ran = run_task(repo)
@@ -355,7 +391,15 @@ def test_a_common_source_edit_reruns_both_ports_and_budgets(tmp_path):
     assert 'RP2040=1' in ran, ran
     edited = 'ports/common/firmware.c'
     for name, task in tasks().items():
-        if name in ('default', 'stm32', 'rp2040', 'budgets', 'lint', 'commits'):
+        if name in (
+            'default',
+            'stm32',
+            'rp2040',
+            'budgets',
+            'lint',
+            'commits',
+            'isolated',
+        ):
             continue
         assert not matches(task, edited), f'{edited} also matches {name}'
     (repo / edited).parent.mkdir(parents=True, exist_ok=True)
@@ -545,10 +589,10 @@ def test_soak_runs_on_schedule_outside_the_default_task(tmp_path):
 
 
 def test_the_local_task_holds_only_the_fast_gates():
-    """The pre-push hook and the takeoff run it; CI runs the rest on every PR.
+    """The takeoff runs it; CI runs the rest on every PR.
 
-    The local ritual keeps only the fast gates that catch the mistakes a
-    push actually makes. Everything else (scripts, bridge, ament_lint,
+    The local ritual keeps only the fast gates. The hook runs a smaller
+    host-only subset and never the suite. Everything else (scripts, bridge, ament_lint,
     coverage, examples, budgets, readme, fuzz, plus e2e-avr, e2e-posix,
     nightly, esp32, pic, platformio, stm32 and rp2040) stays in the
     default task and runs in CI.
@@ -577,9 +621,17 @@ def test_the_local_task_holds_only_the_fast_gates():
     }, ci_only
 
 
-def test_the_hook_and_the_takeoff_run_the_local_task():
+def test_the_takeoff_runs_the_local_task_and_the_hook_runs_no_lane():
+    """The takeoff runs the fast gates; the hook stays host-only.
+
+    The hook never builds the image and never invokes a suite lane:
+    every heavy check runs in CI. The takeoff still runs the local
+    task, narrowed to the fast gates by R2S_LOCAL.
+    """
     hook = (ROOT / '.githooks' / 'pre-push').read_text()
-    assert 'R2S_LOCAL=1 make -s -C' in hook
+    lanes = ('R2S_LOCAL', 'run-tasks', 'ci-test.sh', 'image test', 'pytest', 'docker ')
+    for lane in lanes:
+        assert lane not in hook, f'the hook invokes a heavy check: {lane!r}'
     takeoff = (ROOT / 'scripts' / 'pre-pr-check.sh').read_text()
     assert 'R2S_LOCAL=1 bash "$root/scripts/run-tasks.sh"' in takeoff
     pass_vars = (ROOT / 'scripts' / 'pass-vars.list').read_text().split()

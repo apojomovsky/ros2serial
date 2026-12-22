@@ -8,8 +8,10 @@ inside the full checkout still passes CI. `scripts/isolated-package-build.sh`
 is the shape check: it copies each released package's directory alone, plus
 its declared dependencies installed from their own isolated builds, into a
 fresh workspace, builds there, runs the package's tests and installed entry
-points, and fails on any path outside the copy. The tag-only workflow runs it
-once per distro. These tests pin that contract from the script and the file.
+points, and fails on any path outside the copy. The reusable workflow runs
+it once per distro, called from release.yml on a version tag, from ci.yml
+on one distro for pull requests, and from nightly.yml on every distro.
+These tests pin that contract from the script and the file.
 """
 
 import os
@@ -97,6 +99,10 @@ def test_each_build_runs_the_package_tests():
     text = script_text()
     assert 'colcon' in text and ' build' in text, 'the script builds each staged package'
     assert 'colcon' in text and ' test' in text, 'the script runs each package tests'
+    assert '--python-testing' not in text, (
+        'the script runs the same plain colcon test as the farm and the '
+        'release: forcing a runner would mask a repeat of #1003'
+    )
     assert 'test-result' in text, 'the script reports the test results'
     assert 'spec/vectors' in text, (
         'the script says vector conformance stays a checkout-CI job: the staged '
@@ -219,12 +225,12 @@ def test_the_script_leases_a_dedicated_domain_for_the_bridge_tests():
     )
 
 
-def test_the_workflow_runs_on_version_tags_only():
+def test_the_workflow_is_reusable_and_triggers_on_nothing():
     doc = workflow_doc()
     triggers = doc.get(True, doc.get('on'))
-    assert set(triggers) == {'push'}, f'tags only, no pull requests or nightly: {triggers}'
-    assert triggers['push'].get('tags') == ['v*'], triggers['push']
-    assert 'branches' not in triggers['push'], 'branch pushes must not run the tag gate'
+    assert set(triggers) == {'workflow_call'}, (
+        f'the tag gate lives in the release caller: {triggers}'
+    )
 
 
 def test_the_workflow_covers_every_distro_in_a_clean_ros_image():

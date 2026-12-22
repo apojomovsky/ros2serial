@@ -5,7 +5,7 @@
 # The single suite script: CI runs exactly this, and so does `make test`.
 # Scope with one or more of LINT=1 SCRIPTS=1 COMMITS=1 CORE=1 GEN=1 BRIDGE=1
 # CPP=1 E2E=<backend> COVERAGE=1 DOCS=1 EXAMPLES=1 ESP32=1 PIC=1 PLATFORMIO=1 STM32=1 RP2040=1 BUDGETS=1
-# FUZZ=1 README=1 NIGHTLY=1 SOAK=1; no scope runs everything.
+# FUZZ=1 ISOLATED=1 README=1 NIGHTLY=1 SOAK=1; no scope runs everything.
 # E2E takes posix, avr, or both; both runs each backend once in one scope.
 # SCRIPTS_SHARD=N runs one CI shard of the SCRIPTS scope; unset runs it whole.
 # COMMITS checks COMMIT_RANGE (default origin/master..HEAD) and PR_TITLE when set,
@@ -140,7 +140,7 @@ if [ -z "${R2S_SUITE_HOST_SLOT:-}" ]; then
 fi
 
 scoped=0
-for v in LINT SCRIPTS COMMITS CORE GEN BRIDGE AMENT_LINT CPP E2E COVERAGE DOCS EXAMPLES ESP32 PIC PLATFORMIO STM32 RP2040 BUDGETS FUZZ README NIGHTLY SOAK; do [ -n "${!v:-}" ] && scoped=1; done
+for v in LINT SCRIPTS COMMITS CORE GEN BRIDGE AMENT_LINT CPP E2E COVERAGE DOCS EXAMPLES ESP32 PIC PLATFORMIO STM32 RP2040 BUDGETS FUZZ ISOLATED README NIGHTLY SOAK; do [ -n "${!v:-}" ] && scoped=1; done
 wants() { [ "$scoped" = 0 ] || [ -n "${!1:-}" ]; }
 
 failed=()
@@ -193,15 +193,25 @@ spec_coverage() {
     python3 tools/spec_coverage.py
   fi
 }
-lint_workflows() { need actionlint && actionlint .github/workflows/*.yml; }
+lint_workflows() { need actionlint && need shellcheck && actionlint .github/workflows/*.yml; }
+lint_actions() { bash scripts/action-shellcheck.sh; }
+lint_zizmor() { bash scripts/zizmor.sh; }
+lint_shellcheck() { bash scripts/shellcheck.sh; }
 
 if wants LINT; then scope_now=LINT
   section layout python3 scripts/check_layout.py
+  section docker-pins python3 tools/docker_pins.py
   section python-lint lint_python
+  section mypy bash scripts/mypy.sh
   section headers python3 scripts/check_headers.py
+  section ch32fun-drift bash scripts/ch32fun-drift.sh
   section c-format bash scripts/c-format.sh
   section cppcheck bash scripts/cppcheck.sh
+  section clang-tidy bash scripts/clang-tidy.sh
   section workflow-lint lint_workflows
+  section actions-shellcheck lint_actions
+  section zizmor lint_zizmor
+  section shellcheck lint_shellcheck
   section vectors python3 tools/vectors_check.py
   section spec-coverage spec_coverage
   section zone python3 tools/zone_check.py
@@ -245,7 +255,8 @@ if wants STM32; then scope_now=STM32; section stm32 bash ports/stm32/build.sh; f
 if wants RP2040; then scope_now=RP2040; section rp2040 bash ports/rp2040/build.sh; fi
 if wants BUDGETS; then scope_now=BUDGETS; section budgets bash scripts/budgets-check.sh; fi
 if wants FUZZ; then scope_now=FUZZ; section fuzz bash scripts/fuzz.sh; fi
-if wants README; then scope_now=README; section readme bash scripts/check-readme.sh; section walkthrough bash scripts/check-walkthrough-arduino-ide.sh; fi
+if wants ISOLATED; then scope_now=ISOLATED; section isolated bash scripts/isolated-package-build.sh; fi
+if wants README; then scope_now=README; section readme bash scripts/check-readme.sh; section walkthrough bash scripts/check-walkthrough-arduino-ide.sh; section tutorial bash scripts/check-tutorial.sh; fi
 if wants NIGHTLY; then scope_now=NIGHTLY; section e2e-isolation python3 -m pytest -s tests/e2e/test_isolation.py; fi
 if wants SOAK; then scope_now=SOAK; section soak bash tests/e2e/run-soak.sh; fi
 if wants E2E; then scope_now=E2E

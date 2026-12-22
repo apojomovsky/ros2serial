@@ -200,6 +200,16 @@ static inline void r2s_pic18f4550_intcon_write(uint8_t value)
  */
 void r2s_pic18f4550_test_timer_advance(uint32_t counts);
 
+/// Parks the millisecond tick at value, paired with the current hardware.
+/**
+ * Later reads accumulate from here instead of replaying the counts since
+ * init, so a test can place the tick just below its 2^32 wrap without
+ * simulating billions of counts.
+ *
+ * \param[in] value the tick r2s_port_tick() reports next.
+ */
+void r2s_pic18f4550_test_tick_set(uint32_t value);
+
 /* The receiver has a byte when the test queued one the glue has not taken. */
 static inline uint8_t r2s_pic18f4550_rcif(void)
 {

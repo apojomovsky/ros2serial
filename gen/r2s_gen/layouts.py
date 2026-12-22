@@ -9,7 +9,9 @@ file its toolchain reads (`CMakeLists.txt`, `library.properties`,
 `library.json`) and fixes the exact file set, so a test pins what each layout
 writes. Every file names the generator version and the config hash, as a
 comment or a manifest field where the format allows no comments, so a stale
-copy identifies the configuration it came from.
+copy identifies the configuration it came from. The banners name the config
+by its basename, or relative to `--source-root`, or as `--source-label`, so
+no absolute checkout path reaches a file.
 """
 
 from __future__ import annotations
@@ -18,7 +20,6 @@ import argparse
 import json
 import os
 import re
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -26,6 +27,7 @@ from r2s_gen import actions
 from r2s_gen import bounds
 from r2s_gen import config
 from r2s_gen import docs
+from r2s_gen import escaping
 from r2s_gen import msgs
 from r2s_gen import services
 from r2s_gen import topics
@@ -37,9 +39,19 @@ from r2s_gen.version import __version__
 LAYOUTS = ('arduino', 'cmake', 'platformio')
 
 _FILES = {
-    'cmake': ('r2s_generated.h', 'r2s_generated.c', 'CMakeLists.txt'),
-    'arduino': ('library.properties', 'src/r2s_generated.h', 'src/r2s_generated.c'),
-    'platformio': ('library.json', 'src/r2s_generated.h', 'src/r2s_generated.c'),
+    'cmake': ('r2s_generated.h', 'r2s_generated.c', 'CMakeLists.txt', topics.SOURCES_MANIFEST),
+    'arduino': (
+        'library.properties',
+        'src/r2s_generated.h',
+        'src/r2s_generated.c',
+        topics.SOURCES_MANIFEST,
+    ),
+    'platformio': (
+        'library.json',
+        'src/r2s_generated.h',
+        'src/r2s_generated.c',
+        topics.SOURCES_MANIFEST,
+    ),
 }
 
 
@@ -93,47 +105,70 @@ def generate(
     repository: msgs.MessageRepository,
     layout: str,
     source: str = 'r2s.yaml',
-    cpp: bool = False,
+    *,
+    source_root: str | None = None,
+    source_label: str | None = None,
 ) -> dict[str, str]:
     """
     Generate the layout's files for `loaded`.
+
+    The banners name the display form of the config path, so the same config
+    generates byte-identical files from any directory; errors name the path.
 
     :param loaded: the configuration.
     :param resolved: the resolved messages.
     :param repository: the messages to resolve from.
     :param layout: the wrapper to emit.
     :param source: the file the errors name.
-    :param cpp: also emit the C++ header, which is not emitted yet.
-    :return: relative path to file text, in build order.
-    :raises MessageError: if the layout, handshake, or C++ flag is unsupported.
+    :param source_root: the directory the banners show the config relative to.
+    :param source_label: the name the banners show for the config.
+    :return: relative path to file text, in build order, the sources manifest last.
+    :raises MessageError: if the layout or handshake is unsupported.
     """
     files_for(layout)
-    if cpp:
-        raise MessageError('--cpp', 'C++ output is not emitted yet', 'drop --cpp')
     if loaded.handshake != 'full':
         raise MessageError(
             source,
             'compact handshakes need the node map, which generate does not emit yet',
             'use handshake: full',
         )
-    header, code = topics.generate(loaded, resolved, repository, source)
-    digest = topics.config_hash(loaded)
+    roots = (
+        [topic.type_name for topic in loaded.topics]
+        + services.roots(loaded)
+        + actions.roots(loaded)
+    )
+    sources = repository.closure_sources(roots)
+    header, code = topics.generate(
+        loaded,
+        resolved,
+        repository,
+        source,
+        source_root=source_root,
+        source_label=source_label,
+        sources=sources,
+    )
+    digest = topics.config_hash(loaded, sources)
+    display = topics.display_source(source, source_root, source_label)
+    manifest = topics.render_manifest(topics.banner('', display, digest).strip(), sources)
     if layout == 'cmake':
         return {
             'r2s_generated.h': header,
             'r2s_generated.c': code,
-            'CMakeLists.txt': _cmake_lists(source, digest),
+            'CMakeLists.txt': _cmake_lists(display, digest),
+            topics.SOURCES_MANIFEST: manifest,
         }
     if layout == 'platformio':
         return {
-            'library.json': _library_json(loaded.node, source, digest, build_defines(header)),
+            'library.json': _library_json(loaded.node, display, digest, build_defines(header)),
             'src/r2s_generated.h': header,
             'src/r2s_generated.c': code,
+            topics.SOURCES_MANIFEST: manifest,
         }
     return {
-        'library.properties': _library_properties(loaded.node, source, digest),
+        'library.properties': _library_properties(loaded.node, display, digest),
         'src/r2s_generated.h': header,
         'src/r2s_generated.c': code,
+        topics.SOURCES_MANIFEST: manifest,
     }
 
 
@@ -187,8 +222,16 @@ def _cmake_lists(source: str, digest: str) -> str:
         '  list(APPEND R2S_GENERATED_DEFS R2S_TOPIC_MAX_COUNT=${CMAKE_MATCH_1})',
         'endif()',
         'target_compile_definitions(r2s_generated PUBLIC ${R2S_GENERATED_DEFS})',
+        '# R2S_WERROR=ON turns warnings into errors. It stays OFF by default so the',
+        '# ROS build farm and users build with warnings on; our own CI passes',
+        '# R2S_WERROR=ON, so a new warning from our code still fails a pull request.',
+        'option(R2S_WERROR "Treat compiler warnings as errors" OFF)',
+        'set(R2S_WERROR_FLAG "")',
+        'if(R2S_WERROR)',
+        '  set(R2S_WERROR_FLAG -Werror)',
+        'endif()',
         'target_compile_options(r2s_generated PRIVATE',
-        '    -pedantic -Wall -Wextra -Werror -Wconversion -Wshadow',
+        '    -pedantic -Wall -Wextra ${R2S_WERROR_FLAG} -Wconversion -Wshadow',
         '    -Wstrict-prototypes -Wmissing-prototypes -Wundef)',
         '',
     ]
@@ -197,10 +240,11 @@ def _cmake_lists(source: str, digest: str) -> str:
 
 def _library_json(node: str, source: str, digest: str, defines: list[str]) -> str:
     """Render the PlatformIO library manifest for the generated sources."""
+    safe = escaping.c_comment_text(node)
     manifest = {
-        'name': node,
+        'name': safe,
         'version': __version__,
-        'description': f'ros2serial firmware sources for {node}',
+        'description': f'ros2serial firmware sources for {safe}',
         'keywords': 'ros2serial',
         'repository': {
             'type': 'git',
@@ -219,13 +263,14 @@ def _library_json(node: str, source: str, digest: str, defines: list[str]) -> st
 
 def _library_properties(node: str, source: str, digest: str) -> str:
     """Render the Arduino library metadata for the generated sources, AVR and ESP32."""
+    safe = escaping.c_comment_text(node)
     lines = [
         topics.banner('#', source, digest),
-        f'name={node}',
+        f'name={safe}',
         f'version={__version__}',
         'author=ros2serial contributors',
         'maintainer=ros2serial contributors',
-        f'sentence=ros2serial firmware sources for {node}',
+        f'sentence=ros2serial firmware sources for {safe}',
         'paragraph=Generated by r2s-gen; pairs with the ros2serial bridge over a serial link.',
         'category=Communication',
         'url=https://github.com/apojomovsky/ros2serial',
@@ -254,12 +299,26 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         help='search DIR for message packages; repeatable',
     )
     parser.add_argument(
+        '--hermetic',
+        action='store_true',
+        help='ignore AMENT_PREFIX_PATH and resolve from --msg-path and the snapshot only',
+    )
+    parser.add_argument(
         '--layout',
         default='arduino',
         help='the wrapper to emit: arduino, cmake or platformio (default arduino)',
     )
     parser.add_argument(
-        '--cpp', action='store_true', help='also emit the C++ header (not emitted yet)'
+        '--source-root',
+        default=None,
+        metavar='DIR',
+        help='name the config in banners relative to DIR (default: the basename)',
+    )
+    parser.add_argument(
+        '--source-label',
+        default=None,
+        metavar='TEXT',
+        help='name the config TEXT in banners, over --source-root and the basename',
     )
     parser.add_argument(
         '--depfile',
@@ -293,47 +352,35 @@ def write_depfile(path: str, out: str, files: dict[str, str], inputs: list[str])
 
 
 def run(args: argparse.Namespace) -> int:
-    """Write the layout files for the config; a bad input is exit 1 with its message."""
-    try:
-        loaded = config.load(args.config)
-        repository = _repository(args, loaded.distro)
-        roots = (
-            [topic.type_name for topic in loaded.topics]
-            + services.roots(loaded)
-            + actions.roots(loaded)
-        )
-        resolved = bounds.resolve(repository, roots, bounds=dict(loaded.bounds))
-        files = generate(loaded, resolved, repository, args.layout, args.config, args.cpp)
-        _write(args.out, files)
-        if args.depfile is not None:
-            inputs = [str(Path(args.config).absolute())]
-            inputs.extend(str(path) for path in repository.files_read)
-            write_depfile(args.depfile, args.out, files, inputs)
-    except (MessageError, OSError) as error:
-        print(f'r2s-gen: error: {error}', file=sys.stderr)
-        return 1
+    """Write the layout files for the config; a bad input raises for cli.main to report."""
+    loaded = config.load(args.config)
+    repository = _repository(args, loaded.distro)
+    roots = (
+        [topic.type_name for topic in loaded.topics]
+        + services.roots(loaded)
+        + actions.roots(loaded)
+    )
+    resolved = bounds.resolve(repository, roots, bounds=dict(loaded.bounds))
+    files = generate(
+        loaded,
+        resolved,
+        repository,
+        args.layout,
+        args.config,
+        source_root=args.source_root,
+        source_label=args.source_label,
+    )
+    write_files(args.out, files)
+    if args.depfile is not None:
+        inputs = [str(Path(args.config).absolute())]
+        inputs.extend(str(path) for path in repository.files_read)
+        write_depfile(args.depfile, args.out, files, inputs)
     for name in files:
         print(name)
     return 0
 
 
-def repository(msg_paths: list[str], distro: str) -> msgs.MessageRepository:
-    """Build the repository from the message paths, the sourced prefixes and the distro."""
-    prefixes = [
-        Path(entry) for entry in os.environ.get('AMENT_PREFIX_PATH', '').split(os.pathsep) if entry
-    ]
-    sourced = sourced_distro()
-    if not prefixes:
-        sourced = None
-    found = msgs.MessageRepository(
-        msg_paths=msg_paths,
-        ament_prefix_path=prefixes,
-        distro=distro,
-        sourced_distro=sourced,
-    )
-    for warning in found.warnings:
-        print(f'r2s-gen: warning: {warning}', file=sys.stderr)
-    return found
+repository = msgs.repository
 
 
 def sourced_distro() -> str | None:
@@ -368,10 +415,10 @@ def limit_defines(header: str, name: str, options: list[str]) -> list[str]:
 
 def _repository(args: argparse.Namespace, distro: str) -> msgs.MessageRepository:
     """Build the repository from the parsed arguments."""
-    return repository(args.msg_path, distro)
+    return repository(args.msg_path, distro, hermetic=getattr(args, 'hermetic', False))
 
 
-def _write(out: str, files: dict[str, str]) -> None:
+def write_files(out: str, files: dict[str, str]) -> None:
     """Write every layout file under `out`, creating directories as needed."""
     root = Path(out)
     for name, text in files.items():

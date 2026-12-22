@@ -19,14 +19,22 @@ static unsigned long s_last;
 void setup() { node.begin(Serial, 115200); }
 void loop()
 {
-    // Twice a second is plenty for a greeting; a publish every loop
-    // would flood the link and hit TX_BUSY instead.
-    if (millis() - s_last >= 500u) {
-        std_msgs::msg::String msg;
-
-        s_last = millis();
-        snprintf(msg.data, sizeof(msg.data), "hello %lu", s_count++);
-        chatter_pub.publish(msg);
+    // A refused registration left the node unconnected, so there is nothing to send.
+    if (node.registration_error()) {
+        return;
     }
     node.spin_some();
+    // Twice a second is plenty for a greeting; a publish every loop
+    // would flood the link and hit TX_BUSY instead. Off the link there
+    // is nothing to send, so the handshake above runs alone.
+    if (!node.connected() || millis() - s_last < 500u) {
+        return;
+    }
+    std_msgs::msg::String msg = std_msgs::msg::String::zeroed();
+
+    s_last = millis();
+    snprintf(msg.data, sizeof(msg.data), "hello %lu", s_count);
+    if (chatter_pub.publish(msg) == R2S_OK) {
+        s_count++;
+    }
 }

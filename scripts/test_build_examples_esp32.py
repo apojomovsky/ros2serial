@@ -10,8 +10,10 @@ measures the firmware from the same build tree as the AVR firmware.
 """
 
 import re
-import subprocess
 from pathlib import Path
+
+from repo_fixtures import pinned as versions_pinned
+from repo_fixtures import run_build as run
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / 'scripts' / 'build-examples-esp32.sh'
@@ -49,16 +51,6 @@ def parse_boards_list():
     return rows
 
 
-def run(args, cwd, tmp_path):
-    env = {
-        'PATH': '/usr/bin:/bin:/usr/local/bin',
-        'HOME': str(tmp_path),
-        'R2S_BUILD_DIR': str(tmp_path / 'b'),
-    }
-    # A parse regression must fail, never hang the suite.
-    return subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, timeout=120)
-
-
 SKETCHES = (
     'arduino_minimal',
     'arduino_hello',
@@ -90,10 +82,7 @@ EXTRA_BOARDS = (
 
 
 def pinned_version():
-    for line in VERSIONS.read_text(encoding='utf-8').splitlines():
-        if line.startswith('ARDUINO_ESP32_CORE_VERSION='):
-            return line.split('=', 1)[1]
-    raise AssertionError('ci/versions.env names no ARDUINO_ESP32_CORE_VERSION')
+    return versions_pinned(VERSIONS, 'ARDUINO_ESP32_CORE_VERSION')
 
 
 def test_the_core_version_is_pinned_in_versions_env():

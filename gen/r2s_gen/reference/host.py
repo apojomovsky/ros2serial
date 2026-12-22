@@ -18,6 +18,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from r2s_gen.msgs import MessageError
+
 BATTERY_ID = 16
 CMD_VEL_ID = 17
 
@@ -153,11 +155,17 @@ class HostSession:
         lib.r2s_host_error.argtypes = []
         lib.r2s_host_error.restype = ctypes.c_char_p
 
-    def reset(self) -> None:
-        """Reset to the boot the model mirrors: blank port and counters, then HELLO."""
+    def reset(self, tick: int = 0) -> None:
+        """Reset to the boot the model mirrors: blank port and counters at `tick`, then HELLO."""
         self.lib.fake_port_reset()
+        self.lib.fake_port_set_tick(tick & 0xFFFFFFFF)
         self.lib.r2s_test_reset()
-        assert self.lib.r2s_handwritten_configure() == 0
+        if self.lib.r2s_handwritten_configure() != 0:
+            raise MessageError(
+                'r2s_handwritten_configure',
+                'the handwritten firmware did not configure',
+                'rebuild the host library',
+            )
         self.lib.r2s_init()
         self.check_error()
 
@@ -195,7 +203,12 @@ class HostSession:
         for i in range(count):
             size = ctypes.c_uint16()
             ptr = self.lib.fake_port_tx_frame(i, ctypes.byref(size))
-            assert ptr is not None
+            if ptr is None:
+                raise MessageError(
+                    'fake_port_tx_frame',
+                    'the TX frame pointer is missing',
+                    'rebuild the host library',
+                )
             out.append(ctypes.string_at(ptr, size.value))
         self.lib.fake_port_tx_clear()
         return out
@@ -209,7 +222,12 @@ class HostSession:
         out = []
         for index in range(int(self.lib.r2s_params_count())):
             ptr = self.lib.r2s_params_get(index)
-            assert ptr is not None
+            if ptr is None:
+                raise MessageError(
+                    'r2s_params_get',
+                    'the parameter entry pointer is missing',
+                    'rebuild the host library',
+                )
             param = ctypes.cast(ptr, ctypes.POINTER(_Param)).contents
             kind = int(param.type)
             if kind == 0:
@@ -248,4 +266,7 @@ class HostSession:
     def check_error(self) -> None:
         """Fail on a fake port misuse, which would hide lost bytes."""
         message = self.lib.r2s_host_error()
-        assert not message, message.decode()
+        if message:
+            raise MessageError(
+                'r2s_host_error', message.decode(), 'fix the recorded fake port misuse'
+            )

@@ -26,6 +26,7 @@
 void r2s_test_reset(void)
 {
   r2s_session_test_reset();
+  r2s_dispatch_test_reset();
 #ifdef R2S_WITH_PARAMS
   r2s_params_test_reset();
 #endif

@@ -21,7 +21,8 @@ exit 0
 """
 
 
-def test_build_only_survives_the_lease_and_lock(tmp_path):
+def run_build_only(tmp_path):
+    """Run bridge-test.sh --build-only against a stub colcon; return its calls."""
     bindir = tmp_path / 'bin'
     bindir.mkdir()
     (bindir / 'colcon').write_text(COLCON_STUB)
@@ -46,10 +47,22 @@ def test_build_only_survives_the_lease_and_lock(tmp_path):
         env=env,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    calls = log.read_text().splitlines() if log.exists() else []
+    return log.read_text().splitlines() if log.exists() else []
+
+
+def test_build_only_survives_the_lease_and_lock(tmp_path):
+    calls = run_build_only(tmp_path)
     assert len(calls) == 1, 'a --build-only run must call colcon once:\n' + '\n'.join(calls)
     verbs = calls[0].split()
     assert 'build' in verbs, 'the one colcon call is not a build:\n' + calls[0]
     assert 'test' not in verbs and 'test-result' not in verbs, (
         'a --build-only run tested:\n' + calls[0]
+    )
+
+
+def test_build_only_treats_warnings_as_errors(tmp_path):
+    calls = run_build_only(tmp_path)
+    assert len(calls) == 1, 'a --build-only run must call colcon once:\n' + '\n'.join(calls)
+    assert '-DR2S_WERROR=ON' in calls[0].split(), (
+        'our own bridge build must treat warnings as errors:\n' + calls[0]
     )

@@ -5,6 +5,8 @@
  * a settable tick and tx_free. */
 #include "fake_port.h"
 
+#include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "bytes.h"
@@ -21,16 +23,55 @@ static struct
   uint16_t tx_len;
   uint16_t tx_write_calls;
   uint16_t tx_write_max;
+  uint16_t rx_read_calls;
+  uint16_t rx_read_max;
   uint16_t tx_free;
   uint16_t tx_overruns;
   uint32_t tick[R2S_MAX_LINKS];
   void (*tx_free_hook)(void);
 } port;
 
+/* A build fixes the reset tick with -DFAKE_PORT_BASE_TICK=<ticks>; the
+ * R2S_FAKE_TICK_BASE environment setting overrides it for one run, in
+ * decimal or 0x hex. Anything else fails the test instead of ticking
+ * from a guess. */
+#ifndef FAKE_PORT_BASE_TICK
+#define FAKE_PORT_BASE_TICK 0u
+#endif
+
+uint32_t fake_port_base_tick(void)
+{
+  const char *env = getenv("R2S_FAKE_TICK_BASE");
+
+  if (env != NULL && env[0] != '\0') {
+    /* Set before the call: on a 32-bit build an overflowing setting
+     * clamps to ULONG_MAX instead of failing the range check below. */
+    char *end = NULL;
+    unsigned long base;
+
+    errno = 0;
+    base = strtoul(env, &end, 0);
+    if (env[0] == '-' || end == NULL || *end != '\0' || errno != 0 ||
+      base > 0xFFFFFFFFul)
+    {
+      fake_port_fail("fake port: R2S_FAKE_TICK_BASE is not a 32-bit tick");
+      return (uint32_t)FAKE_PORT_BASE_TICK;
+    }
+    return (uint32_t)base;
+  }
+  return (uint32_t)FAKE_PORT_BASE_TICK;
+}
+
 void fake_port_reset(void)
 {
+  uint32_t base = fake_port_base_tick();
+  uint8_t link;
+
   memset(&port, 0, sizeof port);
   port.tx_free = TX_UNLIMITED;
+  for (link = 0u; link < R2S_MAX_LINKS; link++) {
+    port.tick[link] = base;
+  }
 }
 
 void fake_port_queue_rx_link(uint8_t link, const uint8_t *data, uint16_t len)
@@ -96,6 +137,16 @@ uint16_t fake_port_tx_write_calls(void)
 uint16_t fake_port_tx_write_max(void)
 {
   return port.tx_write_max;
+}
+
+uint16_t fake_port_rx_read_calls(void)
+{
+  return port.rx_read_calls;
+}
+
+uint16_t fake_port_rx_read_max(void)
+{
+  return port.rx_read_max;
 }
 
 uint16_t fake_port_tx_len(void)
@@ -176,6 +227,10 @@ static uint16_t read_from(uint8_t link, uint8_t *buf, uint16_t max)
 {
   uint16_t n = fake_port_rx_pending_link(link);
 
+  port.rx_read_calls++;
+  if (max > port.rx_read_max) {
+    port.rx_read_max = max;
+  }
   if (n > max) {
     n = max;
   }

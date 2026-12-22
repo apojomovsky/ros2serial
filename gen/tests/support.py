@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 import yaml
 from r2s_gen import msgs
+from r2s_gen.bounds import ResolvedField
+from r2s_gen.bounds import ResolvedMessage
 from r2s_gen.reference import messages
 from r2s_gen.reference import varint
 
@@ -87,6 +89,22 @@ def require_cpp_tree(*parts: str) -> Path:
     tree = cpp_tree(*parts)
     if tree is None:
         pytest.skip('no C++ tree here; an isolated build skips tests that compile it')
+    return tree
+
+
+def require_core_headers(*names: str) -> Path:
+    """The core include tree holding every header in `names`, else skip the test."""
+    tree = core_tree('include')
+    if tree is None or not all((tree / name).is_file() for name in names):
+        pytest.skip('no core headers here; an isolated build skips tests that compile them')
+    return tree
+
+
+def require_cpp_headers(*names: str) -> Path:
+    """The C++ include tree holding every header in `names`, else skip the test."""
+    tree = cpp_tree('include')
+    if tree is None or not all((tree / name).is_file() for name in names):
+        pytest.skip('no C++ headers here; an isolated build skips tests that compile them')
     return tree
 
 
@@ -170,6 +188,82 @@ def vector_files(kind: str, vectors_dir: Path | None = None) -> list:
     if not paths:
         return _no_vector_params()
     return [pytest.param(yaml.safe_load(path.read_text()), id=path.stem) for path in paths]
+
+
+def message_vectors(vectors_dir: Path | None = None) -> list:
+    """Every message vector file, as (path stem, document) pairs in file order."""
+    root = vectors_dir if vectors_dir is not None else VECTORS
+    paths = sorted((root / 'messages').glob('*.yaml')) if root.is_dir() else []
+    return [(path.stem, yaml.safe_load(path.read_text())) for path in paths]
+
+
+def accept_vectors(vectors_dir: Path | None = None) -> list:
+    """Every message vector without rejects, as pytest parameters named by the file."""
+    docs = [(stem, doc) for stem, doc in message_vectors(vectors_dir) if 'rejects' not in doc]
+    if not docs:
+        return _no_vector_params()
+    return [pytest.param(doc, id=stem) for stem, doc in docs]
+
+
+def reject_vectors(*rules: str, vectors_dir: Path | None = None) -> list:
+    """Every message vector whose rejects names one of rules, as pytest parameters.
+
+    With no rules, every message vector with rejects.
+    """
+    docs = [
+        (stem, doc)
+        for stem, doc in message_vectors(vectors_dir)
+        if (not rules and 'rejects' in doc) or doc.get('rejects') in rules
+    ]
+    if not docs:
+        return _no_vector_params()
+    return [pytest.param(doc, id=stem) for stem, doc in docs]
+
+
+def write_definitions(root: Path, definitions: Mapping[str, str]) -> Path:
+    """Lay out inline message definitions as a message path under root, and return root."""
+    for type_name, text in definitions.items():
+        package, _, name = type_name.partition('/msg/')
+        path = root / package / 'msg' / f'{name}.msg'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text if text.endswith('\n') else text + '\n', encoding='utf-8')
+    return root
+
+
+def definitions_repository(
+    tmp_path: Path, definitions: Mapping[str, str]
+) -> msgs.MessageRepository:
+    """A repository holding inline message definitions, over the snapshots."""
+    return msgs.MessageRepository(
+        msg_paths=[write_definitions(tmp_path / 'definitions', definitions)]
+    )
+
+
+def deep_resolved(depth: int = 1000) -> dict:
+    """A resolved map chaining `depth` nested message types, with no files."""
+    resolved = {}
+    for index in range(depth):
+        name = f'demo_msgs/msg/Chain{index}'
+        if index < depth - 1:
+            field = ResolvedField(
+                name='child',
+                type_name=f'demo_msgs/msg/Chain{index + 1}',
+                is_array=False,
+                is_sequence=False,
+                array_bound=None,
+                string_bound=None,
+            )
+        else:
+            field = ResolvedField(
+                name='value',
+                type_name='uint8',
+                is_array=False,
+                is_sequence=False,
+                array_bound=None,
+                string_bound=None,
+            )
+        resolved[name] = ResolvedMessage(type_name=name, fields=(field,))
+    return resolved
 
 
 def missing_vector_kinds(*kinds: str) -> list[str]:

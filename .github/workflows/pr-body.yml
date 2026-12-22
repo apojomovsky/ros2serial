@@ -18,15 +18,66 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       # The script comes from the base branch, so a PR cannot relax its own check.
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.base.sha }}
       # Only the PR that introduces the check has no base copy; it runs its own.
       - if: hashFiles('scripts/pr_body_check.py') == ''
-        uses: actions/checkout@v4.2.2
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha }}
       - name: PR body uses real newlines
         env:
           PR_BODY_TEXT: ${{ github.event.pull_request.body }}
         run: python3 scripts/pr_body_check.py --env PR_BODY_TEXT
+
+  # A user-visible change brings docs or a reason. The script and the surface
+  # list come from the base commit, so a pull request cannot relax its own
+  # check; the introducing pull request has no base copy and runs its own.
+  # The job reruns on body edits, so adding the reason later passes too.
+  docs-surface:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          path: head
+      - name: User-visible changes bring docs or a reason
+        env:
+          PR_BODY_TEXT: ${{ github.event.pull_request.body }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          script=base/scripts/docs_surface_check.py
+          surface=base/ci/docs-surface.txt
+          if [ ! -f "$script" ] || [ ! -f "$surface" ]; then
+            script=head/scripts/docs_surface_check.py
+            surface=head/ci/docs-surface.txt
+          fi
+          git -C head fetch --quiet origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          python3 "$script" --repo head --base "origin/$BASE_REF" --surface "$surface" --env PR_BODY_TEXT
+
+      # A golden or vector change is deliberate, so it names its reason in
+      # the body. The script comes from the base commit, so a pull request
+      # cannot relax its own check; the introducing pull request has no base
+      # copy and runs its own. The job reruns on body edits, so adding the
+      # reason later passes too.
+      - name: Golden and vector changes carry a reason
+        env:
+          PR_BODY_TEXT: ${{ github.event.pull_request.body }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          script=base/scripts/golden_vector_check.py
+          if [ ! -f "$script" ]; then
+            script=head/scripts/golden_vector_check.py
+          fi
+          git -C head fetch --quiet origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          python3 "$script" --repo head --base "origin/$BASE_REF" --env PR_BODY_TEXT

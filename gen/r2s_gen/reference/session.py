@@ -6,12 +6,15 @@ A model of the MCU session: states, timers, counters and error reports.
 
 The oracle the model-based tests compare the real C core against
 (docs/01-testing.md, section 5.4). It is written from spec/protocol.md
-sections 7.1, 7.4, 7.5, 7.6, 7.7 and 8.1, not from the C code, so a mismatch
-names a bug in one of the two. It covers what the core implements now: the
-control channel, the heartbeat, user dispatch, the error report channel,
-the parameters channel and the reliable channel. The time and log channels
-are accepted and ignored here, as in the core; P1 and P2 specify their
-behavior.
+sections 7.1, 7.2, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9 and 8.1, not from the C code,
+so a mismatch names a bug in one of the two. It covers what the core
+implements now: the control channel, the heartbeat, user dispatch, the error
+report channel, the parameters channel and the reliable channel, with the
+services REQUEST and RESPONSE refusal and ack paths, the actions GOAL and
+CANCEL unknown-goal answers with their retry timer, and the time PING answer
+and CORRECTION validation. The log channel stays accepted and ignored, as in
+the core. The firmware announces no service and no action, so every REQUEST
+refuses and every GOAL answers unknown.
 """
 
 from __future__ import annotations
@@ -19,13 +22,14 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass
 
+from r2s_gen.msgs import MessageError
 from r2s_gen.reference import crc as crc_mod
 from r2s_gen.reference import frames as frames_mod
 from r2s_gen.reference import rcobs as rcobs_mod
 from r2s_gen.reference import varint as varint_mod
 from r2s_gen.reference.errors import Rejected
 
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 HANDSHAKE_MODE_FULL = 0
 
 HELLO_REPEAT_MS = 1000
@@ -33,6 +37,7 @@ HELLO_NACK_MS = 100
 HEARTBEAT_MS = 500
 LINK_TIMEOUT_MS = 2000
 SPIN_MAX_FRAMES = 8
+SPIN_MAX_TX = 2
 
 ANNOUNCING = 0
 CONNECTED = 1
@@ -74,9 +79,48 @@ PARAM_OUT_OF_RANGE = 4
 
 PARAM_CHANNEL = 3
 ACK_CHANNEL = 6
+SVC_CHANNEL = 7
+ACT_CHANNEL = 8
+TIME_CHANNEL = 1
 
 REL_RETRY_MS = 500
 REL_RETRIES = 3
+
+OP_SVC_QUERY = 0x01
+OP_SVC_DECLARE = 0x02
+OP_SVC_STATUS = 0x03
+OP_SVC_REQUEST = 0x04
+OP_SVC_RESPONSE = 0x05
+
+SVC_OK = 0
+SVC_UNKNOWN_SERVICE = 1
+SVC_BAD_PAYLOAD = 2
+SVC_BUSY = 3
+
+OP_ACT_QUERY = 0x01
+OP_ACT_DECLARE = 0x02
+OP_ACT_STATUS = 0x03
+OP_ACT_GOAL = 0x04
+OP_ACT_GOAL_RESP = 0x05
+OP_ACT_CANCEL = 0x06
+OP_ACT_CANCEL_RESP = 0x07
+
+ACT_ACCEPTED = 0
+ACT_REJECTED = 1
+ACT_BUSY = 2
+ACT_UNKNOWN_ACTION = 3
+ACT_CANCEL_ACCEPTED = 0
+ACT_CANCEL_REJECTED = 1
+ACT_CANCEL_UNKNOWN_GOAL = 2
+ACT_UNKNOWN_INDEX = 1
+
+OP_PING = 0x01
+OP_PONG = 0x02
+OP_CORRECTION = 0x03
+
+TIME_CORRECTION_LEN = 15
+TIME_MAX_DRIFT_PPM = 20000
+TIME_MAX_NANOSEC = 1000000000
 
 ERROR_TOPIC = 5
 
@@ -159,22 +203,48 @@ class McuSession:
         self.tick_hz = tick_hz
         self.features = features
         self.params: list[Param] = list(params) if params is not None else []
+        # The test firmware announces no service and no action, so the walk
+        # answers every QUERY with unknown index and every call refuses.
+        self.service_count = 0
+        self.action_count = 0
         self.rx_capacity = max_frame + max_frame // 254 + 1
         self.tick = 0
         self.rx_buf = bytearray()
         self.pending: list[tuple[bytes, int]] = []
         self.tx: list[bytes] = []
+        self.spin_tx = 0
+        self._in_spin = False
         self.state = ANNOUNCING
         self.token = 0
         self.status: list[int] = []
         self.tx_seq: list[int] = []
         self.rx_expected: list[int] = []
         self.rx_lost: list[int] = []
+        self._init_sequences()
+        self._init_reliable()
+        self._init_action_streams()
+        self.anchor: tuple[int, int, int, int] | None = None
+        self._init_errors()
+        self.last_host = 0
+        self.last_hello = 0
+        self.last_hb = 0
+        self.last_nack = 0
+        self.heard = False
+        self.reset(0)
+
+    def _init_sequences(self) -> None:
+        """Zero the per-channel frame sequence counters."""
         self.ctrl_seq = 0
         self.hb_seq = 0
         self.param_seq = 0
         self.ack_seq = 0
-        self.rx_rel_expected = 0
+        self.svc_seq = 0
+        self.act_seq = 0
+        self.time_seq = 0
+
+    def _init_reliable(self) -> None:
+        """Clear the params reliable exchange state (REL-5)."""
+        self.rx_rel_last: int | None = None
         self.tx_rel_next = 0
         self.rel_outstanding: bytes | None = None
         self.rel_outstanding_rel = 0
@@ -182,6 +252,21 @@ class McuSession:
         self.rel_retries = 0
         self.rel_pending: bytes | None = None
         self.rel_pending_rel = 0
+        self.svc_rx_rel_last: int | None = None
+
+    def _init_action_streams(self) -> None:
+        """Clear the actions reliable exchange state (REL-5)."""
+        self.act_tx_rel_next = 0
+        self.act_rx_rel_last: int | None = None
+        self.act_outstanding: bytes | None = None
+        self.act_outstanding_rel = 0
+        self.act_deadline = 0
+        self.act_retries = 0
+        self.act_pending: bytes | None = None
+        self.act_pending_rel = 0
+
+    def _init_errors(self) -> None:
+        """Clear the error counters the diagnostics carry."""
         self.counters = {'rx_frames': 0, 'crc_errors': 0, 'rx_overflows': 0, 'dropped': 0}
         self.err_pending = [0] * 7
         self.err_topic = [0xFF] * 7
@@ -189,12 +274,6 @@ class McuSession:
         self.err_conn_reported = False
         self.err_busy_last = 0
         self.err_seq = 0
-        self.last_host = 0
-        self.last_hello = 0
-        self.last_hb = 0
-        self.last_nack = 0
-        self.heard = False
-        self.reset(0)
 
     def reset(self, tick: int) -> None:
         """Reboot: the token clears and a HELLO goes out (SES-1, SES-10)."""
@@ -214,19 +293,32 @@ class McuSession:
         self.hb_seq = 0
         self.param_seq = 0
         self.ack_seq = 0
+        self.svc_seq = 0
+        self.act_seq = 0
+        self.time_seq = 0
+        self.anchor = None
         self._drop_reliable()
+        # A reboot clears the actions stream with everything else; on a
+        # re-handshake it resets on the return to ANNOUNCING only.
+        self.act_tx_rel_next = 0
+        self.act_rx_rel_last = None
+        self.act_outstanding = None
+        self.act_pending = None
+        self.act_retries = 0
         self.counters = {'rx_frames': 0, 'crc_errors': 0, 'rx_overflows': 0, 'dropped': 0}
         self.err_pending = [0] * 7
         self.err_topic = [0xFF] * 7
         self.err_field = [0xFF] * 7
         self.err_conn_reported = False
-        self.err_busy_last = 0
+        self.err_busy_last = self.tick
         self.err_seq = 0
         self.last_host = 0
         self.last_hello = self.tick
         self.last_hb = 0
         self.last_nack = (self.tick - HELLO_NACK_MS) & MASK_32
         self.heard = False
+        self.spin_tx = 0
+        self._in_spin = False
         self._send_hello()
 
     def take_tx(self) -> list[bytes]:
@@ -244,11 +336,26 @@ class McuSession:
             else:
                 self.rx_buf.append(byte)
 
+    def _emit(self, topic_id: int, seq: int, payload: bytes) -> bool:
+        """Queue one frame, unless the spin already spent its transmit budget."""
+        if self._in_spin and self.spin_tx >= SPIN_MAX_TX:
+            return False
+        self._sent(topic_id, seq, payload)
+        return True
+
+    def _sent(self, topic_id: int, seq: int, payload: bytes) -> None:
+        """Queue one frame the loop and timer guards already hold budget for."""
+        self.tx.append(encode_frame(topic_id, seq, payload))
+        if self._in_spin:
+            self.spin_tx += 1
+
     def spin(self) -> None:
-        """Up to SPIN_MAX_FRAMES delivered frames, then the error flush and timers."""
+        """Up to SPIN_MAX_FRAMES delivered frames and SPIN_MAX_TX sent, then timers."""
         delivered = 0
         refused: list[bytes] = []
-        while delivered < SPIN_MAX_FRAMES and self.pending:
+        self.spin_tx = 0
+        self._in_spin = True
+        while delivered < SPIN_MAX_FRAMES and self.spin_tx < SPIN_MAX_TX and self.pending:
             encoded, at = self.pending.pop(0)
             if self._accept(encoded, at):
                 delivered += 1
@@ -257,6 +364,7 @@ class McuSession:
         self._note_framer_errors(refused)
         self._flush_errors()
         self._timers()
+        self._in_spin = False
 
     def _note_framer_errors(self, refused: list[bytes]) -> None:
         """
@@ -324,7 +432,8 @@ class McuSession:
                     self.err_field[code],
                 )
             )
-            self.tx.append(encode_frame(ERROR_TOPIC, self.err_seq, payload))
+            if not self._emit(ERROR_TOPIC, self.err_seq, payload):
+                continue
             self.err_seq = (self.err_seq + 1) & MASK_8
             self.err_pending[code] = 0
             if code == ERR_NOT_CONNECTED_CODE:
@@ -390,18 +499,50 @@ class McuSession:
 
     def _on_frame(self, topic: int, seq: int, payload: bytes, at: int) -> None:
         self.last_host = at & MASK_32
+        if topic < 16 and topic not in (2, 5):
+            self._on_frame_channel(topic, payload, at)
+        else:
+            self._on_frame_user(topic, seq, payload)
+        if self.state == ANNOUNCING:
+            self.heard = True
+
+    def _on_frame_channel(self, topic: int, payload: bytes, at: int) -> None:
+        """Handle one system channel frame: control, time, log, params, ack, services, actions."""
         if topic == 0:
             self._on_control(payload)
+        elif topic == TIME_CHANNEL:
+            if self.state == CONNECTED:
+                self._on_time(at, payload)
+            else:
+                # ANNOUNCING is the only other state.
+                self._answer_with_hello()
         elif topic == 4:
             if payload:
                 self._refuse()
             elif self.state == ANNOUNCING:
                 self._answer_with_hello()
-        elif topic == PARAM_CHANNEL:
+        else:
+            self._on_frame_reliable(topic, payload)
+
+    def _on_frame_reliable(self, topic: int, payload: bytes) -> None:
+        """Handle one reliable channel frame: params, ack, services or actions."""
+        if topic == PARAM_CHANNEL:
             self._on_params(payload)
         elif topic == ACK_CHANNEL:
             self._on_ack(payload)
-        elif topic in (1, 2, 5):
+        elif topic == SVC_CHANNEL:
+            self._on_services(payload)
+        elif topic == ACT_CHANNEL:
+            if self.state == ANNOUNCING and (
+                len(payload) == 0 or payload[0] not in (OP_ACT_QUERY, OP_ACT_STATUS)
+            ):
+                self._answer_with_hello()
+            else:
+                self._on_actions(payload, self.state == CONNECTED)
+
+    def _on_frame_user(self, topic: int, seq: int, payload: bytes) -> None:
+        """Handle one user channel frame: hello while announcing, dispatch while connected."""
+        if topic in (2, 5):
             if self.state == ANNOUNCING:
                 self._answer_with_hello()
         elif topic >= 16:
@@ -409,8 +550,46 @@ class McuSession:
                 self._dispatch(topic, seq, payload)
             else:
                 self._answer_with_hello()
+
+    def _on_hello_req(self, payload: bytes) -> None:
+        """Answer one HELLO request with a fresh announce and a HELLO of our own."""
+        if len(payload) != 2:
+            self._refuse()
+            return
+        self._enter_announcing()
+        self._send_hello()
+
+    def _on_topic_req(self, payload: bytes) -> None:
+        """Answer one topic announce request with the named topic entry."""
+        if len(payload) != 2 or payload[1] >= len(self.topics):
+            self._refuse()
+            return
+        self._send_topic(payload[1])
+
+    def _on_topic_status(self, payload: bytes) -> None:
+        """Record one host topic verdict, refusing an unknown topic id."""
+        if len(payload) != 3 or payload[2] > 3:
+            self._refuse()
+            return
+        index = next((i for i, t in enumerate(self.topics) if t.topic_id == payload[1]), -1)
+        if index < 0:
+            self._refuse()
+            self._note_error(ERR_UNKNOWN_TOPIC, payload[1], 0xFF, 1)
+            return
+        self.status[index] = payload[2]
+
+    def _on_ready(self, payload: bytes) -> None:
+        """Enter CONNECTED on a READY carrying a nonzero token."""
+        if len(payload) != 5:
+            self._refuse()
+            return
+        token = int.from_bytes(payload[1:5], 'little')
+        if token == 0:
+            self._refuse()
+            return
         if self.state == ANNOUNCING:
-            self.heard = True
+            self.token = token
+            self._enter_connected()
 
     def _on_control(self, payload: bytes) -> None:
         if not payload:
@@ -418,37 +597,13 @@ class McuSession:
             return
         op = payload[0]
         if op == OP_HELLO_REQ:
-            if len(payload) != 2:
-                self._refuse()
-                return
-            self._enter_announcing()
-            self._send_hello()
+            self._on_hello_req(payload)
         elif op == OP_TOPIC_REQ:
-            if len(payload) != 2 or payload[1] >= len(self.topics):
-                self._refuse()
-                return
-            self._send_topic(payload[1])
+            self._on_topic_req(payload)
         elif op == OP_TOPIC_STATUS:
-            if len(payload) != 3 or payload[2] > 3:
-                self._refuse()
-                return
-            index = next((i for i, t in enumerate(self.topics) if t.topic_id == payload[1]), -1)
-            if index < 0:
-                self._refuse()
-                self._note_error(ERR_UNKNOWN_TOPIC, payload[1], 0xFF, 1)
-                return
-            self.status[index] = payload[2]
+            self._on_topic_status(payload)
         elif op == OP_READY:
-            if len(payload) != 5:
-                self._refuse()
-                return
-            token = int.from_bytes(payload[1:5], 'little')
-            if token == 0:
-                self._refuse()
-                return
-            if self.state == ANNOUNCING:
-                self.token = token
-                self._enter_connected()
+            self._on_ready(payload)
         else:
             self._refuse()
 
@@ -496,11 +651,35 @@ class McuSession:
     def _default_bytes(self, param: Param) -> bytes:
         """Return the DECLARE default for one parameter (PAR-1, PAR-3)."""
         if param.kind == PARAM_BOOL:
+            if not isinstance(param.initial, int):
+                raise MessageError(
+                    'McuSession._default_bytes',
+                    'a bool default is not an integer',
+                    'report the definition that reached this state',
+                )
             return bytes((param.initial,))
         if param.kind == PARAM_I64:
+            if not isinstance(param.initial, int):
+                raise MessageError(
+                    'McuSession._default_bytes',
+                    'an i64 default is not an integer',
+                    'report the definition that reached this state',
+                )
             return int(param.initial).to_bytes(8, 'little', signed=True)
         if param.kind == PARAM_F64:
+            if not isinstance(param.initial, float):
+                raise MessageError(
+                    'McuSession._default_bytes',
+                    'an f64 default is not a float',
+                    'report the definition that reached this state',
+                )
             return struct.pack('<d', param.initial)
+        if not isinstance(param.initial, bytes):
+            raise MessageError(
+                'McuSession._default_bytes',
+                'a string default is not bytes',
+                'report the definition that reached this state',
+            )
         encoded = bytes(param.initial)
         return varint_mod.encode(len(encoded)) + encoded
 
@@ -557,7 +736,7 @@ class McuSession:
             + name
             + self._default_bytes(param)
         )
-        self.tx.append(encode_frame(PARAM_CHANNEL, self.param_seq, payload))
+        self._sent(PARAM_CHANNEL, self.param_seq, payload)
         self.param_seq = (self.param_seq + 1) & MASK_8
 
     def _send_plain_status(self, index: int, status: int) -> None:
@@ -568,22 +747,24 @@ class McuSession:
         frame, rel_seq 0.
         """
         payload = bytes((OP_PARAM_STATUS, 0, index, status))
-        self.tx.append(encode_frame(PARAM_CHANNEL, self.param_seq, payload))
+        self._sent(PARAM_CHANNEL, self.param_seq, payload)
         self.param_seq = (self.param_seq + 1) & MASK_8
 
     def _send_ack(self, channel: int, rel: int) -> None:
-        """One ack for the reliable frame received (REL-1, REL-3)."""
-        self.tx.append(encode_frame(ACK_CHANNEL, self.ack_seq, bytes((channel, rel))))
+        """One ack for the reliable frame received (REL-1, REL-8)."""
+        self._sent(ACK_CHANNEL, self.ack_seq, bytes((channel, rel)))
         self.ack_seq = (self.ack_seq + 1) & MASK_8
 
     def _queue_status(self, index: int, status: int) -> None:
         """
-        Hold the STATUS for the retransmit timer (REL-2).
+        Hold the STATUS for the retransmit timer (REL-2, REL-9).
 
         At most one reliable payload is outstanding per direction. The STATUS
         carries the next rel_seq of this direction's own stream, which moves in
-        lockstep with the host's under stop-and-wait. A second applied SET
-        waits behind the first.
+        lockstep with the host's under stop-and-wait. A third SET with both
+        slots full is still applied; its verdict overwrites the pending one
+        unless the pending verdict is refused and the new one applied, and
+        the full slot is reported busy instead of losing a verdict silently.
         """
         rel = self.tx_rel_next
         self.tx_rel_next = (self.tx_rel_next + 1) & MASK_8
@@ -592,16 +773,31 @@ class McuSession:
             self.rel_outstanding = payload
             self.rel_outstanding_rel = rel
             self._send_status()
-        else:
+        elif (
+            self.rel_pending is None
+            or self.rel_pending[3] == PARAM_APPLIED
+            or status != PARAM_APPLIED
+        ):
+            if self.rel_pending is not None:
+                self._note_error(ERR_TX_BUSY, PARAM_CHANNEL, index, 1)
             self.rel_pending = payload
             self.rel_pending_rel = rel
+        else:
+            self._note_error(ERR_TX_BUSY, PARAM_CHANNEL, index, 1)
 
     def _send_status(self) -> None:
         """Send the outstanding STATUS out with the next frame seq (REL-4)."""
-        assert self.rel_outstanding is not None
-        self.tx.append(encode_frame(PARAM_CHANNEL, self.param_seq, self.rel_outstanding))
-        self.param_seq = (self.param_seq + 1) & MASK_8
-        self.rel_deadline = self.tick
+        if self.rel_outstanding is None:
+            raise MessageError(
+                'McuSession._send_status',
+                'no outstanding STATUS to send',
+                'report the transcript that reached this state',
+            )
+        if self._emit(PARAM_CHANNEL, self.param_seq, self.rel_outstanding):
+            self.param_seq = (self.param_seq + 1) & MASK_8
+            self.rel_deadline = self.tick
+        else:
+            self.rel_deadline = (self.tick - REL_RETRY_MS) & MASK_32
         self.rel_retries = 0
 
     def _promote_status(self) -> None:
@@ -612,45 +808,53 @@ class McuSession:
         if self.rel_outstanding is not None:
             self._send_status()
 
+    def _on_params_announcing(self, payload: bytes) -> None:
+        """Answer one REQ in ANNOUNCING with a DECLARE or an unknown-index STATUS."""
+        if len(payload) == 2 and payload[0] == OP_PARAM_REQ:
+            index = payload[1]
+            if index < len(self.params):
+                self._send_declare(index)
+            else:
+                self._send_plain_status(index, PARAM_UNKNOWN_INDEX)
+        else:
+            self._answer_with_hello()
+
+    def _on_param_set(self, payload: bytes) -> None:
+        """Apply one reliable SET while connected, acking every time and storing once."""
+        rel, index = payload[1], payload[2]
+        if index >= len(self.params):
+            self._send_ack(PARAM_CHANNEL, rel)
+            if self.rx_rel_last is None or rel != self.rx_rel_last:
+                self.rx_rel_last = rel
+                self._queue_status(index, PARAM_UNKNOWN_INDEX)
+            return
+        code = self._check_value(self.params[index], payload[3:])
+        if code is None:
+            self._refuse()
+            return
+        self._send_ack(PARAM_CHANNEL, rel)
+        if self.rx_rel_last is not None and rel == self.rx_rel_last:
+            return
+        self.rx_rel_last = rel
+        if code == PARAM_APPLIED:
+            self._store(index, payload[3:])
+        self._queue_status(index, code)
+
     def _on_params(self, payload: bytes) -> None:
         """
-        Handle one channel 3 frame (PAR-7, PAR-8, PAR-10, REL-1 to REL-4).
+        Handle one channel 3 frame (PAR-7, PAR-8, PAR-10, REL-1, REL-2, REL-4, REL-8).
 
         A plain REQ answer in ANNOUNCING (PAR-10), a reliable SET exchange
-        while connected (PAR-8, REL-1 to REL-4). A SET in ANNOUNCING is
-        ignored like any other non-handshake frame.
+        while connected (PAR-8, REL-1, REL-2, REL-4, REL-8). A SET in
+        ANNOUNCING is ignored like any other non-handshake frame.
         """
         if self.state == ANNOUNCING:
-            if len(payload) == 2 and payload[0] == OP_PARAM_REQ:
-                index = payload[1]
-                if index < len(self.params):
-                    self._send_declare(index)
-                else:
-                    self._send_plain_status(index, PARAM_UNKNOWN_INDEX)
-            else:
-                self._answer_with_hello()
+            self._on_params_announcing(payload)
             return
         if self.state != CONNECTED:  # pragma: no cover - only ANNOUNCING and CONNECTED exist
             return
         if len(payload) >= 3 and payload[0] == OP_PARAM_SET:
-            rel, index = payload[1], payload[2]
-            if index >= len(self.params):
-                self._send_ack(PARAM_CHANNEL, rel)
-                if rel == self.rx_rel_expected:
-                    self.rx_rel_expected = (self.rx_rel_expected + 1) & MASK_8
-                    self._queue_status(index, PARAM_UNKNOWN_INDEX)
-                return
-            code = self._check_value(self.params[index], payload[3:])
-            if code is None:
-                self._refuse()
-                return
-            self._send_ack(PARAM_CHANNEL, rel)
-            if rel != self.rx_rel_expected:
-                return
-            self.rx_rel_expected = (self.rx_rel_expected + 1) & MASK_8
-            if code == PARAM_APPLIED:
-                self._store(index, payload[3:])
-            self._queue_status(index, code)
+            self._on_param_set(payload)
         else:
             self._refuse()
 
@@ -674,14 +878,226 @@ class McuSession:
         ):
             self.rel_outstanding = None
             self._promote_status()
+        if (
+            channel == ACT_CHANNEL
+            and self.act_outstanding is not None
+            and rel == self.act_outstanding_rel
+        ):
+            self.act_outstanding = None
+            self._promote_act_response()
+
+    def _send_svc_status(self, index: int) -> None:
+        """One plain STATUS answering a QUERY past the table (SVR-7)."""
+        payload = bytes((OP_SVC_STATUS, 0, index, SVC_UNKNOWN_SERVICE))
+        self.tx.append(encode_frame(SVC_CHANNEL, self.svc_seq, payload))
+        self.svc_seq = (self.svc_seq + 1) & MASK_8
+
+    def _on_services_announcing(self, payload: bytes) -> None:
+        """Answer one QUERY in ANNOUNCING, ignoring a valid STATUS and refusing the rest."""
+        if len(payload) == 2 and payload[0] == OP_SVC_QUERY:
+            self._send_svc_status(payload[1])
+        elif len(payload) == 4 and payload[0] == OP_SVC_STATUS:
+            if payload[3] > SVC_BUSY:
+                self._refuse()
+        else:
+            self._answer_with_hello()
+
+    def _on_service_response(self, payload: bytes) -> None:
+        """Ack one valid RESPONSE while connected and drop it, since no call is outstanding."""
+        if payload[3] > SVC_BUSY:
+            self._refuse()
+            return
+        self._send_ack(SVC_CHANNEL, payload[1])
+        if self.svc_rx_rel_last is None or payload[1] != self.svc_rx_rel_last:
+            self.svc_rx_rel_last = payload[1]
+
+    def _on_services(self, payload: bytes) -> None:
+        """
+        Handle one channel 7 frame (SVR-1, SVR-4 to SVR-7, SVR-9, REL-8).
+
+        The walk answers in ANNOUNCING, where STATUS is a plain reply under
+        the requester retry. While connected a REQUEST refuses without an
+        ack, since no announced service can serve it, and a valid RESPONSE
+        is acked and dropped, since no call is outstanding.
+        """
+        if self.state == ANNOUNCING:
+            self._on_services_announcing(payload)
+            return
+        if self.state != CONNECTED:  # pragma: no cover - only ANNOUNCING and CONNECTED exist
+            return  # pragma: no cover - only ANNOUNCING and CONNECTED exist
+        if len(payload) < 4:
+            self._refuse()
+            return
+        if payload[0] == OP_SVC_REQUEST:
+            self._refuse()
+            return
+        if payload[0] == OP_SVC_RESPONSE:
+            self._on_service_response(payload)
+            return
+        self._refuse()
+
+    def _send_act_status(self, index: int) -> None:
+        """One plain STATUS answering a QUERY past the table (ACT-7)."""
+        payload = bytes((OP_ACT_STATUS, 0, index, ACT_UNKNOWN_INDEX))
+        self.tx.append(encode_frame(ACT_CHANNEL, self.act_seq, payload))
+        self.act_seq = (self.act_seq + 1) & MASK_8
+
+    def _queue_act_response(self, op: int, goal_seq: int, tail: int) -> None:
+        """
+        Hold one GOAL_RESP or CANCEL_RESP for the retransmit timer (REL-2).
+
+        At most one reliable payload is outstanding per direction; a second
+        waits behind the first. The response carries the next rel_seq of
+        this direction's own stream (REL-8), spent when the frame goes out.
+        """
+        rel = self.act_tx_rel_next
+        self.act_tx_rel_next = (self.act_tx_rel_next + 1) & MASK_8
+        payload = bytes((op, rel, goal_seq, tail))
+        if self.act_outstanding is None:
+            self.act_outstanding = payload
+            self.act_outstanding_rel = rel
+            self._send_act_response()
+        else:
+            self.act_pending = payload
+            self.act_pending_rel = rel
+
+    def _send_act_response(self) -> None:
+        """Send the outstanding action response with the next frame seq (REL-4)."""
+        if self.act_outstanding is None:
+            raise MessageError(
+                'McuSession._send_act_response',
+                'no outstanding action response to send',
+                'report the transcript that reached this state',
+            )
+        if self._emit(ACT_CHANNEL, self.act_seq, self.act_outstanding):
+            self.act_seq = (self.act_seq + 1) & MASK_8
+            self.act_deadline = self.tick
+        else:
+            self.act_deadline = (self.tick - REL_RETRY_MS) & MASK_32
+        self.act_retries = 0
+
+    def _promote_act_response(self) -> None:
+        """Promote the pending action response to outstanding and send it at once."""
+        self.act_outstanding = self.act_pending
+        self.act_outstanding_rel = self.act_pending_rel
+        self.act_pending = None
+        if self.act_outstanding is not None:
+            self._send_act_response()
+
+    def _on_action_goal(self, payload: bytes) -> None:
+        """Ack one GOAL and answer unknown action, unless both response slots are full."""
+        if len(payload) < 4:
+            self._refuse()
+            return
+        rel, goal_seq, index = payload[1], payload[2], payload[3]
+        if self.act_rx_rel_last is not None and rel == self.act_rx_rel_last:
+            self._send_ack(ACT_CHANNEL, rel)
+            return
+        self._send_ack(ACT_CHANNEL, rel)
+        if self.act_outstanding is not None and self.act_pending is not None:
+            self._note_error(ERR_TX_BUSY, ACT_CHANNEL, index, 1)
+            self._refuse()
+            return
+        self.act_rx_rel_last = rel
+        self._queue_act_response(OP_ACT_GOAL_RESP, goal_seq, ACT_UNKNOWN_ACTION)
+
+    def _on_action_cancel(self, payload: bytes) -> None:
+        """Ack one CANCEL and answer unknown goal, unless both response slots are full."""
+        if len(payload) != 3:
+            self._refuse()
+            return
+        rel, goal_seq = payload[1], payload[2]
+        if self.act_rx_rel_last is not None and rel == self.act_rx_rel_last:
+            self._send_ack(ACT_CHANNEL, rel)
+            return
+        self._send_ack(ACT_CHANNEL, rel)
+        if self.act_outstanding is not None and self.act_pending is not None:
+            self._note_error(ERR_TX_BUSY, ACT_CHANNEL, 0xFF, 1)
+            self._refuse()
+            return
+        self.act_rx_rel_last = rel
+        self._queue_act_response(OP_ACT_CANCEL_RESP, goal_seq, ACT_CANCEL_UNKNOWN_GOAL)
+
+    def _on_actions(self, payload: bytes, connected: bool) -> None:
+        """
+        Handle one channel 8 frame (ACT-1, ACT-3 to ACT-5, ACT-8, REL-8).
+
+        The walk owns every ANNOUNCING frame; while connected a GOAL or a
+        CANCEL is acked every time and applied at most once. With no action
+        announced, a new GOAL answers unknown action and a CANCEL answers
+        unknown goal. A frame arriving while both response slots are full is
+        acked and reported busy instead of answered (REL-9).
+        """
+        if not connected:
+            if len(payload) == 2 and payload[0] == OP_ACT_QUERY:
+                self._send_act_status(payload[1])
+            else:
+                self._refuse()
+            return
+        if len(payload) < 3:
+            self._refuse()
+            return
+        if payload[0] == OP_ACT_GOAL:
+            self._on_action_goal(payload)
+            return
+        if payload[0] == OP_ACT_CANCEL:
+            self._on_action_cancel(payload)
+            return
+        self._refuse()
+
+    def _send_pong(self, ping_id: int, tick: int) -> None:
+        """Answer one PING with its id and the delimiter tick (TIM-1, TIM-2)."""
+        payload = bytes((OP_PONG, ping_id)) + tick.to_bytes(4, 'little')
+        self.tx.append(encode_frame(TIME_CHANNEL, self.time_seq, payload))
+        self.time_seq = (self.time_seq + 1) & MASK_8
+
+    def _on_time(self, at: int, payload: bytes) -> None:
+        """
+        Handle one channel 1 frame (TIM-1, TIM-2, TIM-5, TIM-10, TIM-11).
+
+        A PING is answered with the tick its delimiter arrived on; a
+        CORRECTION anchors the clock, or refuses when its drift or nanosec
+        breaks the header limits.
+        """
+        if not payload:
+            self._refuse()
+            return
+        if payload[0] == OP_PING:
+            if len(payload) != 2:
+                self._refuse()
+                return
+            self._send_pong(payload[1], at & MASK_32)
+            return
+        if payload[0] == OP_CORRECTION:
+            if len(payload) != TIME_CORRECTION_LEN:
+                self._refuse()
+                return
+            drift = int.from_bytes(payload[13:15], 'little', signed=True)
+            nanosec = int.from_bytes(payload[9:13], 'little')
+            if (
+                drift > TIME_MAX_DRIFT_PPM
+                or drift < -TIME_MAX_DRIFT_PPM
+                or nanosec >= TIME_MAX_NANOSEC
+            ):
+                self._refuse()
+                return
+            self.anchor = (
+                int.from_bytes(payload[1:5], 'little'),
+                int.from_bytes(payload[5:9], 'little', signed=True),
+                nanosec,
+                drift,
+            )
+            return
+        self._refuse()
 
     def _drop_reliable(self) -> None:
-        """Drop all reliable state on a re-handshake (REL-5)."""
-        self.rx_rel_expected = 0
+        """Drop the params and services reliable state on a handshake (REL-5)."""
+        self.rx_rel_last = None
         self.tx_rel_next = 0
         self.rel_outstanding = None
         self.rel_pending = None
         self.rel_retries = 0
+        self.svc_rx_rel_last = None
 
     def _enter_announcing(self) -> None:
         self.state = ANNOUNCING
@@ -692,7 +1108,16 @@ class McuSession:
             self.rx_expected[i] = 0
         self.param_seq = 0
         self.ack_seq = 0
+        self.svc_seq = 0
+        self.act_seq = 0
         self._drop_reliable()
+        # The actions walk and goal state reset on the return to ANNOUNCING
+        # only, since the walks resolve before READY.
+        self.act_tx_rel_next = 0
+        self.act_rx_rel_last = None
+        self.act_outstanding = None
+        self.act_pending = None
+        self.act_retries = 0
         self.last_hello = self.tick
         self.last_nack = (self.tick - HELLO_NACK_MS) & MASK_32
 
@@ -702,6 +1127,8 @@ class McuSession:
         self.hb_seq = 0
         self.param_seq = 0
         self.ack_seq = 0
+        self.svc_seq = 0
+        self.time_seq = 0
         self._drop_reliable()
         self.last_hb = self.tick
         self._note_connected()
@@ -722,11 +1149,19 @@ class McuSession:
             + self.max_frame.to_bytes(2, 'little')
             + self.rx_capacity.to_bytes(2, 'little')
             + self.tick_hz.to_bytes(4, 'little')
-            + bytes((self.features, len(self.topics)))
+            + bytes(
+                (
+                    self.features,
+                    len(self.topics),
+                    len(self.params),
+                    self.service_count,
+                    self.action_count,
+                )
+            )
             + varint_mod.encode(len(name))
             + name
         )
-        self.tx.append(encode_frame(0, self.ctrl_seq, payload))
+        self._sent(0, self.ctrl_seq, payload)
         self.ctrl_seq = (self.ctrl_seq + 1) & MASK_8
 
     def _send_topic(self, index: int) -> None:
@@ -741,7 +1176,7 @@ class McuSession:
             + varint_mod.encode(len(topic_name))
             + topic_name
         )
-        self.tx.append(encode_frame(0, self.ctrl_seq, payload))
+        self._sent(0, self.ctrl_seq, payload)
         self.ctrl_seq = (self.ctrl_seq + 1) & MASK_8
 
     def _send_heartbeat(self) -> None:
@@ -751,7 +1186,7 @@ class McuSession:
             + (self.counters['rx_overflows'] & MASK_16).to_bytes(2, 'little')
             + (self.counters['dropped'] & MASK_16).to_bytes(2, 'little')
         )
-        self.tx.append(encode_frame(4, self.hb_seq, payload))
+        self._sent(4, self.hb_seq, payload)
         self.hb_seq = (self.hb_seq + 1) & MASK_8
 
     def _retransmit_status(self) -> None:
@@ -763,16 +1198,50 @@ class McuSession:
         """
         if (self.tick - self.rel_deadline) & MASK_32 < REL_RETRY_MS:
             return
-        assert self.rel_outstanding is not None
+        if self.rel_outstanding is None:
+            raise MessageError(
+                'McuSession._retransmit_status',
+                'the retry timer ran with no outstanding STATUS',
+                'report the transcript that reached this state',
+            )
         if self.rel_retries >= REL_RETRIES:
             self.rel_outstanding = None
             self.counters['dropped'] += 1
             self._promote_status()
             return
-        self.rel_retries += 1
-        self.rel_deadline = self.tick
-        self.tx.append(encode_frame(PARAM_CHANNEL, self.param_seq, self.rel_outstanding))
-        self.param_seq = (self.param_seq + 1) & MASK_8
+        if self._emit(PARAM_CHANNEL, self.param_seq, self.rel_outstanding):
+            self.param_seq = (self.param_seq + 1) & MASK_8
+            self.rel_retries += 1
+            self.rel_deadline = self.tick
+        else:
+            self.rel_deadline = (self.tick - REL_RETRY_MS) & MASK_32
+
+    def _retransmit_act_response(self) -> None:
+        """
+        Run the 500 ms timer: resend the outstanding response, or drop it (REL-2).
+
+        After 3 retries drop it and count it. A pending response moves up
+        either way, so an answer is never left unreported.
+        """
+        if (self.tick - self.act_deadline) & MASK_32 < REL_RETRY_MS:
+            return
+        if self.act_outstanding is None:
+            raise MessageError(
+                'McuSession._retransmit_act_response',
+                'the retry timer ran with no outstanding action response',
+                'report the transcript that reached this state',
+            )
+        if self.act_retries >= REL_RETRIES:
+            self.act_outstanding = None
+            self.counters['dropped'] += 1
+            self._promote_act_response()
+            return
+        if self._emit(ACT_CHANNEL, self.act_seq, self.act_outstanding):
+            self.act_seq = (self.act_seq + 1) & MASK_8
+            self.act_retries += 1
+            self.act_deadline = self.tick
+        else:
+            self.act_deadline = (self.tick - REL_RETRY_MS) & MASK_32
 
     def _timers(self) -> None:
         if self.state == CONNECTED and (self.tick - self.last_host) & MASK_32 >= LINK_TIMEOUT_MS:
@@ -784,6 +1253,10 @@ class McuSession:
         else:
             if self.rel_outstanding is not None:
                 self._retransmit_status()
-            if (self.tick - self.last_hb) & MASK_32 >= HEARTBEAT_MS:
+            if self.act_outstanding is not None:
+                self._retransmit_act_response()
+            if (self.tick - self.last_hb) & MASK_32 >= HEARTBEAT_MS and (
+                not self._in_spin or self.spin_tx < SPIN_MAX_TX
+            ):
                 self.last_hb = self.tick
                 self._send_heartbeat()

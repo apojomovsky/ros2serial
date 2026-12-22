@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+# A string holding a 0x00 byte, which a receiver must drop (ENC-14). The
+# length 3 fits the bound of 4, so only the NUL byte rejects the payload.
+name: string_nul_reject
+covers: [ENC-14]
+type: vec_msgs/msg/Text
+profile: {narrow_float64: false}
+definitions:
+  vec_msgs/msg/Text: |
+    string<=4 text
+payload: "03 61 00 62"
+rejects: ENC-14

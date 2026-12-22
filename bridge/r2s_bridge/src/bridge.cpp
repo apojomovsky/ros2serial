@@ -11,14 +11,18 @@
 
 #include <algorithm>
 #include <chrono>
+#include <limits>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include <rcl_interfaces/msg/parameter_descriptor.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
 
 #include "r2s_bridge/diagnostics.hpp"
+#include "r2s_bridge/steady_clock.hpp"
 #include "r2s_bridge/termios_transport.hpp"
 
 namespace r2s_bridge
@@ -32,32 +36,119 @@ namespace
 // the diagnostics period below. Anything that creates work re-arms it at
 // once, so an idle link sleeps instead of sampling on a period.
 constexpr std::chrono::microseconds kTimerFloor{1};
-// Diagnostics ride the poll timer instead of their own: the snapshot must
-// read on the thread that polls the router, whose session keeps no lock.
-// The deadline is wall-clock, so the period does not drift when polling slows.
+// Diagnostics ride the poll timer instead of their own: the poll reads the
+// snapshot under the router lock. The deadline is wall-clock, so the
+// period does not drift when polling slows.
 constexpr std::chrono::seconds kDiagnosticsPeriod{1};
+
+// The production clock the public constructor reads: stateless, so one
+// instance serves every node built with the defaults.
+const SteadyClock & default_clock()
+{
+  static const SteadyClock clock;
+  return clock;
+}
+// Every construction-time parameter is read-only: a runtime set fails,
+// so a launch file or a startup override fixes the link before it opens.
+rcl_interfaces::msg::ParameterDescriptor read_only()
+{
+  rcl_interfaces::msg::ParameterDescriptor descriptor;
+  descriptor.read_only = true;
+  return descriptor;
+}
+
+// A read-only integer parameter bounded from below, with no upper bound.
+rcl_interfaces::msg::ParameterDescriptor read_only_int_at_least(std::int64_t from)
+{
+  rcl_interfaces::msg::ParameterDescriptor descriptor = read_only();
+  rcl_interfaces::msg::IntegerRange range;
+  range.from_value = from;
+  range.to_value = std::numeric_limits<int>::max();
+  range.step = 1;
+  descriptor.integer_range.push_back(range);
+  return descriptor;
+}
+
+// A read-only integer parameter bounded on both sides.
+rcl_interfaces::msg::ParameterDescriptor read_only_int_between(std::int64_t from, std::int64_t to)
+{
+  rcl_interfaces::msg::ParameterDescriptor descriptor = read_only();
+  rcl_interfaces::msg::IntegerRange range;
+  range.from_value = from;
+  range.to_value = to;
+  range.step = 1;
+  descriptor.integer_range.push_back(range);
+  return descriptor;
+}
+
+// A read-only double parameter bounded from below, with no upper bound.
+rcl_interfaces::msg::ParameterDescriptor read_only_double_at_least(double from)
+{
+  rcl_interfaces::msg::ParameterDescriptor descriptor = read_only();
+  rcl_interfaces::msg::FloatingPointRange range;
+  range.from_value = from;
+  range.to_value = std::numeric_limits<double>::max();
+  range.step = 0.0;
+  descriptor.floating_point_range.push_back(range);
+  return descriptor;
+}
+
+// The baud constraint names the supported rates, which no range can.
+std::string baud_constraints()
+{
+  std::string out = "One of the supported termios rates: ";
+  bool first = true;
+  for (const int rate : supported_bauds()) {
+    if (!first) {
+      out += ", ";
+    }
+    first = false;
+    out += std::to_string(rate);
+  }
+  return out;
+}
 
 }  // namespace
 Bridge::Bridge(const rclcpp::NodeOptions & options)
-: rclcpp::Node("r2s_bridge", options), ros_clock_([this]() {return now().nanoseconds();})
+: Bridge(options, TransportFactory{}, default_clock())
 {
-  declare_parameter<std::string>("port", "/dev/ttyACM0");
-  declare_parameter<int>("baud", 115200);
-  declare_parameter<bool>("low_latency", true);
-  declare_parameter<bool>("hupcl", true);
-  declare_parameter<int>("boot_wait_ms", 2500);
-  declare_parameter<std::string>("node_map", "");
-  declare_parameter<int>("reconnect_period_ms", 1000);
-  declare_parameter<int>("heartbeat_period_ms", 500);
-  declare_parameter<int>("link_timeout_ms", 2000);
-  declare_parameter<int>("max_resets_per_minute", 10);
-  declare_parameter<bool>("time_sync.enabled", true);
-  declare_parameter<int>("time_sync.period_ms", 5000);
-  declare_parameter<double>("rate_limit.default_hz", 0.0);
-  declare_parameter<std::vector<std::string>>("rate_limit.overrides", std::vector<std::string>{});
-  declare_parameter<int>("tx_budget_pct", 50);
-  declare_parameter<int>("qos_depth", 10);
-  declare_parameter<std::vector<std::string>>("qos.overrides", std::vector<std::string>{});
+}
+
+Bridge::Bridge(
+  const rclcpp::NodeOptions & options, TransportFactory open,
+  const Clock & clock)
+: rclcpp::Node("r2s_bridge", options), clock_(clock),
+  ros_clock_([this]() {return now().nanoseconds();})
+{
+  rcl_interfaces::msg::ParameterDescriptor baud_descriptor = read_only();
+  baud_descriptor.additional_constraints = baud_constraints();
+  declare_parameter<std::string>("port", "/dev/ttyACM0", read_only());
+  declare_parameter<int>("baud", 115200, baud_descriptor);
+  declare_parameter<bool>("low_latency", true, read_only());
+  declare_parameter<bool>("hupcl", true, read_only());
+  declare_parameter<int>("boot_wait_ms", 2500, read_only_int_at_least(1));
+  declare_parameter<std::string>("node_map", "", read_only());
+  declare_parameter<std::string>("expected_node_name", "", read_only());
+  declare_parameter<int>("reconnect_period_ms", 1000, read_only_int_at_least(1));
+  declare_parameter<int>("heartbeat_period_ms", 500, read_only_int_at_least(1));
+  declare_parameter<int>("link_timeout_ms", 2000, read_only_int_at_least(1));
+  declare_parameter<int>("max_resets_per_minute", 10, read_only_int_at_least(1));
+  declare_parameter<int>("max_params", 255, read_only_int_between(1, 255));
+  declare_parameter<int>("max_services", 255, read_only_int_between(1, 255));
+  declare_parameter<int>("max_actions", 255, read_only_int_between(1, 255));
+  declare_parameter<int>("max_mcu_params", 255, read_only_int_at_least(1));
+  declare_parameter<int>("mcu_log.max_lines_per_sec", 20, read_only_int_at_least(0));
+  declare_parameter<bool>("time_sync.enabled", true, read_only());
+  declare_parameter<int>("time_sync.period_ms", 5000, read_only_int_between(1, 5000));
+  declare_parameter<double>("rate_limit.default_hz", 0.0, read_only_double_at_least(0.0));
+  declare_parameter<std::vector<std::string>>(
+    "rate_limit.overrides", std::vector<std::string>{}, read_only());
+  declare_parameter<int>("tx_budget_pct", 50, read_only_int_between(0, 100));
+  declare_parameter<int>("qos_depth", 10, read_only_int_at_least(1));
+  declare_parameter<std::vector<std::string>>(
+    "qos.overrides", std::vector<std::string>{}, read_only());
+  declare_parameter<std::vector<std::string>>(
+    "names.allow", std::vector<std::string>{}, read_only());
 
   // The bridge's own lines stay on the node logger; the MCU's lines go to
   // the mcu child, so they reach /rosout under <node>.mcu (docs/00-design.md,
@@ -104,24 +195,43 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   RouterParams pacing;
   pacing.rate_default_hz = get_parameter("rate_limit.default_hz").as_double();
   pacing.rate_limits =
-    parse_rate_overrides(get_parameter("rate_limit.overrides").as_string_array(), forward_log);
+    parse_rate_overrides(get_parameter("rate_limit.overrides").as_string_array());
   pacing.qos_overrides =
     parse_qos_overrides(get_parameter("qos.overrides").as_string_array());
+  pacing.names_allow =
+    parse_names_allow(get_parameter("names.allow").as_string_array());
   pacing.tx_budget_pct = static_cast<int>(get_parameter("tx_budget_pct").as_int());
-  const int depth = static_cast<int>(get_parameter("qos_depth").as_int());
-  if (depth < 1) {
-    throw std::invalid_argument("r2s_bridge: qos_depth must be at least 1");
+  // The declared ranges already refused a nonsense depth or cap above, and
+  // the router checks them again for its direct users.
+  pacing.max_mcu_params =
+    static_cast<std::size_t>(static_cast<int>(get_parameter("max_mcu_params").as_int()));
+  pacing.qos_depth =
+    static_cast<std::size_t>(static_cast<int>(get_parameter("qos_depth").as_int()));
+  // A rate without a termios constant fails here, naming the value, while
+  // the open would only retry the same port silently on its period.
+  const int baud = static_cast<int>(get_parameter("baud").as_int());
+  const std::vector<int> bauds = supported_bauds();
+  if (std::find(bauds.begin(), bauds.end(), baud) == bauds.end()) {
+    throw std::invalid_argument("r2s_bridge: unsupported baud " + std::to_string(baud));
   }
-  pacing.qos_depth = static_cast<std::size_t>(depth);
-  pacing.baud = static_cast<int>(get_parameter("baud").as_int());
+  pacing.baud = baud;
 
   SessionConfig link;
+  link.expected_node_name = get_parameter("expected_node_name").as_string();
   link.reconnect_period_ms = static_cast<int>(get_parameter("reconnect_period_ms").as_int());
   link.boot_wait_ms = static_cast<int>(get_parameter("boot_wait_ms").as_int());
   link.heartbeat_period_ms = static_cast<int>(get_parameter("heartbeat_period_ms").as_int());
   link.link_timeout_ms = static_cast<int>(get_parameter("link_timeout_ms").as_int());
   link.max_resets_per_minute =
     static_cast<int>(get_parameter("max_resets_per_minute").as_int());
+  link.max_params = static_cast<int>(get_parameter("max_params").as_int());
+  link.max_services = static_cast<int>(get_parameter("max_services").as_int());
+  link.max_actions = static_cast<int>(get_parameter("max_actions").as_int());
+  // A flooding sketch fills no log: the session drops MCU lines past this
+  // rate and reports the count ([LOG-6]). Zero sets no limit. The declared
+  // range already refused a negative rate above.
+  link.mcu_log_max_lines_per_sec =
+    static_cast<int>(get_parameter("mcu_log.max_lines_per_sec").as_int());
   // The session refuses a period outside 1 to 5000 ms, because SES-25
   // needs a correction at least every 5 s.
   link.time_sync_enabled = get_parameter("time_sync.enabled").as_bool();
@@ -140,43 +250,49 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   node_services.base = get_node_base_interface();
   node_services.graph = get_node_graph_interface();
   node_services.services = get_node_services_interface();
+  // An empty factory means the serial port named above: tests pass their
+  // own link, while production opens the port on every reconnect.
+  if (!open) {
+    open = [serial]() {
+        return std::unique_ptr<Transport>(new TermiosTransport(serial));
+      };
+  }
   router_ = std::make_unique<Router>(
-        get_node_topics_interface(),
-    [serial]() {
-      return std::unique_ptr<Transport>(new TermiosTransport(serial));
-      }, clock_, ros_clock_,
-        std::move(pacing), forward_log, std::move(link), forward_mcu_log,
-      get_node_parameters_interface(), std::move(node_services));
+    get_node_topics_interface(), std::move(open), clock_, ros_clock_,
+    std::move(pacing), forward_log, std::move(link), forward_mcu_log,
+    get_node_parameters_interface(), std::move(node_services));
+  // One group for every entity: the default mutually exclusive group the
+  // timer and the routes already share, so a multi-threaded executor
+  // still runs one bridge callback at a time.
+  const auto group = get_node_base_interface()->get_default_callback_group();
   // The transmit path is woken by ROS arrivals, not by the timer: the
-  // kick watches no descriptor and runs the transmit half on this same
-  // thread. The router is told before any route exists, so no callback
-  // can fire unkicked.
+  // kick watches no descriptor and runs the transmit half when the
+  // executor schedules it. The router is told before any route exists,
+  // so no callback can fire unkicked.
   kick_ = std::make_shared<LinkWaitable>(
     get_node_base_interface()->get_context(), [this]() {on_ros_work();});
-  kick_group_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
-  get_node_waitables_interface()->add_waitable(kick_, kick_group_);
+  get_node_waitables_interface()->add_waitable(kick_, group);
   kick_->watch(-1);
   router_->set_kick([this] {kick_->trigger();});
   diagnostics_hardware_id_ = serial.port;
   diagnostics_pub_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>("/diagnostics", 10);
   // The receive path is woken by the port, not by the timer: the waitable
   // watches the descriptor the session publishes on every open, and runs
-  // the receive half on this same thread. A link without a descriptor
-  // leaves it inert and the timer as the only reader, as before.
+  // the receive half when the executor schedules it. A link without a
+  // descriptor leaves it inert and the timer as the only reader, as before.
   link_ = std::make_shared<LinkWaitable>(
     get_node_base_interface()->get_context(), [this]() {on_readable();});
-  // Its own mutually exclusive group, which one executor thread serialises
-  // with everything else anyway: the group exists because the waitables
-  // interface requires one, not to run anything beside the timer.
-  link_group_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
-  get_node_waitables_interface()->add_waitable(link_, link_group_);
+  get_node_waitables_interface()->add_waitable(link_, group);
   link_->watch(link_fd_);
   arm_timer();
 }
 
 void Bridge::on_port(int fd)
 {
-  link_fd_ = fd;
+  {
+    std::lock_guard<std::mutex> guard(mutex_);
+    link_fd_ = fd;
+  }
   if (link_) {
     link_->watch(fd);
   }
@@ -185,7 +301,13 @@ void Bridge::on_port(int fd)
 
 void Bridge::on_readable()
 {
+  // A pass that stops on its bound leaves work behind with an empty kernel
+  // queue, which would park the helper: re-arming picks the remainder up
+  // on the next executor pass instead of the next byte.
   router_->receive();
+  if (router_->receive_pending() && link_ && link_->watched() >= 0) {
+    link_->trigger();
+  }
   arm_timer();
 }
 
@@ -242,7 +364,12 @@ void Bridge::arm_timer()
 std::optional<std::chrono::nanoseconds> Bridge::next_deadline() const
 {
   std::optional<std::chrono::nanoseconds> out = router_->next_deadline();
-  const std::chrono::nanoseconds diagnostics_due = last_diagnostics_ + kDiagnosticsPeriod;
+  std::chrono::nanoseconds last{0};
+  {
+    std::lock_guard<std::mutex> guard(mutex_);
+    last = last_diagnostics_;
+  }
+  const std::chrono::nanoseconds diagnostics_due = last + kDiagnosticsPeriod;
   if (!out.has_value() || diagnostics_due < *out) {
     out = diagnostics_due;
   }
@@ -266,17 +393,28 @@ const std::shared_ptr<LinkWaitable> & Bridge::link_waitable() const
 void Bridge::poll()
 {
   router_->poll();
+  // The timer path bounds its pass the same way, so its remainder needs
+  // the same re-arm as the readiness path's.
+  if (router_->receive_pending() && link_ && link_->watched() >= 0) {
+    link_->trigger();
+  }
   // The period bounds the staleness of every value, while a transition
   // into or out of CONNECTED publishes on the poll that sees it: the
   // handshake wait judges the carried entry time, not the arrival. One
   // snapshot feeds both the edge and the content, so they never disagree.
   const Router::Diagnostics snapshot = router_->diagnostics();
   const bool connected = snapshot.link_state == "connected";
-  const bool entered_or_left = connected != last_connected_;
-  last_connected_ = connected;
   const std::chrono::nanoseconds tick = clock_.now();
-  if (tick - last_diagnostics_ >= kDiagnosticsPeriod || entered_or_left) {
-    last_diagnostics_ = tick;
+  bool publish = false;
+  {
+    std::lock_guard<std::mutex> guard(mutex_);
+    publish = connected != last_connected_ || tick - last_diagnostics_ >= kDiagnosticsPeriod;
+    last_connected_ = connected;
+    if (publish) {
+      last_diagnostics_ = tick;
+    }
+  }
+  if (publish) {
     diagnostic_msgs::msg::DiagnosticArray message =
       diagnostics_message(snapshot, get_name(), diagnostics_hardware_id_);
     message.header.stamp = now();

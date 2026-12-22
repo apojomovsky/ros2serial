@@ -10,6 +10,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from repo_fixtures import git
+from repo_fixtures import init_repo
+
 ROOT = Path(__file__).resolve().parent.parent
 
 STAMPED = [
@@ -73,16 +76,11 @@ STAMPED = [
 ]
 
 
-def git(repo: Path, *args: str) -> None:
-    subprocess.run(['git', *args], cwd=repo, check=True, capture_output=True)
-
-
 def repo_with(tmp_path: Path, tag: str, subjects: list[str]) -> Path:
-    repo = tmp_path / 'repo'
-    repo.mkdir()
-    git(repo, 'init', '-q', '-b', 'master')
-    git(repo, 'config', 'user.email', 't@example.com')
-    git(repo, 'config', 'user.name', 't')
+    repo = init_repo(tmp_path / 'repo')
+    # The cut runs the generator, which writes bytecode caches the real
+    # tree's .gitignore hides; the fixture mirrors that ignore.
+    (repo / '.gitignore').write_text('__pycache__/\n*.pyc\n')
     version = tag.removeprefix('v')
     (repo / 'VERSION').write_text(version + '\n')
     (repo / 'core').mkdir(parents=True)
@@ -91,6 +89,7 @@ def repo_with(tmp_path: Path, tag: str, subjects: list[str]) -> Path:
     (repo / 'gen').mkdir(parents=True)
     (repo / 'bridge' / 'r2s_bridge').mkdir(parents=True)
     (repo / 'bridge' / 'r2s_bridge_tests').mkdir(parents=True)
+    (repo / 'ros2serial').mkdir(parents=True)
     for name, directory in (
         ('r2s_core', repo / 'core'),
         ('r2s_cpp', repo / 'cpp'),
@@ -117,6 +116,10 @@ def repo_with(tmp_path: Path, tag: str, subjects: list[str]) -> Path:
         f'<package format="3">\n  <name>r2s_bridge_tests</name>\n  '
         f'<version>{version}</version>\n</package>\n'
     )
+    (repo / 'ros2serial' / 'package.xml').write_text(
+        f'<package format="3">\n  <name>ros2serial</name>\n  '
+        f'<version>{version}</version>\n</package>\n'
+    )
     for directory in (
         'gen/tests/golden',
         'examples/cmake_minimal/lib',
@@ -131,14 +134,14 @@ def repo_with(tmp_path: Path, tag: str, subjects: list[str]) -> Path:
     # The custom-interface example resolves its types from the package beside
     # it, so the release fixture carries the example's sources too.
     shutil.copytree(
-        ROOT / 'examples' / 'custom_interfaces',
-        repo / 'examples' / 'custom_interfaces',
+        ROOT / 'examples' / 'r2s_examples',
+        repo / 'examples' / 'r2s_examples',
         ignore=shutil.ignore_patterns('custom_firmware'),
     )
-    (repo / 'examples' / 'custom_interfaces' / 'custom_firmware').mkdir()
+    (repo / 'examples' / 'r2s_examples' / 'custom_firmware').mkdir()
     shutil.copy(
-        ROOT / 'examples' / 'custom_interfaces' / 'custom_firmware' / 'r2s.yaml',
-        repo / 'examples' / 'custom_interfaces' / 'custom_firmware' / 'r2s.yaml',
+        ROOT / 'examples' / 'r2s_examples' / 'custom_firmware' / 'r2s.yaml',
+        repo / 'examples' / 'r2s_examples' / 'custom_firmware' / 'r2s.yaml',
     )
     shutil.copy(ROOT / 'Makefile', repo / 'Makefile')
     (repo / 'scripts').mkdir()
@@ -150,6 +153,13 @@ def repo_with(tmp_path: Path, tag: str, subjects: list[str]) -> Path:
     )
     (repo / 'tools').mkdir()
     shutil.copy(ROOT / 'tools' / 'refresh_generated.py', repo / 'tools' / 'refresh_generated.py')
+    # The refresh tool shares the golden case tables with the generator
+    # tests, so the staged tree carries that module too.
+    (repo / 'gen' / 'tests').mkdir(parents=True, exist_ok=True)
+    shutil.copy(
+        ROOT / 'gen' / 'tests' / 'golden_cases.py',
+        repo / 'gen' / 'tests' / 'golden_cases.py',
+    )
     # This fixture predates the capacity measurement, as a 0.1.0 tree did, so
     # it carries no capacity_report.py and the cut skips the digest work. It
     # keeps the measurements file the staged list names.
@@ -306,6 +316,7 @@ def test_a_real_run_writes_the_version_into_the_generator_package(tmp_path):
         '<version>0.4.0</version>'
         in (repo / 'bridge' / 'r2s_bridge_tests' / 'package.xml').read_text()
     )
+    assert '<version>0.4.0</version>' in (repo / 'ros2serial' / 'package.xml').read_text()
     for rel in STAMPED:
         assert '0.4.0' in (repo / rel).read_text(encoding='utf-8'), rel
 
@@ -401,9 +412,7 @@ def cut_fixture_base(tmp_path, version=None):
     shutil.copytree(ROOT, cut, ignore=shutil.ignore_patterns('.git'))
     if version is not None:
         (cut / 'VERSION').write_text(f'{version}\n', encoding='utf-8')
-    git(cut, 'init', '-q', '-b', 'master')
-    git(cut, 'config', 'user.email', 't@example.com')
-    git(cut, 'config', 'user.name', 't')
+    init_repo(cut)
     git(cut, 'add', '.')
     git(cut, 'commit', '-q', '-m', 'chore: cut fixture base')
     # The last release is the tree's own VERSION: without its tag, git-cliff
@@ -520,7 +529,8 @@ def test_a_simulated_cut_leaves_the_versioned_tests_green(tmp_path):
         'rosidl/r2s_rosidl/package.xml',
         'bridge/r2s_bridge/package.xml',
         'bridge/r2s_bridge_tests/package.xml',
-        'examples/custom_interfaces/package.xml',
+        'examples/r2s_examples/package.xml',
+        'ros2serial/package.xml',
         *STAMPED,
     ):
         assert rel in committed, rel

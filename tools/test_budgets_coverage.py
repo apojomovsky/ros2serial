@@ -26,15 +26,17 @@ AVR_SKETCHES = [
     'arduino_button',
     'arduino_servo',
     'arduino_range',
+    'arduino_tutorial',
     'arduino_xmacro',
     'arduino_static',
     'arduino_xmacro_c',
     'arduino_xmacro_custom',
 ]
 
-# The CH32V00x tier M proof: one static firmware on the CH32V003.
+# The CH32V00x tier M proof: one static firmware per first-release part.
 CH32V_FIRMWARE = [
-    'ch32v_minimal/ch32v/ch32v_minimal.elf',
+    'ch32v_minimal/ch32v002/ch32v_minimal.elf',
+    'ch32v_minimal/ch32v003/ch32v_minimal.elf',
 ]
 
 
@@ -57,7 +59,7 @@ PORT_FIRMWARE = ('stm32/firmware.elf', 'rp2040/firmware.elf')
 
 def expected_firmware() -> list:
     """Every ELF path the example builds produce, keyed like the budgets."""
-    names = ['cmake_minimal/hello_cmake', 'custom_interfaces/custom_firmware.elf']
+    names = ['cmake_minimal/hello_cmake', 'r2s_examples/custom_firmware.elf']
     names.extend(CH32V_FIRMWARE)
     for sketch in AVR_SKETCHES:
         for board in ('uno', 'mega'):

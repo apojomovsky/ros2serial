@@ -16,19 +16,22 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
+from dataclasses import field
 
 from r2s_gen import bounds
 from r2s_gen import cpp
 from r2s_gen import descriptors
 from r2s_gen import emit
+from r2s_gen import escaping
 from r2s_gen import layouts
 from r2s_gen import msgs
+from r2s_gen import primitives
 from r2s_gen import static_api
 from r2s_gen import topics
 from r2s_gen import typehash
+from r2s_gen import wire
 from r2s_gen.bounds import ResolvedMessage
 from r2s_gen.msgs import MessageError
 from r2s_gen.version import __version__
@@ -159,6 +162,7 @@ class Library:
     actions: tuple[str, ...] = ()
     nested: tuple[str, ...] = ()
     frame_checks: bool = False
+    sources: Mapping[str, msgs.TypeSource] = field(default_factory=dict)
 
     @property
     def paragraph(self) -> str:
@@ -206,22 +210,49 @@ def library_files(library: Library) -> tuple[str, ...]:
 
 def files_for() -> tuple[str, ...]:
     """Return the exact relative paths `bundle` writes, in build order."""
-    return ('library.properties',) + library_files(bundled_library('jazzy'))
+    return (
+        'library.properties',
+        *library_files(bundled_library('jazzy')),
+        topics.SOURCES_MANIFEST,
+    )
 
 
 def _cname(type_name: str) -> str:
     """
     Spell a canonical type as the bundle's suffix.
 
-    `std_msgs/msg/Float32` to `std_msgs_Float32`.
+    The kind stays in the name, so the spelling is injective: `std_msgs/msg/Float32`
+    to `std_msgs_msg_Float32`, and a `pkg/msg/X_Goal` never lands on `pkg/action/X_Goal`.
     """
     if '/action/' in type_name:
         package, _, name = type_name.partition('/action/')
+        kind = 'action'
     elif '/srv/' in type_name:
         package, _, name = type_name.partition('/srv/')
+        kind = 'srv'
     else:
         package, _, name = type_name.partition('/msg/')
-    return f'{package}_{name}'
+        kind = 'msg'
+    return f'{package}_{kind}_{name}'
+
+
+def check_emitted_names(resolved: Mapping[str, ResolvedMessage]) -> None:
+    """
+    Refuse two resolved types sharing one mangled C name, naming both.
+
+    The mangling carries the kind, so valid types cannot collide; the check
+    names both types if that ever breaks.
+    """
+    seen: dict[str, str] = {}
+    for type_name in sorted(resolved):
+        cname = _cname(type_name)
+        if cname in seen and seen[cname] != type_name:
+            raise MessageError(  # pragma: no cover - the kind in the name rules out a collision
+                type_name,
+                f"mangled C name '{cname}' collides with '{seen[cname]}'",
+                'rename one of the types',
+            )
+        seen[cname] = type_name
 
 
 def _kind(type_name: str) -> tuple[str, str, str]:
@@ -240,10 +271,16 @@ def _kind(type_name: str) -> tuple[str, str, str]:
     return package, 'msg', name
 
 
-def _bundled_digest(distro: str) -> str:
-    """16 hex characters over the distro, the bundled types and their bounds."""
+def _bundled_digest(distro: str, sources: Mapping[str, msgs.TypeSource] | None = None) -> str:
+    """16 hex characters over the distro, the bundled types, their bounds and sources."""
     lines = [distro, *BUNDLED_TYPES]
     lines += [f'{key} {BUNDLE_BOUNDS[key]}' for key in sorted(BUNDLE_BOUNDS)]
+    # A shadowed definition must move the banner, so each type joins with
+    # where it came from.
+    entries = sources or {}
+    for name in sorted(entries):
+        source = entries[name]
+        lines.append(f'{name} {source.kind} {source.package} {source.sha256}')
     return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()[:16]
 
 
@@ -259,9 +296,12 @@ def bundled_library(distro: str = 'jazzy') -> Library:
         raise MessageError(
             '--distro', f"unknown distro '{distro}'", 'use one of: jazzy, lyrical, rolling'
         )
-    repository = msgs.MessageRepository(distro=distro)
+    # The bundle ships one pinned set: it resolves from the snapshot alone,
+    # never from the ambient prefixes.
+    repository = msgs.repository([], distro, hermetic=True)
     roots = [*BUNDLED_TYPES, *ACTION_NESTED_HEADERS]
     resolved = bounds.resolve(repository, roots, bounds=dict(BUNDLE_BOUNDS))
+    sources = repository.closure_sources(roots)
     return Library(
         types=tuple(BUNDLED_TYPES),
         bounds=dict(BUNDLE_BOUNDS),
@@ -270,10 +310,11 @@ def bundled_library(distro: str = 'jazzy') -> Library:
         repository=repository,
         origin='bundle',
         name='ros2serial',
-        digest=_bundled_digest(distro),
+        digest=_bundled_digest(distro, sources),
         sentence='ros2serial firmware library with bundled common types',
         actions=tuple(BUNDLED_ACTIONS),
         nested=tuple(ACTION_NESTED_HEADERS),
+        sources=sources,
     )
 
 
@@ -282,10 +323,11 @@ def emit_library(library: Library) -> dict[str, str]:
     Emit every file of a type library below its wrapper.
 
     :param library: the library to emit.
-    :return: file name to file text, in build order.
+    :return: file name to file text, in build order, the sources manifest last.
     """
     resolved = library.resolved
     repository = library.repository
+    check_emitted_names(resolved)
     # One table per action, shared by its goal, feedback and result: the
     # action header numbers the parts in one joint walk, so each part's
     # table holds the whole closure and every part keeps the header's index.
@@ -325,6 +367,7 @@ def emit_library(library: Library) -> dict[str, str]:
         files[f'src/{cpp.message_path(action)}'] = cpp.emit_action_hpp(
             resolved, action, repository, banner=text
         )
+    files[topics.SOURCES_MANIFEST] = topics.render_manifest(text, library.sources)
     return files
 
 
@@ -372,11 +415,11 @@ def _library_properties(library: Library) -> str:
     """Render the Arduino library metadata for the bundle, AVR and ESP32."""
     lines = [
         _banner('#', library),
-        f'name={library.name}',
+        f'name={escaping.c_comment_text(library.name)}',
         f'version={__version__}',
         'author=ros2serial contributors',
         'maintainer=ros2serial contributors',
-        f'sentence={library.sentence}',
+        f'sentence={escaping.c_comment_text(library.sentence)}',
         f'paragraph={library.paragraph}',
         'category=Communication',
         'url=https://github.com/apojomovsky/ros2serial',
@@ -389,25 +432,22 @@ def _library_properties(library: Library) -> str:
 
 def _max_frame(library: Library) -> int:
     """Return the largest decoded frame a sketch sends or receives, overhead included."""
-    # The generator's own wire-size formula, so the bundle limit matches a
-    # generated firmware's for the same payloads.
-    memo: dict = {}
-    types = library.types
-    payload = max(
-        topics._payload(library.resolved, name, narrow, memo)
-        for name in types
-        for narrow in (False, True)
+    # The wire need over the carried types, so the bundle limit matches a
+    # generated firmware's for the same payloads. Channel names arrive with
+    # the sketch, so declares and announces size them with the allowance.
+    allowance = 'x' * NAME_ALLOWANCE
+    need = wire.frame_need(
+        allowance,
+        [(name, allowance, narrow) for name in library.types for narrow in (False, True)],
+        [(service, allowance) for service in library.services],
+        [(action, allowance) for action in library.actions],
+        library.resolved,
     )
-    largest_type = max(topics._string_wire(name) for name in types)
-    allowance = topics._string_wire('x' * NAME_ALLOWANCE)
-    announced = 12 + largest_type + allowance
-    hello = 17 + allowance
-    need = max(payload, announced, hello) + topics.FRAME_OVERHEAD
-    if need > topics.FRAME_LIMIT:
+    if need > wire.FRAME_LIMIT:
         raise MessageError(
             f'{library.digest}: the type list',
             f'the library needs a frame limit of {need}, past the protocol limit '
-            f'of {topics.FRAME_LIMIT}',
+            f'of {wire.FRAME_LIMIT}',
             'shrink a bound or split the types',
         )
     return need
@@ -427,10 +467,21 @@ def _bundled_h(
     """Emit the bundled header: structs, the limits, and the per-type index, table and hash."""
     structs = emit.emit_types(library.resolved, max_nest)
     guard = 'R2S_GENERATED_H'
-    assert structs.count(guard) == 2
+    found = structs.count(guard)
+    if found != 2:
+        raise MessageError(
+            'src/r2s_bundled.h',
+            f'the guard splice found {found} R2S_GENERATED_H markers, expected 2',
+            'regenerate the sources',
+        )
     header = structs.replace(guard, 'R2S_BUNDLED_H')
     lines = header.splitlines()
-    assert lines[0].startswith('/* Generated by r2s-gen ')
+    if not lines[0].startswith('/* Generated by r2s-gen '):
+        raise MessageError(
+            'src/r2s_bundled.h',
+            'the banner splice missed the first line of the emitted types',
+            'regenerate the sources',
+        )
     lines[0] = _banner('/*', library) + ' */'
     at = lines.index('#define R2S_BUNDLED_H') + 1
     lines[at:at] = [
@@ -441,10 +492,11 @@ def _bundled_h(
     ]
     header = '\n'.join(lines)
     section = [
-        "/* The bundle's frame limit: the largest payload any bundled type encodes,",
-        ' * in either float64 width, plus headroom for the hello and announce frames',
-        ' * of node and topic names to 31 characters. A longer name fails configure',
-        ' * with the bounds error instead of announcing a frame the firmware drops. */',
+        "/* The bundle's frame limit: the largest frame any bundled type moves,",
+        ' * in either float64 width, with the call and declare headers and',
+        ' * headroom for the hello and announce frames of node and topic names',
+        ' * to 31 characters. A longer name fails configure with the bounds',
+        ' * error instead of announcing a frame the firmware drops. */',
         '#ifndef R2S_MAX_FRAME',
         f'#define R2S_MAX_FRAME {_max_frame(library)}u',
         '#endif',
@@ -453,8 +505,9 @@ def _bundled_h(
     for name in library.types:
         cname = _cname(name)
         index = tables[name].index_of[name]
+        safe = escaping.c_comment_text(name)
         section += [
-            f'/* Bundle index, table and hash of {name}: the sketch header maps each',
+            f'/* Bundle index, table and hash of {safe}: the sketch header maps each',
             ' * row to these facts through its package scope maps, so an unknown type fails '
             'naming the row. */',
             f'#define R2S_BUNDLED_INDEX_{cname} {index}u',
@@ -467,7 +520,12 @@ def _bundled_h(
     if library.frame_checks:
         section += _payload_constants(library)
     closing = '#endif'
-    assert header.endswith(closing)
+    if not header.endswith(closing):
+        raise MessageError(
+            'src/r2s_bundled.h',
+            "the emitted types do not end with the '#endif' closing",
+            'regenerate the sources',
+        )
     return header[: -len(closing)] + '\n'.join(section) + '\n' + closing + '\n'
 
 
@@ -524,10 +582,11 @@ def _config_h(library: Library, max_nest: int) -> str:
         ' * so the frame below stays as it is. */',
         '/* #define R2S_WITH_TIME */',
         '',
-        '/* The frame limit: the largest payload any carried type encodes, in',
-        ' * either float64 width, plus headroom for the hello and announce frames',
-        ' * of node and topic names to 31 characters. A longer name fails configure',
-        ' * with the bounds error instead of announcing a frame the firmware drops. */',
+        '/* The frame limit: the largest frame any carried type moves, in',
+        ' * either float64 width, with the call and declare headers and headroom',
+        ' * for the hello and announce frames of node and topic names to 31',
+        ' * characters. A longer name fails configure with the bounds error',
+        ' * instead of announcing a frame the firmware drops. */',
         '#ifndef R2S_MAX_FRAME',
         f'#define R2S_MAX_FRAME {_max_frame(library)}u',
         '#endif /* R2S_MAX_FRAME */',
@@ -544,17 +603,9 @@ def _config_h(library: Library, max_nest: int) -> str:
     return '\n'.join(lines)
 
 
-def _bundled_c(
-    library: Library,
-    tables: Mapping[str, descriptors.DescriptorTable],
-) -> str:
-    """
-    Emit the bundled source.
-
-    Per-type records, entries and tables, so the linker drops unused types.
-    """
-    resolved = library.resolved
-    lines = [
+def _bundled_c_head(library: Library) -> list[str]:
+    """Emit the bundled source head: the includes and the size and field check defines."""
+    return [
         _banner('/*', library) + ' */',
         '#include "r2s_bundled.h"',
         '',
@@ -578,12 +629,17 @@ def _bundled_c(
         '<= \\',
         '      0xffffu) ? 1 : -1]',
         '',
-        *descriptors._FIELD_CHECK_DEFINE,
+        *descriptors.FIELD_CHECK_DEFINE,
         '',
     ]
-    for name in sorted(resolved):
-        lines.append(f'R2S_SIZE_CHECK({emit._c_name(name)});')
-    lines.append('')
+
+
+def _bundled_c_tables(
+    library: Library,
+    tables: Mapping[str, descriptors.DescriptorTable],
+) -> list[str]:
+    """Emit one record, entry and table triple per bundled type, in build order."""
+    lines = []
     for name in library.types:
         table = tables[name]
         cname = _cname(name)
@@ -606,6 +662,15 @@ def _bundled_c(
         lines.append(f'  {len(table.entries)}u,')
         lines.append('};')
         lines.append('')
+    return lines
+
+
+def _bundled_c_checks(
+    library: Library,
+    tables: Mapping[str, descriptors.DescriptorTable],
+) -> list[str]:
+    """Emit one storage check per carried field, deduplicated across the carried types."""
+    lines: list[str] = []
     seen = set()
     for name in library.types:
         for entry in tables[name].entries:
@@ -613,15 +678,34 @@ def _bundled_c(
                 continue
             seen.add((entry.owner, entry.field))
             member = entry.offset.split(', ', 1)[1][:-1]
-            if entry.mode in (2, 0x82):
+            wide = primitives.BOUNDED_MODE | primitives.COUNT16_FLAG
+            if entry.mode in (primitives.BOUNDED_MODE, wide):
                 member = f'{entry.field}.size'
             lines.extend(
-                descriptors._check_lines(
+                descriptors.check_lines(
                     'R2S_FIELD_CHECK(',
-                    [emit._c_name(entry.owner), entry.field, member],
+                    [emit.c_name(entry.owner), entry.field, member],
                     ');',
                 )
             )
+    return lines
+
+
+def _bundled_c(
+    library: Library,
+    tables: Mapping[str, descriptors.DescriptorTable],
+) -> str:
+    """
+    Emit the bundled source.
+
+    Per-type records, entries and tables, so the linker drops unused types.
+    """
+    lines = _bundled_c_head(library)
+    for name in sorted(library.resolved):
+        lines.append(f'R2S_SIZE_CHECK({emit.c_name(name)});')
+    lines.append('')
+    lines.extend(_bundled_c_tables(library, tables))
+    lines.extend(_bundled_c_checks(library, tables))
     lines.append('')
     return '\n'.join(lines)
 
@@ -631,7 +715,7 @@ def payload_sizes(library: Library) -> dict[str, int]:
     memo: dict = {}
     return {
         name: max(
-            topics._payload(library.resolved, name, narrow, memo) for narrow in (False, True)
+            wire.payload_size(library.resolved, name, narrow, memo) for narrow in (False, True)
         )
         for name in library.types
     }
@@ -655,6 +739,34 @@ def _payload_constants(library: Library) -> list[str]:
         package, kind, short = _kind(name)
         lines.extend(
             _wrapped_define(f'#define R2S_CTYPE_PAYLOAD_{package}__{kind}__{short}', f'{size}u')
+        )
+    return lines
+
+
+def _service_checks(library: Library) -> list[str]:
+    """
+    Emit one call check per carried service, naming the service it guards.
+
+    A call carries its payload behind four header bytes, so a request or a
+    response that outgrows the frame fails here instead of a frame the
+    firmware drops. The payload constants above feed both sides.
+    """
+    lines = [
+        '/* A service call fits its frame: the check mirrors SVC_MAX_CALL_PAYLOAD,',
+        ' * so a request or response that outgrows the limit fails here naming',
+        ' * the service. */',
+    ]
+    for service in library.services:
+        package, kind, short = _kind(service)
+        request = f'R2S_CTYPE_PAYLOAD_{package}__{kind}__{short}_Request'
+        response = f'R2S_CTYPE_PAYLOAD_{package}__{kind}__{short}_Response'
+        lines.extend(
+            [
+                f'typedef char r2s_svc_call_fits_{_cname(service)}[',
+                f'  ((SVC_MAX_CALL_PAYLOAD >= {request})',
+                f'   && (SVC_MAX_CALL_PAYLOAD >= {response})) ? 1 : -1];',
+                '',
+            ]
         )
     return lines
 
@@ -765,6 +877,8 @@ def _runtime_check(library: Library) -> list[str]:
     sizes = payload_sizes(library)
     largest = max(sizes.items(), key=lambda item: (item[1], item[0]))
     longest = max(sizes, key=len)
+    largest_name = escaping.c_string(largest[0])[1:-1]
+    longest_name = escaping.c_string(longest)[1:-1]
     return [
         '',
         '/* The runtime route compiles no X-macro rows, so no row check runs',
@@ -785,11 +899,11 @@ def _runtime_check(library: Library) -> list[str]:
         '{',
         '  static_assert(',
         '    FrameLimit >= frame_largest_payload + 4u,',
-        f'    "R2S_MAX_FRAME is below the {largest[1]} bytes {largest[0]} encodes");',
+        f'    "R2S_MAX_FRAME is below the {largest[1]} bytes {largest_name} encodes");',
         '  static_assert(',
         '    FrameLimit >= 12u + frame_varint_len(frame_longest_type_name)',
         '      + frame_longest_type_name + 4u,',
-        f'    "R2S_MAX_FRAME is below the frame announcing {longest}");',
+        f'    "R2S_MAX_FRAME is below the frame announcing {longest_name}");',
         '  typedef char ok;',
         '};',
         '} // namespace detail',
@@ -846,7 +960,10 @@ def _scope_maps(
         lines += [f'namespace R2S_MAP_{package}', '{', f'namespace {kind}', '{']
         for short, cname, index in entries:
             canonical = f'{package}/{kind}/{short}'
-            lines.append(f'/* {cpp.cpp_type(canonical)}: hash, table, index and wire name. */')
+            lines.append(
+                f'/* {escaping.c_comment_text(cpp.cpp_type(canonical))}: '
+                'hash, table, index and wire name. */'
+            )
             for byte_index, byte in enumerate(
                 _hash_bytes(library.repository, canonical).split(', ')
             ):
@@ -860,7 +977,7 @@ def _scope_maps(
                 lines.append(f'constexpr const r2s_codec_table_t *{short}_table =')
                 lines.append(f'  &r2s_bundled_table_{cname};')
             lines.append(f'constexpr uint16_t {short}_index = {index}u;')
-            lines.append(f'constexpr const char {short}_name[] = "{canonical}";')
+            lines.append(f'constexpr const char {short}_name[] = {escaping.c_string(canonical)};')
             if library.frame_checks:
                 lines.append(f'constexpr uint16_t {short}_payload = {sizes[canonical]}u;')
         lines += [f'}} // namespace {kind}', f'}} // namespace R2S_MAP_{package}', '']
@@ -887,7 +1004,7 @@ def _c_type_aliases(
         ctype = f'{package}__{kind}__{short}'
         cname = _cname(name)
         index = tables[name].index_of[name]
-        lines.append(f'/* {ctype}: hash, table, index and wire name. */')
+        lines.append(f'/* {escaping.c_comment_text(ctype)}: hash, table, index and wire name. */')
         lines.extend(
             _wrapped_define(
                 f'#define R2S_CTYPE_HASH_{ctype}', _hash_bytes(library.repository, name)
@@ -897,7 +1014,7 @@ def _c_type_aliases(
             _wrapped_define(f'#define R2S_CTYPE_TABLE_{ctype}', f'(&r2s_bundled_table_{cname})')
         )
         lines.extend(_wrapped_define(f'#define R2S_CTYPE_INDEX_{ctype}', f'{index}u'))
-        lines.extend(_wrapped_define(f'#define R2S_CTYPE_NAME_{ctype}', f'"{name}"'))
+        lines.extend(_wrapped_define(f'#define R2S_CTYPE_NAME_{ctype}', escaping.c_string(name)))
     return lines
 
 
@@ -946,25 +1063,115 @@ def _cxx_spelling_traps(library: Library) -> list[str]:
     return lines
 
 
-def _sketch_h_c(
-    library: Library,
-    tables: Mapping[str, descriptors.DescriptorTable],
-) -> list[str]:
-    """
-    Emit the C expansion for underscore rows.
+@dataclass(frozen=True)
+class _RowSpelling:
+    """One X-macro spelling: the C++ scope maps or the C pasted aliases."""
 
-    The table, the typed publish functions and dispatch in the sketch's own
-    translation unit.
-    """
-    lines = [
-        '/* The bundled tables the passes below encode and decode with. */',
-        *[
-            f'extern const r2s_codec_table_t r2s_bundled_table_{_cname(name)};'
-            for name in library.types
-        ],
-        '',
-        *_c_type_aliases(library, tables),
-        *_c_spelling_traps(library),
+    scope_of: tuple[str, ...]
+    hash_lines: tuple[str, ...]
+    publish_decl: tuple[str, ...]
+    handler_tail: tuple[str, ...]
+    dispatch_head: tuple[str, ...]
+    checks: tuple[str, ...]
+    publish_lines: tuple[str, ...]
+    handler_sub: str
+    zero_init: str
+    callback_call: str
+
+
+def _cxx_spelling(library: Library) -> _RowSpelling:
+    """Return the C++ spelling: scope map lookups, since the preprocessor cannot split types."""
+    return _RowSpelling(
+        scope_of=(
+            "/* One fact per paste: the row's type resolves its entity through the",
+            ' * package scope above, since the preprocessor cannot split pkg::msg::Type. */',
+            '#define R2S_HASH_0_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_0',
+            '#define R2S_HASH_1_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_1',
+            '#define R2S_HASH_2_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_2',
+            '#define R2S_HASH_3_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_3',
+            '#define R2S_HASH_4_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_4',
+            '#define R2S_HASH_5_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_5',
+            '#define R2S_HASH_6_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_6',
+            '#define R2S_HASH_7_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_7',
+            '#define R2S_TABLE_OF(CTYPE) R2S_MAP_ ## CTYPE ## _table',
+            '#define R2S_INDEX_OF(CTYPE) R2S_MAP_ ## CTYPE ## _index',
+            '#define R2S_NAME_OF(CTYPE) R2S_MAP_ ## CTYPE ## _name',
+        ),
+        hash_lines=(
+            '    {R2S_HASH_0_OF(CTYPE), R2S_HASH_1_OF(CTYPE), R2S_HASH_2_OF(CTYPE), '
+            'R2S_HASH_3_OF(CTYPE), \\',
+            '      R2S_HASH_4_OF(CTYPE), R2S_HASH_5_OF(CTYPE), R2S_HASH_6_OF(CTYPE), '
+            'R2S_HASH_7_OF(CTYPE)}, \\',
+            '    R2S_NAME_OF(CTYPE), \\',
+        ),
+        publish_decl=(),
+        handler_tail=(
+            ' * defines it with no extern "C" block of its own, and the dispatch below',
+            ' * calls it directly instead of through a stored pointer. */',
+        ),
+        dispatch_head=(
+            '        if (r2s_dispatch_msg(topic_id, seq, payload, len, \\',
+            '          R2S_TABLE_OF(CTYPE), (uint16_t)R2S_INDEX_OF(CTYPE), \\',
+            '          &r2s_rx_buf.ONAME) == R2S_OK) \\',
+        ),
+        checks=tuple(_checks_cxx(library) if library.frame_checks else []),
+        publish_lines=(
+            '    return r2s_publish_msg(R2S_ID(ONAME), R2S_TABLE_OF(CTYPE), \\',
+            '             (uint16_t)R2S_INDEX_OF(CTYPE), msg); \\',
+        ),
+        handler_sub=(
+            '#define R2S_X_HANDLER_Subscription(CTYPE, ONAME, TOPIC, CB)'
+            ' void CB(const CTYPE & msg);'
+        ),
+        zero_init='        r2s_rx_buf.ONAME = CTYPE(); \\',
+        callback_call='          CB(r2s_rx_buf.ONAME); \\',
+    )
+
+
+def _c_spelling(library: Library) -> _RowSpelling:
+    """Return the C spelling: pasted aliases, since a C row names the generated struct."""
+    return _RowSpelling(
+        scope_of=(),
+        hash_lines=(
+            '    {R2S_CTYPE_HASH_ ## CTYPE}, \\',
+            '    R2S_CTYPE_NAME_ ## CTYPE, \\',
+        ),
+        publish_decl=(
+            '/* A wrapper is declared before it is defined, so a plain-C build does',
+            ' * not meet a definition without a visible prototype. */',
+            '#define R2S_X_PUBLISH_DECL(KIND, ...) R2S_X_PUBLISH_DECL_ ## KIND(__VA_ARGS__)',
+            '#define R2S_X_PUBLISH_DECL_Publisher(CTYPE, ONAME, TOPIC) \\',
+            '  r2s_status_t r2s_publish_ ## ONAME(const CTYPE * msg);',
+            '#define R2S_X_PUBLISH_DECL_Subscription(CTYPE, ONAME, TOPIC, CB)',
+            '#define R2S_X_PUBLISH_DECL_PUB(...) '
+            'R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
+            '#define R2S_X_PUBLISH_DECL_SUB(...) '
+            'R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
+            'R2S_TOPICS(R2S_X_PUBLISH_DECL)',
+        ),
+        handler_tail=(' * defines it with no extra declaration of its own. */',),
+        dispatch_head=(
+            '        if (r2s_dispatch_msg(topic_id, seq, payload, len, \\',
+            '          R2S_CTYPE_TABLE_ ## CTYPE, (uint16_t)R2S_CTYPE_INDEX_ ## CTYPE, \\',
+            '          &r2s_rx_buf.ONAME) == R2S_OK) \\',
+        ),
+        checks=tuple(_checks_c(library) if library.frame_checks else []),
+        publish_lines=(
+            '    return r2s_publish_msg(R2S_ID(ONAME), R2S_CTYPE_TABLE_ ## CTYPE, \\',
+            '             (uint16_t)R2S_CTYPE_INDEX_ ## CTYPE, msg); \\',
+        ),
+        handler_sub=(
+            '#define R2S_X_HANDLER_Subscription(CTYPE, ONAME, TOPIC, CB)'
+            ' void CB(const CTYPE * msg);'
+        ),
+        zero_init='        r2s_rx_buf.ONAME = (CTYPE) {0}; \\',
+        callback_call='          CB(&r2s_rx_buf.ONAME); \\',
+    )
+
+
+def _x_macro_slots() -> list[str]:
+    """Emit the slot defines: one enum member per row, in configuration order."""
+    return [
         '/* One slot per row, in configuration order: user topic IDs run from 16. */',
         '#define R2S_X_SLOT(KIND, ...) R2S_X_SLOT_ ## KIND(__VA_ARGS__)',
         '#define R2S_X_SLOT_Publisher(CTYPE, ONAME, TOPIC) R2S_SLOT_ ## ONAME,',
@@ -973,6 +1180,12 @@ def _sketch_h_c(
         '#define R2S_X_SLOT_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
         'enum r2s_topic_slot { R2S_TOPICS(R2S_X_SLOT) R2S_SLOT_COUNT };',
         '',
+    ]
+
+
+def _x_macro_table(spelling: _RowSpelling) -> list[str]:
+    """Emit the count, narrow flag, ID and table defines for one spelling."""
+    return [
         '/* IDs run 16 to 255 in configuration order, and the table fits the session. */',
         'typedef char r2s_slot_count_check[(R2S_SLOT_COUNT <= 240) ? 1 : -1];',
         'typedef char r2s_slot_fit_check[(unsigned)R2S_SLOT_COUNT <= R2S_TOPIC_MAX_COUNT '
@@ -981,6 +1194,7 @@ def _sketch_h_c(
         "/* The sketch's topic count, for r2s_session_configure(). */",
         '#define R2S_TOPIC_COUNT ((uint8_t)R2S_SLOT_COUNT)',
         '',
+        *spelling.scope_of,
         '#define R2S_ID(ONAME) ((uint8_t)(16u + R2S_SLOT_ ## ONAME))',
         '',
         '/* The announced topics (CTL-4, CTL-12), in configuration order. */',
@@ -988,14 +1202,12 @@ def _sketch_h_c(
         '#define R2S_X_TABLE_Publisher(CTYPE, ONAME, TOPIC) \\',
         '  {R2S_ID(ONAME), \\',
         '    (uint8_t)(0x00u | R2S_TOPIC_NARROW_BUILD), \\',
-        '    {R2S_CTYPE_HASH_ ## CTYPE}, \\',
-        '    R2S_CTYPE_NAME_ ## CTYPE, \\',
+        *spelling.hash_lines,
         '    TOPIC},',
         '#define R2S_X_TABLE_Subscription(CTYPE, ONAME, TOPIC, CB) \\',
         '  {R2S_ID(ONAME), \\',
         '    (uint8_t)(0x01u | R2S_TOPIC_NARROW_BUILD), \\',
-        '    {R2S_CTYPE_HASH_ ## CTYPE}, \\',
-        '    R2S_CTYPE_NAME_ ## CTYPE, \\',
+        *spelling.hash_lines,
         '    TOPIC},',
         '#define R2S_X_TABLE_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
         '#define R2S_X_TABLE_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
@@ -1013,39 +1225,47 @@ def _sketch_h_c(
         '',
         'const r2s_topic_t R2S_FLASH r2s_topics[] = {R2S_TOPICS(R2S_X_TABLE)};',
         '',
+    ]
+
+
+def _x_macro_publish_wrappers(spelling: _RowSpelling) -> list[str]:
+    """Emit the publish wrapper macros and the declarations for one spelling."""
+    return [
+        '',
         '/* The typed wrappers call the core publish with their table and type. */',
         '#define R2S_X_PUBLISH(KIND, ...) R2S_X_PUBLISH_ ## KIND(__VA_ARGS__)',
         '#define R2S_X_PUBLISH_Publisher(CTYPE, ONAME, TOPIC) \\',
         '  r2s_status_t r2s_publish_ ## ONAME(const CTYPE * msg) \\',
         '    { \\',
-        '    return r2s_publish_msg(R2S_ID(ONAME), R2S_CTYPE_TABLE_ ## CTYPE, \\',
-        '             (uint16_t)R2S_CTYPE_INDEX_ ## CTYPE, msg); \\',
+        *spelling.publish_lines,
         '  }',
         '#define R2S_X_PUBLISH_Subscription(CTYPE, ONAME, TOPIC, CB)',
         '#define R2S_X_PUBLISH_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
         '#define R2S_X_PUBLISH_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '/* A wrapper is declared before it is defined, so a plain-C build does',
-        ' * not meet a definition without a visible prototype. */',
-        '#define R2S_X_PUBLISH_DECL(KIND, ...) R2S_X_PUBLISH_DECL_ ## KIND(__VA_ARGS__)',
-        '#define R2S_X_PUBLISH_DECL_Publisher(CTYPE, ONAME, TOPIC) \\',
-        '  r2s_status_t r2s_publish_ ## ONAME(const CTYPE * msg);',
-        '#define R2S_X_PUBLISH_DECL_Subscription(CTYPE, ONAME, TOPIC, CB)',
-        '#define R2S_X_PUBLISH_DECL_PUB(...) '
-        'R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_X_PUBLISH_DECL_SUB(...) '
-        'R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        'R2S_TOPICS(R2S_X_PUBLISH_DECL)',
+        *spelling.publish_decl,
         'R2S_TOPICS(R2S_X_PUBLISH)',
         '',
+    ]
+
+
+def _x_macro_handlers(spelling: _RowSpelling) -> list[str]:
+    """Emit the handler declaration macros for one spelling."""
+    return [
         '/* The callback each subscription row names: declared here, so the sketch',
-        ' * defines it with no extra declaration of its own. */',
+        *spelling.handler_tail,
         '#define R2S_X_HANDLER(KIND, ...) R2S_X_HANDLER_ ## KIND(__VA_ARGS__)',
         '#define R2S_X_HANDLER_Publisher(CTYPE, ONAME, TOPIC)',
-        '#define R2S_X_HANDLER_Subscription(CTYPE, ONAME, TOPIC, CB) void CB(const CTYPE * msg);',
+        spelling.handler_sub,
         '#define R2S_X_HANDLER_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
         '#define R2S_X_HANDLER_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
         'R2S_TOPICS(R2S_X_HANDLER)',
         '',
+    ]
+
+
+def _x_macro_buffer() -> list[str]:
+    """Emit the shared receive buffer every subscription decodes into."""
+    return [
         '/* One receive buffer shared by every subscription: only one dispatch',
         ' * runs at a time, so one slot is enough. The spare member keeps a',
         ' * publish-only sketch a valid union. */',
@@ -1062,15 +1282,23 @@ def _sketch_h_c(
         '',
         'static r2s_rx_buf_t r2s_rx_buf;',
         '',
-        *(_checks_c(library) if library.frame_checks else []),
+    ]
+
+
+def _x_macro_dispatch(spelling: _RowSpelling) -> list[str]:
+    """Emit the dispatch switch: one case per row, refusing anything else."""
+    return [
+        *spelling.checks,
         '#define R2S_X_DISPATCH(KIND, ...) R2S_X_DISPATCH_ ## KIND(__VA_ARGS__)',
         '#define R2S_X_DISPATCH_Publisher(CTYPE, ONAME, TOPIC)',
         '#define R2S_X_DISPATCH_Subscription(CTYPE, ONAME, TOPIC, CB) \\',
         '    case R2S_ID(ONAME): { \\',
-        '        if (r2s_dispatch_msg(topic_id, seq, payload, len, R2S_CTYPE_TABLE_ ## CTYPE, \\',
-        '          (uint16_t)R2S_CTYPE_INDEX_ ## CTYPE, &r2s_rx_buf.ONAME) == R2S_OK) \\',
+        spelling.zero_init,
+        *spelling.dispatch_head,
         '        { \\',
-        '          CB(&r2s_rx_buf.ONAME); \\',
+        '          r2s_dispatch_enter(); \\',
+        spelling.callback_call,
+        '          r2s_dispatch_exit(); \\',
         '        } \\',
         '        return; \\',
         '    }',
@@ -1084,10 +1312,12 @@ def _sketch_h_c(
         '{',
         '  /* A publish-only list expands no case below, so the frame arguments',
         '   * are unused there; the casts keep that list warning-free. */',
+        '  /* GCOVR_EXCL_START: the casts emit no instructions. */',
         '  (void)seq;',
         '  (void)payload;',
         '  (void)len;',
         '  (void)r2s_rx_buf;',
+        '  /* GCOVR_EXCL_STOP */',
         '',
         '  switch (topic_id) {',
         '  R2S_TOPICS(R2S_X_DISPATCH)',
@@ -1101,16 +1331,54 @@ def _sketch_h_c(
         '  }',
         '}',
     ]
-    return lines
 
 
-def _sketch_h(
+def _x_macro_rows(library: Library, *, cxx: bool) -> list[str]:
+    """
+    Emit the X-macro row expansion shared by both sketch branches.
+
+    The slot defines, the topic table, the publish wrappers and dispatch
+    expand once here instead of in each branch, so the two spellings cannot
+    drift apart. The flag picks the C++ scope map lookups or the C pasted
+    aliases wherever a row names its type, with the matching callback shape.
+    """
+    spelling = _cxx_spelling(library) if cxx else _c_spelling(library)
+    return [
+        *_x_macro_slots(),
+        *_x_macro_table(spelling),
+        *_x_macro_publish_wrappers(spelling),
+        *_x_macro_handlers(spelling),
+        *_x_macro_buffer(),
+        *_x_macro_dispatch(spelling),
+    ]
+
+
+def _sketch_h_c(
     library: Library,
     tables: Mapping[str, descriptors.DescriptorTable],
-    max_nest: int,
-) -> str:
-    """Emit the sketch header: the `R2S_TOPICS` expansion into table, wrappers and dispatch."""
-    lines = [
+) -> list[str]:
+    """
+    Emit the C expansion for underscore rows.
+
+    The table, the typed publish functions and dispatch in the sketch's own
+    translation unit.
+    """
+    return [
+        '/* The bundled tables the passes below encode and decode with. */',
+        *[
+            f'extern const r2s_codec_table_t r2s_bundled_table_{_cname(name)};'
+            for name in library.types
+        ],
+        '',
+        *_c_type_aliases(library, tables),
+        *_c_spelling_traps(library),
+        *_x_macro_rows(library, cxx=False),
+    ]
+
+
+def _sketch_h_head(library: Library) -> list[str]:
+    """Emit the sketch header head: the limits, message includes and runtime include."""
+    return [
         _banner('/*', library) + ' */',
         '#ifndef ROS2SERIAL_H',
         '#define ROS2SERIAL_H',
@@ -1129,6 +1397,7 @@ def _sketch_h(
         ' * r2s_config.h already applied above, so these stay defaults. */',
         '#include "r2s_bundled.h"',
         '',
+        '#include "r2s/r2s.h"',
         '#include "r2s/r2s_codec.h"',
         '#include "r2s/r2s_error.h"',
         '#include "r2s/r2s_framer.h"',
@@ -1136,6 +1405,16 @@ def _sketch_h(
         '#include "r2s/r2s_session.h"',
         '#include "r2s/r2s_topics.h"',
         '',
+        *(
+            [
+                '/* The call limit the service checks below compare against. */',
+                '#include "r2s/r2s_services.h"',
+                '',
+                *_service_checks(library),
+            ]
+            if library.frame_checks and library.services
+            else []
+        ),
         '/* Every header the library ships, so a topic row names its message',
         ' * with no include of its own. They come after the limits above, so',
         " * the limits stay the bundle's on every toolchain. */",
@@ -1153,28 +1432,15 @@ def _sketch_h(
         *(_runtime_check(library) if library.frame_checks else []),
         '#endif',
         '',
-        '/* A sketch declares its topics as X-macro rows before including this',
-        ' * header; the header expands them into the topic table, the typed publish',
-        " * functions and dispatch in the sketch's own translation unit, while the",
-        ' * descriptors stay in the library, which compiles without the list. A C++',
-        ' * row spells the type with double colons and a C row with the generated',
-        " * C struct name; each language rejects the other's spelling with a",
-        ' * message naming its own. */',
-        '#if !defined(R2S_TOPICS) && !defined(__cplusplus)',
-        '#error \\',
-        '  "Define R2S_TOPICS(X) rows as X(Publisher|Subscription,'
-        ' pkg__msg__Type, object[, callback]) before including <ros2serial.h>."',
-        '#endif',
-        '',
-        '/* A sketch defines its topic list above the include; the bundled message',
-        ' * types are already included, so the list names them directly. The',
-        ' * expansion below carries C linkage, so callback definitions keep it',
-        ' * with no extern "C" block of their own, and the port glue lives',
-        ' * in the library. */',
-        '#ifdef R2S_TOPICS',
-        '#ifndef __cplusplus',
-        *_sketch_h_c(library, tables),
-        '#else',
+    ]
+
+
+def _sketch_h_cxx(
+    library: Library,
+    tables: Mapping[str, descriptors.DescriptorTable],
+) -> list[str]:
+    """Emit the C++ row expansion: the scope maps, the traps and the shared rows."""
+    return [
         'extern "C" {',
         '',
         '/* The bundled tables the passes below encode and decode with. */',
@@ -1185,150 +1451,7 @@ def _sketch_h(
         '',
         *_scope_maps(library, tables),
         *_cxx_spelling_traps(library),
-        '/* One slot per row, in configuration order: user topic IDs run from 16. */',
-        '#define R2S_X_SLOT(KIND, ...) R2S_X_SLOT_ ## KIND(__VA_ARGS__)',
-        '#define R2S_X_SLOT_Publisher(CTYPE, ONAME, TOPIC) R2S_SLOT_ ## ONAME,',
-        '#define R2S_X_SLOT_Subscription(CTYPE, ONAME, TOPIC, CB) R2S_SLOT_ ## ONAME,',
-        '#define R2S_X_SLOT_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_X_SLOT_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        'enum r2s_topic_slot { R2S_TOPICS(R2S_X_SLOT) R2S_SLOT_COUNT };',
-        '',
-        '/* IDs run 16 to 255 in configuration order, and the table fits the session. */',
-        'typedef char r2s_slot_count_check[(R2S_SLOT_COUNT <= 240) ? 1 : -1];',
-        'typedef char r2s_slot_fit_check[(unsigned)R2S_SLOT_COUNT <= R2S_TOPIC_MAX_COUNT '
-        '? 1 : -1];',
-        '',
-        "/* The sketch's topic count, for r2s_session_configure(). */",
-        '#define R2S_TOPIC_COUNT ((uint8_t)R2S_SLOT_COUNT)',
-        '',
-        "/* One fact per paste: the row's type resolves its entity through the",
-        ' * package scope above, since the preprocessor cannot split pkg::msg::Type. */',
-        '#define R2S_HASH_0_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_0',
-        '#define R2S_HASH_1_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_1',
-        '#define R2S_HASH_2_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_2',
-        '#define R2S_HASH_3_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_3',
-        '#define R2S_HASH_4_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_4',
-        '#define R2S_HASH_5_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_5',
-        '#define R2S_HASH_6_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_6',
-        '#define R2S_HASH_7_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_7',
-        '#define R2S_TABLE_OF(CTYPE) R2S_MAP_ ## CTYPE ## _table',
-        '#define R2S_INDEX_OF(CTYPE) R2S_MAP_ ## CTYPE ## _index',
-        '#define R2S_NAME_OF(CTYPE) R2S_MAP_ ## CTYPE ## _name',
-        '#define R2S_ID(ONAME) ((uint8_t)(16u + R2S_SLOT_ ## ONAME))',
-        '',
-        '/* The announced topics (CTL-4, CTL-12), in configuration order. */',
-        '#define R2S_X_TABLE(KIND, ...) R2S_X_TABLE_ ## KIND(__VA_ARGS__)',
-        '#define R2S_X_TABLE_Publisher(CTYPE, ONAME, TOPIC) \\',
-        '  {R2S_ID(ONAME), \\',
-        '    (uint8_t)(0x00u | R2S_TOPIC_NARROW_BUILD), \\',
-        '    {R2S_HASH_0_OF(CTYPE), R2S_HASH_1_OF(CTYPE), R2S_HASH_2_OF(CTYPE), '
-        'R2S_HASH_3_OF(CTYPE), \\',
-        '      R2S_HASH_4_OF(CTYPE), R2S_HASH_5_OF(CTYPE), R2S_HASH_6_OF(CTYPE), '
-        'R2S_HASH_7_OF(CTYPE)}, \\',
-        '    R2S_NAME_OF(CTYPE), \\',
-        '    TOPIC},',
-        '#define R2S_X_TABLE_Subscription(CTYPE, ONAME, TOPIC, CB) \\',
-        '  {R2S_ID(ONAME), \\',
-        '    (uint8_t)(0x01u | R2S_TOPIC_NARROW_BUILD), \\',
-        '    {R2S_HASH_0_OF(CTYPE), R2S_HASH_1_OF(CTYPE), R2S_HASH_2_OF(CTYPE), '
-        'R2S_HASH_3_OF(CTYPE), \\',
-        '      R2S_HASH_4_OF(CTYPE), R2S_HASH_5_OF(CTYPE), R2S_HASH_6_OF(CTYPE), '
-        'R2S_HASH_7_OF(CTYPE)}, \\',
-        '    R2S_NAME_OF(CTYPE), \\',
-        '    TOPIC},',
-        '#define R2S_X_TABLE_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_X_TABLE_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '/* The sketch list never reaches the generator, so the header counts',
-        " * the rows itself: an empty list stops here with the generator's message. */",
-        '#define R2S_X_COUNT(KIND, ...) R2S_X_COUNT_ ## KIND(__VA_ARGS__)',
-        '#define R2S_X_COUNT_Publisher(CTYPE, ONAME, TOPIC) + 1',
-        '#define R2S_X_COUNT_Subscription(CTYPE, ONAME, TOPIC, CB) + 1',
-        '#define R2S_X_COUNT_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_X_COUNT_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_TOPIC_LIST_COUNT (0 R2S_TOPICS(R2S_X_COUNT))',
-        '#if R2S_TOPIC_LIST_COUNT == 0',
-        '#error "a node with no topics has nothing to announce; add at least one topic"',
-        '#endif',
-        '',
-        'const r2s_topic_t R2S_FLASH r2s_topics[] = {R2S_TOPICS(R2S_X_TABLE)};',
-        '',
-        '/* The typed wrappers call the core publish with their table and type. */',
-        '#define R2S_X_PUBLISH(KIND, ...) R2S_X_PUBLISH_ ## KIND(__VA_ARGS__)',
-        '#define R2S_X_PUBLISH_Publisher(CTYPE, ONAME, TOPIC) \\',
-        '  r2s_status_t r2s_publish_ ## ONAME(const CTYPE * msg) \\',
-        '    { \\',
-        '    return r2s_publish_msg(R2S_ID(ONAME), R2S_TABLE_OF(CTYPE), \\',
-        '             (uint16_t)R2S_INDEX_OF(CTYPE), msg); \\',
-        '  }',
-        '#define R2S_X_PUBLISH_Subscription(CTYPE, ONAME, TOPIC, CB)',
-        '#define R2S_X_PUBLISH_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_X_PUBLISH_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        'R2S_TOPICS(R2S_X_PUBLISH)',
-        '',
-        '/* The callback each subscription row names: declared here, so the sketch',
-        ' * defines it with no extern "C" block of its own, and the dispatch below',
-        ' * calls it directly instead of through a stored pointer. */',
-        '#define R2S_X_HANDLER(KIND, ...) R2S_X_HANDLER_ ## KIND(__VA_ARGS__)',
-        '#define R2S_X_HANDLER_Publisher(CTYPE, ONAME, TOPIC)',
-        '#define R2S_X_HANDLER_Subscription(CTYPE, ONAME, TOPIC, CB) void CB(const CTYPE & msg);',
-        '#define R2S_X_HANDLER_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_X_HANDLER_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        'R2S_TOPICS(R2S_X_HANDLER)',
-        '',
-        '/* One receive buffer shared by every subscription: only one dispatch',
-        ' * runs at a time, so one slot is enough. The spare member keeps a',
-        ' * publish-only sketch a valid union. */',
-        '#define R2S_X_BUF(KIND, ...) R2S_X_BUF_ ## KIND(__VA_ARGS__)',
-        '#define R2S_X_BUF_Publisher(CTYPE, ONAME, TOPIC)',
-        '#define R2S_X_BUF_Subscription(CTYPE, ONAME, TOPIC, CB) CTYPE ONAME;',
-        '#define R2S_X_BUF_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_X_BUF_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '',
-        'typedef union r2s_rx_buf {',
-        '  uint8_t r2s_empty;',
-        '  R2S_TOPICS(R2S_X_BUF)',
-        '} r2s_rx_buf_t;',
-        '',
-        'static r2s_rx_buf_t r2s_rx_buf;',
-        '',
-        *(_checks_cxx(library) if library.frame_checks else []),
-        '#define R2S_X_DISPATCH(KIND, ...) R2S_X_DISPATCH_ ## KIND(__VA_ARGS__)',
-        '#define R2S_X_DISPATCH_Publisher(CTYPE, ONAME, TOPIC)',
-        '#define R2S_X_DISPATCH_Subscription(CTYPE, ONAME, TOPIC, CB) \\',
-        '    case R2S_ID(ONAME): { \\',
-        '        if (r2s_dispatch_msg(topic_id, seq, payload, len, R2S_TABLE_OF(CTYPE), \\',
-        '          (uint16_t)R2S_INDEX_OF(CTYPE), &r2s_rx_buf.ONAME) == R2S_OK) \\',
-        '        { \\',
-        '          CB(r2s_rx_buf.ONAME); \\',
-        '        } \\',
-        '        return; \\',
-        '    }',
-        '#define R2S_X_DISPATCH_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '#define R2S_X_DISPATCH_SUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
-        '',
-        '/* Decodes the subscribed topics into the buffer above and calls the',
-        ' * callback the row names; anything else is refused and counted. */',
-        'void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, '
-        'uint16_t len)',
-        '{',
-        '  /* A publish-only list expands no case below, so the frame arguments',
-        '   * are unused there; the casts keep that list warning-free. */',
-        '  (void)seq;',
-        '  (void)payload;',
-        '  (void)len;',
-        '  (void)r2s_rx_buf;',
-        '',
-        '  switch (topic_id) {',
-        '  R2S_TOPICS(R2S_X_DISPATCH)',
-        '    default: {',
-        '        if (r2s_session_find_topic(topic_id) == 0xFFu) {',
-        '          r2s_error_note(R2S_ERROR_UNKNOWN_TOPIC, topic_id, 0xFFu, 1u);',
-        '        }',
-        '        r2s_framer_count_refused();',
-        '        return;',
-        '      }',
-        '  }',
-        '}',
+        *_x_macro_rows(library, cxx=True),
         '}',
         '',
         "/* The sketch's objects: each row expands to the global publisher or",
@@ -1353,6 +1476,40 @@ def _sketch_h(
         '#endif',
         '',
     ]
+
+
+def _sketch_h(
+    library: Library,
+    tables: Mapping[str, descriptors.DescriptorTable],
+    max_nest: int,
+) -> str:
+    """Emit the sketch header: the `R2S_TOPICS` expansion into table, wrappers and dispatch."""
+    lines = [
+        *_sketch_h_head(library),
+        '/* A sketch declares its topics as X-macro rows before including this',
+        ' * header; the header expands them into the topic table, the typed publish',
+        " * functions and dispatch in the sketch's own translation unit, while the",
+        ' * descriptors stay in the library, which compiles without the list. A C++',
+        ' * row spells the type with double colons and a C row with the generated',
+        " * C struct name; each language rejects the other's spelling with a",
+        ' * message naming its own. */',
+        '#if !defined(R2S_TOPICS) && !defined(__cplusplus)',
+        '#error \\',
+        '  "Define R2S_TOPICS(X) rows as X(Publisher|Subscription,'
+        ' pkg__msg__Type, object[, callback]) before including <ros2serial.h>."',
+        '#endif',
+        '',
+        '/* A sketch defines its topic list above the include; the bundled message',
+        ' * types are already included, so the list names them directly. The',
+        ' * expansion below carries C linkage, so callback definitions keep it',
+        ' * with no extern "C" block of their own, and the port glue lives',
+        ' * in the library. */',
+        '#ifdef R2S_TOPICS',
+        '#ifndef __cplusplus',
+        *_sketch_h_c(library, tables),
+        '#else',
+        *_sketch_h_cxx(library, tables),
+    ]
     return '\n'.join(lines)
 
 
@@ -1375,13 +1532,9 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
 
 
 def run(args: argparse.Namespace) -> int:
-    """Write the library files for the distro; a bad input is exit 1 with its message."""
-    try:
-        files = bundle(args.distro)
-        layouts._write(args.out, files)
-    except (MessageError, OSError) as error:
-        print(f'r2s-gen: error: {error}', file=sys.stderr)
-        return 1
+    """Write the library files for the distro; a bad input raises for cli.main to report."""
+    files = bundle(args.distro)
+    layouts.write_files(args.out, files)
     for name in files:
         print(name)
     return 0

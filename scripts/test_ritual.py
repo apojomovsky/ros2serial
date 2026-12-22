@@ -12,44 +12,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import commit_check  # noqa: E402
+from repo_fixtures import commit
+from repo_fixtures import fixture
+from repo_fixtures import git
+from repo_fixtures import init_repo
+from repo_fixtures import load_workflow
+from repo_fixtures import run
 
 ROOT = Path(__file__).resolve().parent.parent
 EM = '\u2014'
-
-
-def git(repo: Path, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ['git', *args], cwd=repo, input=stdin, capture_output=True, text=True, check=True
-    )
-
-
-def run(args, cwd, env_extra=None, stdin=None):
-    env = {**os.environ, **(env_extra or {})}
-    return subprocess.run(args, cwd=cwd, input=stdin, capture_output=True, text=True, env=env)
-
-
-def commit(repo: Path, files: dict[str, str], message: str) -> None:
-    for name, text in files.items():
-        (repo / name).parent.mkdir(parents=True, exist_ok=True)
-        (repo / name).write_text(text)
-    git(repo, 'add', '-A')
-    git(repo, 'commit', '-q', '-m', message)
-
-
-def fixture(tmp_path: Path) -> tuple[Path, Path]:
-    """A bare origin, a main clone on master, and a worktree on a feature branch."""
-    origin = tmp_path / 'origin.git'
-    git(tmp_path, 'init', '-q', '--bare', '-b', 'master', str(origin))
-    main = tmp_path / 'main'
-    main.mkdir()
-    git(main, 'init', '-q', '-b', 'master')
-    git(main, 'config', 'user.email', 't@example.com')
-    git(main, 'config', 'user.name', 't')
-    git(main, 'remote', 'add', 'origin', str(origin))
-    commit(main, {'README.md': '# x\n', '.gitignore': '.worktrees/\n'}, 'chore: start')
-    git(main, 'push', '-q', 'origin', 'master')
-    git(main, 'worktree', 'add', '-q', '.worktrees/feat', '-b', 'feat/1-thing')
-    return main, main / '.worktrees' / 'feat'
 
 
 def ritual(cwd: Path, **env) -> subprocess.CompletedProcess:
@@ -68,17 +39,28 @@ def ritual(cwd: Path, **env) -> subprocess.CompletedProcess:
 
 GOOD_BODY = 'Closes #1\n\nThe thing, and why.\n\n## Review\n\nReviewer agent: no findings.\n'
 
+START_FILES = {'README.md': '# x\n', '.gitignore': '.worktrees/\n'}
+
+
+def ready(tmp_path, files, message, body_text=GOOD_BODY, hooks=True):
+    """A worktree with hooks configured, files committed and the body written."""
+    main, wt = fixture(tmp_path, start_files=START_FILES)
+    if hooks:
+        git(main, 'config', 'core.hooksPath', '.githooks')
+    commit(wt, files, message)
+    if body_text is None:
+        return main, wt, None
+    body = tmp_path / 'body.md'
+    body.write_text(body_text)
+    return main, wt, body
+
 
 def test_a_clean_pr_passes(tmp_path):
-    main, wt = fixture(tmp_path)
-    commit(
-        wt,
+    _, wt, body = ready(
+        tmp_path,
         {'core/a.py': '# Bounded so the PIC stack never overflows.\nX = 1\n'},
         'feat(core): add a thing',
     )
-    git(main, 'config', 'core.hooksPath', '.githooks')
-    body = tmp_path / 'body.md'
-    body.write_text(GOOD_BODY)
     result = ritual(wt, PR_BODY=str(body))
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -89,15 +71,11 @@ def test_the_ritual_checks_the_title_against_the_commits(tmp_path):
     The check is the one CI runs, so an agent finds the problem before the
     PR is opened instead of after.
     """
-    main, wt = fixture(tmp_path)
-    git(main, 'config', 'core.hooksPath', '.githooks')
-    commit(
-        wt,
+    _, wt, body = ready(
+        tmp_path,
         {'core/a.py': '# Bounded so the PIC stack never overflows.\nX = 1\n'},
         'fix(core): repair the thing',
     )
-    body = tmp_path / 'body.md'
-    body.write_text(GOOD_BODY)
 
     weak = ritual(wt, PR_BODY=str(body), PR_TITLE='docs(ci): describe the thing')
     assert weak.returncode == 1, weak.stdout + weak.stderr
@@ -132,15 +110,11 @@ def test_the_ritual_ignores_a_title_in_the_callers_shell(tmp_path, monkeypatch):
     be checked against the fixture commits of these tests.
     """
     monkeypatch.setenv('PR_TITLE', 'docs(ci): a title for another branch')
-    main, wt = fixture(tmp_path)
-    git(main, 'config', 'core.hooksPath', '.githooks')
-    commit(
-        wt,
+    _, wt, body = ready(
+        tmp_path,
         {'core/a.py': '# Bounded so the PIC stack never overflows.\nX = 1\n'},
         'fix(core): repair the thing',
     )
-    body = tmp_path / 'body.md'
-    body.write_text(GOOD_BODY)
 
     out = ritual(wt, PR_BODY=str(body))
     assert out.returncode == 0, out.stdout + out.stderr
@@ -195,26 +169,22 @@ def test_a_plan_file_anywhere_is_flagged(tmp_path):
 
 
 def test_spec_without_vectors_is_flagged(tmp_path):
-    main, wt = fixture(tmp_path)
-    git(main, 'config', 'core.hooksPath', '.githooks')
-    commit(
-        wt,
+    _, wt, body = ready(
+        tmp_path,
         {'spec/protocol.md': '# spec\n\n- [FRM-1] A frame is bytes.\n'},
         'docs(spec): start the spec',
     )
-    body = tmp_path / 'body.md'
-    body.write_text(GOOD_BODY)
     result = ritual(wt, PR_BODY=str(body))
     assert result.returncode == 1
     assert 'spec/protocol.md changed without spec/vectors' in result.stdout
 
 
 def test_a_vector_change_without_the_spec_is_flagged(tmp_path):
-    main, wt = fixture(tmp_path)
-    git(main, 'config', 'core.hooksPath', '.githooks')
-    commit(wt, {'spec/vectors/crc/values.yaml': 'cases: []\n'}, 'test(spec): add a vector')
-    body = tmp_path / 'body.md'
-    body.write_text(GOOD_BODY)
+    _, wt, body = ready(
+        tmp_path,
+        {'spec/vectors/crc/values.yaml': 'cases: []\n'},
+        'test(spec): add a vector',
+    )
     result = ritual(wt, PR_BODY=str(body))
     assert result.returncode == 1
     assert 'spec/vectors changed without spec/protocol.md changes' in result.stdout
@@ -237,12 +207,13 @@ def test_a_placeholder_is_not_a_vector_change(tmp_path):
 
 def test_a_local_spec_change_needs_no_vector(tmp_path):
     """A section marked local never appears on the wire, so tests cover it."""
-    main, wt = fixture(tmp_path)
-    git(main, 'config', 'core.hooksPath', '.githooks')
     spec = '# spec\n\n## 9. Descriptors (local)\n\n- [DSC-1] A type record is 5 bytes.\n'
-    commit(wt, {'spec/protocol.md': spec}, 'docs(spec): describe the tables')
-    body = tmp_path / 'body.md'
-    body.write_text(GOOD_BODY)
+    _, wt, body = ready(
+        tmp_path,
+        {'spec/protocol.md': spec},
+        'docs(spec): describe the tables',
+        body_text=GOOD_BODY + 'docs: not needed: a local-only section changes no wire behavior.\n',
+    )
     result = ritual(wt, PR_BODY=str(body))
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'without spec/vectors' not in result.stdout
@@ -277,8 +248,8 @@ def test_pre_push_refuses_a_force_push_unless_approved(tmp_path):
     )
 
 
-def test_pre_push_runs_the_suite_on_every_push(tmp_path):
-    """The hook never skips: the checksums make a fresh tree a fast no-op."""
+def test_pre_push_runs_its_override_on_every_push(tmp_path):
+    """The override runs on every push under the test harness: debugging never skips there."""
     _, wt = fixture(tmp_path)
     commit(wt, {'a.txt': 'a\n'}, 'feat(core): a')
     head = git(wt, 'rev-parse', 'HEAD').stdout.strip()
@@ -406,15 +377,11 @@ def test_the_ritual_does_not_leak_its_scopes_into_the_suite(tmp_path):
     comes back as another ritual, and the pair forks without bound. The
     ritual therefore starts the suite without it.
     """
-    main, wt = fixture(tmp_path)
-    git(main, 'config', 'core.hooksPath', '.githooks')
-    commit(
-        wt,
+    _, wt, body = ready(
+        tmp_path,
         {'core/a.py': '# Bounded so the PIC stack never overflows.\nX = 1\n'},
         'feat(core): add a thing',
     )
-    body = tmp_path / 'body.md'
-    body.write_text(GOOD_BODY)
 
     # The suite records the scopes it was started with, so a leak shows.
     marker = tmp_path / 'scopes.txt'
@@ -442,15 +409,11 @@ def test_the_ritual_does_not_leak_its_title_into_the_suite(tmp_path):
     commits of those tests, and the ritual would fail for a title that is
     perfectly good.
     """
-    main, wt = fixture(tmp_path)
-    git(main, 'config', 'core.hooksPath', '.githooks')
-    commit(
-        wt,
+    _, wt, body = ready(
+        tmp_path,
         {'core/a.py': '# Bounded so the PIC stack never overflows.\nX = 1\n'},
         'feat(core): add a thing',
     )
-    body = tmp_path / 'body.md'
-    body.write_text(GOOD_BODY)
 
     marker = tmp_path / 'title.txt'
     recorder = tmp_path / 'record-title.sh'
@@ -566,11 +529,7 @@ def test_the_pre_push_hook_refuses_a_force_push(tmp_path):
     dropped, and the maintainer keeps it. Catching up with master is a
     rebase, which is a force push, so it asks.
     """
-    repo = tmp_path / 'repo'
-    repo.mkdir()
-    git(repo, 'init', '-q', '-b', 'master')
-    git(repo, 'config', 'user.email', 't@example.com')
-    git(repo, 'config', 'user.name', 't')
+    repo = init_repo(tmp_path / 'repo')
     (repo / 'a.txt').write_text('one\n')
     git(repo, 'add', '.')
     git(repo, 'commit', '-q', '-m', 'feat(core): a')
@@ -807,11 +766,27 @@ def test_the_ci_workflow_resolves_its_ranges_from_the_merge_base():
 
 def test_the_pr_title_workflow_uses_the_range_script():
     """The range expression is a script so that its test cannot drift from it."""
-    text = (ROOT / '.github/workflows/pr-title.yml').read_text()
+    workflow_path = ROOT / '.github/workflows/pr-title.yml'
+    text = workflow_path.read_text()
     assert 'scripts/pr-title-range.sh' in text
     assert 'BASE_REF: ${{ github.event.pull_request.base.ref }}' in text
     assert 'range="$(bash scripts/pr-title-range.sh)" || exit 1' in text
-    assert 'pull_request.base.sha' not in text
+    # Commit ranges resolve from the merge base, never the frozen base tip:
+    # base.sha pins a checkout of master-owned code only.
+    steps = [
+        step
+        for job in load_workflow(workflow_path)['jobs'].values()
+        for step in job.get('steps', [])
+    ]
+    assert any(
+        'checkout' in str(step.get('uses', ''))
+        and 'pull_request.base.sha' in str(step.get('with', {}).get('ref', ''))
+        for step in steps
+    ), 'the trusted-context checkout went missing'
+    assert all(
+        'pull_request.base.sha' not in str(step.get('run', '')) + str(step.get('env', ''))
+        for step in steps
+    ), 'a commit range uses the frozen base tip'
 
 
 def test_the_pr_range_script_uses_the_merge_base_not_the_tip(tmp_path):
@@ -880,18 +855,14 @@ def test_a_branch_behind_with_conflict_merges_first(tmp_path):
     assert 'merge origin/master' in out, out
 
 
-def test_takeoff_and_push_both_run_the_suite(tmp_path):
-    """The hook never skips: the checksums make a fresh tree a fast no-op."""
-    main, wt = fixture(tmp_path)
-    commit(wt, {'a.txt': 'a\n'}, 'feat(core): a')
-    git(main, 'config', 'core.hooksPath', '.githooks')
+def test_takeoff_runs_the_suite_and_push_runs_its_override(tmp_path):
+    """The takeoff runs the suite and the hook runs its override."""
+    _, wt, body = ready(tmp_path, {'a.txt': 'a\n'}, 'feat(core): a')
     head = git(wt, 'rev-parse', 'HEAD').stdout.strip()
     line = f'refs/heads/feat/1-thing {head} refs/heads/feat/1-thing {"0" * 40}\n'
     suite_log = tmp_path / 'suite.log'
     recorder = tmp_path / 'record-suite.sh'
     recorder.write_text(f'#!/usr/bin/env bash\necho ran >> {suite_log}\n')
-    body = tmp_path / 'body.md'
-    body.write_text(GOOD_BODY)
     result = ritual(
         wt, TEST='1', PR_BODY=str(body), PR_TITLE='feat(core): a', R2S_SUITE=str(recorder)
     )
@@ -901,8 +872,8 @@ def test_takeoff_and_push_both_run_the_suite(tmp_path):
     assert suite_log.read_text().split() == ['ran', 'ran']
 
 
-def test_full_env_runs_the_suite_unscoped(tmp_path):
-    """R2S_FULL=1 forces the full suite: the hook passes no scope at all."""
+def test_full_env_adds_no_scopes_to_the_override(tmp_path):
+    """The hook adds no scopes of its own, even under R2S_FULL=1."""
     _, wt = fixture(tmp_path)
     commit(wt, {'a.txt': 'a\n'}, 'feat(core): a')
     head = git(wt, 'rev-parse', 'HEAD').stdout.strip()
@@ -921,8 +892,8 @@ def test_full_env_runs_the_suite_unscoped(tmp_path):
     assert added == set(), f'the hook scoped a full run: {sorted(added)}'
 
 
-def test_pre_push_runs_the_suite_unscoped_for_task_selection(tmp_path):
-    """The hook adds no scopes of its own: the checksums decide what runs."""
+def test_pre_push_adds_no_scopes_to_the_override(tmp_path):
+    """The hook adds no scopes of its own: the override runs as given."""
     _, wt = fixture(tmp_path)
     commit(wt, {'Makefile': '# machinery\n'}, 'chore: touch the gate')
     head = git(wt, 'rev-parse', 'HEAD').stdout.strip()
@@ -931,11 +902,11 @@ def test_pre_push_runs_the_suite_unscoped_for_task_selection(tmp_path):
     suite = f'env > {seen}'
     result = pre_push(wt, line, R2S_PRE_PUSH_SUITE=suite)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert seen.exists(), 'the hook never ran the suite'
+    assert seen.exists(), 'the hook never ran the override'
 
 
 def test_pre_push_passes_caller_scopes_through(tmp_path):
-    """A scope in the hook's environment reaches the suite untouched."""
+    """A scope in the hook's environment reaches the override untouched."""
     _, wt = fixture(tmp_path)
     commit(wt, {'Makefile': '# machinery\n'}, 'chore: touch the gate')
     head = git(wt, 'rev-parse', 'HEAD').stdout.strip()
@@ -948,8 +919,8 @@ def test_pre_push_passes_caller_scopes_through(tmp_path):
     assert 'CORE=1' in text
 
 
-def test_pre_push_runs_the_same_suite_in_ci(tmp_path, monkeypatch):
-    """There is no CI/local split anymore: the hook always runs the suite."""
+def test_pre_push_runs_its_override_in_ci(tmp_path, monkeypatch):
+    """The hook runs its override even where CI would run the suite."""
     monkeypatch.setenv('GITHUB_ACTIONS', 'true')
     _, wt = fixture(tmp_path)
     commit(wt, {'Makefile': '# machinery\n'}, 'chore: touch the gate')
@@ -959,7 +930,7 @@ def test_pre_push_runs_the_same_suite_in_ci(tmp_path, monkeypatch):
     suite = f'env > {seen}'
     result = pre_push(wt, line, R2S_PRE_PUSH_SUITE=suite)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert seen.exists(), 'the hook never ran the suite'
+    assert seen.exists(), 'the hook never ran the override'
 
 
 def strip_ambient_scopes(monkeypatch):
@@ -967,7 +938,7 @@ def strip_ambient_scopes(monkeypatch):
 
     R2S_FULL goes too: CI sets it on manual runs, where it would force
     the tasks these tests expect to see selected by name. So does R2S_LOCAL,
-    which the pre-push hook sets around the suite these tests run in.
+    which the takeoff sets around the suite these tests run in.
     """
     monkeypatch.delenv('R2S_FULL', raising=False)
     monkeypatch.delenv('R2S_LOCAL', raising=False)
@@ -985,6 +956,7 @@ def strip_ambient_scopes(monkeypatch):
         'EXAMPLES',
         'BUDGETS',
         'FUZZ',
+        'ISOLATED',
         'README',
         'NIGHTLY',
         'SOAK',
@@ -1114,15 +1086,11 @@ def test_ci_runs_every_scope_on_pull_requests():
 
 def test_a_dirty_takeoff_runs_the_suite_and_reports_clean(tmp_path):
     """Uncommitted edits never land on the remote, but the suite still runs."""
-    main, wt = fixture(tmp_path)
-    commit(wt, {'a.txt': 'a\n'}, 'feat(core): a')
-    git(main, 'config', 'core.hooksPath', '.githooks')
+    _, wt, body = ready(tmp_path, {'a.txt': 'a\n'}, 'feat(core): a')
     (wt / 'dirty.txt').write_text('uncommitted\n')
     suite_log = tmp_path / 'suite.log'
     recorder = tmp_path / 'record-suite.sh'
     recorder.write_text(f'#!/usr/bin/env bash\necho ran >> {suite_log}\n')
-    body = tmp_path / 'body.md'
-    body.write_text(GOOD_BODY)
     result = ritual(
         wt, TEST='1', PR_BODY=str(body), PR_TITLE='feat(core): a', R2S_SUITE=str(recorder)
     )
@@ -1132,14 +1100,10 @@ def test_a_dirty_takeoff_runs_the_suite_and_reports_clean(tmp_path):
 
 def test_a_dirty_push_reruns_the_suite(tmp_path):
     """Uncommitted edits never land on the remote, so the push tests them."""
-    main, wt = fixture(tmp_path)
-    commit(wt, {'a.txt': 'a\n'}, 'feat(core): a')
-    git(main, 'config', 'core.hooksPath', '.githooks')
+    _, wt, body = ready(tmp_path, {'a.txt': 'a\n'}, 'feat(core): a')
     suite_log = tmp_path / 'suite.log'
     recorder = tmp_path / 'record-suite.sh'
     recorder.write_text(f'#!/usr/bin/env bash\necho ran >> {suite_log}\n')
-    body = tmp_path / 'body.md'
-    body.write_text(GOOD_BODY)
     assert (
         ritual(
             wt, TEST='1', PR_BODY=str(body), PR_TITLE='feat(core): a', R2S_SUITE=str(recorder)
@@ -1150,4 +1114,29 @@ def test_a_dirty_push_reruns_the_suite(tmp_path):
     head = git(wt, 'rev-parse', 'HEAD').stdout.strip()
     line = f'refs/heads/feat/1-thing {head} refs/heads/feat/1-thing {"0" * 40}\n'
     assert pre_push(wt, line, R2S_PRE_PUSH_SUITE=f'bash {recorder}').returncode == 0
-    assert suite_log.read_text().split() == ['ran', 'ran'], 'a dirty push skipped the suite'
+    assert suite_log.read_text().split() == ['ran', 'ran'], 'a dirty push skipped its checks'
+
+
+def test_a_golden_change_without_a_reason_fails_the_takeoff(tmp_path):
+    """A golden diff without a Goldens: line blocks the takeoff."""
+    _, wt, body = ready(
+        tmp_path,
+        {'gen/tests/golden/types/float32.h': '/* changed */\n'},
+        'feat(gen): change a golden',
+    )
+    result = ritual(wt, PR_BODY=str(body))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert 'Goldens:' in result.stdout
+
+
+def test_a_golden_change_with_a_reason_passes_the_takeoff(tmp_path):
+    """A golden diff with a Goldens: reason takes off."""
+    text = GOOD_BODY + '\nGoldens: regenerated for the new bound.\n'
+    _, wt, body = ready(
+        tmp_path,
+        {'gen/tests/golden/types/float32.h': '/* changed */\n'},
+        'feat(gen): change a golden',
+        body_text=text,
+    )
+    result = ritual(wt, PR_BODY=str(body))
+    assert result.returncode == 0, result.stdout + result.stderr

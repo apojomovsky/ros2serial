@@ -6,7 +6,10 @@
 # repeats them for readers; scripts/test_robustness.py fails when the two
 # drift apart. The floors match docs/01-testing.md, section 6: only the
 # nightly measures them. The bridge floor scores the ROS-free harness in
-# mutation/bridge; the cpp row stays documentary until it gets a pipeline.
+# mutation/bridge, and the cpp floor the C++ layer harness in
+# mutation/cpp. #926 restored the 85 and 70 floors after triaging the
+# 2026-12-06
+# survivors; the gate fails the nightly on anything below them.
 mutation_floors:
   core: 85
   cpp: 75
@@ -33,6 +36,7 @@ fuzz_targets:
     - core/src/codec.c
     - core/src/crc.c
     - core/src/error.c
+    - core/src/float.c
     - core/src/framer.c
     - core/src/log.c
     - core/src/params.c
@@ -47,6 +51,7 @@ fuzz_targets:
     - core/src/varint.c
   codec:
     - core/src/codec.c
+    - core/src/float.c
     - core/src/tx.c
     - core/src/rcobs.c
     - core/src/crc.c

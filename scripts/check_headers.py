@@ -56,6 +56,10 @@ EXEMPT_PREFIXES = (
         'vendored Unity sources keep their upstream notices',
     ),
     (
+        'ports/ch32v/ch32fun/',
+        'vendored ch32fun sources keep the upstream LICENSE verbatim',
+    ),
+    (
         'gen/tests/golden/',
         'emitter snapshots stay byte-identical to the generator output',
     ),

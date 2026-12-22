@@ -1,6 +1,6 @@
 # Develop without hardware
 
-For a real board, start with the [native ROS walkthrough](../README.md).
+For a real board, start with the [native ROS walkthrough](walkthrough.md).
 These optional development paths exercise the same core and bridge.
 Run their commands inside the contributor image opened with `make shell`;
 it supplies ROS, Arduino CLI, the AVR compiler and simavr. See
@@ -8,15 +8,15 @@ it supplies ROS, Arduino CLI, the AVR compiler and simavr. See
 
 ## Emulated Uno
 
-No hardware needed for the first pass: the sketch below runs on an emulated Uno, and the hardware section flashes the same build to a real one. The firmware runs a `battery` publisher and a `cmd_vel` subscription as an Arduino sketch, using the runtime API: topics are objects declared in the sketch, so there is no `r2s.yaml` and no generated code. The example sketch is `examples/arduino_minimal`, a node called `base_controller` with a one-line loop:
+No hardware needed for the first pass: the sketch below runs on an emulated Uno, and the hardware section flashes the same build to a real one. The firmware runs a `battery` publisher and a `cmd_vel` subscription as an Arduino sketch, using the runtime API: topics are objects declared in the sketch, so there is no `r2s.yaml` and no generated code. The example sketch is `examples/arduino_minimal`, a node called `base_controller` whose loop spins the link and publishes a `battery` reading at ten hertz while connected:
 
 ```text
 r2s::Node node("base_controller");
 r2s::Publisher<std_msgs::msg::Float32> battery_pub(node, "battery");
-void loop()  { battery.data = read_battery(); battery_pub.publish(battery); node.spin_some(); }
+void loop()  { node.spin_some(); if (node.connected()) (void)battery_pub.publish(battery); }
 ```
 
-Task-shaped sketches with the same API live beside it: `arduino_hello` (`chatter` publisher), `arduino_blink` (`led` subscription driving the LED), `arduino_button` (debounced `button` publisher), `arduino_servo` (`servo` subscription setting the angle), `arduino_range` (`range` publisher), and `arduino_action` (action server running one goal). Most headers name the host command to try the sketch with, and each builds for Uno
+The sketch itself also paces the publish to its period, resets the deadline while unconnected, and only advances it on a sent frame; the lines above keep the shape short. Task-shaped sketches with the same API live beside it: `arduino_hello` (`chatter` publisher), `arduino_blink` (`led` subscription driving the LED), `arduino_button` (debounced `button` publisher), `arduino_servo` (`servo` subscription setting the angle), `arduino_range` (`range` publisher), and `arduino_action` (action server running one goal). Most headers name the host command to try the sketch with, and each builds for Uno
 and Mega in CI.
 
 You need `arduino-cli` with the AVR core and `avr-gcc`, plus libsimavr for the emulated run. One helper stages the Arduino library (the generator bundle, the core, the port glue and the runtime layer) and compiles the sketch, installing the AVR core when it is missing:
@@ -120,8 +120,8 @@ board: uno
 port: /dev/ttyACM0
 firmware: arduino_button_led arduino:avr:uno
 core: arduino:avr@1.8.6
-flash: 11640 bytes
-ram: 1181 bytes
+flash: 12548 bytes
+ram: 1220 bytes
 handshake: 4.3 s
 button rate: 10.0 Hz from 297 messages
 longest gap: 120 ms

@@ -3,7 +3,8 @@
 Start with [topics](firmware.md). Optional channels add firmware storage and
 build settings; their availability depends on the API and configuration you
 compile. The basic Arduino helper prepares the bundled publish/subscribe path.
-It does not automatically enable services, parameters, or actions.
+It does not automatically enable services, parameters, or actions. Topics stay
+best effort on the wire: there is no full DDS QoS on the MCU.
 
 ## Enabling a channel
 
@@ -56,8 +57,10 @@ firmware declaring it.
 Services support both directions: a ROS client calling an MCU server, and an MCU
 client calling a ROS server. The `r2s::Service` and `r2s::Client` classes are the
 sketch interface, and `examples/arduino_service` uses both. A rosserial sketch's
-`advertiseService` and `serviceClient` port onto them; the
-[migration guide](03-port-rosserial-sketch.md#services) maps each call.
+`advertiseService` and `serviceClient` port onto them: the constructor in each
+declaration does the registering, and the [migration
+guide](03-port-rosserial-sketch.md) ports a sketch that uses the same pattern
+for topics.
 
 Enable `R2S_WITH_SERVICES` in every firmware translation unit, as well as the
 sketch. For an MCU server declaring `reset` as `std_srvs/srv/Trigger`:

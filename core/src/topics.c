@@ -49,36 +49,60 @@ static uint8_t table_id(const r2s_topic_t *table, uint8_t index, uint8_t from_fl
   return table[index].topic_id;
 }
 
+/* One TOPIC frame's fields (CTL-16): the opcode, the walk index, the id,
+ * the flags, the hash and each name as its length varint and bytes. */
+void r2s_topic_write_declare(
+  r2s_tx_builder_t *b, uint8_t index, const r2s_topic_t *topic)
+{
+  size_t type_len = strlen(topic->type_name);
+  size_t topic_len = strlen(topic->topic_name);
+
+  r2s_tx_builder_byte(b, R2S_TOPIC_OP_DECLARE);
+  r2s_tx_builder_byte(b, index);
+  r2s_tx_builder_byte(b, topic->topic_id);
+  r2s_tx_builder_byte(b, topic->flags);
+  r2s_tx_builder_bytes(b, topic->type_hash, (uint16_t)sizeof topic->type_hash);
+  r2s_tx_builder_string(b, topic->type_name, (uint16_t)type_len);
+  r2s_tx_builder_string(b, topic->topic_name, (uint16_t)topic_len);
+}
+
 static r2s_status_t bind(const r2s_topic_t *topics, uint8_t count, uint8_t from_flash)
 {
   uint8_t i;
-  uint8_t len_buf[R2S_VARINT_MAX_BYTES];
 
   if ((topics == NULL && count != 0u) || count > R2S_TOPIC_MAX_COUNT) {
     return R2S_ERR_BOUNDS;
   }
   for (i = 0u; i < count; i++) {
     r2s_topic_t entry;
-    size_t type_len;
-    size_t topic_len;
-    uint32_t need;
+    r2s_tx_builder_t measure;
+    uint8_t j;
 
     table_copy(topics, i, &entry, from_flash);
+    /* System ids never name a user topic ([FRM-3]), and the wire leaves the
+     * high flag bits reserved ([CTL-4]). */
+    if (entry.topic_id < 16u || (entry.flags & 0xF0u) != 0u) {
+      return R2S_ERR_BOUNDS;
+    }
+    /* A repeated ID would resolve every verdict and frame to the first
+     * entry, so the host could never resolve the second one and its
+     * verdict would land on the first ([CTL-13]). */
+    for (j = 0u; j < i; j++) {
+      if (table_id(topics, j, from_flash) == entry.topic_id) {
+        return R2S_ERR_BOUNDS;
+      }
+    }
     if (entry.type_name == NULL || entry.topic_name == NULL) {
       return R2S_ERR_BOUNDS;
     }
-    type_len = strlen(entry.type_name);
-    topic_len = strlen(entry.topic_name);
-    if (type_len > R2S_VARINT_MAX || topic_len > R2S_VARINT_MAX) {
+    if (strlen(entry.type_name) > R2S_VARINT_MAX || strlen(entry.topic_name) > R2S_VARINT_MAX) {
       return R2S_ERR_BOUNDS;
     }
-    /* 12 fixed bytes, the length varints and the names: exact. The sums
-     * run in 32 bits, because on a 16-bit size_t a name near 64 KB would
-     * wrap a size_t sum back under the limit. */
-    need = (uint32_t)12u + (uint32_t)r2s_varint_encode((uint16_t)type_len,
-      len_buf) + (uint32_t)type_len +
-      (uint32_t)r2s_varint_encode((uint16_t)topic_len, len_buf) + (uint32_t)topic_len;
-    if (need > (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD)) {
+    /* The walk answer measures the same writer, so an entry that fits here
+     * fits there. */
+    r2s_tx_builder_begin(&measure, 1u);
+    r2s_topic_write_declare(&measure, i, &entry);
+    if (r2s_tx_builder_len(&measure) > (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD)) {
       return R2S_ERR_BOUNDS;
     }
   }

@@ -119,8 +119,8 @@ ticket gets one branch and one pull request.
 3. **Run `make check`.** It runs the gates and every stale task, so a diff
    that touches an end-to-end or nightly section runs it here too. CI runs
    the same script, so a scope that is green here stays green there. The
-   pre-push hook and the takeoff set `R2S_LOCAL=1`, which leaves those slow
-   sections to CI.
+   takeoff sets `R2S_LOCAL=1`, which leaves those slow sections to CI; the
+   pre-push hook runs only host-only fast gates and never the suite.
 4. **Commit with a Conventional Commit subject.** One line, at most
    three lines total, for example `fix(core): ...`. The scope names the
    area. No trailers and no em-dashes. The style matters because the
@@ -129,6 +129,43 @@ ticket gets one branch and one pull request.
 5. **Open a pull request when it is ready for review.** Put `Closes #N`
    in the body. The link closes the issue on merge. The maintainer adds
    the issue's `area:*` labels, since outside contributors cannot label.
+
+A pull request that touches user-visible surface must also update the
+docs. The surface list lives in one file, `ci/docs-surface.txt`: the CLI,
+the config schema, the wire format, the generator output, the bridge, the
+C++ layer, the examples and the distro pins. Touch one of those and the
+`docs-surface` check requires a change under `docs/` or `README.md`, or a
+`docs: not needed` line in the pull request body with the reason.
+
+### Warnings are errors in CI only
+
+CMake builds add `-Werror` only when configured with `-DR2S_WERROR=ON`,
+which stays off by default. The default keeps the ROS build farm and
+anyone building from source on a newer compiler or release going:
+warnings stay warnings there. Every build our own CI configures passes
+`-DR2S_WERROR=ON`, so a new warning from our code still fails a pull
+request, and the farm-shaped checks additionally scan the build log for
+warnings from our packages. To build strict locally, pass the flag to
+your own configure:
+
+```sh
+colcon build --cmake-args -DR2S_WERROR=ON
+```
+
+### Git hooks
+
+`make bootstrap` points `core.hooksPath` at `.githooks`, so the hooks that
+run on your commits and pushes come from the branch you have checked out,
+not from `master`. An unfamiliar branch can carry unfamiliar hooks. Reading
+it with `git show`, `git diff` or `git log` never runs them. To run git
+without the checked-out hooks for one command, point `hooksPath` at an
+empty directory (it need not exist):
+
+```sh
+git -c core.hooksPath=/tmp/empty-hooks status
+```
+
+Use this for inspection. Your own commits and pushes run with the hooks.
 
 ## When CI is red
 
@@ -148,8 +185,9 @@ Node image through Docker:
 | `docs` | `make test DOCS=1` |
 | `readme` | `make test README=1` |
 | `coverage` | `make test COVERAGE=1` |
-| `e2e-avr` | `make e2e-avr` |
+| `e2e-avr` | `make e2e-avr`, or one shard with `make test E2E=avr R2S_E2E_AVR_SHARD=I/2` |
 | `bridge` | `make test-bridge` |
+| `bridge-tsan` | `R2S_SANITIZE=thread make test-bridge` |
 | `e2e-posix` | `make e2e-posix` |
 | `fuzz-smoke` | `make test FUZZ=1` |
 | `build-matrix` | `make test EXAMPLES=1` |
@@ -162,6 +200,7 @@ Node image through Docker:
 | `ament-lint` | `make test AMENT_LINT=1` |
 | `mermaid` | `make lint-docs` |
 | `budgets` | `make test BUDGETS=1` |
+| `isolated` | `make test ISOLATED=1` |
 
 Four jobs have no local twin. `bridge-images` is CI setup: it only reads
 `ci/versions.env` to pick the bridge images. `plan` only names the jobs a

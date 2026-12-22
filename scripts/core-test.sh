@@ -30,11 +30,12 @@ flags() {
   case $1 in
     # Optimized builds, as on the targets, so the warnings that need the
     # optimizer's analysis fire too; the instrumented builds stay at -O0.
-    gcc) echo "-DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=MinSizeRel" ;;
-    clang) echo "-DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release" ;;
-    gcc-m32) echo "-DCMAKE_C_COMPILER=gcc -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DCMAKE_BUILD_TYPE=Debug" ;;
-    sanitize) echo "-DCMAKE_C_COMPILER=clang -DR2S_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug" ;;
-    coverage) echo "-DCMAKE_C_COMPILER=gcc -DR2S_COVERAGE=ON -DCMAKE_BUILD_TYPE=Debug" ;;
+    # R2S_WERROR=ON keeps our own builds strict; the farm proves the default.
+    gcc) echo "-DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=MinSizeRel -DR2S_WERROR=ON" ;;
+    clang) echo "-DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release -DR2S_WERROR=ON" ;;
+    gcc-m32) echo "-DCMAKE_C_COMPILER=gcc -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DCMAKE_BUILD_TYPE=Debug -DR2S_WERROR=ON" ;;
+    sanitize) echo "-DCMAKE_C_COMPILER=clang -DR2S_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug -DR2S_WERROR=ON" ;;
+    coverage) echo "-DCMAKE_C_COMPILER=gcc -DR2S_COVERAGE=ON -DCMAKE_BUILD_TYPE=Debug -DR2S_WERROR=ON" ;;
     *) return 1 ;;
   esac
 }
@@ -50,6 +51,11 @@ coverage_report() {
 run_config() {
   local name=$1 dir="$build/$1" args
   args=$(flags "$name") || { echo "unknown configuration $name; known: ${all[*]}"; return 2; }
+  # The project's interpreter (scripts/r2s-python.sh), named explicitly so
+  # a newer user install without the project's modules never shadows the
+  # configure step. R2S_PYTHON_EXECUTABLE overrides the helper.
+  r2s_python=${R2S_PYTHON_EXECUTABLE:-}
+  [ -n "$r2s_python" ] || r2s_python=$(bash "$root/scripts/r2s-python.sh") || return 1
   if [ "$name" = gcc-m32 ] && [ "$(uname -m)" != x86_64 ]; then
     echo "SKIPPED: -m32 needs an x86_64 host (this is $(uname -m)); CI runs it"
     return 0
@@ -57,7 +63,7 @@ run_config() {
   # shellcheck disable=SC2086 # args holds several -D options.
   # A coverage build starts empty: notes left by a deleted source make gcovr abort.
   if [ "$name" = coverage ]; then rm -rf "$dir"; fi
-  cmake -S core -B "$dir" -G Ninja $args >"$dir.configure.log" 2>&1 \
+  cmake -S core -B "$dir" -G Ninja -DPython3_EXECUTABLE="$r2s_python" $args >"$dir.configure.log" 2>&1 \
     || { cat "$dir.configure.log"; return 1; }
   cmake --build "$dir" || return 1
   [ "$build_only" = 1 ] && return 0
@@ -66,15 +72,31 @@ run_config() {
 }
 
 failed=()
+ran_gcc=0
 for c in "${configs[@]}"; do
   echo "-- core: $c"
   if run_config "$c"; then
     echo "-- core: $c ok"
+    [ "$c" = gcc ] && ran_gcc=1
   else
     echo "-- core: $c FAILED"
     failed+=("$c")
   fi
 done
+# The wrap leg reruns the gcc host tests with the fake clock starting 256
+# ticks below the 32-bit wrap, so a timer written as an absolute comparison
+# fails here while the unsigned-difference timers the core uses stay green.
+# An explicit R2S_FAKE_TICK_BASE narrows the run to that base instead.
+if [ "$build_only" = 0 ] && [ "$ran_gcc" = 1 ]; then
+  echo "-- core: wrap"
+  if R2S_FAKE_TICK_BASE=${R2S_FAKE_TICK_BASE:-0xFFFFFF00} \
+      ctest --test-dir "$build/gcc" --output-on-failure --schedule-random; then
+    echo "-- core: wrap ok"
+  else
+    echo "-- core: wrap FAILED"
+    failed+=("wrap")
+  fi
+fi
 # The posix port's contract tests run once, under the default compiler: they
 # prove the firmware the end-to-end tests launch, not another core build.
 if [ "$build_only" = 0 ]; then
@@ -98,6 +120,20 @@ if [ "$build_only" = 0 ]; then
   else
     echo "-- core: ch32v FAILED"
     failed+=("ch32v")
+  fi
+  echo "-- core: stm32"
+  if bash "$root/ports/stm32/run.sh"; then
+    echo "-- core: stm32 ok"
+  else
+    echo "-- core: stm32 FAILED"
+    failed+=("stm32")
+  fi
+  echo "-- core: rp2040"
+  if bash "$root/ports/rp2040/run.sh"; then
+    echo "-- core: rp2040 ok"
+  else
+    echo "-- core: rp2040 FAILED"
+    failed+=("rp2040")
   fi
   echo "-- core: epic-hal"
   if bash "$root/ports/epic-hal/run.sh"; then

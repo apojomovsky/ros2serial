@@ -11,33 +11,49 @@ runs on every pull request.
 
 Mull mutates the core C code and runs the core unit binaries; mutmut
 mutates the generator and runs the generator suite; Mull also mutates
-the bridge's ROS-free classes and runs their harness binaries. Each run
+the bridge's ROS-free classes and runs their harness binaries, and the
+C++ layer sources with theirs. Each run
 normalizes its tool output and `scripts/mutation_triage.py` scores every
 area:
 
 | area | floor | measured by |
 | --- | --- | --- |
 | core | 85% | Mull over the core unit binaries |
-| cpp | 75% | not measured yet, reads no data |
+| cpp | 75% | Mull over the harness in `mutation/cpp` |
 | gen | 80% | mutmut over the generator suite |
 | bridge | 70% | Mull over the harness in `mutation/bridge` |
 
 The floors repeat `tools/robustness.yaml`, which is the single source the
 triage script reads; `scripts/test_robustness.py` fails when this page or
-the script drifts from that file. Only the C++ layer still reads no
-data. The bridge harness compiles the scheduler, the time sync, the
-framing and the core port slot with their gtest binaries, all without
+the script drifts from that file. The core and bridge floors returned to 85% and 70% with #926, which
+triaged the 2026-12-06 survivors. The bridge harness compiles the scheduler,
+the time sync, the framing, the core port slot, the verdict cache and the
+session with their gtest binaries, all without
 ROS, so the existing mutation image measures them with no ROS install.
 The rclcpp shell around those classes has no harness yet and stays out
 of the score; the core framing sources the harness links stay out too,
-since the core row owns them.
+since the core row owns them. The session's converter arrives as a stub
+without the ROS introspection libraries, and the one field-path test that
+needs them stays in the bridge suite. The C++ layer harness compiles the runtime,
+action and service sources over the core with their Unity binaries, and
+the core sources and the test support stay out of its score the same way.
 
-A measured score below its floor fails the nightly job after the report
+The four suites run as one matrix leg each, because together they
+outgrew a single two hour budget. Each leg measures its own suite under
+its own ceiling, sized from its measured seconds with at least 30
+minutes of margin, and uploads its normalized result with the wall
+seconds it took; the merge job combines the four into one triage
+report, and the score table shows each suite's seconds beside its score,
+so the margin inside each ceiling stays visible.
+
+A measured score below its floor fails the merge job after the report
 is written, and the scheduled failure reporter files the regression.
-Unmeasured areas never fail the gate. The report lands as the
-`mutation-report` artifact plus the job summary, which is also where the
-trend lives: past nightly runs keep their reports, and the summary shows
-the current scores against the floors above.
+A leg the timeout cancels files its ticket the same way: the reporter
+selects cancelled jobs beside failed ones. Unmeasured areas never fail
+the gate. The report lands as the `mutation-report` artifact plus the
+job summary, which is also where the trend lives: past nightly runs keep
+their reports, and the summary shows the current scores against the
+floors above.
 
 `scripts/run-mutation.sh` settles its report directory before it starts:
 Mull writes its reports only after the last mutant, so a directory that
@@ -94,15 +110,21 @@ them), plus hand-written edge cases beside them.
 
 ## Regression inputs
 
-A timed fuzz run keeps whatever libFuzzer adds beyond the copied seeds:
-crashers, timeouts and new coverage-increasing inputs, under
-`R2S_FUZZ_ARTIFACTS_DIR`. The nightly uploads them as the
-`fuzz-new-inputs` artifact. A finding becomes a permanent seed by hand:
+A timed fuzz run keeps whatever libFuzzer adds beyond the copied seeds
+under `R2S_FUZZ_ARTIFACTS_DIR`: crashers, timeouts, OOM and leak inputs
+under `crashers/<target>`, new coverage-increasing inputs under
+`new-inputs/<target>`. The nightly uploads them as the `fuzz-crashers`
+and `fuzz-new-inputs` artifacts. A finding becomes a permanent seed by
+hand:
 
 ```sh
-cp fuzz-artifacts/framer/crash-deadbeef core/fuzz/corpus/framer/regression_deadbeef
+cp fuzz-artifacts/crashers/framer/crash-deadbeef core/fuzz/corpus/framer/regression_deadbeef
 R2S_FUZZ_SECONDS=0 make test FUZZ=1
 ```
+
+Every run prints its seed as `-- fuzz: seed <n>`, and `R2S_FUZZ_SEED=<n>`
+replays it; the PR smoke fuzzes from a fixed seed, the nightly from a
+fresh one.
 
 Anything named `regression_*` is kept as committed: the corpus check only
 polices the generated `vector_*`, `step_*` and `transcript_*` names, and
@@ -114,7 +136,9 @@ then on.
 Run the nightly jobs on demand with `workflow_dispatch` on the nightly
 workflow, or locally in the dev image. The mutation run needs its own
 image (`docker/mutation/Dockerfile`); the fuzz side runs in the dev image
-itself:
+itself. `R2S_MUTATION_SUITE` with one of `core`, `bridge`, `cpp` or `gen`
+measures a single suite the way one matrix leg does; the default measures
+all four and gates:
 
 ```sh
 R2S_FUZZ_SECONDS=0 R2S_FUZZ_COVERAGE=1 R2S_FUZZ_ARTIFACTS_DIR=fuzz-artifacts bash scripts/fuzz.sh

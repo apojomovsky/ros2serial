@@ -50,17 +50,16 @@ subscriber_record r2s_runtime_subscribers[R2S_TOPIC_MAX_COUNT];
 
 namespace
 {
-/* The whole runtime state beside the tables: the counts, the flags the
- * firmware asks about, and the node that owns the session. */
+/* The whole runtime state beside the tables: the counts, the flag the
+ * firmware asks about, and the node that owns the session. The bound and
+ * the claim live in the shared helper, so every channel admits through
+ * the same rules. */
 struct registry
 {
   uint8_t topic_count;
   uint8_t publisher_count;
   uint8_t subscriber_count;
-  uint8_t closed;
   uint8_t error;
-  uint8_t node_claimed;
-  uint8_t bound;
   const char *node_name;
 };
 
@@ -104,17 +103,15 @@ r2s_status_t add_topic(
   r2s_topic_t *entry;
   uint8_t i;
 
-  if (reg.closed != 0u) {
-    reg.error = 1u;
-    return R2S_ERR_BOUNDS;
-  }
+  /* The callers admit through the shared helper first, so a post-bind or
+   * foreign-owner registration never reaches the table. */
   if (reg.topic_count >= R2S_TOPIC_MAX_COUNT) {
     reg.error = 1u;
-    return R2S_ERR_BOUNDS;
+    return R2S_ERR_NOT_REGISTERED;
   }
   if (topic == nullptr || type_name == nullptr || type_hash == nullptr) {
     reg.error = 1u;
-    return R2S_ERR_BOUNDS;
+    return R2S_ERR_NOT_REGISTERED;
   }
   entry = &r2s_runtime_topics[reg.topic_count];
   entry->topic_id = (uint8_t)(R2S_RUNTIME_FIRST_TOPIC_ID + reg.topic_count);
@@ -128,6 +125,13 @@ r2s_status_t add_topic(
   reg.topic_count++;
   return R2S_OK;
 }
+
+/* Admits one declaration through the shared rules: a foreign owner or a
+ * post-bind registration sets the error and refuses. */
+bool admit(const void *owner)
+{
+  return r2s::detail::registry_admit(owner, reg.error);
+}
 } // namespace
 
 namespace r2s
@@ -135,12 +139,17 @@ namespace r2s
 namespace detail
 {
 r2s_status_t register_publisher(
-  const char *topic, const r2s_codec_table_t *table, uint16_t type_index,
-  const char *type_name, const uint8_t *type_hash, uint8_t *topic_id, QoS qos)
+  const void *owner, const char *topic, const r2s_codec_table_t *table,
+  uint16_t type_index, const char *type_name, const uint8_t *type_hash,
+  uint8_t *topic_id, QoS qos)
 {
   uint8_t id = 0xFFu;
-  r2s_status_t rc = add_topic(topic, type_name, type_hash, 0x00u, static_cast<uint8_t>(qos), &id);
+  r2s_status_t rc;
 
+  if (!admit(owner)) {
+    return R2S_ERR_NOT_REGISTERED;
+  }
+  rc = add_topic(topic, type_name, type_hash, 0x00u, static_cast<uint8_t>(qos), &id);
   if (rc != R2S_OK) {
     return rc;
   }
@@ -153,14 +162,18 @@ r2s_status_t register_publisher(
 }
 
 r2s_status_t register_subscriber(
-  const char *topic, const char *type_name, const uint8_t *type_hash,
-  void *record,
+  const void *owner, const char *topic, const char *type_name,
+  const uint8_t *type_hash, void *record,
   void (*dispatch)(void *, uint8_t, uint8_t, const uint8_t *, uint16_t),
   uint8_t *topic_id, QoS qos)
 {
   uint8_t id = 0xFFu;
-  r2s_status_t rc = add_topic(topic, type_name, type_hash, 0x01u, static_cast<uint8_t>(qos), &id);
+  r2s_status_t rc;
 
+  if (!admit(owner)) {
+    return R2S_ERR_NOT_REGISTERED;
+  }
+  rc = add_topic(topic, type_name, type_hash, 0x01u, static_cast<uint8_t>(qos), &id);
   if (rc != R2S_OK) {
     return rc;
   }
@@ -182,7 +195,7 @@ void unregister_publisher(uint8_t topic_id)
   r2s_runtime_publishers[index].table = nullptr;
   r2s_runtime_publishers[index].type_index = 0u;
   r2s_runtime_publishers[index].topic_id = 0xFFu;
-  if (reg.closed != 0u) {
+  if (detail::registry_is_bound()) {
     reg.error = 1u;
   }
 }
@@ -199,7 +212,7 @@ void unregister_subscriber(uint8_t topic_id)
    * an id the session announced. */
   r2s_runtime_subscribers[index].record = nullptr;
   r2s_runtime_subscribers[index].dispatch = nullptr;
-  if (reg.closed != 0u) {
+  if (detail::registry_is_bound()) {
     reg.error = 1u;
   }
 }
@@ -211,7 +224,7 @@ r2s_status_t publish(uint8_t topic_id, const void *msg)
   /* A destroyed publisher keeps no record: its id refuses without reaching
    * the core. */
   if (index == 0xFFu) {
-    return R2S_ERR_TOPIC_REJECTED;
+    return R2S_ERR_NOT_REGISTERED;
   }
   return r2s_publish_msg(
     topic_id, r2s_runtime_publishers[index].table, r2s_runtime_publishers[index].type_index,
@@ -220,6 +233,11 @@ r2s_status_t publish(uint8_t topic_id, const void *msg)
 
 void spin(void)
 {
+  /* A spin from inside a callback returns at once: the framer still holds
+   * the frame being dispatched, so a nested poll would redeliver it. */
+  if (in_dispatch()) {
+    return;
+  }
   r2s_spin_some();
 }
 
@@ -231,33 +249,30 @@ bool registration_error(void)
 
 inline namespace runtime_api
 {
-Node::Node(const char *name)
-: m_name(name), m_owned(false)
+void Node::claim(void)
 {
   /* The core has one session, so one node announces it. A second node
    * sets the error flag instead of taking the session away. */
-  if (reg.node_claimed != 0u) {
+  if (detail::registry_claim(this)) {
+    reg.node_name = m_name;
+    m_owned = true;
+  } else {
     reg.error = 1u;
-    return;
   }
-  reg.node_claimed = 1u;
-  reg.node_name = name;
-  m_owned = true;
 }
 
 void Node::spin_some()
 {
-  if (m_owned && reg.bound == 0u) {
-    /* The table closes with the first spin: the session binds it and
-     * starts announcing, and a topic declared after that is refused. */
-    reg.closed = 1u;
-    reg.bound = 1u;
-#ifdef R2S_WITH_SERVICES
-    service::detail::note_bound();
-#endif
-#ifdef R2S_WITH_ACTIONS
-    action::detail::note_bound();
-#endif
+  /* A spin from inside a callback returns at once, and skips the service
+   * pump with it: both would re-enter the dispatch in progress. */
+  if (detail::in_dispatch()) {
+    return;
+  }
+  if (m_owned && !detail::registry_is_bound()) {
+    /* The tables close with the first spin: the session binds them and
+     * starts announcing, and a declaration after that is refused in
+     * every channel through the shared bound. */
+    detail::registry_note_bound();
     if (reg.node_name == nullptr ||
       r2s_session_configure_ram(reg.node_name, r2s_runtime_topics, reg.topic_count) != R2S_OK)
     {
@@ -269,6 +284,9 @@ void Node::spin_some()
   detail::spin();
 #ifdef R2S_WITH_SERVICES
   service::detail::pump_services();
+#endif
+#ifdef R2S_WITH_ACTIONS
+  action::detail::pump_lost_goals();
 #endif
 }
 
@@ -294,7 +312,22 @@ uint32_t Node::now() const
 
 bool Node::registration_error() const
 {
-  return detail::registration_error();
+  /* The one flag per node: a topic, service or action refusal each sets
+   * it, so the sketch checks one call whatever it declared. */
+  if (detail::registration_error()) {
+    return true;
+  }
+#ifdef R2S_WITH_SERVICES
+  if (service::detail::registration_error()) {
+    return true;
+  }
+#endif
+#ifdef R2S_WITH_ACTIONS
+  if (action::detail::registration_error()) {
+    return true;
+  }
+#endif
+  return false;
 }
 
 #ifdef R2S_WITH_TIME
@@ -321,11 +354,10 @@ r2s_status_t Node::register_publisher(
   const char *type_name, const uint8_t *type_hash, uint8_t *topic_id,
   QoS qos)
 {
-  if (!m_owned) {
-    reg.error = 1u;
-    return R2S_ERR_BOUNDS;
-  }
-  return detail::register_publisher(topic, table, type_index, type_name, type_hash, topic_id, qos);
+  /* The registry is zero-initialized, so this needs no constructed node:
+   * the templates register through the detail seam for the same reason. */
+  return detail::register_publisher(
+    this, topic, table, type_index, type_name, type_hash, topic_id, qos);
 }
 
 r2s_status_t Node::register_subscriber(
@@ -334,11 +366,10 @@ r2s_status_t Node::register_subscriber(
   void (*dispatch)(void *, uint8_t, uint8_t, const uint8_t *, uint16_t),
   uint8_t *topic_id, QoS qos)
 {
-  if (!m_owned) {
-    reg.error = 1u;
-    return R2S_ERR_BOUNDS;
-  }
-  return detail::register_subscriber(topic, type_name, type_hash, record, dispatch, topic_id, qos);
+  /* The registry is zero-initialized, so this needs no constructed node:
+   * the templates register through the detail seam for the same reason. */
+  return detail::register_subscriber(
+    this, topic, type_name, type_hash, record, dispatch, topic_id, qos);
 }
 } // namespace runtime_api
 } // namespace r2s
@@ -393,10 +424,9 @@ extern "C" void r2s_runtime_test_reset(void)
   reg.topic_count = 0u;
   reg.publisher_count = 0u;
   reg.subscriber_count = 0u;
-  reg.closed = 0u;
   reg.error = 0u;
-  reg.node_claimed = 0u;
-  reg.bound = 0u;
   reg.node_name = nullptr;
+  r2s::detail::dispatch_test_reset();
+  r2s::detail::registry_test_reset();
 }
 #endif

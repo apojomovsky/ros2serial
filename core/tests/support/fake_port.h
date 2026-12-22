@@ -13,9 +13,16 @@
 #define FAKE_PORT_CAPACITY 4096u
 #endif
 
-/* Empties RX and TX, sets the tick to 0 and tx_free to 0xFFFF (blocking
- * allowed). Called before every test. */
+/* Empties RX and TX, sets every link's tick to the base tick and tx_free
+ * to 0xFFFF (blocking allowed). Called before every test. */
 void fake_port_reset(void);
+
+/* The tick fake_port_reset() installs on every link: R2S_FAKE_TICK_BASE
+ * when set, else the build's FAKE_PORT_BASE_TICK (0 unless the build
+ * names one). Running the suite with a base just below the 32-bit wrap
+ * crosses the wrap in every timer the tests drive past it, so an
+ * absolute tick comparison fails there instead of shipping. */
+uint32_t fake_port_base_tick(void);
 
 /* Queues bytes for r2s_port_read(); queuing past the capacity fails the test. */
 void fake_port_queue_rx(const uint8_t *data, uint16_t len);
@@ -41,6 +48,12 @@ const uint8_t * fake_port_tx_frame(uint16_t index, uint16_t *len);
  * shows a longest call of its chunk size. */
 uint16_t fake_port_tx_write_calls(void);
 uint16_t fake_port_tx_write_max(void);
+
+/* How many r2s_port_read() calls the core made since the reset, and the
+ * longest of them. A core that reads in chunks shows few calls of its chunk
+ * size, where a byte-at-a-time reader shows one call per byte. */
+uint16_t fake_port_rx_read_calls(void);
+uint16_t fake_port_rx_read_max(void);
 
 /* r2s_port_tick() returns the set value; advance adds to it, wrapping. */
 void fake_port_set_tick(uint32_t tick);

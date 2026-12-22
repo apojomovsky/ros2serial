@@ -38,6 +38,10 @@ static unsigned long s_last_trigger;
 void setup() { node.begin(Serial, 115200); }
 void loop()
 {
+    // A refused registration left the node unconnected, so there is nothing to send.
+    if (node.registration_error()) {
+        return;
+    }
     node.spin_some();
     if (!node.connected() || millis() - s_last_trigger < 5000u) {
         return;
@@ -48,6 +52,8 @@ void loop()
         std_srvs::srv::Trigger::Response res;
 
         req.structure_needs_at_least_one_member = 0u;
-        (void)trigger_cli.call(req, res);
+        // A refused call waits out its five seconds: the next slot retries.
+        bool called = trigger_cli.call(req, res);
+        (void)called;
     }
 }

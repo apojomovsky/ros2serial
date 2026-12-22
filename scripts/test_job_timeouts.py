@@ -54,16 +54,34 @@ def test_reusable_workflow_calls_carry_no_timeout():
     assert not timed_calls, 'reusable calls with timeout-minutes: ' + ', '.join(timed_calls)
 
 
+def job_timeouts(path, name, job):
+    """Every ceiling a job can run under: the bound itself for a plain job,
+    one per leg for a matrix job whose timeout names its include entries.
+    A bare expression with no leg ceilings fails loudly instead of passing
+    a comparison it cannot evaluate (#1129)."""
+    timeout = job['timeout-minutes']
+    if isinstance(timeout, str):
+        entries = [
+            entry['timeout']
+            for entry in job.get('strategy', {}).get('matrix', {}).get('include', [])
+            if 'timeout' in entry
+        ]
+        assert entries, f'{path.name}.{name} times out by expression with no leg ceilings'
+        assert all(
+            isinstance(entry, (int, float)) and not isinstance(entry, bool) for entry in entries
+        ), f'{path.name}.{name} names a non-minute leg ceiling'
+        return entries
+    return [timeout]
+
+
 def test_every_timeout_stays_within_two_hours():
     out_of_range = [
-        f'{path.name}.{name}={job["timeout-minutes"]}'
+        f'{path.name}.{name}={value}'
         for path in WORKFLOWS
         for name, job in jobs_of(path).items()
-        if (path.name, name) not in LONG_JOBS
-        and 'timeout-minutes' in job
-        and not (
-            isinstance(job['timeout-minutes'], (int, float)) and job['timeout-minutes'] <= 120
-        )
+        if (path.name, name) not in LONG_JOBS and 'timeout-minutes' in job
+        for value in job_timeouts(path.name, name, job)
+        if not (isinstance(value, (int, float)) and value <= 120)
     ]
     assert not out_of_range, 'timeout-minutes above 120: ' + ', '.join(out_of_range)
 
@@ -71,22 +89,24 @@ def test_every_timeout_stays_within_two_hours():
 # Jobs that build nothing keep the small bound; everything else builds or
 # pulls an image (see the rule comment in ci.yml). The plan reads the diff
 # and both image resolvers only print the pinned images: none pulls a
-# container.
+# container. The publish job only downloads an artifact and calls gh, so it
+# keeps the small bound too.
 NO_BUILD_JOBS = {
     ('ci.yml', 'plan'),
     ('ci.yml', 'bridge-images'),
     ('isolated-package-build.yml', 'pins'),
+    ('release.yml', 'publish'),
 }
 
 
 def test_image_jobs_carry_a_thirty_minute_floor():
     thin = [
-        f'{path.name}.{name}={job["timeout-minutes"]}'
+        f'{path.name}.{name}={value}'
         for path in WORKFLOWS
         for name, job in jobs_of(path).items()
-        if (path.name, name) not in NO_BUILD_JOBS
-        and 'timeout-minutes' in job
-        and job['timeout-minutes'] < 30
+        if (path.name, name) not in NO_BUILD_JOBS and 'timeout-minutes' in job
+        for value in job_timeouts(path.name, name, job)
+        if value < 30
     ]
     assert not thin, 'image jobs below the 30 minute floor: ' + ', '.join(thin)
 
@@ -99,9 +119,18 @@ def test_jobs_that_build_nothing_stay_at_five():
 
 def fuzz_targets():
     script = (ROOT / 'scripts' / 'fuzz.sh').read_text(encoding='utf-8')
-    match = re.search(r'targets=\(\$\{TARGET:-([^}]*)\}\)', script)
+    match = re.search(r'read -ra targets <<<"\$\{TARGET:-([^}]*)\}"', script)
     assert match, 'fuzz.sh no longer lists its default targets'
     return match.group(1).split()
+
+
+def fuzz_timed_runs():
+    """Every libFuzzer invocation the long job pays R2S_FUZZ_SECONDS for:
+    the default targets plus the codec rerun past R2S_MAX_NEST=4, which
+    costs a full window of its own."""
+    script = (ROOT / 'scripts' / 'fuzz.sh').read_text(encoding='utf-8')
+    assert 'codec_nest4' in script, 'fuzz.sh no longer reruns codec past nest 4'
+    return len(fuzz_targets()) + 1
 
 
 def test_fuzz_long_outlasts_its_targets_plus_the_image_floor():
@@ -113,10 +142,12 @@ def test_fuzz_long_outlasts_its_targets_plus_the_image_floor():
     ]
     assert len(seconds) >= 1
     # The seeds-only coverage step carries R2S_FUZZ_SECONDS: 0; the timeout
-    # covers the longest timed run.
-    need = len(fuzz_targets()) * max(seconds) // 60 + 30
-    assert job['timeout-minutes'] >= need, (
-        f'fuzz-long needs {need} minutes, has {job["timeout-minutes"]}'
+    # covers the longest timed run. The ceiling keeps 30 minutes of margin
+    # past the budget, the way the mutation legs do: pure fuzzing alone is
+    # the run count times the per-target window.
+    need = fuzz_timed_runs() * max(seconds) // 60 + 30
+    assert job['timeout-minutes'] >= need + 30, (
+        f'fuzz-long needs {need + 30} minutes, has {job["timeout-minutes"]}'
     )
 
 

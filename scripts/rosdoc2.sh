@@ -30,7 +30,8 @@ python3 scripts/doxygen_check.py || exit 1
 
 fail=0
 run_doxygen() {
-  local dir=$1 mode=$2 log=$workspace/doxygen-$(echo "$1" | tr / -).log
+  local dir=$1 mode=$2 log
+  log=$workspace/doxygen-$(echo "$1" | tr / -).log
   (cd "$dir" && doxygen Doxyfile >"$log" 2>&1)
   local status=$?
   local count

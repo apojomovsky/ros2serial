@@ -9,8 +9,9 @@ reads the frame limits out of the bundled header itself, so the reader
 never composes a `--build-property` flag string.
 """
 
-import subprocess
 from pathlib import Path
+
+from repo_fixtures import run_build as run
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / 'ports' / 'arduino' / 'build.sh'
@@ -56,18 +57,6 @@ def stub_arduino_cli(bin_dir):
         'exit 0\n'
     )
     cli.chmod(0o755)
-
-
-def run(args, cwd, tmp_path, extra_env=None):
-    env = {
-        'PATH': '/usr/bin:/bin:/usr/local/bin',
-        'HOME': str(tmp_path),
-        'R2S_BUILD_DIR': str(tmp_path / 'b'),
-    }
-    if extra_env:
-        env.update(extra_env)
-    # A parse regression must fail, never hang the suite.
-    return subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, timeout=120)
 
 
 def test_the_helper_rejects_an_unknown_board(tmp_path):
@@ -117,10 +106,10 @@ def test_the_build_compiles_mega_with_the_listed_fqbn(tmp_path):
 def fake_esp32_toolchains(tmp_path):
     """Stand-in ESP32 toolchains under the cache data directory.
 
-    The build resolves its cache from HOME when R2S_CACHE_DIR is unset,
+    The shared build runner points R2S_CACHE_DIR at tmp_path / 'cache',
     so the fakes live where the shared core setup searches for <prefix>-size.
     """
-    tools = tmp_path / '.cache' / 'ros2serial' / 'arduino-esp32' / 'packages' / 'esp32' / 'tools'
+    tools = tmp_path / 'cache' / 'arduino-esp32' / 'packages' / 'esp32' / 'tools'
     xtensa = tools / 'esp-x32-test' / 'bin'
     riscv = tools / 'esp-rv32-test' / 'bin'
     xtensa.mkdir(parents=True)
@@ -189,6 +178,8 @@ def test_stage_only_stages_the_library_and_reports_the_limits(tmp_path):
         'src/r2s_arduino_port.h',
         'src/runtime.cpp',
         'src/r2s/runtime.hpp',
+        'src/r2s/dispatch.hpp',
+        'src/r2s/registry.hpp',
         'src/r2s/r2s_codec.h',
     ):
         assert (lib / name).is_file(), name
@@ -217,7 +208,7 @@ def test_stage_only_reports_a_bad_header_as_an_r2s_gen_error(tmp_path):
 
 def test_the_quickstart_leads_with_the_uno_and_names_no_build_property():
     text = (ROOT / 'README.md').read_text(encoding='utf-8')
-    started = text.index('## Connect your first board')
+    started = text.index('## Get started')
     body = text[started:]
     # The helper installed by the workspace is the route, not a script a user
     # has to find relative to a checkout.

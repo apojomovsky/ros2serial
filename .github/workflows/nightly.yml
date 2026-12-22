@@ -27,46 +27,65 @@ jobs:
     with:
       soak: true
 
+  # The bloom-shaped isolated package build on every pinned distro, so a
+  # path the pull request filter misses is found within a day. No distro
+  # filter, so the pins matrix fans out to every distro. A reusable
+  # workflow call takes no timeout-minutes; the called jobs carry theirs.
+  isolated:
+    uses: ./.github/workflows/isolated-package-build.yml
+    # The called workflow only reads the checkout, so the call grants no
+    # more, and a call granting less makes this whole workflow invalid
+    # before any job runs.
+    permissions:
+      contents: read
+
   # Scenario 8 alone against the strict 1 ms bound, as one suite alone on
   # its runner: host scheduling jitter moves the host-side arrival stamps
   # past 1 ms under a second suite or a shared PR host, so the default
   # judges 5 ms and only this lone run judges the target. The skip list
   # names every other scenario file, so a new scenario still runs here
-  # until it is listed. The suite runs twice before the job may fail: a
-  # transient that ruins one attempt rarely ruins the rerun, while a real
-  # regression fails both, so a red job still means broken and the
-  # failure reporter below stays quiet on a recovered flake.
+  # until it is listed. A failed scenario reruns once inside run.sh, so a
+  # transient rarely fails the job, while a real regression fails both
+  # attempts and stays red: a red job still means broken and the failure
+  # reporter below stays quiet on a recovered flake.
   e2e-sync-strict:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
-      - run: |
-          for attempt in 1 2; do
-            make test E2E=posix && break
-            [ "$attempt" = 2 ] && exit 1
-          done
+      - run: make test E2E=posix
         env:
+          R2S_BUILD_DIR: /tmp/r2s-build
           R2S_SYNC_BOUND_NS: 1000000
           R2S_E2E_SKIP: test_scenario_1_posix test_scenario_2_posix test_scenario_3_posix test_scenario_4_posix test_scenario_6_posix test_scenario_7_posix test_scenario_9_posix test_scenario_10_posix test_scenario_10_framing_posix test_publish_catchup_posix test_scenario_11_posix test_scenario_12_posix test_scenario_13_posix test_scenario_14_posix test_scenario_15_posix test_scenario_20_posix test_scenario_21_posix
+      # The flakes record uploads on any outcome, so a green job still
+      # shows what the rerun recovered. An empty file means no flakes.
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-flakes-sync-strict
+          path: /tmp/r2s-build/e2e/posix/flakes.txt
+          if-no-files-found: warn
 
   report-failure:
-    needs: [nightly, e2e-sync-strict]
-    if: github.event_name == 'schedule' && failure()
+    needs: [nightly, e2e-sync-strict, isolated]
+    if: github.event_name == 'schedule' && (failure() || cancelled())
     runs-on: ubuntu-24.04
     permissions:
       issues: write
+      # The reporter lists the run's jobs and reads each failed job's
+      # log, which needs the actions scope beside the issues scope.
+      actions: read
     steps:
-      - run: |
-          title="Nightly run failed"
-          body="The scheduled nightly run failed: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          existing=$(gh issue list --search "$title in:title" --state open --json number --jq '.[0].number // empty')
-          if [ -n "$existing" ]; then
-            gh issue comment "$existing" --body "$body"
-          else
-            gh issue create --title "$title" --label needs-triage --body "$body"
-          fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      # One issue per failed job, naming the job and quoting its
+      # failure lines, so distinct failures stay apart.
+      - run: bash scripts/report-nightly-failure.sh "$GITHUB_RUN_ID"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

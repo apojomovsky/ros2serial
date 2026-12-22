@@ -13,6 +13,11 @@
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_components/node_factory.hpp>
 
+#include "slot_guard.hpp"
+#include "spin_helper.hpp"
+
+using r2s_bridge::test::spin_node;
+
 #ifndef R2S_BRIDGE_COMPONENT_LIBRARY
 #error "R2S_BRIDGE_COMPONENT_LIBRARY must name the built component library"
 #endif
@@ -28,6 +33,10 @@ protected:
   {
     rclcpp::shutdown();
   }
+
+  // The table is process-global: the guard fails the test that leaks a
+  // slot instead of a later one.
+  r2s_bridge::test::SlotLeakGuard leak_guard_;
 };
 
 TEST_F(ComponentLoad, LoadsTheBridgeFromTheBuiltLibrary)
@@ -55,8 +64,8 @@ TEST_F(ComponentLoad, LoadsTheBridgeFromTheBuiltLibrary)
       [&received](diagnostic_msgs::msg::DiagnosticArray msg) {received.push_back(std::move(msg));});
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (received.empty() && std::chrono::steady_clock::now() < deadline) {
-      rclcpp::spin_some(node);
-      rclcpp::spin_some(probe);
+      spin_node(node);
+      spin_node(probe);
     }
     ASSERT_FALSE(received.empty()) << "the loaded bridge publishes /diagnostics while spinning";
 }

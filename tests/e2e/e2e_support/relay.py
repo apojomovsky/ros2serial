@@ -15,6 +15,7 @@ import select
 import sys
 import threading
 import time
+import tty
 
 
 class DirectionCounts:
@@ -146,3 +147,125 @@ class PtyRelay:
         )
         os.close(self._mcu_master)
         os.close(self._host_master)
+
+
+class PtyLink:
+    """A shuttle joining two existing pty slaves, for firmware with its own pty.
+
+    The simavr harness announces a pty instead of taking one, so the fault
+    proxy cannot sit on its port directly: this link opens the harness slave
+    and the proxy's MCU slave by name and copies both ways until stopped.
+    Byte counts stay cumulative across restarts of either end, so a respawn
+    mid-scenario never resets them.
+    """
+
+    def __init__(self, first, second, write_timeout=1.0):
+        self._first_port = first
+        self._second_port = second
+        self._write_timeout = write_timeout
+        self._lock = threading.Lock()
+        self._first_to_second = DirectionCounts()
+        self._second_to_first = DirectionCounts()
+
+    def counts(self):
+        """A snapshot of both directions' counters, keyed by direction."""
+        with self._lock:
+            return {
+                'first_to_second': self._first_to_second.copy(),
+                'second_to_first': self._second_to_first.copy(),
+            }
+
+    def start(self):
+        """Open both slaves raw and serve both directions until stop is called."""
+        self._first = os.open(self._first_port, os.O_RDWR | os.O_NOCTTY)
+        try:
+            self._second = os.open(self._second_port, os.O_RDWR | os.O_NOCTTY)
+        except OSError:
+            os.close(self._first)
+            raise
+        tty.setraw(self._first)
+        tty.setraw(self._second)
+        os.set_blocking(self._first, False)
+        os.set_blocking(self._second, False)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name='pty-link', daemon=True)
+        self._thread.start()
+
+    def _forward(self, source, target, state, direction):
+        # A master reads EIO until its slave is open and after it closes, so
+        # a failure here only skips one turn: both ends open their slaves
+        # just after this thread starts.
+        try:
+            chunk = os.read(source, 4096)
+        except OSError:
+            time.sleep(0.005)
+            return
+        if not chunk:
+            return
+        with self._lock:
+            state.bytes_in += len(chunk)
+        view = memoryview(chunk)
+        deadline = time.monotonic() + self._write_timeout
+        while view:
+            try:
+                written = os.write(target, view)
+            except OSError as error:
+                if time.monotonic() >= deadline:
+                    self._drop(state, direction, view, error)
+                    return
+                time.sleep(0.005)
+                continue
+            if written == 0:
+                # A zero return wrote nothing, so it retries like a
+                # transient error instead of spinning past the deadline.
+                if time.monotonic() >= deadline:
+                    self._drop(state, direction, view, 'write timed out')
+                    return
+                time.sleep(0.005)
+                continue
+            with self._lock:
+                state.bytes_out += written
+            view = view[written:]
+
+    def _drop(self, state, direction, view, error):
+        # The deadline passed with bytes still unsent: count the rest as
+        # dropped and log the direction with the byte count.
+        with self._lock:
+            state.dropped += len(view)
+        print(
+            f'r2s-e2e: pty link dropped {len(view)} bytes {direction}: {error}',
+            file=sys.stderr,
+        )
+
+    def _run(self):
+        while not self._stop.is_set():
+            readable, _, _ = select.select([self._first, self._second], [], [], 0.05)
+            for source in readable:
+                if source == self._first:
+                    self._forward(source, self._second, self._first_to_second, 'first_to_second')
+                else:
+                    self._forward(source, self._first, self._second_to_first, 'second_to_first')
+
+    def stop(self):
+        """Join the thread, report the counters and close both slaves.
+
+        Raises RuntimeError and closes nothing when the thread did not exit,
+        so a live thread never loses its descriptors to number reuse.
+        """
+        self._stop.set()
+        self._thread.join(timeout=5.0)
+        if self._thread.is_alive():
+            raise RuntimeError('pty link thread did not exit')
+        counts = self.counts()
+        print(
+            'r2s-e2e: pty link counters'
+            f' first_to_second in={counts["first_to_second"].bytes_in}'
+            f' out={counts["first_to_second"].bytes_out}'
+            f' dropped={counts["first_to_second"].dropped}'
+            f' second_to_first in={counts["second_to_first"].bytes_in}'
+            f' out={counts["second_to_first"].bytes_out}'
+            f' dropped={counts["second_to_first"].dropped}',
+            file=sys.stderr,
+        )
+        os.close(self._first)
+        os.close(self._second)

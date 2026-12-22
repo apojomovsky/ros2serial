@@ -544,6 +544,30 @@ BOUND_ELSEWHERE = (
 )
 
 
+# The sketches a channel flag gates: the table rows that use one name the flag
+# and link its recipe, or a reader who copies the sketch from the row alone
+# gets a build that never compiles.
+EXAMPLE_FLAGS = (
+    ('service', 'R2S_WITH_SERVICES', 'services-and-parameters.md'),
+    ('action', 'R2S_WITH_ACTIONS', 'services-and-parameters.md'),
+)
+
+
+def check_example_flags() -> list[str]:
+    """A flag-gated sketch whose table row names no flag or links no recipe."""
+    text = _read('examples/README.md')
+    problems: list[str] = []
+    for short, flag, page in EXAMPLE_FLAGS:
+        if not (ROOT / f'examples/arduino_{short}').is_dir():
+            continue
+        rows = [line for line in text.splitlines() if f'`{short}`' in line]
+        if not any(flag in row for row in rows):
+            problems.append(f'examples/README.md: the {short} row names no {flag} flag')
+        if not any(page in row and '](' in row for row in rows):
+            problems.append(f'examples/README.md: the {short} row links no {page} recipe')
+    return problems
+
+
 def bounds_heading_ids(text: str) -> set[str]:
     """The anchors the bounds page's Markdown headings produce, GitHub style."""
     ids = set()
@@ -794,6 +818,140 @@ def check_ros2_run() -> list[str]:
     return problems
 
 
+RUNBOOK_PAGE = 'docs/releasing.md'
+RUNBOOK_HEADING = '## Runbook'
+# The steps the ticket names for the runbook, each in its own word.
+RUNBOOK_STEPS = ('preflight', 'rehearsal', 'dry run', 'cut', 'merge', 'tag')
+# A workflow the runbook dispatches or lists: `gh workflow run <name>` and
+# `--workflow <name>`. The name carries the .yml suffix the tree holds.
+WORKFLOW_CALL = re.compile(
+    r'gh workflow \S+ ([A-Za-z0-9][A-Za-z0-9_.-]*)|--workflow[= ]([A-Za-z0-9][A-Za-z0-9_.-]*)'
+)
+DISPATCH_REF = re.compile(r'--ref[= ](\S+)')
+DISPATCH_FIELD = re.compile(r'(?:^|\s)(?:-F|--field)\s*([A-Za-z_][\w-]*)\s*=')
+# A workflow file named in prose, and a tree path named in a command.
+YML_MENTION = re.compile(r'\b([A-Za-z0-9][\w.-]*\.yml)\b')
+RUNBOOK_PATH = re.compile(
+    r'\b((?:scripts|tools|docs)/[A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)*'
+    r'|\.github/workflows/[A-Za-z0-9_.\-]+)\b'
+)
+
+
+def workflow_inputs(name: str) -> set[str] | None:
+    """The dispatch input names a workflow declares, or None when it stays manual."""
+    path = ROOT / '.github' / 'workflows' / name
+    if not path.is_file():
+        return None
+    with open(path, encoding='utf-8') as handle:
+        doc = yaml.safe_load(handle) or {}
+    on = doc.get(True, doc.get('on')) or {}
+    if not isinstance(on, dict):
+        return set()
+    dispatch = on.get('workflow_dispatch') or {}
+    if not isinstance(dispatch, dict):
+        return set()
+    return set(dispatch.get('inputs') or {})
+
+
+def runbook_section(text: str) -> str:
+    """The runbook section body: after the heading up to the next section."""
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip() == RUNBOOK_HEADING)
+    end = next(
+        (i for i in range(start + 1, len(lines)) if lines[i].startswith('## ')),
+        len(lines),
+    )
+    return '\n'.join(lines[start + 1 : end])
+
+
+def check_release_runbook() -> list[str]:
+    """A runbook command naming a workflow, input, ref or path the tree lacks.
+
+    The rehearsal names its ref as master: a tag runs the workflow at the
+    tag, which carries the master tree, so a rehearsal from anywhere else
+    proves the wrong tree. Make targets stay with check_make_targets, which
+    already reads the whole page; gh and git themselves are external tools.
+    """
+    try:
+        text = _read(RUNBOOK_PAGE)
+    except OSError:
+        # No runbook to judge; the site build owns the missing page.
+        return []
+    headings = [line.strip() for line in text.splitlines() if line.startswith('## ')]
+    if RUNBOOK_HEADING not in headings:
+        return [f'{RUNBOOK_PAGE}: no {RUNBOOK_HEADING} section']
+    problems = []
+    if headings[0] != RUNBOOK_HEADING:
+        problems.append(
+            f'{RUNBOOK_PAGE}: the runbook does not open the page: {headings[0]} comes first'
+        )
+    section = runbook_section(text)
+    lowered = section.lower()
+    for step in RUNBOOK_STEPS:
+        if step not in lowered:
+            problems.append(f'{RUNBOOK_PAGE}: the runbook never names `{step}`')
+    fences = '\n'.join(re.findall(r'```[a-z]*\n(.*?)```', section, re.DOTALL))
+    rehearsed = False
+    reported: set[str] = set()
+    for raw in fences.splitlines():
+        line = raw.strip()
+        if line.startswith('$ '):
+            line = line[2:].strip()
+        if not line or line.startswith('#'):
+            continue
+        is_rehearsal = 'rehearsal=true' in line
+        rehearsed = rehearsed or is_rehearsal
+        called = ''
+        for found in WORKFLOW_CALL.finditer(line):
+            name = next(part for part in found.groups() if part)
+            called = called or name
+            candidate = name if name.endswith('.yml') else f'{name}.yml'
+            if not (ROOT / '.github' / 'workflows' / candidate).is_file():
+                problems.append(f'{RUNBOOK_PAGE}: `{name}` is no file under .github/workflows')
+                reported.add(name)
+                continue
+            inputs = workflow_inputs(candidate)
+            for key in DISPATCH_FIELD.findall(f' {line}'):
+                if key not in (inputs or set()):
+                    problems.append(f'{RUNBOOK_PAGE}: `{candidate}` takes no `-F {key}` input')
+        ref = DISPATCH_REF.search(line)
+        if is_rehearsal and (ref is None or ref.group(1) != 'master'):
+            if ref is None:
+                problems.append(f'{RUNBOOK_PAGE}: the rehearsal dispatch names no `--ref master`')
+            else:
+                problems.append(
+                    f'{RUNBOOK_PAGE}: the rehearsal dispatch must name `--ref master`,'
+                    f' not `{ref.group(1)}`'
+                )
+        elif ref is not None and ref.group(1) != 'master' and called:
+            problems.append(
+                f'{RUNBOOK_PAGE}: run `{called}` from `--ref master`, not `{ref.group(1)}`'
+            )
+        for found in RUNBOOK_PATH.finditer(line):
+            path = found.group(1)
+            # A path running into a placeholder names no file: the branch in
+            # `gh pr checks docs/audit-v<version>` is filled in per release.
+            if line[found.end() : found.end() + 1] == '<':
+                continue
+            if not (ROOT / path).is_file():
+                problems.append(f'{RUNBOOK_PAGE}: `{path}` is no file in the tree')
+    if not rehearsed:
+        problems.append(f'{RUNBOOK_PAGE}: the runbook holds no rehearsal dispatch')
+    prose = re.sub(r'```[a-z]*\n(.*?)```', '', section, flags=re.DOTALL)
+    for line in prose.splitlines():
+        for found in RUNBOOK_PATH.finditer(line):
+            path = found.group(1)
+            if line[found.end() : found.end() + 1] == '<':
+                continue
+            if not (ROOT / path).is_file():
+                problems.append(f'{RUNBOOK_PAGE}: `{path}` is no file in the tree')
+    for name in sorted(set(YML_MENTION.findall(section)) - reported):
+        candidate = name if name.endswith('.yml') else f'{name}.yml'
+        if not (ROOT / '.github' / 'workflows' / candidate).is_file():
+            problems.append(f'{RUNBOOK_PAGE}: `{name}` is no file under .github/workflows')
+    return problems
+
+
 CHECKS = (
     check_make_targets,
     check_unbuilt_claims,
@@ -804,11 +962,13 @@ CHECKS = (
     check_macros,
     check_config_table,
     check_examples,
+    check_example_flags,
     check_bounds_links,
     check_docs_urls,
     check_pages_reachable,
     check_generator_commands,
     check_ros2_run,
+    check_release_runbook,
 )
 
 

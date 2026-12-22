@@ -59,8 +59,8 @@ std::uint8_t resolve_action_type(const ActionInfo & info);
  * One entry per type name and announced hash, kept for the life of the
  * bridge: every re-handshake reuses the stored verdict instead of loading
  * the type support again. Refusals are verdicts like any other, so an
- * unknown type loads once too. Single-threaded like the session that
- * calls it.
+ * unknown type loads once too. No lock of its own: every call runs under
+ * the session lock.
  */
 class TypeVerdictCache
 {

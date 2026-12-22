@@ -12,6 +12,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import golden_cases
 import pytest
 from r2s_gen import bounds
 from r2s_gen import config
@@ -32,26 +33,10 @@ def core_include() -> Path:
     return require_core_tree('include')
 
 
-CONFIG_TEXT = """\
-node: base_controller
-topics:
-  - name: battery
-    type: std_msgs/msg/Float32
-    direction: pub
-services:
-  - name: reset
-    type: demo_srvs/srv/Spin
-    role: server
-  - name: trigger
-    type: demo_srvs/srv/Spin
-    role: client
-bounds:
-  std_msgs/msg/String.data: 8
-  demo_srvs/srv/Spin_Response.sequence: 4
-"""
+CONFIG_TEXT = golden_cases.SERVICE_EMIT_TEXT
 
-SPIN_TEXT = 'int32 order\n---\nint32[] sequence\n'
-TIME_TEXT = 'int32 sec\nuint32 nanosec\n'
+SPIN_TEXT = golden_cases.SPIN_SERVICE_TEXT
+TIME_TEXT = golden_cases.TIME_MESSAGE_TEXT
 
 
 def write_config(root: Path, text: str = CONFIG_TEXT):

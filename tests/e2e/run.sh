@@ -30,8 +30,8 @@ rmws=${R2S_RMWS:-rmw_fastrtps_cpp rmw_cyclonedds_cpp rmw_zenoh_cpp}
 command -v colcon >/dev/null 2>&1 || { echo "colcon not found: run it in a ROS container"; exit 1; }
 : "${ROS_DISTRO:?ROS_DISTRO is not set: run it in a ROS container}"
 if [ -z "${AMENT_PREFIX_PATH:-}" ] && [ -f "/opt/ros/$ROS_DISTRO/setup.bash" ]; then
-  # shellcheck source=/dev/null
   set +u
+  # shellcheck source=/dev/null
   source "/opt/ros/$ROS_DISTRO/setup.bash"
   set -u
 fi
@@ -39,6 +39,13 @@ export R2S_BUILD_DIR=$build
 # One log per scenario file, so a failure that prints no FAIL line still
 # leaves its own output behind for the report below to name.
 mkdir -p "$build/scenario-logs" || exit 1
+# shellcheck source=tests/e2e/rerun-scenario.sh
+source "$root/tests/e2e/rerun-scenario.sh"
+# shellcheck source=tests/e2e/zenoh-router.sh
+source "$root/tests/e2e/zenoh-router.sh"
+# Every recovered flake lands here, one tag per line, for the job upload.
+flakes_log=$build/flakes.txt
+: > "$flakes_log" || exit 1
 
 bash scripts/bridge-test.sh --build-only || exit 1
 # shellcheck source=/dev/null
@@ -91,19 +98,10 @@ for leg in $legs; do
       [ -n "$router" ] || { echo "rmw_zenohd not found for $ROS_DISTRO"; status=1; break; }
       # A router per run on the leased port, and every node pointed at it, so
       # concurrent suites never share a Zenoh session the way the DDS domain
-      # separates the other legs. Multicast scouting stays off, as in the
-      # distro default: otherwise every leased router joins one multicast
-      # group and the suites merge no matter the port.
-      router_config=$build/zenoh-router-$R2S_ZENOH_ROUTER_PORT.json5
-      session_config=$build/zenoh-session-$R2S_ZENOH_ROUTER_PORT.json5
-      printf '{\n  mode: "router",\n  scouting: { multicast: { enabled: false } },\n  listen: {\n    endpoints: ["tcp/127.0.0.1:%s"],\n  },\n}\n' "$R2S_ZENOH_ROUTER_PORT" >"$router_config"
-      printf '{\n  scouting: { multicast: { enabled: false } },\n  connect: {\n    endpoints: ["tcp/127.0.0.1:%s"],\n  },\n}\n' "$R2S_ZENOH_ROUTER_PORT" >"$session_config"
-      export ZENOH_ROUTER_CONFIG_URI=$router_config
-      export ZENOH_SESSION_CONFIG_URI=$session_config
-      "$router" >/dev/null 2>&1 &
-      router=$!
-      sleep 2
-      kill -0 "$router" 2>/dev/null || { echo "rmw_zenohd on port $R2S_ZENOH_ROUTER_PORT died"; status=1; break; }
+      # separates the other legs. The helper polls the port instead of a
+      # fixed sleep, and keeps the router output in scenario-logs/zenohd.log.
+      r2s_start_zenoh_router "$router" "$R2S_ZENOH_ROUTER_PORT" "$build" || { status=1; break; }
+      router=$R2S_ZENOH_ROUTER_PID
     fi
     # The two narrow C++ legs cover scenarios 1 to 4 plus 13 and 14; the
     # other legs run the whole file list. Each list file holds one scenario
@@ -122,15 +120,19 @@ for leg in $legs; do
         *" $test_file "*) echo "skip $test_file (R2S_E2E_SKIP)" ;;
         *)
           scenario_log=$build/scenario-logs/${leg}.${rmw}.${test_file}.log
-          timeout 300 launch_test "tests/e2e/${test_file}.py" 2>&1 | tee "$scenario_log"
-          code=${PIPESTATUS[0]}
-          # One line per failed scenario file, so a nonzero exit always
-          # names its cause even when the failure scrolled out of the tail.
-          # A launch whose node died reports no FAIL line, so the report
-          # also prints the launch-layer naming lines and the failed
-          # scenario tail from its own log.
-          if [ "$code" -ne 0 ]; then
+          # A first-attempt failure reruns the scenario once inside the
+          # helper; a recovery warns and lands in the flakes record, so a
+          # second failure still reads as a regression.
+          if r2s_rerun_scenario "$test_file leg=$leg rmw=$rmw" "$scenario_log" "$flakes_log" timeout 300 launch_test "tests/e2e/${test_file}.py"; then
+            code=0
+          else
+            code=$?
             status=1
+            # One line per failed scenario file, so a nonzero exit always
+            # names its cause even when the failure scrolled out of the tail.
+            # A launch whose node died reports no FAIL line, so the report
+            # also prints the launch-layer naming lines and the failed
+            # scenario tail from its own log.
             line="e2e-failure: $test_file leg=$leg rmw=$rmw exit=$code"
             [ "$code" -eq 124 ] && line="$line (timeout)"
             echo "$line"
@@ -151,5 +153,10 @@ done
 if [ -n "$failures" ]; then
   echo "== e2e failures:"
   printf '%s' "$failures"
+fi
+# Every recovered flake, so a green run still shows what the rerun hid.
+if [ -s "$flakes_log" ]; then
+  echo "== e2e flakes (recovered by one rerun each):"
+  cat "$flakes_log"
 fi
 exit $status

@@ -1,6 +1,6 @@
 # ros2serial protocol specification
 
-Version 0.5 (draft) · protocol version 4
+Version 0.5 (draft) · protocol version 5
 
 This document is normative. Every normative statement is a list item starting with an ID in brackets, such as `[FRM-1]`. Conformance vectors (`spec/vectors/`) and tests name the IDs they cover, and `tools/spec_coverage.py` fails on a rule no test claims, except one listed in `tools/spec_pending.txt` with the ticket that will cover it (`docs/01-testing.md`, section 3). IDs are never reused: a removed rule keeps its list item, with its text replaced by "Retired.", so the numbering has no gaps.
 
@@ -15,7 +15,7 @@ This version covers the conventions, the frame, the frame check, rCOBS, varints,
 Sizes are in bytes, and a byte is 8 bits. In this document and in the vectors, byte strings are written as lowercase hex byte pairs separated by single spaces, for example `10 02 01`.
 
 - [GEN-1] All multi-byte integers on the wire are little-endian.
-- [GEN-2] The protocol version described here is 4. Both sides announce it in the handshake.
+- [GEN-2] The protocol version described here is 5. Both sides announce it in the handshake.
 
 ## 2. Frame
 
@@ -49,6 +49,13 @@ frame = rCOBS( topic_id u8 | seq u8 | payload | crc16 u16 ) 0x00
 - [CHK-4] The receiver computes the CRC over the whole decoded frame, its two CRC bytes included, and accepts the frame only if the result is 0.
 
 Because the CRC is reflected and appended little-endian, a correct frame always leaves this zero residue, so a receiver needs no separate comparison.
+
+The check guards against line noise, not against forgery. It holds Hamming distance 4, so every frame corrupted in 1, 2 or 3 bits is dropped
+only up to about 4 KB of decoded frame; past that the guarantee lapses and longer frames keep only the residual cover of a 16-bit check,
+about one missed corruption in 2^16. A build with `R2S_MAX_FRAME` past 4094 bytes warns at compile time,
+unless it defines `R2S_ACK_LARGE_FRAME` to own the weaker cover.
+A frame that passes the check is trusted: the receiver dispatches it and acts on it at once, with no authentication of the peer,
+so anything able to put bytes on the line can forge frames that pass.
 
 ## 4. rCOBS
 
@@ -124,7 +131,7 @@ A system channel carries one message on a reserved `topic_id` (section 2, [FRM-3
 | Opcode | Name | Direction | Payload after the opcode |
 | --- | --- | --- | --- |
 | 0x01 | HELLO_REQ | host to MCU | `protocol_version u8` |
-| 0x02 | HELLO | MCU to host | `protocol_version u8, handshake_mode u8, session_token u32, max_frame u16, rx_capacity u16, tick_hz u32, features u8, topic_count u8`, then `node_name string` (full) or `node_name_hash u32` (compact) |
+| 0x02 | HELLO | MCU to host | `protocol_version u8, handshake_mode u8, session_token u32, max_frame u16, rx_capacity u16, tick_hz u32, features u8, topic_count u8, param_count u8, service_count u8, action_count u8`, then `node_name string` (full) or `node_name_hash u32` (compact) |
 | 0x03 | TOPIC_REQ | host to MCU | `index u8` |
 | 0x04 | TOPIC | MCU to host | `index u8, topic_id u8, flags u8, type_hash[8]`, then `type_name string, topic_name string` (full) or `topic_name_hash u32` (compact) |
 | 0x05 | TOPIC_STATUS | host to MCU | `topic_id u8, status u8` |
@@ -142,11 +149,12 @@ A system channel carries one message on a reserved `topic_id` (section 2, [FRM-3
 - [CTL-10] `max_frame` is the largest decoded frame the MCU accepts, and MUST NOT be larger than the limit of section 2 ([FRM-9]).
 - [CTL-11] A name hash in compact mode is FNV-1a 32-bit over the UTF-8 bytes of the name.
 - [CTL-12] The `type_hash` field is the first 8 bytes of the type's RIHS01 hash. A receiver MUST compare only the 8 bytes on the wire, and a mismatch of any of them rejects the topic.
-- [CTL-13] A `TOPIC_STATUS` status is 0 for ok, 1 for unknown type, 2 for hash mismatch and 3 for name conflict. A name announced twice is a name conflict, in one direction or in both: the host answers the second announcement of a type it resolves with 3. An announcement whose type is unknown or whose hash does not match keeps 1 or 2. Every other value is reserved and MUST be 0.
+- [CTL-13] A `TOPIC_STATUS` status is 0 for ok, 1 for unknown type, 2 for hash mismatch and 3 for name conflict. A name announced twice is a name conflict, in one direction or in both: the host answers the second announcement of a type it resolves with 3. A topic id announced twice is refused with 3 the same way, whatever the names and the directions. An announcement whose type is unknown or whose hash does not match keeps 1 or 2. Every other value is reserved and MUST be 0.
 - [CTL-14] A receiver MUST refuse ([SYS-5]) a `TOPIC_STATUS` whose status is not one of those four.
 - [CTL-15] The topics of a handshake are requested and sent one at a time, so the MCU never needs a buffer larger than one TOPIC frame.
 - [CTL-16] The payload of each control opcode is the one the table above gives, in that order and with nothing between: the opcode byte, then the fields it lists, and a string as its varint length and bytes (section 5).
 - [CTL-17] A receiver MUST refuse ([SYS-5]) a HELLO whose features byte sets bit 6 or bit 7 without bit 3.
+- [CTL-18] A HELLO announces how many entries each walk holds: `topic_count` topics, `param_count` parameters, `service_count` services and `action_count` actions. Each count is at most 255, the range of its `u8`. A count MUST be 0 when its feature bit is clear: `param_count` with bit 2, `service_count` with bit 6 and `action_count` with bit 7. A receiver MUST refuse ([SYS-5]) a HELLO that breaks this rule. The host MUST NOT request an index at or past the announced count of its walk.
 
 ### 7.2 Time channel (ID 1)
 
@@ -189,6 +197,8 @@ The MCU sends on this channel; the host does not.
 - [LOG-2] A level is 10 for debug, 20 for info, 30 for warn, 40 for error and 50 for fatal, the ROS severities.
 - [LOG-3] A value kind is 0 for none, 1 for `u16`, 2 for `i16`, 3 for `u32`, 4 for `i32` and 5 for `f32`. Every other value is reserved and MUST be 0.
 - [LOG-4] A receiver MUST refuse ([SYS-5]) a log frame whose value kind is not one of those six.
+- [LOG-5] [host] Every device-supplied string the host shows in a log line or in `/diagnostics` (log text, announced names, error report fields) passes one sanitiser: control bytes and invalid UTF-8 are escaped, and the rendering is capped at 256 bytes with a truncation marker.
+- [LOG-6] [host] The host forwards at most `mcu_log.max_lines_per_sec` MCU log lines per steady second, 0 for no limit. Dropped lines are counted, and the next second's first line carries a suppression summary naming the dropped count.
 
 ### 7.4 Heartbeat channel (ID 4)
 
@@ -207,7 +217,7 @@ The MCU sends on this channel; the host does not.
 - [ERR-1] The payload is `code u8, topic_id u8, count u16, field u8`.
 - [ERR-2] A code is 1 for a bound violation on decode, 2 for an unknown topic ID, 3 for a receive overflow, 4 for a frame too large, 5 for a send while not connected and 6 for a busy transmitter.
 - [ERR-3] A send while not connected is reported once per connection, and a busy transmitter at most once per second.
-- [ERR-4] The `field` is the index of the offending field in depth-first declaration order over the type's field definitions, where the elements of an array are not counted separately, or 0xFF when the rule does not name a field.
+- [ERR-4] The `field` is the index of the offending field in depth-first declaration order over the type's field definitions, where the elements of an array are not counted separately, or 0xFF when the rule does not name a field. An index above 255 is reported as 255.
 - [ERR-5] The host computes the same field order with introspection, so that it can log the path of the offending field.
 - [ERR-6] The `count` is the number of times the error occurred since the last error report of that code, and it wraps at 65535. A code that [ERR-3] rate-limits is counted the same way and reported no more often than that.
 
@@ -227,19 +237,22 @@ The MCU sends on this channel; the host does not.
 - [PAR-5] A PARAM_STATUS `status` is 0 for applied, 1 for unknown index, 2 for bad type or length, 3 for read-only and 4 for out of range. Every other value is reserved. A receiver MUST refuse ([SYS-5]) a PARAM_STATUS whose status is not one of those five.
 - [PAR-6] A DECLARE carries the full name in both handshake modes.
 - [PAR-7] The host walks the parameters after the topic walk and before READY: one PARAM_REQ per index, with a 200 ms timeout and at most 3 retries, mirroring [SES-16]. The first PARAM_STATUS with status 1 (unknown index) ends the walk. When the retries are spent without an answer, the host abandons the walk and returns to HANDSHAKING.
-- [PAR-8] A PARAM_SET and the PARAM_STATUS that answers it ride the reliable channel ([REL-2]) while CONNECTED. During HANDSHAKING a PARAM_STATUS that answers a PARAM_REQ is a plain reply under the requester's retry, never a reliable frame. A plain reply carries `rel_seq` 0.
+- [PAR-8] A PARAM_SET and the PARAM_STATUS that answers it ride the reliable channel ([REL-2]) while CONNECTED. A SET that arrives while both STATUS slots are full is still acked and applied, and the MCU reports a busy transmitter instead of losing the verdict silently ([REL-9]). During HANDSHAKING a PARAM_STATUS that answers a PARAM_REQ is a plain reply under the requester's retry, never a reliable frame. A plain reply carries `rel_seq` 0.
 - [PAR-9] After READY the bridge declares each parameter as a ROS parameter and pushes values that differ from the declared defaults with SET. After every re-handshake it re-pushes the current values.
 - [PAR-10] In ANNOUNCING the MCU answers a PARAM_REQ the way [SES-2] answers a TOPIC_REQ, and ignores a SET the way [SES-3] describes. A SET never applies before CONNECTED.
+- [PAR-11] The parameter walk holds at most `param_count` DECLAREs ([CTL-18]), and at most 255. The host ends the walk at the first PARAM_STATUS with status 1, or when the next index reaches the announced count, whichever comes first. The host refuses a DECLARE whose index it already collected, and it never collects more than its `max_params` cap ([SES-44]). When the cap is reached the host abandons the walk and returns to HANDSHAKING.
 
 ### 7.7 Reliable-channel ack (ID 6)
 
 - [REL-1] The payload is `channel u8, rel_seq u8`: the topic id and the `rel_seq` of the reliable frame received.
 - [REL-2] At most one reliable payload per direction is outstanding. The sender keeps the frame, retransmits it every 500 ms while no ack arrives, and after 3 retries drops it and counts it: on the host in diagnostics, on the MCU in `dropped_frames` ([HB-7]).
-- [REL-3] The receiver sends an ack for every reliable frame, duplicates included, and applies the payload at most once: it keeps the next expected `rel_seq` per channel per direction, 0 after each handshake. A frame that matches it applies and advances the counter; any other is acked and not applied.
+- [REL-3] Retired.
 - [REL-4] A reliable frame carries the normal per-topic `seq` ([FRM-4], [FRM-5]). An ID 6 frame is never acked and never rides the reliable channel.
 - [REL-5] A re-handshake drops all reliable state on both sides; the `seq` counters restart anyway ([SES-11], [FRM-4]).
 - [REL-6] An ack goes out as soon as the link takes bytes. When the link cannot take bytes, the host keeps at most one pending ack per channel, with the newer replacing the older in place and each replaced frame counted. The MCU reports a busy transmitter the way [ERR-2] code 6 reports it.
 - [REL-7] A PARAM_REQ joins the [SES-33] slot list: at most one queued PARAM_REQ, with the newer replacing the older in place and keeping its `seq`. Pending SET frames queue behind the outstanding one with at most one per parameter index: a newer SET to the same index replaces the older in place and counts it. Pending reliable frames drop on a return to HANDSHAKING, as [SES-33] control frames do.
+- [REL-8] The receiver sends an ack for every reliable frame, duplicates included, and applies the payload at most once: it keeps the last applied `rel_seq` per channel per direction, with none kept after each handshake. A frame applies when its `rel_seq` differs from the last applied, or when none was applied since the handshake; it then becomes the last applied. A frame repeating the last applied is acked and not applied.
+- [REL-9] A receiver whose answer slots are full for the expected frame's channel still acks it ([REL-8]) instead of refusing and dropping it, so a full slot is never a silent loss and the caller can retry: the services channel answers RESPONSE busy ([SVR-6]); the parameters channel reports a busy transmitter ([ERR-2]) and keeps an applied verdict over a pending applied one; the actions channel reports a busy transmitter ([ERR-2]) and leaves the frame unanswered. A refused frame is never stamped as last applied.
 
 ### 7.8 Services channel (ID 7)
 
@@ -256,13 +269,14 @@ The request-payload is the packed encoding (section 6) of the service's request 
 - [SVR-1] The payload of each services opcode is the one the table above gives, in that order and with nothing between: the opcode byte, then the fields it lists, and a string as its varint length and bytes (section 5).
 - [SVR-2] A `role` is 0 when the MCU serves the service and 1 when the MCU calls it. Every other value is reserved. A receiver MUST refuse ([SYS-5]) a DECLARE whose role is not one of those two.
 - [SVR-3] A DECLARE carries the full names in both handshake modes.
-- [SVR-4] A REQUEST and the RESPONSE that answers it ride the reliable channel ([REL-2]) while CONNECTED. The `rel_seq` stream of ID 7 is one stream per direction under [REL-3], shared by every service in that direction.
+- [SVR-4] A REQUEST and the RESPONSE that answers it ride the reliable channel ([REL-2]) while CONNECTED. A REQUEST that arrives while the request slot is full is acked and answered RESPONSE busy ([SVR-6]) under [REL-9]. The `rel_seq` stream of ID 7 is one stream per direction under [REL-8], shared by every service in that direction.
 - [SVR-5] A RESPONSE carries the `req_id` of the REQUEST it answers. Each side answers only the request outstanding under its own `req_id`, and retires the `req_id` when the RESPONSE goes out or when [SVR-8] fires. A RESPONSE for a retired or unknown `req_id` is acked and dropped.
 - [SVR-6] A RESPONSE `status` is 0 for ok, 1 for unknown service, 2 for bad payload and 3 for busy. Every other value is reserved. A receiver MUST refuse ([SYS-5]) a RESPONSE whose status is not one of those four. A RESPONSE with a nonzero status carries no response-payload.
 - [SVR-7] The host walks the services after the parameter walk and before READY: one QUERY per index, with a 200 ms timeout and at most 3 retries, mirroring [SES-16]. The MCU answers a QUERY for a known index with DECLARE and for an unknown index with STATUS 1 (unknown index). The host answers each DECLARE with STATUS: 0 for ok, 1 for unknown type, 2 for hash mismatch and 3 for name conflict, mirroring [CTL-13]. A receiver MUST refuse ([SYS-5]) a STATUS whose status is not one of those four. The first MCU STATUS with status 1 ends the walk. When the retries are spent without an answer, the host abandons the walk and returns to HANDSHAKING.
 - [SVR-8] A client call with no RESPONSE within the call timeout reports the timeout to its caller and retires the `req_id` as [SVR-5] describes. The timeout is a build-time setting and defaults to 5000 ms.
 - [SVR-9] In ANNOUNCING the MCU answers a QUERY the way [SES-2] answers a TOPIC_REQ, and ignores a REQUEST the way [SES-3] describes. A client send while not CONNECTED fails with the not-connected error and sends nothing, reported like [ERR-3] code 5.
 - [SVR-10] While the link cannot take bytes, the host keeps at most one pending REQUEST per service index behind the outstanding one, with a newer REQUEST to the same index replacing the older in place and each replaced frame counted. A second MCU client send while one is outstanding fails with the busy error and sends nothing. Pending REQUEST frames drop on a return to HANDSHAKING, as [SES-33] control frames do.
+- [SVR-11] The service walk holds at most `service_count` DECLAREs ([CTL-18]), and at most 255. The host ends the walk at the first MCU STATUS with status 1, or when the next index reaches the announced count, whichever comes first. The host refuses a DECLARE whose index it already collected, and it never collects more than its `max_services` cap ([SES-44]). When the cap is reached the host abandons the walk and returns to HANDSHAKING.
 
 ### 7.9 Actions channel (ID 8)
 
@@ -282,13 +296,14 @@ The goal-payload, the feedback-payload and the result-payload are the packed enc
 
 - [ACT-1] The payload of each actions opcode is the one the table above gives, in that order and with nothing between: the opcode byte, then the fields it lists, and a string as its varint length and bytes (section 5).
 - [ACT-2] A goal on the wire is its action index and its `goal_seq`: one `u8` sequence per action, 0 after each handshake. The bridge owns the ROS goal UUIDs and maps each one to an (action index, `goal_seq`) pair; the MCU never holds a UUID.
-- [ACT-3] A GOAL, a GOAL_RESP, a CANCEL, a CANCEL_RESP and a RESULT ride the reliable channel ([REL-2]) while CONNECTED. The `rel_seq` stream of ID 8 is one stream per direction under [REL-3]. A FEEDBACK is best effort: it carries no `rel_seq`, it is never acked, and it is never retransmitted. A receiver MUST NOT expect an ack for a FEEDBACK.
+- [ACT-3] A GOAL, a GOAL_RESP, a CANCEL, a CANCEL_RESP and a RESULT ride the reliable channel ([REL-2]) while CONNECTED. The `rel_seq` stream of ID 8 is one stream per direction under [REL-8]. A FEEDBACK is best effort: it carries no `rel_seq`, it is never acked, and it is never retransmitted. A receiver MUST NOT expect an ack for a FEEDBACK.
 - [ACT-4] A GOAL_RESP `decision` is 0 for accepted, 1 for rejected, 2 for busy and 3 for unknown action. Every other value is reserved. A receiver MUST refuse ([SYS-5]) a GOAL_RESP whose decision is not one of those four.
 - [ACT-5] A CANCEL_RESP `decision` is 0 for accepted, 1 for rejected and 2 for unknown goal. Every other value is reserved. A receiver MUST refuse ([SYS-5]) a CANCEL_RESP whose decision is not one of those three.
 - [ACT-6] A RESULT `outcome` is 4 for succeeded, 5 for canceled and 6 for aborted, the terminal status codes of the ROS action. Every other value is reserved. A receiver MUST refuse ([SYS-5]) a RESULT whose outcome is not one of those three.
 - [ACT-7] The host walks the actions after the service walk and before READY: one QUERY per index, with a 200 ms timeout and at most 3 retries, mirroring [SES-16]. The MCU answers a QUERY for a known index with DECLARE and for an unknown index with STATUS 1 (unknown index). The host answers each DECLARE with STATUS: 0 for ok, 1 for unknown type, 2 for hash mismatch and 3 for name conflict, mirroring [CTL-13]. A receiver MUST refuse ([SYS-5]) a STATUS whose status is not one of those four. The first MCU STATUS with status 1 ends the walk. When the retries are spent without an answer, the host abandons the walk and returns to HANDSHAKING.
-- [ACT-8] Each action runs one goal at a time: IDLE takes a GOAL, EXECUTING runs it, CANCELING stops it, and a terminal RESULT returns it to IDLE. A GOAL that arrives while not IDLE is acked and answered busy without touching the active goal. A FEEDBACK sends only while EXECUTING or CANCELING; elsewhere it fails locally and sends nothing. A RESULT answers only the active goal.
+- [ACT-8] Each action runs one goal at a time: IDLE takes a GOAL, EXECUTING runs it, CANCELING stops it, and a terminal RESULT returns it to IDLE. A GOAL that arrives while not IDLE is acked and answered busy without touching the active goal. A GOAL or CANCEL that arrives while both response slots are full is acked and reported busy instead of answered ([REL-9]). A FEEDBACK sends only while EXECUTING or CANCELING; elsewhere it fails locally and sends nothing. A RESULT answers only the active goal.
 - [ACT-9] On a return to ANNOUNCING the MCU drops reliable state under [REL-5], so every action is IDLE again with `goal_seq` restarted at 0, and it never sends a RESULT for a pre-reset goal. A GOAL, CANCEL, FEEDBACK or terminal call while not CONNECTED fails with the not-connected error and sends nothing, reported like [ERR-3] code 5.
+- [ACT-10] The action walk holds at most `action_count` DECLAREs ([CTL-18]), and at most 255. The host ends the walk at the first MCU STATUS with status 1, or when the next index reaches the announced count, whichever comes first. The host refuses a DECLARE whose index it already collected, and it never collects more than its `max_actions` cap ([SES-44]). When the cap is reached the host abandons the walk and returns to HANDSHAKING.
 
 ## 8. Session
 
@@ -318,13 +333,13 @@ BOOT --init, send HELLO--> ANNOUNCING --READY--> CONNECTED
 ### 8.2 The host session
 
 ```
-DISCONNECTED --port open--> BOOT_WAIT --HELLO or boot_wait_ms--> HANDSHAKING --all topics resolved, READY sent--> CONNECTED
+DISCONNECTED --port open--> BOOT_WAIT --boot_wait_ms--> HANDSHAKING --all topics resolved, READY sent--> CONNECTED
 ^                                                                ^                                                |
 +-- port error                                                   +--- link timeout or reset detected              +
 ```
 
 - [SES-12] In DISCONNECTED the host tries to open the port every 1000 ms.
-- [SES-13] After it opens the port, the host waits up to 2500 ms for an unsolicited HELLO before it sends anything, so that a board reset by DTR is not talking to its bootloader.
+- [SES-13] After it opens the port, the host stays transmit-silent for 2500 ms: a HELLO that arrives during the wait is recorded with the newest winning and nothing is sent, and at the wait's expiry the walk starts from the recorded HELLO, or with HELLO_REQ when none was seen, so that a board reset by DTR is not talking to its bootloader.
 - [SES-14] In HANDSHAKING the host sends HELLO_REQ every 500 ms until a HELLO arrives.
 - [SES-15] The host refuses a HELLO whose protocol version it does not support, and logs an error naming both versions.
 - [SES-16] For each topic index, the host sends TOPIC_REQ with a 200 ms timeout and at most 3 retries, resolves the type support, checks the hash, sends TOPIC_STATUS, and creates or reuses the publisher or subscription. When the retries are spent without a TOPIC, it abandons the walk and returns to HANDSHAKING.
@@ -360,6 +375,18 @@ so unit and integration tests cover them and no vector does.
 - [SES-37] [host] The host counts HELLOs that arrive while CONNECTED in a rolling 60 s window. Past `max_resets_per_minute` it holds the re-handshake with exponential backoff: the first held reset waits 1 s, each further one doubles the wait up to 30 s. A HELLO that arrives while held replaces the stored announcement and waits with it, without restarting the walk or extending the hold. The hold and its remaining time are reported in /diagnostics.
 - [SES-38] [host] The host caches each topic, service and action verdict by type name and announced hash for the life of the bridge, and reuses it on every later handshake without reloading the type support.
 - [SES-39] [host] The host creates at most 60 ROS endpoints per rolling 60 s window past the first handshake, which is exempt so a large initial table comes up at once. A handshake that needs more leaves the excess topics, services and actions without a route, reports them as missing, and creates them on later polls as the budget refills. The lifetime total is reported in /diagnostics.
+- [SES-40] [host] The host resolves every announced name relative to the bridge node's namespace. It refuses an absolute or empty announced name with the kind's name-conflict STATUS verdict and an error log telling the user to announce a relative name and use a ROS remapping to expose it elsewhere. A `~` name stays allowed, since it resolves under the node's own namespace. There is no opt-in for absolute names.
+- [SES-41] [host] The host refuses an announced name reserved for the ROS graph, for every endpoint kind and direction, with the kind's name-conflict STATUS verdict and an error log. The reserved names are `rosout`, `diagnostics`, `parameter_events`, `describe_parameters`, `get_parameter_types`, `get_parameters`, `list_parameters`, `set_parameters`, `set_parameters_atomically`, `get_loggers` and `set_logger_levels`, matched on the first name segment past an optional `~/`. The bridge's own `/diagnostics` publisher is created at startup and never depends on an announced name.
+- [SES-42] [host] When `names.allow` holds entries, the host serves only an announced endpoint matching one of them, and refuses any other with the kind's name-conflict STATUS verdict and an error log. Each entry is `<direction>:<name>:<type>` with direction `pub`, `sub`, `srv`, `cli` or `act`, naming the announced direction, name and type; an empty list allows everything. A malformed entry fails the bridge at startup with a precise error.
+- [SES-43] [host] The diagnostics snapshot lists every announced service and action with its verdict and route state, the way it lists every announced topic, so a refused name of any kind appears in /diagnostics.
+- [SES-44] [host] The host never collects more than its `max_params` parameters, `max_services` services and `max_actions` actions in one handshake. Each cap is at least 1 and at most 255. When a walk would collect past its cap, the host abandons the walk and returns to HANDSHAKING without sending READY.
+- [SES-45] [host] The host bounds every handshake by a total deadline of 10000 ms from the HELLO that started it. When the deadline passes before READY, the host abandons the walk and returns to HANDSHAKING without sending READY.
+- [SES-46] [host] The host throttles repeated per-frame drop warnings in the router and the session to one per 5 s per warning stream, re-emitting with the suppressed count. Every drop counter still increments per drop.
+- [SES-47] [host] When `expected_node_name` is set, the host refuses a HELLO whose node name differs, logs an error naming both names, and reports the refusal in /diagnostics. An empty value allows any node.
+- [SES-48] [host] When the node name changes between handshakes, the host treats the device as new even when the topic table is identical: it destroys and recreates every endpoint, and its parameters start from the new announcement's defaults with no previous value pushed. The recreation spends the [SES-39] budget, so a swap past the budget leaves routes missing until it refills.
+- [SES-49] [host] The host refuses an announced name or type that holds a NUL byte, for every endpoint kind and direction, with the kind's name-conflict STATUS verdict and an error log. A NUL truncates the MCU's own string ([ENC-14]), so the announcement can never name what the MCU means.
+- [SES-50] [host] The host validates every announced name with the ROS name validator before any endpoint exists, for every endpoint kind and direction. An invalid name such as `a//b` is refused with the kind's name-conflict STATUS verdict and an error log. Validation runs on the expanded name, after the node's remappings, so a `~` name stays allowed and a remapped name is judged by the name it claims.
+- [SES-51] [host] The host detects name conflicts on the resolved, remapped ROS name rather than on the raw announced string. Two announcements that resolve to one ROS name are a name conflict, in one direction or in both: the host answers the second announcement of a type it resolves with the kind's name-conflict STATUS verdict and an error log, even when the announced spellings differ.
 
 ## 9. Codec descriptors (local)
 
@@ -450,7 +477,7 @@ The interpreter walks a type's entries from `first_field` in order. The field or
 - [DSC-34] A value is read from and written to the struct in the target's byte order and appears on the wire little-endian ([GEN-1]), so the interpreter swaps the bytes of every multi-byte kind on a big-endian target.
 - [DSC-35] A publish whose value does not fit a field's bound fails with `R2S_ERR_BOUNDS` and sends nothing: the interpreter never truncates a string or an array ([ENC-15]).
 - [DSC-36] A decode that breaks a rule of section 6 or of this section drops the payload, and the rule that broke is the reason ([ENC-6], [ENC-16], [ENC-17], [ENC-18]).
-- [DSC-37] The field an error names is [ERR-4]'s index: the number of field entries the interpreter visited before the offending one, counting the entries of the nested messages it entered and counting an array once, however many elements it has.
+- [DSC-37] The field an error names is [ERR-4]'s index: the number of field entries the interpreter visited before the offending one, counting the entries of the nested messages it entered and counting an array once, however many elements it has. An index above 255 is reported as 255.
 
 ### 9.5 Nesting
 

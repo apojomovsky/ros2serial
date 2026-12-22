@@ -219,6 +219,21 @@ typedef struct
   fuzz_mid_t m2;
 } fuzz_outer_t;
 
+/* The vec_msgs integers vector: every width at its extremes, widest first,
+ * so the 30 bytes decode with no padding between the fields. The 64-bit
+ * halves stay byte arrays the way the scalars record holds them. */
+typedef struct
+{
+  uint8_t i64v[8];
+  uint8_t u64v[8];
+  int32_t i32;
+  uint32_t u32;
+  int16_t i16;
+  uint16_t u16;
+  int8_t i8;
+  uint8_t u8;
+} fuzz_integers_t;
+
 typedef union {
   fuzz_scalars_t scalars;
   fuzz_f64_t f64;
@@ -238,9 +253,10 @@ typedef union {
   fuzz_stamped_t stamped;
   fuzz_tf_t tf;
   fuzz_outer_t outer;
+  fuzz_integers_t integers;
 } fuzz_msg_union_t;
 
-#define FUZZ_CODEC_TYPE_COUNT 21u
+#define FUZZ_CODEC_TYPE_COUNT 22u
 
 static const uint8_t fuzz_types[] = {
   0x24u, 0x00u, 0x00u, 0x00u, 0x0Au, 0x08u, 0x00u, 0x0Au, 0x00u, 0x01u, 0x06u, 0x00u, 0x0Bu, 0x00u,
@@ -257,6 +273,7 @@ static const uint8_t fuzz_types[] = {
   0x09u,
   0xB8u, 0x00u, 0x33u, 0x00u, 0x07u, 0x58u, 0x00u, 0x3Au, 0x00u, 0x0Bu, 0x61u, 0x01u, 0x45u, 0x00u,
   0x01u,
+  0x20u, 0x00u, 0x46u, 0x00u, 0x08u,
 };
 
 static const uint8_t fuzz_fields[] = {
@@ -335,13 +352,21 @@ static const uint8_t fuzz_fields[] = {
   0x00u, 0x00u, 0x00u, 0x00u, 0x0Au, 0x00u, 0x50u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x0Cu, 0x02u,
   0x00u,
   0x00u, 0x04u, 0x00u, 0x13u, 0x00u,
+  0x08u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x07u, 0x00u, 0x08u, 0x00u, 0x00u, 0x00u,
+  0x00u, 0x00u,
+  0x06u, 0x00u, 0x10u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x05u, 0x00u, 0x14u, 0x00u, 0x00u, 0x00u,
+  0x00u, 0x00u,
+  0x04u, 0x00u, 0x18u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x03u, 0x00u, 0x1au, 0x00u, 0x00u, 0x00u,
+  0x00u, 0x00u,
+  0x02u, 0x00u, 0x1cu, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x01u, 0x00u, 0x1du, 0x00u, 0x00u, 0x00u,
+  0x00u, 0x00u,
 };
 
 /* The entries the records above name: adding one means appending its record
  * and recounting here. The size pins the entry count; the seed probe checks
  * the record chain itself. */
-typedef char fuzz_check_field_entries[sizeof(fuzz_fields) == 70u * 8u ? 1 : -1];
+typedef char fuzz_check_field_entries[sizeof(fuzz_fields) == 78u * 8u ? 1 : -1];
 
-static const r2s_codec_table_t FUZZ_CODEC_TABLE = {fuzz_types, 21u, fuzz_fields, 70u};
+static const r2s_codec_table_t FUZZ_CODEC_TABLE = {fuzz_types, 22u, fuzz_fields, 78u};
 
 #endif

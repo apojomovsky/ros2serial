@@ -26,12 +26,12 @@ from pathlib import Path
 
 import launch_testing.markers
 import rclpy
-from custom_interfaces.msg import SensorReading
 from diagnostic_msgs.msg import DiagnosticArray
 from e2e_support import avr as avr_support
 from e2e_support import bridge as bridge_support
 from e2e_support import checks
 from e2e_support import teardown
+from r2s_examples.msg import SensorReading
 from rclpy.qos import qos_profile_sensor_data
 
 ANNOUNCED = ['/reading']

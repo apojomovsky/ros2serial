@@ -45,12 +45,12 @@ typedef struct
 /* Host frames the MCU never receives: the harness advances the clock through
  * their times but never feeds them. */
 static const r2s_replay_loss_t replay_dropped[] = {
-  {"topic_retry", 100u, 0u, 0x03u, "SES-16"}, {"link_timeout", 1320u, 4u, 0x00u, "SES-8"},
-  {"link_timeout", 1820u, 4u, 0x00u, "SES-8"}, {"link_timeout", 2320u, 4u, 0x00u, "SES-8"},
-  {"link_timeout", 2820u, 4u, 0x00u, "SES-8"}, {"reset_same_token", 1320u, 4u, 0x00u, "SES-8"},
-  {"reset_same_token", 1820u, 4u, 0x00u, "SES-8"}, {"reset_zero_token", 320u, 0u, 0x06u, "SES-6"},
-  {"reset_zero_token", 820u, 4u, 0x00u, "SES-8"}, {"reset_zero_token", 1320u, 4u, 0x00u, "SES-8"},
-  {"reset_zero_token", 1820u, 4u, 0x00u, "SES-8"},
+  {"topic_retry", 2500u, 0u, 0x03u, "SES-16"}, {"link_timeout", 3720u, 4u, 0x00u, "SES-8"},
+  {"link_timeout", 4220u, 4u, 0x00u, "SES-8"}, {"link_timeout", 4720u, 4u, 0x00u, "SES-8"},
+  {"link_timeout", 5220u, 4u, 0x00u, "SES-8"}, {"reset_same_token", 3720u, 4u, 0x00u, "SES-8"},
+  {"reset_same_token", 4220u, 4u, 0x00u, "SES-8"}, {"reset_zero_token", 2720u, 0u, 0x06u, "SES-6"},
+  {"reset_zero_token", 3220u, 4u, 0x00u, "SES-8"}, {"reset_zero_token", 3720u, 4u, 0x00u, "SES-8"},
+  {"reset_zero_token", 4220u, 4u, 0x00u, "SES-8"},
 };
 
 /* A link the harness expires early: the transcript compresses the silence, so
@@ -62,12 +62,12 @@ typedef struct
 } r2s_replay_event_t;
 
 static const r2s_replay_event_t replay_expire[] = {
-  {"link_timeout", 1000u},
-  {"reset_same_token", 1000u},
+  {"link_timeout", 3400u},
+  {"reset_same_token", 3400u},
 };
 
 static const r2s_replay_event_t replay_reboot[] = {
-  {"reset_zero_token", 2000u},
+  {"reset_zero_token", 4400u},
 };
 
 /* One reenactment of each kind per transcript: a second row for the same name
@@ -161,11 +161,11 @@ static void configure_range(const r2s_vec_session_t *v, uint16_t lo, uint16_t hi
       const uint8_t *at;
       const uint8_t *end;
 
-      TEST_ASSERT_TRUE_MESSAGE(len >= 18u, label);
+      TEST_ASSERT_TRUE_MESSAGE(len >= 21u, label);
       TEST_ASSERT_TRUE_MESSAGE(!have_hello || payload[16] == topic_count, label);
       topic_count = payload[16];
       have_hello = 1u;
-      at = payload + 17u;
+      at = payload + 20u;
       end = payload + len;
       TEST_ASSERT_EQUAL_PTR_MESSAGE(end, parse_string(at, end, node_name, label), label);
     } else if (len > 0u && payload[0] == 0x04u) {
@@ -213,6 +213,11 @@ static void configure_range(const r2s_vec_session_t *v, uint16_t lo, uint16_t hi
   if (top == 0u) {
     TEST_ASSERT_EQUAL_INT8_MESSAGE(R2S_OK, r2s_session_configure_ram(node_name, NULL, 0u),
       v->where);
+  } else if (v->bind_refused) {
+    /* The vector marks a table the firmware must refuse ([CTL-13]): no
+     * second entry exists for a verdict or a frame to reach. */
+    TEST_ASSERT_EQUAL_INT8_MESSAGE(R2S_ERR_BOUNDS,
+      r2s_session_configure_ram(node_name, replay_topics, top), v->where);
   } else {
     TEST_ASSERT_EQUAL_INT8_MESSAGE(R2S_OK, r2s_session_configure_ram(node_name, replay_topics, top),
                                        v->where);
@@ -280,7 +285,7 @@ static void configure_from_transcript(const r2s_vec_session_t *v)
     return;
   }
   if (strcmp(v->name, "reset_zero_token") == 0) {
-    configure_range(v, 0u, reboot_step(v, 2000u));
+    configure_range(v, 0u, reboot_step(v, 4400u));
     return;
   }
   configure_range(v, 0u, v->nsteps);
@@ -365,6 +370,9 @@ static uint16_t hello_payload(uint8_t *out, uint32_t token, uint8_t topic_count)
   out[len++] = (uint8_t)((R2S_TICK_HZ >> 24u) & 0xFFu);
   out[len++] = 0x00u;
   out[len++] = topic_count;
+  out[len++] = 0x00u;
+  out[len++] = 0x00u;
+  out[len++] = 0x00u;
   out[len++] = (uint8_t)(sizeof node - 1u);
   memcpy(out + len, node, sizeof node - 1u);
   return (uint16_t)(len + sizeof node - 1u);
@@ -491,6 +499,11 @@ void r2s_vec_check_session(const r2s_vec_session_t *v)
   }
   fake_port_set_tick(now * (uint32_t)(R2S_TICK_HZ / 1000u));
   configure_from_transcript(v);
+  if (v->bind_refused) {
+    /* The refusal above is the whole test: the transcript walks a table
+     * the firmware must not install, so there is nothing to replay. */
+    return;
+  }
   for (uint16_t i = 0u; i < v->nsteps; i++) {
     uint32_t prev = now;
 

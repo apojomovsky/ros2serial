@@ -9,6 +9,7 @@ import struct
 import subprocess
 from pathlib import Path
 
+import golden_cases
 import pytest
 from r2s_gen import bounds
 from r2s_gen import descriptors
@@ -16,6 +17,7 @@ from r2s_gen import emit
 from r2s_gen import msgs
 from r2s_gen.reference import messages
 from support import SEED
+from support import deep_resolved
 from support import matches
 from support import random_message
 from support import require_checkout
@@ -27,6 +29,7 @@ from support import write_message
 GOLDEN = Path(__file__).parent / 'golden' / 'descriptors'
 FLOAT32 = 'std_msgs/msg/Float32'
 TWIST = 'geometry_msgs/msg/Twist'
+DESCRIPTOR_ROOTS = golden_cases.DESCRIPTOR_ROOTS
 VECTOR3 = 'geometry_msgs/msg/Vector3'
 HEADER_BOUNDS = {'std_msgs/msg/Header.frame_id': 130}
 
@@ -559,7 +562,7 @@ def test_the_core_sees_the_header_nesting_bound(tmp_path):
 
 
 def test_the_emitted_descriptors_match_the_golden():
-    resolved, table = build([FLOAT32, TWIST])
+    resolved, table = build(list(DESCRIPTOR_ROOTS))
 
     assert descriptors.emit_c(table) == (GOLDEN / 'float32_twist.c').read_text(encoding='utf-8')
 
@@ -880,6 +883,50 @@ def test_core_codec_round_trips_generated_tables(narrow, tmp_path):
                 '{',
                 '    return 0;',
                 '}',
+                '/* The publish and dispatch paths this driver never calls still',
+                ' * link, so the session seam they read has stubs here. */',
+                'uint8_t r2s_connected(void)',
+                '{',
+                '    return 0;',
+                '}',
+                'void r2s_error_note(uint8_t code, uint8_t topic_id, uint8_t field,',
+                '    uint16_t count)',
+                '{',
+                '    (void)code;',
+                '    (void)topic_id;',
+                '    (void)field;',
+                '    (void)count;',
+                '}',
+                'uint8_t r2s_session_find_topic(uint8_t topic_id)',
+                '{',
+                '    (void)topic_id;',
+                '    return 0xFFu;',
+                '}',
+                'uint8_t r2s_session_topic_flags(uint8_t index)',
+                '{',
+                '    (void)index;',
+                '    return 0;',
+                '}',
+                'uint8_t r2s_session_topic_status(uint8_t index)',
+                '{',
+                '    (void)index;',
+                '    return 0;',
+                '}',
+                'uint8_t r2s_session_tx_seq(uint8_t index)',
+                '{',
+                '    (void)index;',
+                '    return 0;',
+                '}',
+                'void r2s_session_advance_tx_seq(uint8_t index)',
+                '{',
+                '    (void)index;',
+                '}',
+                'uint16_t r2s_session_note_rx_seq(uint8_t index, uint8_t seq)',
+                '{',
+                '    (void)index;',
+                '    (void)seq;',
+                '    return 0;',
+                '}',
                 'int main(void)',
                 '{',
                 '    for (;;) {',
@@ -963,6 +1010,7 @@ def test_core_codec_round_trips_generated_tables(narrow, tmp_path):
             str(driver),
             str(tmp_path / 'r2s_descriptors.c'),
             str(core / 'codec.c'),
+            str(core / 'float.c'),
             str(core / 'varint.c'),
             str(core / 'tx.c'),
             str(core / 'crc.c'),
@@ -1008,3 +1056,17 @@ def test_core_codec_round_trips_generated_tables(narrow, tmp_path):
         else:
             assert out == payload
     assert pos == len(run.stdout)
+
+
+def test_a_thousand_deep_chain_has_no_descriptor_form():
+    with pytest.raises(msgs.MessageError) as caught:
+        descriptors.build(deep_resolved(), ['demo_msgs/msg/Chain0'])
+
+    assert 'nest' in str(caught.value)
+
+
+def test_a_thousand_deep_chain_has_no_emitted_structs():
+    with pytest.raises(msgs.MessageError) as caught:
+        emit.emit_types(deep_resolved())
+
+    assert 'nest' in str(caught.value)

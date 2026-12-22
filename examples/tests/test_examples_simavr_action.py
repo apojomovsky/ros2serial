@@ -24,7 +24,13 @@ frame is re-acked and skipped, and anything else unexpected fails.
 Error reports fail the wait naming the bound the firmware hit: the
 sketch publishes nothing, so no report is benign here.
 
-covers: ACT-2, ACT-3, ACT-4, ACT-6, ACT-7, ACT-8
+The disconnect test goes silent after the first feedback and waits for
+the MCU to declare the loss itself: three HELLO repeats, then nothing
+but HELLOs may follow until the re-handshake, and a new goal after it
+runs to its result. The sketch drops the dead goal through its lost
+callback, so no feedback for the old goal follows the loss.
+
+covers: ACT-2, ACT-3, ACT-4, ACT-6, ACT-7, ACT-8, ACT-9
 """
 
 import time
@@ -37,7 +43,7 @@ from r2s_gen.reference import messages
 from test_announce import read_string
 from test_echo import Harness
 
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 RUN_MS = ('--run-ms', '60000')
 ACTION_NODE = 'base_controller'
 ACTION_CHANNEL = 8
@@ -116,6 +122,13 @@ GOAL_RESP_ACCEPTED = bytes((0x05, 0x00, 0x00, 0x00))
 RESULT_SUCCEEDED = bytes((0x09, 0x01, 0x00, 0x04)) + _result()
 # A FEEDBACK carries no rel_seq: opcode, goal_seq 0, action index 0 (ACT-1).
 FEEDBACKS = tuple(bytes((0x08, 0x00, 0x00)) + _feedback() for _ in range(3))
+# The second goal after a link loss: rel_seq restarts at 0 with the
+# handshake, while the goal_seq moves to 1, so the old goal's frames
+# cannot pass for the new one's.
+GOAL2_PAYLOAD = bytes((0x04, 0x00, 0x01, 0x00)) + _goal()
+GOAL2_RESP_ACCEPTED = bytes((0x05, 0x00, 0x01, 0x00))
+RESULT2_SUCCEEDED = bytes((0x09, 0x01, 0x01, 0x04)) + _result()
+FEEDBACKS2 = tuple(bytes((0x08, 0x01, 0x00)) + _feedback() for _ in range(3))
 
 
 def next_unit(port, deadline):
@@ -169,7 +182,10 @@ def solicit_hello(port, seq):
     assert int.from_bytes(payload[3:7], 'little') == 0, 'no token before the first READY'
     assert payload[15] == 0x98, f'action firmware without the action features: {payload[15]:#04x}'
     assert payload[16] == 0, 'the action sketch announces no topics'
-    name, _ = read_string(payload, 17)
+    assert payload[17] == 0, 'the action sketch announces no parameters'
+    assert payload[18] == 0, 'the action sketch announces no services'
+    assert payload[19] == 1, 'the action sketch announces one action'
+    name, _ = read_string(payload, 20)
     assert name == ACTION_NODE
 
 
@@ -191,6 +207,21 @@ def walk_actions(port):
 def send_ack(port, seq, channel, rel):
     """Ack one reliable frame, so the MCU never retransmits it (REL-2)."""
     port.write(frames.encode_wire(ACK_CHANNEL, seq, bytes((channel, rel))))
+
+
+def resolicit_hello(port, seq):
+    """The HELLO answering a HELLO_REQ after a link loss: the kept token reads back."""
+    port.write(frames.encode_wire(0, seq, bytes((0x01, PROTOCOL_VERSION))))
+    payload = read_hello(port, time.monotonic() + READ_TIMEOUT)
+    assert payload[1] == PROTOCOL_VERSION
+    assert payload[2] == 0x00  # full handshake mode
+    assert payload[15] == 0x98, f'action firmware without the action features: {payload[15]:#04x}'
+    assert payload[16] == 0, 'the action sketch announces no topics'
+    assert payload[17] == 0, 'the action sketch announces no parameters'
+    assert payload[18] == 0, 'the action sketch announces no services'
+    assert payload[19] == 1, 'the action sketch announces one action'
+    name, _ = read_string(payload, 20)
+    assert name == ACTION_NODE
 
 
 def test_action_walk_declares_spin():
@@ -217,7 +248,7 @@ def test_goal_runs_to_succeeded_result():
             while True:
                 topic_id, payload = read_controlled(port, deadline)
                 if topic_id == ACK_CHANNEL:
-                    # The MCU acks the GOAL on the ack channel (REL-3).
+                    # The MCU acks the GOAL on the ack channel (REL-8).
                     assert bytes(payload) == bytes((ACTION_CHANNEL, 0x00)), (
                         f'unexpected ack {payload.hex()}'
                     )
@@ -245,4 +276,84 @@ def test_goal_runs_to_succeeded_result():
                 f'feedback carried {[p.hex() for p in seen_feedbacks]}'
             )
             assert seen_ack, 'the MCU never acked the GOAL'
+    assert harness.stop() == 0
+
+
+def test_disconnect_stops_feedback_and_new_goal_runs():
+    with Harness('atmega328p', *RUN_MS, image='action') as harness:
+        with serial.Serial(harness.pty, 115200, timeout=2) as port:
+            solicit_hello(port, 0)
+            walk_actions(port)
+            port.write(frames.encode_wire(0, 1, bytes((0x06, 0x2A, 0x00, 0x00, 0x00))))
+            ack_seq = 0
+            port.write(frames.encode_wire(ACTION_CHANNEL, 3, GOAL_PAYLOAD))
+            # Silence after the first feedback: the MCU must notice the
+            # dead link on its own link timeout, and nothing but HELLO
+            # repeats may follow that verdict until the re-handshake.
+            loss_deadline = time.monotonic() + 30.0
+            seen_feedback = False
+            hellos = 0
+            while hellos < 3:
+                topic_id, _, payload = next_unit(port, loss_deadline)
+                assert topic_id != ERROR_TOPIC, 'the sketch reported an error'
+                raw = bytes(payload)
+                if topic_id == ACK_CHANNEL:
+                    continue
+                if topic_id == ACTION_CHANNEL and payload[0] == 0x05:
+                    send_ack(port, ack_seq, ACTION_CHANNEL, payload[1])
+                    ack_seq += 1
+                    assert raw == GOAL_RESP_ACCEPTED, f'unexpected GOAL_RESP {raw.hex()}'
+                    continue
+                if topic_id == ACTION_CHANNEL and payload[0] == 0x08:
+                    assert hellos == 0, f'feedback follows the disconnect: {raw.hex()}'
+                    seen_feedback = True
+                    continue
+                if topic_id == 0 and payload[0] == 0x02:
+                    hellos += 1
+                    continue
+                if hellos > 0:
+                    raise AssertionError(
+                        f'frame follows the disconnect: topic {topic_id} {raw.hex()}'
+                    )
+            assert seen_feedback, 'the goal sent no feedback before the loss'
+            # The same boot re-handshakes, and a new goal runs alone: the
+            # old goal stays dropped while the new one sends feedback.
+            resolicit_hello(port, 0)
+            walk_actions(port)
+            port.write(frames.encode_wire(0, 1, bytes((0x06, 0x2A, 0x00, 0x00, 0x00))))
+            ack_seq = 0
+            port.write(frames.encode_wire(ACTION_CHANNEL, 3, GOAL2_PAYLOAD))
+            deadline = time.monotonic() + READ_TIMEOUT
+            seen_feedbacks = []
+            seen_ack = False
+            while True:
+                topic_id, payload = read_controlled(port, deadline)
+                if topic_id == ACK_CHANNEL:
+                    assert bytes(payload) == bytes((ACTION_CHANNEL, 0x00)), (
+                        f'unexpected ack {payload.hex()}'
+                    )
+                    seen_ack = True
+                    continue
+                assert topic_id == ACTION_CHANNEL, f'unexpected topic {topic_id} during the goal'
+                if payload[0] == 0x05:
+                    send_ack(port, ack_seq, ACTION_CHANNEL, payload[1])
+                    ack_seq += 1
+                    assert bytes(payload) == GOAL2_RESP_ACCEPTED, (
+                        f'unexpected GOAL_RESP {payload.hex()}'
+                    )
+                elif payload[0] == 0x08:
+                    seen_feedbacks.append(bytes(payload))
+                elif payload[0] == 0x09:
+                    send_ack(port, ack_seq, ACTION_CHANNEL, payload[1])
+                    ack_seq += 1
+                    assert bytes(payload) == RESULT2_SUCCEEDED, (
+                        f'unexpected RESULT {payload.hex()}'
+                    )
+                    break
+                else:
+                    raise AssertionError(f'unexpected action op {payload[0]} during the goal')
+            assert seen_feedbacks == list(FEEDBACKS2), (
+                f'feedback carried {[p.hex() for p in seen_feedbacks]}'
+            )
+            assert seen_ack, 'the MCU never acked the second GOAL'
     assert harness.stop() == 0

@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-/* The Arduino glue's host test: the port contract against stub streams.
- * Fails unless the glue reads the selected stream, writes to it, reports
- * blocking TX space and ticks from millis. */
+/* The Arduino glue's host test: the port contract against stub streams,
+ * plus the shared handshake conformance through the core. Fails unless the
+ * glue reads the selected stream, writes to it, reports blocking TX space,
+ * ticks from millis and carries a full handshake. */
 #include <stdint.h>
 #include <stdio.h>
 
 #include "Arduino.h"
 #include "r2s/r2s_port.h"
 #include "r2s_arduino_port.h"
+#include "r2s_handshake_conformance.h"
 
 #ifdef R2S_TEST_TX_CAP
 // Test-only saturation knob, declared here so the shipped port header
@@ -84,6 +86,56 @@ static int check_write_goes_to_serial(void)
   got = r2s_port_read(buf, sizeof buf);
   CHECK(got == 2u);
   CHECK(buf[0] == (uint8_t)'o' && buf[1] == (uint8_t)'k');
+  return 0;
+}
+
+/* A short Stream::write drops the frame's tail, delimiter included, so the
+ * next write starts with a delimiter: the cut frame ends where it was cut
+ * instead of gluing to the next frame. */
+static int check_short_write_inserts_delimiter_before_next_write(void)
+{
+  const uint8_t first[] = {'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'};
+  const uint8_t second[] = {'x', 'y'};
+  uint8_t buf[8];
+  uint16_t got;
+
+  reset_all();
+  Serial.write_limit = 3u;
+  r2s_port_write(first, sizeof first);
+  Serial.write_limit = 256u;
+  r2s_port_write(second, sizeof second);
+  got = r2s_port_read(buf, sizeof buf);
+  CHECK(got == 6u);
+  CHECK(buf[0] == (uint8_t)'a' && buf[1] == (uint8_t)'b' &&
+    buf[2] == (uint8_t)'c');
+  CHECK(buf[3] == 0u);
+  CHECK(buf[4] == (uint8_t)'x' && buf[5] == (uint8_t)'y');
+  return 0;
+}
+
+/* A delimiter that cannot land keeps the flag: the next write retries it,
+ * so the cut frame still ends before later bytes run onto the line. The
+ * dropped tail itself is gone; only the framing of what follows is saved. */
+static int check_delimiter_retries_until_it_lands(void)
+{
+  const uint8_t first[] = {'a', 'b', 'c', 'd'};
+  const uint8_t second[] = {'x', 'y'};
+  const uint8_t third[] = {'z'};
+  uint8_t buf[8];
+  uint16_t got;
+
+  reset_all();
+  Serial.write_limit = 2u;
+  r2s_port_write(first, sizeof first);
+  Serial.write_limit = 0u;
+  r2s_port_write(second, sizeof second);
+  Serial.write_limit = 256u;
+  r2s_port_write(third, sizeof third);
+  got = r2s_port_read(buf, sizeof buf);
+  CHECK(got == 4u);
+  CHECK(buf[0] == (uint8_t)'a' && buf[1] == (uint8_t)'b');
+  CHECK(buf[2] == 0u);
+  CHECK(buf[3] == (uint8_t)'z');
   return 0;
 }
 
@@ -350,6 +402,45 @@ static int check_stream_switch_drops_buffered_bytes(void)
   return 0;
 }
 
+void r2s_conformance_hw_reset(void)
+{
+  reset_all();
+#ifdef R2S_TEST_TX_CAP
+  /* Arm the test-only budget at exactly one whole frame: the core must
+   * still reserve and send every frame, so the finite tx_free branch the
+   * blocking ports never take is exercised here. */
+  r2s_test_set_tx_cap(
+    r2s_tx_wire_bound((uint16_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD)));
+#endif
+}
+
+void r2s_conformance_rx_push(uint8_t value)
+{
+  Serial.push(&value, 1u);
+}
+
+uint16_t r2s_conformance_tx_drain(uint8_t *out, uint16_t max)
+{
+  /* The stub loops TX back into RX, so draining the port reads back what
+   * the core sent and clears the line for the next host frame. */
+  return r2s_port_read(out, max);
+}
+
+void r2s_conformance_tick_advance(uint32_t ms)
+{
+  set_stub_millis(millis() + ms);
+}
+
+void r2s_conformance_tick_near_wrap(void)
+{
+  set_stub_millis(0xFFFFFF00UL);
+}
+
+static int check_handshake_through_the_core(void)
+{
+  return r2s_conformance_run_handshake();
+}
+
 /* A refill that returns 0 ends the read at once with no bytes lost: the
  * stream still holds them for the next call. Buffered builds only, since
  * the byte path never calls readBytes(). */
@@ -377,6 +468,8 @@ int main(void)
   CHECK(check_default_port_is_serial() == 0);
   CHECK(check_read_stops_at_empty() == 0);
   CHECK(check_write_goes_to_serial() == 0);
+  CHECK(check_short_write_inserts_delimiter_before_next_write() == 0);
+  CHECK(check_delimiter_retries_until_it_lands() == 0);
   CHECK(check_tx_free_reports_blocking() == 0);
   CHECK(check_tick_is_the_millis_counter() == 0);
   CHECK(check_tick_wraps_at_2_32() == 0);
@@ -389,6 +482,7 @@ int main(void)
   CHECK(check_zero_length_read_makes_no_call() == 0);
   CHECK(check_small_max_served_from_buffer() == 0);
   CHECK(check_stream_switch_drops_buffered_bytes() == 0);
+  CHECK(check_handshake_through_the_core() == 0);
 #ifdef R2S_ARDUINO_RX_BUFFERED
   CHECK(check_failed_refill_returns_zero_keeps_bytes() == 0);
 #endif

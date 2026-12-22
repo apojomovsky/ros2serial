@@ -11,11 +11,10 @@ reference, so its output is what a message vector writes in `payload`.
 from __future__ import annotations
 
 import argparse
-import os
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from r2s_gen import layouts
 from r2s_gen import msgs
 from r2s_gen.reference import messages
 
@@ -47,6 +46,11 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         help='search DIR for message packages; repeatable',
     )
     parser.add_argument(
+        '--hermetic',
+        action='store_true',
+        help='ignore AMENT_PREFIX_PATH and resolve from --msg-path and the snapshot only',
+    )
+    parser.add_argument(
         '--distro',
         default='jazzy',
         choices=('jazzy', 'lyrical', 'rolling'),
@@ -62,34 +66,18 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
 
 
 def run(args: argparse.Namespace) -> int:
-    """Encode the message and print its payload hex; a bad input is exit 1."""
-    try:
-        values = _read_message(args.message)
-        payload = messages.encode(_repository(args), args.type, values, narrow=args.narrow)
-    except (msgs.MessageError, ValueError, TypeError, RecursionError) as error:
-        print(f'r2s-gen: error: {error}', file=sys.stderr)
-        return 1
+    """Encode the message and print its payload hex; a bad input raises for cli.main."""
+    values = _read_message(args.message)
+    payload = messages.encode(_repository(args), args.type, values, narrow=args.narrow)
     print(payload.hex(' '))
     return 0
 
 
 def _repository(args: argparse.Namespace) -> msgs.MessageRepository:
-    """Build the repository from the message paths, the sourced prefixes and the distro."""
-    prefixes = [
-        Path(entry) for entry in os.environ.get('AMENT_PREFIX_PATH', '').split(os.pathsep) if entry
-    ]
-    sourced = os.environ.get('ROS_DISTRO') or None
-    if not prefixes:
-        sourced = None
-    repository = msgs.MessageRepository(
-        msg_paths=args.msg_path,
-        ament_prefix_path=prefixes,
-        distro=args.distro,
-        sourced_distro=sourced,
+    """Build the repository from the parsed arguments."""
+    return layouts.repository(
+        args.msg_path, args.distro, hermetic=getattr(args, 'hermetic', False)
     )
-    for warning in repository.warnings:
-        print(f'r2s-gen: warning: {warning}', file=sys.stderr)
-    return repository
 
 
 def _read_message(spec: str) -> Mapping:

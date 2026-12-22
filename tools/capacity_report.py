@@ -26,15 +26,27 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'gen'))
+sys.path.insert(0, str(ROOT / 'gen' / 'tests'))
+
 PAGE = ROOT / 'docs' / 'capacity.md'
 MEASUREMENTS = ROOT / 'tools' / 'capacity_measurements.json'
 
 SCHEMA = 1
 ROUTES = ('runtime', 'xmacro')
 BOARDS = ('uno', 'mega')
+
+
+def _bundle_frame() -> int:
+    """The frame limit the bundled library emits, read from the bundle itself."""
+    import golden_cases
+
+    return golden_cases.bundle_frame()
+
+
 # The two limits the page compares: the one a firmware caps itself at to fit
 # an Uno beside its own buffers, and the one the bundled library emits.
-FRAMES = {'128': 128, 'bundle': 325}
+FRAMES = {'128': 128, 'bundle': _bundle_frame()}
 # The service channel shares one scratch buffer, and a bigger frame fails
 # the AVR frame guard, so a service firmware caps at 64; this is the cap
 # examples/arduino_service already builds at.
@@ -54,6 +66,8 @@ STAGED_FILES = (
     'ports/arduino/r2s_arduino_port.cpp',
     'ports/arduino/r2s_arduino_port.h',
     'cpp/include/r2s/runtime.hpp',
+    'cpp/include/r2s/dispatch.hpp',
+    'cpp/include/r2s/registry.hpp',
     'cpp/src/runtime.cpp',
     'cpp/include/r2s/service.hpp',
     'cpp/src/service.cpp',
@@ -174,7 +188,8 @@ def sketch(route: str, shape: str, count: int) -> str:
             pubdecl.append(
                 f'r2s::Publisher<std_msgs::msg::Float32> cap_p{index}(node, "cap_p{index}");'
             )
-            body.append(f'    (void)cap_p{index}.publish(p{index});\n')
+            body.append(f'    r2s_status_t cap_rc{index} = cap_p{index}.publish(p{index});\n')
+            body.append(f'    (void)cap_rc{index};\n')
     for index in range(subscriptions):
         kind = 'geometry_msgs::msg::Twist' if index < twists else 'std_msgs::msg::Float32'
         callbacks.append(

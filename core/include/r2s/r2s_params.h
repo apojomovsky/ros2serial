@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include "r2s/r2s.h"
+#include "r2s/r2s_tx.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -81,17 +82,18 @@ typedef struct
 /// Hands the session its parameter table.
 /**
  * Installs count entries at params, each with a name, a known type, clean
- * flags and a default the DECLARE frame can carry. The live values start as
- * the defaults.
+ * flags and a default the DECLARE frame can carry. The table must be
+ * writable RAM: the live values start as the defaults, and the session
+ * stores each applied SET into them.
  *
- * \param[in] params the table to install.
+ * \param[out] params the writable table to install.
  * \param[in] count how many entries params holds.
  * \return R2S_OK, or R2S_ERR_BOUNDS when the table is missing, a name or
  * default is missing or unfit, or a DECLARE frame would not fit, leaving the
  * old table unchanged.
  * \pre The caller keeps params alive past the call.
  */
-r2s_status_t r2s_params_configure(const r2s_param_t *params, uint8_t count);
+r2s_status_t r2s_params_configure(r2s_param_t *params, uint8_t count);
 
 /// How many parameters the table holds, 0 before any configuration.
 /**
@@ -140,6 +142,19 @@ void r2s_params_store(uint8_t index, const uint8_t *value, uint16_t len);
  * \return The DECLARE payload length, or 0 when the entry is missing.
  */
 uint16_t r2s_params_declare_len(uint8_t index);
+
+/// Writes one DECLARE frame's fields to the builder.
+/**
+ * The walk answer and the bind check share this writer: the bind measures
+ * the length, the sender measures, reserves and emits it, so the two never
+ * disagree.
+ *
+ * \param[in,out] b the builder running the pass.
+ * \param[in] index the parameter's walk index.
+ * \param[in] param the entry to announce.
+ */
+void r2s_params_write_declare(
+  r2s_tx_builder_t *b, uint8_t index, const r2s_param_t *param);
 #endif
 
 #ifdef R2S_TESTING

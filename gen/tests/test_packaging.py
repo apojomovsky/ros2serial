@@ -12,10 +12,13 @@ from pathlib import Path
 import pytest
 from r2s_gen.version import PROTOCOL_VERSION
 from r2s_gen.version import __version__
+from support import checkout_tree
+from support import require_checkout
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / 'gen'
-CPP_TREE = ROOT / 'cpp'
+# None in an isolated build: the copy then carries the generator alone.
+CPP_TREE = checkout_tree('cpp')
 
 
 def run(command, **kwargs):
@@ -32,13 +35,14 @@ def copied_package(tmp_path: Path) -> Path:
     )
     # The wheel ships the C++ layer's tree as package data, so the copy
     # carries it beside the package, where setup.py looks for it.
-    if CPP_TREE.is_dir():
+    if CPP_TREE is not None:
         shutil.copytree(CPP_TREE, tmp_path / 'cpp', ignore=shutil.ignore_patterns('__pycache__'))
     # An isolated build stages only the generator: sibling trees stay behind,
     # which is exactly the shape this test then pip-installs.
     for directory in ('core', 'ports/arduino', 'examples'):
-        if (ROOT / directory).is_dir():
-            shutil.copytree(ROOT / directory, tmp_path / directory)
+        tree = checkout_tree(directory)
+        if tree is not None:
+            shutil.copytree(tree, tmp_path / directory)
     return package
 
 
@@ -59,6 +63,10 @@ def install_package(tmp_path: Path):
             'install',
             '--no-index',
             '--no-build-isolation',
+            # The venv hides the image's pip packages, so an offline install
+            # takes no dependencies: the image already provides them, and the
+            # fresh-venv test covers resolving them from the network.
+            '--no-deps',
             '--disable-pip-version-check',
             str(copied_package(tmp_path)),
         ],
@@ -66,6 +74,75 @@ def install_package(tmp_path: Path):
     )
     assert installed.returncode == 0, installed.stdout + installed.stderr
     return venv / 'bin'
+
+
+def _versions_pins() -> dict:
+    """The ci/versions.env pins, later assignments winning as in a shell."""
+    versions = require_checkout('ci', 'versions.env')
+    pins = {}
+    for line in Path(versions).read_text(encoding='utf-8').splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith('#') or '=' not in stripped:
+            continue
+        key, _, value = stripped.partition('=')
+        pins[key.strip()] = value.strip()
+    return pins
+
+
+def test_the_wheel_metadata_requires_the_pinned_runtime_deps(tmp_path):
+    # A pip install must pull the config dependencies itself: the wheel
+    # metadata carries their floors, which track ci/versions.env.
+    pins = _versions_pins()
+    bindir = install_package(tmp_path)
+    printed = run(
+        [
+            str(bindir / 'python'),
+            '-c',
+            'import importlib.metadata as m; '
+            'print("\\n".join(sorted(m.distribution("r2s_gen").requires or [])))',
+        ],
+        env=clean_env(),
+    )
+    assert printed.returncode == 0, printed.stderr
+    requires = [
+        line.strip().lower().replace(' ', '')
+        for line in printed.stdout.splitlines()
+        if line.strip()
+    ]
+    assert f'pyyaml>={pins["PYYAML_VERSION"].lower()}' in requires, printed.stdout
+    assert f'jsonschema>={pins["JSONSCHEMA_VERSION"].lower()}' in requires, printed.stdout
+
+
+def test_a_fresh_venv_pip_install_runs_r2s_gen_check(tmp_path):
+    # The documented route installs from the network, so this venv hides the
+    # system site packages: the declared dependencies must satisfy the check.
+    venv = tmp_path / 'fresh'
+    created = run([sys.executable, '-m', 'venv', str(venv)])
+    assert created.returncode == 0, created.stderr
+    installed = run(
+        [
+            str(venv / 'bin' / 'pip'),
+            'install',
+            '--disable-pip-version-check',
+            str(copied_package(tmp_path)),
+        ],
+        env=clean_env(),
+    )
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    config = tmp_path / 'r2s.yaml'
+    config.write_text(
+        'node: base_controller\n'
+        'topics:\n'
+        '  - name: battery\n'
+        '    type: std_msgs/msg/Float32\n'
+        '    direction: pub\n',
+        encoding='utf-8',
+    )
+    checked = run(
+        [str(venv / 'bin' / 'r2s-gen'), 'check', '--config', str(config)],
+        env=clean_env(),
+    )
+    assert checked.returncode == 0, checked.stdout + checked.stderr
 
 
 def test_pip_installs_the_generator_into_a_fresh_venv(tmp_path):

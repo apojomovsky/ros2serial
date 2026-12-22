@@ -33,6 +33,10 @@ on:
         description: Run the PIC18F4550 firmware in MPLAB SIM
         type: boolean
         default: true
+      model:
+        description: Run the model-based and differential suites at 100 times the PR example count
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -45,18 +49,53 @@ jobs:
   fuzz-long:
     if: ${{ inputs.fuzz }}
     runs-on: ubuntu-24.04
-    # Six targets at R2S_FUZZ_SECONDS each, plus the image floor.
-    timeout-minutes: 240
+    # Eight timed runs at R2S_FUZZ_SECONDS each (the seven default targets;
+    # codec runs twice, the second past R2S_MAX_NEST=4), plus per-target
+    # builds, corpus merges, the seeds-only coverage pass and the image
+    # floor. Pure fuzzing alone is 240 minutes, so 240 can never go green;
+    # 300 keeps 30 minutes of margin past the budgeted 270.
+    timeout-minutes: 300
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
+      # The per-target corpus cache: each night folds the last one's
+      # findings back in with -merge=1 and keeps its own, so discoveries
+      # persist instead of restarting from the committed seeds.
+      - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
+        with:
+          path: fuzz-nightly-corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
       - run: make test FUZZ=1
         env:
           R2S_FUZZ_SECONDS: 1800
           R2S_FUZZ_ARTIFACTS_DIR: fuzz-artifacts
+          R2S_FUZZ_CORPUS_CACHE: fuzz-nightly-corpus
+      # The cache keeps the newest findings per target, bounded so it stays
+      # small: libFuzzer writes thousands of near-duplicate inputs.
+      - if: always()
+        run: |
+          for inputs in fuzz-artifacts/new-inputs/*/; do
+            # Without nullglob an empty new-inputs dir leaves the literal
+            # pattern, so skip anything the glob did not resolve to.
+            [ -d "$inputs" ] || continue
+            target=$(basename "$inputs")
+            mkdir -p "fuzz-nightly-corpus/$target"
+            cp "$inputs"* "fuzz-nightly-corpus/$target"/ 2>/dev/null || true
+            # Newest 200 inputs stay: find stamps each file with its mtime
+            # and the tail drops everything past the newest 200, without
+            # parsing ls output. NUL delimiters keep odd names intact.
+            find "fuzz-nightly-corpus/$target" -maxdepth 1 -type f -printf '%T@ %p\0' |
+              sort -z -rn | tail -z -n +201 | cut -z -d' ' -f2- |
+              xargs -0 -r rm --
+          done
       # Seed-corpus coverage, deterministic and quick: which lines each
-      # target's seeds reach, as a report and never a gate. The same run
-      # keeps whatever the seeds add, so the upload below holds both.
+      # target's seeds reach. The session floors gate the report, the rest
+      # never gates. The same run keeps whatever the seeds add, so the
+      # uploads below hold all three. No seed is set here: each run prints
+      # a fresh one for the log.
       - run: make test FUZZ=1
         env:
           R2S_FUZZ_SECONDS: 0
@@ -67,17 +106,37 @@ jobs:
           if [ -f fuzz-artifacts/coverage/fuzz-coverage.md ]; then
             cat fuzz-artifacts/coverage/fuzz-coverage.md >> "$GITHUB_STEP_SUMMARY"
           fi
+      # Each fuzz script appends its per-target wall times here as the
+      # target finishes, so a timed-out run still shows where the time
+      # went: the completed targets beside the missing ones.
       - if: always()
-        uses: actions/upload-artifact@v4
+        run: |
+          if [ -f fuzz-artifacts/fuzz-timings.md ]; then
+            cat fuzz-artifacts/fuzz-timings.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fuzz-timings
+          path: fuzz-artifacts/fuzz-timings.md
+          if-no-files-found: warn
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: fuzz-coverage
           path: fuzz-artifacts/coverage/
           if-no-files-found: error
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fuzz-crashers
+          path: fuzz-artifacts/crashers/
+          if-no-files-found: warn
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: fuzz-new-inputs
-          path: fuzz-artifacts/
+          path: fuzz-artifacts/new-inputs/
           if-no-files-found: warn
 
   # Two hours of traffic on each soak backend: the posix leg faults the
@@ -92,31 +151,57 @@ jobs:
     # One R2S_SOAK_SECONDS window per backend in run-soak.sh, plus the floor.
     timeout-minutes: 270
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test SOAK=1
         env:
           R2S_SOAK_SECONDS: 7200
 
-  # Nightly-only mutation testing in its own image: Mull over the core
-  # and the ROS-free bridge harness, mutmut over the generator. It
-  # publishes a triage report to the run summary and an artifact, and a
-  # measured score below its floor in tools/robustness.yaml fails this job
+  # Nightly-only mutation testing in its own image: Mull over the core,
+  # the ROS-free bridge harness and the C++ layer harness, mutmut over
+  # the generator. One leg per suite: the four suites together outgrew a
+  # single two hour budget (#1125), so each leg measures its own suite and
+  # the mutation-report job merges the four into the triage report. A
+  # measured score below its floor in tools/robustness.yaml fails the merge
   # once the report is written, so the scheduled failure reporter files
   # the regression. Pull requests and the pre-PR ritual never run it: the
   # gate is nightly-only.
   mutation:
     if: ${{ inputs.mutation }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Each leg measures one suite, so each carries its own ceiling
+          # sized from its measured seconds (#1129): gen is the long pole
+          # near 85 minutes, bridge near 25, core near 3 and cpp near zero,
+          # and every ceiling keeps at least 30 minutes of margin.
+          - suite: core
+            timeout: 45
+          - suite: bridge
+            timeout: 60
+          - suite: cpp
+            timeout: 40
+          - suite: gen
+            timeout: 120
     # Mull runs every unit binary once per mutant and mutmut runs the
-    # covering gen tests per mutant; both suites take seconds to minutes
-    # unmutated, so two hours leaves wide headroom. Past it, the scheduled
+    # covering gen tests per mutant; each leg's own ceiling above replaces
+    # the two hour ceiling the single job had, and each leg's wall seconds
+    # land in the merged report next to its score. Past it, the scheduled
     # failure reporter files the hang instead of holding a runner.
-    timeout-minutes: 120
+    timeout-minutes: ${{ matrix.timeout }}
     steps:
-      - uses: actions/checkout@v4.2.2
-      - uses: docker/setup-buildx-action@v4.4.1
-      - uses: docker/build-push-action@v7.4.0
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Every pin the mutation image builds with comes from ci/versions.env,
+      # the only source, as the big-endian driver does on its own path.
+      - run: grep -v '^#' ci/versions.env >> "$GITHUB_ENV"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: docker/mutation/Dockerfile
@@ -124,14 +209,79 @@ jobs:
           tags: ros2serial-mutation:local
           cache-from: type=gha,scope=mutation
           cache-to: type=gha,mode=max,scope=mutation
+          build-args: |
+            UBUNTU_IMAGE=${{ env.UBUNTU_IMAGE }}
+            CLANG_VERSION=${{ env.CLANG_VERSION }}
+            MULL_VERSION=${{ env.MULL_VERSION }}
+            LLVM_VERSION=${{ env.LLVM_VERSION }}
+            MULL_SHA256=${{ env.MULL_SHA256 }}
+            MULL_LLVM_SHA256=${{ env.MULL_LLVM_SHA256 }}
+            MUTMUT_VERSION=${{ env.MUTMUT_VERSION }}
+            PYTEST_VERSION=${{ env.PYTEST_VERSION }}
+            HYPOTHESIS_VERSION=${{ env.HYPOTHESIS_VERSION }}
+            PYYAML_VERSION=${{ env.PYYAML_VERSION }}
+            JSONSCHEMA_VERSION=${{ env.JSONSCHEMA_VERSION }}
+      # The suite travels on the run line and nowhere else: step env never
+      # crosses the docker boundary on its own, so a suite left in step env
+      # would silently measure all four suites in every leg (#1129).
       - run: |
           mkdir -p mutation-report
-          docker run --rm -v "$PWD:/src" -w /src ros2serial-mutation:local \
+          docker run --rm -e R2S_MUTATION_SUITE=${{ matrix.suite }} -v "$PWD:/src" -w /src ros2serial-mutation:local \
             bash scripts/run-mutation.sh
-      # The report is the deliverable: best effort on a broken run, so a
-      # failure still leaves whatever the tools produced before it stopped.
+      # The suite result is the deliverable: best effort on a broken leg,
+      # so a failure still leaves whatever the tools produced before it
+      # stopped, including the wall time of the suites it measured.
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutation-suite-${{ matrix.suite }}
+          path: mutation-report/
+
+  # The triage report over the four suite legs: merges their normalized
+  # results and wall times, publishes the report to the run summary and
+  # the mutation-report artifact, and fails on a measured score below its
+  # floor once the report is written. Runs even when a leg failed, so the
+  # surviving legs still score beside the failure the reporter files.
+  mutation-report:
+    if: ${{ always() && inputs.mutation }}
+    needs: [mutation]
+    runs-on: ubuntu-24.04
+    # The merge is a download, a triage run of seconds and two uploads,
+    # plus the image floor.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/dev-image
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: mutation-suite-*
+          path: mutation-parts/
+      # A leg that times out mid-suite uploads no result file: only the
+      # files on disk reach the triage, so the surviving legs still score
+      # and the missing suite reads no data instead of failing the merge.
+      - run: |
+          mkdir -p mutation-report
+          jq -s 'add' mutation-parts/*/timings.json > mutation-report/timings.json
+          triage="python3 scripts/mutation_triage.py --equivalent mutation/equivalent.yaml --timings mutation-report/timings.json --out mutation-report/report.md --gate"
+          if [ -f mutation-parts/mutation-suite-core/mull.json ]; then
+            triage="$triage --mull mutation-parts/mutation-suite-core/mull.json"
+          fi
+          if [ -f mutation-parts/mutation-suite-gen/mutmut.json ]; then
+            triage="$triage --mutmut mutation-parts/mutation-suite-gen/mutmut.json"
+          fi
+          if [ -f mutation-parts/mutation-suite-bridge/bridge.json ]; then
+            triage="$triage --bridge mutation-parts/mutation-suite-bridge/bridge.json"
+          fi
+          if [ -f mutation-parts/mutation-suite-cpp/cpp.json ]; then
+            triage="$triage --cpp mutation-parts/mutation-suite-cpp/cpp.json"
+          fi
+          make exec CMD="$triage"
+      # The report is the deliverable: best effort on a broken merge, so a
+      # failure still leaves whatever the legs produced before it stopped.
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mutation-report
           path: mutation-report/
@@ -158,24 +308,30 @@ jobs:
       contents: read
       packages: read
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       # The generator half runs in the dev image, which the host target
       # reaches through `make exec`, so the image is built here first.
       - uses: ./.github/actions/dev-image
       - name: Install Task
         run: sudo python3 scripts/install-task.py
-      - uses: actions/cache@v4.2.2
+      # The cache holds only the mounted toolchain directory: the run
+      # re-verifies the bundle against the pinned hash before using it,
+      # and the key is exact, so a stale entry never restores.
+      - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
-          path: ~/.cache/ros2serial
-          key: pic-sim-${{ hashFiles('ci/versions.env') }}
-          restore-keys: |
-            pic-sim-
+          path: ~/.cache/ros2serial/epic-cc-sim
+          key: epic-cc-sim-${{ hashFiles('ci/versions.env') }}
       # The package is private, and the run pulls it by digest, so the
       # daemon needs credentials: the job token carries packages: read once
       # the package grants this repository access. The password goes in on
       # stdin, so it never reaches the argument list or the log.
       - name: Log in to ghcr.io
-        run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
       - run: make pic-sim
 
   # The core unit and vector tests cross-built for s390x and run under
@@ -191,9 +347,48 @@ jobs:
     # The image build plus the core suite under emulation and the gen suite.
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       # The task builds its own image and runs the suite in it, as the
       # mermaid check runs its own command: one path for CI and local runs.
       - name: Install Task
         run: sudo python3 scripts/install-task.py
       - run: task --concurrency 1 bigendian
+
+  # The session model at 100 times the PR example count with a fresh seed:
+  # the PR suite runs 30 examples from the fixed seed, so the nightly runs
+  # 3000 from a fresh one, printed to the summary for replay. Schedule-only:
+  # pull requests and releases never run it, as the other long legs.
+  model:
+    if: ${{ inputs.model }}
+    runs-on: ubuntu-24.04
+    # About four minutes for the two 3000-example model runs, plus the
+    # differential's per-example host compile, plus the image floor.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/dev-image
+      - run: |
+          seed=${R2S_MODEL_SEED:-$(date +%s)}
+          echo "R2S_MODEL_SEED=$seed" >> "$GITHUB_ENV"
+          echo "session model seed: $seed (replay: R2S_MODEL_SEED=$seed)" >> "$GITHUB_STEP_SUMMARY"
+      - run: make pytest ARGS=gen/tests/test_session_model.py
+        env:
+          R2S_MODEL_EXAMPLES: 3000
+      - run: |
+          seed=${R2S_PAYLOAD_SEED:-$(date +%s)}
+          echo "R2S_PAYLOAD_SEED=$seed" >> "$GITHUB_ENV"
+          echo "payload sizes seed: $seed (replay: R2S_PAYLOAD_SEED=$seed)" >> "$GITHUB_STEP_SUMMARY"
+      - run: make pytest ARGS=gen/tests/test_payload_sizes.py
+        env:
+          R2S_PAYLOAD_EXAMPLES: 3000
+      - run: |
+          seed=${R2S_CODEC_DIFF_SEED:-$(date +%s)}
+          echo "R2S_CODEC_DIFF_SEED=$seed" >> "$GITHUB_ENV"
+          echo "codec differential seed: $seed (replay: R2S_CODEC_DIFF_SEED=$seed)" >> "$GITHUB_STEP_SUMMARY"
+      - run: make pytest ARGS=gen/tests/test_codec_differential.py
+        env:
+          R2S_CODEC_DIFF_EXAMPLES: 3000

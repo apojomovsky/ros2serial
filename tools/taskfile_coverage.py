@@ -39,6 +39,7 @@ UNLISTED = {
     'ports/avr': 'no suite section builds this port yet',
     # Read by the standing lint gate, which always runs, so no task lists them.
     'tools/vendor/ament_code_style.cfg': 'read by the standing lint gate, which always runs',
+    'ci/clang-tidy-baseline.txt': 'read by the standing lint gate, which always runs',
     'LICENSE': 'content pinned by the standing lint gate, which always runs',
     # Read by git at checkout; no section parses it.
     '.gitattributes': 'read by git at checkout, no section parses it',
@@ -49,7 +50,7 @@ UNLISTED = {
     # it directly, and the nightly follow-up wires it into a job.
     'docker/esp32-qemu': 'spike image, built by scripts/esp32-qemu-check.sh',
     'mull.yml': 'nightly-only Mull config, read by run-mutation.sh',
-    'mutation': 'nightly-only triage inputs and bridge harness, read by run-mutation.sh',
+    'mutation': 'nightly-only triage inputs and harnesses, read by run-mutation.sh',
 }
 
 # Tasks the plan loop never checks, each with the reason it stays out.

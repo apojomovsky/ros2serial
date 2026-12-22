@@ -1,0 +1,130 @@
+# Recorded clang-tidy findings for the advisory LINT baseline (issue #876).
+# One line per finding, fields: <path> | <check> | <message>. Lines
+# starting with # are comments, blank lines are skipped. The path is
+# relative to the repository root and the location is stripped before
+# comparing, so a line shift never matches silently.
+#
+# To update: run the LINT section, copy each reported `new finding` line
+# into this file sorted beside its neighbours, and check it in with the
+# fix or the justification. Remove a line as soon as its finding is
+# cleaned: the gate warns on a baseline entry that stops reproducing, so
+# a closed finding asks to shrink the file instead of hiding the cleanup.
+bridge/r2s_bridge/include/r2s_bridge/action_types.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__ACTION_TYPES_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/bridge.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__BRIDGE_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/clock.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__CLOCK_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/converter.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__CONVERTER_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/diagnostics.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__DIAGNOSTICS_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/framing.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__FRAMING_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/link_waitable.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__LINK_WAITABLE_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/ros_clock.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__ROS_CLOCK_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/router.hpp | bugprone-easily-swappable-parameters | 3 adjacent parameters of 'NameAllowEntry' of similar type ('std::string') are easily swapped by mistake
+bridge/r2s_bridge/include/r2s_bridge/router.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__ROUTER_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/sanitize.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__SANITIZE_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/scheduler.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__SCHEDULER_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/server_waker.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__SERVER_WAKER_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/service_types.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__SERVICE_TYPES_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/session.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__SESSION_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/steady_clock.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__STEADY_CLOCK_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/termios_transport.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__TERMIOS_TRANSPORT_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/time_sync.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__TIME_SYNC_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/transport.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__TRANSPORT_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/type_support.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__TYPE_SUPPORT_HPP_', which is a reserved identifier
+bridge/r2s_bridge/include/r2s_bridge/wire_reader.hpp | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'R2S_BRIDGE__WIRE_READER_HPP_', which is a reserved identifier
+bridge/r2s_bridge/src/action_types.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'cancel_of' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/action_types.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'fill_cancel_response' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/action_types.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'fill_goal_response' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/action_types.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'read_time' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/action_types.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'write_time' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/bridge.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'Bridge' of similar type are easily swapped by mistake
+bridge/r2s_bridge/src/bridge.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'read_only_int_between' of similar type are easily swapped by mistake
+bridge/r2s_bridge/src/converter.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'decode_element' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/converter.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'decode_ops' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/converter.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'encode_element' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/converter.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'put_u64' of similar type are easily swapped by mistake
+bridge/r2s_bridge/src/converter.cpp | bugprone-easily-swappable-parameters | 3 adjacent parameters of 'encode_ops' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/converter.cpp | bugprone-not-null-terminated-result | the length is too short to include the null terminator
+bridge/r2s_bridge/src/converter.cpp | bugprone-switch-missing-default-case | switching on non-enum value without default case may not cover all cases
+bridge/r2s_bridge/src/diagnostics.cpp | bugprone-branch-clone | repeated branch body in conditional chain
+bridge/r2s_bridge/src/diagnostics.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'add_value' of similar type ('const std::string &') are easily swapped by mistake
+bridge/r2s_bridge/src/diagnostics.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'diagnostics_message' of similar type ('const std::string &') are easily swapped by mistake
+bridge/r2s_bridge/src/handshake_walk.hpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'start' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/handshake_walk.hpp | bugprone-easily-swappable-parameters | 3 adjacent parameters of 'HandshakeWalk<Info>' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/reliable_stream.hpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'on_ack' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-branch-clone | if with identical then and else branches
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'answer_cancel' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'decide' of similar type ('const std::string &') are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'encode_param_value' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'goal_info_of' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'Impl' of similar type ('const Clock &') are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'Impl' of similar type ('int') are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'on_action_cancel_response' of similar type are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'on_action_goal_response' of similar type are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'on_incompatible_qos' of similar type are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'on_param_status' of similar type are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'on_ros_message' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'on_user_frame' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'Router' of similar type ('const Clock &') are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'Router' of similar type ('int') are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 3 adjacent parameters of 'answer_result_waiter' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 3 adjacent parameters of 'InflightMcuCall' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 3 adjacent parameters of 'on_action_feedback' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 3 adjacent parameters of 'on_action_result' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 3 adjacent parameters of 'on_service_request' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 3 adjacent parameters of 'on_service_response' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 3 adjacent parameters of 'operator()' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-easily-swappable-parameters | 4 adjacent parameters of 'check_policy' of similar type ('const std::string &') are easily swapped by mistake
+bridge/r2s_bridge/src/router.cpp | bugprone-switch-missing-default-case | switching on non-enum value without default case may not cover all cases
+bridge/r2s_bridge/src/server_waker.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'query_ready' of similar type ('const int &') are easily swapped by mistake
+bridge/r2s_bridge/src/server_waker.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'rebuild' of similar type ('const int &') are easily swapped by mistake
+bridge/r2s_bridge/src/server_waker.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'watch' of similar type ('const int &') are easily swapped by mistake
+bridge/r2s_bridge/src/session.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'Impl' of similar type ('const Clock &') are easily swapped by mistake
+bridge/r2s_bridge/src/session.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'start_declare_walk' of similar type are easily swapped by mistake
+bridge/r2s_bridge/src/session.cpp | bugprone-narrowing-conversions | narrowing conversion from 'int' to signed type 'std::int16_t' (aka 'short') is implementation-defined
+bridge/r2s_bridge/src/session.cpp | bugprone-unchecked-optional-access | unchecked access to optional value
+bridge/r2s_bridge/src/session.cpp | clang-analyzer-optin.performance.Padding | Excessive padding in 'struct r2s_bridge::Session::Impl' (54 padding bytes, where 6 is optimal). Optimal fields order: clock, ros_clock, transport, reader, pending_bytes_, front_offset_, next_open_ms, boot_wait_deadline_ms, connected_ns_, next_hello_req_ms, handshake_start_ms_, next_heartbeat_ms, last_rx_ms, connected_ms_, next_ping_ms_, pings_sent, last_ping_send_ns_, last_correction_ns_, mcu_window_start_ms_, mcu_count_, mcu_suppressed_, reset_hold_until_ms_, topics, params, services_, actions_, open, resolve, resolve_service, resolve_action, expand, handshake_refused_, completed_node_name_, mutex, hello_refusal_reasons_seen_, open_failures_seen_, act_host_goals_, act_host_cancels_, expected_seq, gaps, error_sums_, error_by_topic_, user_seq_, hello, topic_walk_, param_walk_, queue_, svc_, act_, reset_times_ms_, converter_, drop_throttle_, config, params_stream_, services_stream_, actions_stream_, events, sync, control_coalesced_, next_token, resets, last_correction_, mcu, more_pending_, state, boot_wait_expired_, time_supported_, narrow_float64_, ping_outstanding, ping_id, last_ping_id_, correction_sent_, seen_hello, slot_full_logged_, svc_mcu_req_active_, svc_mcu_req_, svc_mcu_index_, svc_host_req_active_, svc_host_req_, had_handshake, seq_control, seq_heartbeat, seq_params_, seq_ack_, seq_time, consider reordering the fields or adding explicit padding members
+bridge/r2s_bridge/src/time_sync.cpp | bugprone-easily-swappable-parameters | 3 adjacent parameters of 'add_sample' of convertible types are easily swapped by mistake
+bridge/r2s_bridge/src/time_sync.cpp | bugprone-narrowing-conversions | narrowing conversion from 'int' to signed type 'std::int16_t' (aka 'short') is implementation-defined
+cpp/include/r2s_bundled.h | bugprone-macro-parentheses | macro argument should be enclosed in parentheses
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'builtin_interfaces__msg__Duration', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'builtin_interfaces__msg__Time', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'geometry_msgs__msg__Point', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'geometry_msgs__msg__PoseStamped', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'geometry_msgs__msg__Pose', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'geometry_msgs__msg__Quaternion', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'geometry_msgs__msg__TransformStamped', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'geometry_msgs__msg__Transform', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'geometry_msgs__msg__Twist', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'geometry_msgs__msg__Vector3', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'sensor_msgs__msg__BatteryState', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'sensor_msgs__msg__Imu', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'sensor_msgs__msg__JointState', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'sensor_msgs__msg__Range', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'sensor_msgs__msg__Temperature', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_msgs__msg__Bool', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_msgs__msg__ColorRGBA', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_msgs__msg__Empty', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_msgs__msg__Float32', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_msgs__msg__Float64', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_msgs__msg__Header', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_msgs__msg__Int16', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_msgs__msg__Int32', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_msgs__msg__Int64', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_msgs__msg__Int8', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_msgs__msg__String', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_msgs__msg__UInt16', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_msgs__msg__UInt32', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_msgs__msg__UInt64', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_msgs__msg__UInt8', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_srvs__srv__Empty_Request', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_srvs__srv__Empty_Response', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_srvs__srv__SetBool_Request', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_srvs__srv__SetBool_Response', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_srvs__srv__Trigger_Request', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'std_srvs__srv__Trigger_Response', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'tf2_msgs__action__LookupTransform_Feedback', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'tf2_msgs__action__LookupTransform_Goal', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'tf2_msgs__action__LookupTransform_Result', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'tf2_msgs__msg__TF2Error', which is a reserved identifier
+cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'tf2_msgs__msg__TFMessage', which is a reserved identifier
+cpp/include/r2s/runtime.hpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'dispatch_subscriber' of similar type ('uint8_t') are easily swapped by mistake
+cpp/src/runtime.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'r2s_codec_dispatch' of similar type ('uint8_t') are easily swapped by mistake

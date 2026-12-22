@@ -16,7 +16,10 @@ def make_skeleton(root: Path) -> None:
     (root / 'LICENSE').write_text('MIT License\n')
     (root / 'AGENTS.md').write_text('See docs/00-design.md\n')
     (root / 'CONTRIBUTING.md').write_text('AGENTS.md is the rulebook\n')
-    (root / 'README.md').write_text('See [SECURITY.md](SECURITY.md)\n')
+    (root / 'README.md').write_text(
+        'See [SECURITY.md](SECURITY.md) and [the security model](docs/security.md)\n'
+    )
+    (root / 'SECURITY.md').write_text('See [the security model](docs/security.md)\n')
     (root / 'QUALITY_DECLARATION.md').write_text(
         'Report vulnerabilities privately per [SECURITY.md](SECURITY.md).\n'
     )
@@ -69,6 +72,24 @@ def test_rulebook_links_are_required(tmp_path):
     ]
 
 
+def test_security_model_is_required(tmp_path):
+    make_skeleton(tmp_path)
+    (tmp_path / 'docs/security.md').unlink()
+    assert check_layout.check(tmp_path) == ['missing file: docs/security.md']
+
+
+def test_readme_must_link_the_security_model(tmp_path):
+    make_skeleton(tmp_path)
+    (tmp_path / 'README.md').write_text('See [SECURITY.md](SECURITY.md)\n')
+    assert check_layout.check(tmp_path) == ['README.md does not link docs/security.md']
+
+
+def test_security_policy_must_link_the_security_model(tmp_path):
+    make_skeleton(tmp_path)
+    (tmp_path / 'SECURITY.md').write_text('no pointer\n')
+    assert check_layout.check(tmp_path) == ['SECURITY.md does not link docs/security.md']
+
+
 def test_security_policy_is_required(tmp_path):
     make_skeleton(tmp_path)
     (tmp_path / 'SECURITY.md').unlink()
@@ -78,7 +99,10 @@ def test_security_policy_is_required(tmp_path):
 def test_readme_must_link_the_security_policy(tmp_path):
     make_skeleton(tmp_path)
     (tmp_path / 'README.md').write_text('no link\n')
-    assert check_layout.check(tmp_path) == ['README.md does not link SECURITY.md']
+    assert check_layout.check(tmp_path) == [
+        'README.md does not link SECURITY.md',
+        'README.md does not link docs/security.md',
+    ]
 
 
 def test_quality_declaration_must_point_at_the_security_policy(tmp_path):
@@ -122,6 +146,7 @@ def test_the_gate_asks_for_the_design_and_the_testing_rules(tmp_path):
     assert [f for f in check_layout.REQUIRED_FILES if f.startswith('docs/')] == [
         'docs/00-design.md',
         'docs/01-testing.md',
+        'docs/security.md',
     ]
 
 
@@ -257,7 +282,8 @@ def test_port_without_an_implementation_fails(tmp_path):
     make_skeleton(tmp_path)
     (tmp_path / 'ports/arduino/r2s_arduino_port.c').write_text('void setup(void) {}\n')
     assert check_layout.check(tmp_path) == [
-        'ports/arduino has no implementation (a source naming r2s_port_read and r2s_port_tick)'
+        'ports/arduino has no implementation (a source naming r2s_port_read and '
+        'r2s_port_tick, or r2s_rx_push and r2s_port_tick)'
     ]
 
 
@@ -269,7 +295,8 @@ def test_test_sources_do_not_count_as_an_implementation(tmp_path):
         'void r2s_port_read(void) {}\nvoid r2s_port_tick(void) {}\n'
     )
     assert check_layout.check(tmp_path) == [
-        'ports/arduino has no implementation (a source naming r2s_port_read and r2s_port_tick)'
+        'ports/arduino has no implementation (a source naming r2s_port_read and '
+        'r2s_port_tick, or r2s_rx_push and r2s_port_tick)'
     ]
 
 
@@ -279,8 +306,19 @@ def test_a_build_script_naming_the_symbols_is_not_an_implementation(tmp_path):
     (tmp_path / 'ports/arduino/r2s_arduino_port.c').write_text('void setup(void) {}\n')
     (tmp_path / 'ports/arduino/build.sh').write_text('r2s_port_read r2s_port_tick\n')
     assert check_layout.check(tmp_path) == [
-        'ports/arduino has no implementation (a source naming r2s_port_read and r2s_port_tick)'
+        'ports/arduino has no implementation (a source naming r2s_port_read and '
+        'r2s_port_tick, or r2s_rx_push and r2s_port_tick)'
     ]
+
+
+def test_a_ring_port_counts_as_an_implementation(tmp_path):
+    """A port with R2S_WITH_RX_RING names no r2s_port_read: pushing to
+    the ring from its interrupt proves the port instead."""
+    make_skeleton(tmp_path)
+    (tmp_path / 'ports/arduino/r2s_arduino_port.c').write_text(
+        'void r2s_rx_push(void) {}\\nvoid r2s_port_tick(void) {}\\n'
+    )
+    assert check_layout.check(tmp_path) == []
 
 
 def test_common_is_not_a_port(tmp_path):
@@ -301,22 +339,33 @@ def test_a_gitkeep_only_directory_is_not_a_port(tmp_path):
     assert check_layout.check(tmp_path) == []
 
 
-def test_stm32_and_rp2040_are_exempt_from_the_host_test(tmp_path):
-    import shutil
-
-    make_skeleton(tmp_path)
-    for name in ('stm32', 'rp2040'):
-        shutil.rmtree(tmp_path / 'ports' / name / 'tests')
-    assert check_layout.check(tmp_path) == []
-
-
 def test_stm32_still_needs_a_build_script_and_an_implementation(tmp_path):
     make_skeleton(tmp_path)
     (tmp_path / 'ports/stm32/build.sh').unlink()
     (tmp_path / 'ports/stm32/r2s_stm32_port.c').write_text('void setup(void) {}\n')
     assert check_layout.check(tmp_path) == [
         'ports/stm32 has no build script (build.sh or run.sh)',
-        'ports/stm32 has no implementation (a source naming r2s_port_read and r2s_port_tick)',
+        'ports/stm32 has no implementation (a source naming r2s_port_read and '
+        'r2s_port_tick, or r2s_rx_push and r2s_port_tick)',
+    ]
+
+
+def test_rp2040_is_not_exempt_from_the_host_test(tmp_path):
+    import shutil
+
+    make_skeleton(tmp_path)
+    shutil.rmtree(tmp_path / 'ports' / 'rp2040' / 'tests')
+    assert check_layout.check(tmp_path) == ['ports/rp2040 has no host test (run.sh or tests/)']
+
+
+def test_rp2040_still_needs_a_build_script_and_an_implementation(tmp_path):
+    make_skeleton(tmp_path)
+    (tmp_path / 'ports/rp2040/build.sh').unlink()
+    (tmp_path / 'ports/rp2040/r2s_rp2040_port.c').write_text('void setup(void) {}\n')
+    assert check_layout.check(tmp_path) == [
+        'ports/rp2040 has no build script (build.sh or run.sh)',
+        'ports/rp2040 has no implementation (a source naming r2s_port_read and '
+        'r2s_port_tick, or r2s_rx_push and r2s_port_tick)',
     ]
 
 

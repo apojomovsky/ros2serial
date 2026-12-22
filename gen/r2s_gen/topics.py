@@ -7,23 +7,31 @@ C emission: the topic table, publish wrappers, dispatch and limits.
 `emit` holds the structs and `descriptors` the codec tables; this module holds
 everything the topic list adds. User topic IDs run from 16 in configuration
 order, each topic names its type by the descriptor index the depth-first walk
-fixed, and the frame limit covers the largest user payload plus the HELLO and
-TOPIC announcements the configuration sends. `generate` composes all three
-into the firmware's header and source pair.
+fixed, and the frame limit is the wire need `generate` shares with `bundle`.
+`generate` composes all three into the firmware's header and source pair.
 """
 
 from __future__ import annotations
 
 import hashlib
+import os
 from collections.abc import Mapping
-from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from r2s_gen import actions
 from r2s_gen import descriptors
 from r2s_gen import emit
+from r2s_gen import escaping
+from r2s_gen import formatting
+from r2s_gen import msgs
+from r2s_gen import services
 from r2s_gen import typehash
+from r2s_gen import wire
 from r2s_gen.bounds import ResolvedMessage
+from r2s_gen.config import check_collisions
+from r2s_gen.config import check_non_empty
+from r2s_gen.escaping import c_identifier
 from r2s_gen.msgs import MessageError
 from r2s_gen.msgs import canonical_type_name
 from r2s_gen.version import __version__
@@ -35,8 +43,6 @@ if TYPE_CHECKING:
 FIRST_USER_TOPIC_ID = 16
 LAST_USER_TOPIC_ID = 255
 MAX_USER_TOPICS = LAST_USER_TOPIC_ID - FIRST_USER_TOPIC_ID + 1
-FRAME_OVERHEAD = 4
-FRAME_LIMIT = 65277
 DEFAULT_TOPIC_MAX_COUNT = 16
 
 _DIRECTION_FLAGS = {'pub': 0x00, 'sub': 0x01}
@@ -66,105 +72,6 @@ class TopicTable:
     entries: tuple[TopicEntry, ...]
     max_frame: int
     frame_need: int
-
-
-def c_identifier(name: str) -> str:
-    """Spell the topic name as a C identifier: ROS segments join with underscores."""
-    return name.replace('/', '_')
-
-
-_TAKEN = frozenset(
-    {
-        # The generated file's own publish helper, which a wrapper would
-        # otherwise redefine.
-        'one',
-        # A C keyword is no identifier in the receive union, so no topic
-        # takes one even when only its publish wrapper would compile. The
-        # underscore keywords sit with the rest: _Bool, _Complex and
-        # _Imaginary are C99, the others C11, and _Pragma is an operator.
-        'auto',
-        'break',
-        'case',
-        'char',
-        'const',
-        'continue',
-        'default',
-        'do',
-        'double',
-        'else',
-        'enum',
-        'extern',
-        'float',
-        'for',
-        'goto',
-        'if',
-        'inline',
-        'int',
-        'long',
-        'register',
-        'restrict',
-        'return',
-        'short',
-        'signed',
-        'sizeof',
-        'static',
-        'struct',
-        'switch',
-        'typedef',
-        'union',
-        'unsigned',
-        'void',
-        'volatile',
-        'while',
-        '_Alignas',
-        '_Alignof',
-        '_Atomic',
-        '_Bool',
-        '_Complex',
-        '_Generic',
-        '_Imaginary',
-        '_Noreturn',
-        '_Pragma',
-        '_Static_assert',
-        '_Thread_local',
-    }
-)
-
-
-def check_collisions(
-    names: Sequence[str], source: str, section: str = 'topics', kind: str = 'topic'
-) -> None:
-    """Reject names that map onto the same C identifier, naming both entries."""
-    seen: dict[str, str] = {}
-    for index, name in enumerate(names):
-        ident = c_identifier(name)
-        key = ident.upper()
-        if key in seen:
-            if seen[key] != name:
-                raise MessageError(
-                    f'{source}: {section}[{index}].name',
-                    f"{kind} name '{name}' collides with '{seen[key]}' as C identifier '{ident}'",
-                    f'rename one of the {kind}s',
-                )
-        else:
-            seen[key] = name
-        if kind == 'topic' and ident in _TAKEN:
-            raise MessageError(
-                f'{source}: {section}[{index}].name',
-                f"topic name '{name}' has no C identifier the generated file can use "
-                f"('{ident}' is taken)",
-                'rename the topic',
-            )
-
-
-def check_non_empty(names: Sequence[str], source: str) -> None:
-    """Reject an empty topic list: a node with no topics has nothing to announce."""
-    if not names:
-        raise MessageError(
-            f'{source}: topics',
-            'a node with no topics has nothing to announce',
-            'add at least one topic',
-        )
 
 
 def build(
@@ -211,7 +118,13 @@ def build(
         )
         for position, topic in enumerate(config.topics)
     )
-    need = _frame_need(config, resolved, entries)
+    need = wire.frame_need(
+        config.node,
+        [(entry.type_name, entry.name, entry.flags & _NARROW_FLAG != 0) for entry in entries],
+        [(canonical_type_name(service.type_name), service.name) for service in config.services],
+        [(canonical_type_name(action.type_name), action.name) for action in config.actions],
+        resolved,
+    )
     return TopicTable(
         node=config.node,
         entries=entries,
@@ -234,78 +147,22 @@ def _hash(repository: MessageRepository, type_name: str) -> bytes:
     return bytes.fromhex(digest[len('RIHS01_') :])[:8]
 
 
-def _varint_len(value: int) -> int:
-    if value < 128:
-        return 1
-    if value < 16384:
-        return 2
-    return 3
-
-
-def _payload(resolved: Mapping[str, ResolvedMessage], name: str, narrow: bool, memo: dict) -> int:
-    """Return the largest wire payload of `name`: bounds, not values, set the size."""
-    key = (name, narrow)
-    if key not in memo:
-        memo[key] = sum(
-            _field_wire(resolved, field, narrow, memo) for field in resolved[name].fields
-        )
-    return memo[key]
-
-
-def _field_wire(resolved: Mapping[str, ResolvedMessage], field, narrow: bool, memo: dict) -> int:
-    if field.type_name == 'string':
-        element = _varint_len(field.string_bound) + field.string_bound
-    elif field.type_name in descriptors._ELEMENT_BYTES:
-        element = descriptors._ELEMENT_BYTES[field.type_name]
-        if field.type_name == 'float64' and narrow:
-            element = 4
-    else:
-        element = _payload(resolved, field.type_name, narrow, memo)
-    if not field.is_array:
-        return element
-    if not field.is_sequence:
-        return field.array_bound * element
-    return _varint_len(field.array_bound) + field.array_bound * element
-
-
-def _string_wire(text: str) -> int:
-    return _varint_len(len(text)) + len(text)
-
-
-def _frame_need(config: Config, resolved: Mapping[str, ResolvedMessage], entries: tuple) -> int:
-    """Return the minimum frame limit the configuration needs, overhead included."""
-    memo: dict = {}
-    configured = {
-        entry.name: (entry.type_name, entry.flags & _NARROW_FLAG != 0) for entry in entries
-    }
-    user = 0
-    for name in configured:
-        type_name, narrow = configured[name]
-        user = max(user, _payload(resolved, type_name, narrow, memo))
-    hello = 17 + _string_wire(config.node)
-    announced = max(
-        [hello]
-        + [12 + _string_wire(entry.type_name) + _string_wire(entry.name) for entry in entries]
-    )
-    return max(user, announced) + FRAME_OVERHEAD
-
-
 def _max_frame(config: Config, need: int, source: str) -> int:
     """Return the build's frame limit: the override wins once it covers the need."""
-    if need > FRAME_LIMIT:
+    if need > wire.FRAME_LIMIT:
         raise MessageError(
             f'{source}: topics',
             f'the configuration needs a max_frame of {need}, past the protocol limit '
-            f'of {FRAME_LIMIT}',
+            f'of {wire.FRAME_LIMIT}',
             'shrink a bound or split the topics',
         )
     override = config.max_frame
     if override is None:
         return need
-    if override > FRAME_LIMIT:
+    if override > wire.FRAME_LIMIT:
         raise MessageError(
             f'{source}: limits.max_frame',
-            f'max_frame {override} exceeds the protocol limit of {FRAME_LIMIT}',
+            f'max_frame {override} exceeds the protocol limit of {wire.FRAME_LIMIT}',
             'lower it',
         )
     if override < need:
@@ -317,221 +174,8 @@ def _max_frame(config: Config, need: int, source: str) -> int:
     return override
 
 
-def _indent_of(line: str) -> str:
-    """Return the leading spaces of a line."""
-    return line[: len(line) - len(line.lstrip(' '))]
-
-
-def _cont_for(first: str) -> str:
-    """Return the continuation indent uncrustify uses: one level past the line."""
-    return _indent_of(first) + '  '
-
-
-def _arg_text(arg) -> str:
-    """Render the source of an argument: plain text, or head(inner)tail for a call."""
-    if isinstance(arg, str):
-        return arg
-    head, sub, tail = arg
-    return f'{head}({", ".join(sub)}){tail}'
-
-
-def _flush(lines: list, line: str) -> None:
-    """Append a built line, unless it holds nothing but its indent."""
-    if line.strip():
-        lines.append(line)
-
-
-def _split_member(arg: str) -> tuple | None:
-    """Split an address-of-member argument as (receiver, member), else None."""
-    head, dot, member = arg.partition('.')
-    if not dot or not head.startswith('&') or not member:
-        return None
-    if '(' in arg or ')' in arg:
-        return None
-    return head, member
-
-
-def _fill(start: str, cont: str, args: list, last: str, limit: int) -> list:
-    """Greedy bin-pack of args; a member access splits when it fits nowhere whole."""
-    lines: list = []
-    line = start
-    fresh = True
-    for position, arg in enumerate(args):
-        comma = ',' if position < len(args) - 1 else ''
-        rest = last if position == len(args) - 1 else ''
-        text = _arg_text(arg) + comma
-        gap = '' if fresh else ' '
-        if len(line) + len(gap) + len(text) + len(rest) <= limit:
-            line += gap + text + rest
-            fresh = False
-            continue
-        if len(cont) + len(text) + len(rest) <= limit:
-            _flush(lines, line)
-            line = cont + text + rest
-            fresh = False
-            continue
-        member = _split_member(arg) if isinstance(arg, str) else None
-        if member is not None:
-            if line.endswith('(') or fresh or cont == '    ':
-                if not line.endswith('('):
-                    _flush(lines, line)
-                    lines.append(cont + member[0] + '.')
-                else:
-                    lines.append(line + member[0] + '.')
-                line = cont + member[1] + comma + rest
-            else:
-                _flush(lines, line)
-                lines.append(cont + member[0] + '.')
-                line = cont + '  ' + member[1] + comma + rest
-            fresh = False
-            continue
-        if not isinstance(arg, str):
-            head, sub, tail = arg
-            opener = head + '('
-            if not fresh and len(line) + 1 + len(opener) <= limit:
-                head_start = line + ' ' + opener
-            else:
-                _flush(lines, line)
-                head_start = cont + opener
-            inner = _call_lines(head_start, sub, ')' + tail + comma + rest, limit, cont)
-            lines.extend(inner[:-1])
-            line = inner[-1]
-            fresh = False
-            continue
-        _flush(lines, line)
-        line = cont + text + rest
-        fresh = False
-    lines.append(line)
-    return lines
-
-
-def _call_lines(first: str, args: list, last: str, limit: int = 100, cont=None) -> list:
-    """
-    Wrap a call the way uncrustify wraps one.
-
-    A single line when it fits, else broken after the paren with the
-    arguments packed greedily one level past the line. A head that alone
-    overflows splits between the name and the paren instead.
-    """
-    if cont is None:
-        cont = _cont_for(first)
-    single = first + ', '.join(_arg_text(arg) for arg in args) + last
-    if len(single) <= limit:
-        return [single]
-    if len(first) > limit:
-        assert first.endswith('(')
-        new_first = _indent_of(first) + '('
-        return [first[:-1], *_fill(new_first, cont, args, last, limit)]
-    return [first, *_fill(cont, cont, args, last, limit)]
-
-
-def _decl_lines(ret: str, name: str, params: str, last: str, limit: int = 100) -> list:
-    """
-    Wrap a declaration the way uncrustify wraps one.
-
-    A single line when it fits, else broken after the paren with the
-    parameters one level past the line. A head that alone overflows keeps
-    the name on its own line with the paren opening the parameters.
-    """
-    if len(f'{ret} {name}({params}){last}') <= limit:
-        return [f'{ret} {name}({params}){last}']
-    head = f'{ret} {name}('
-    if len(head) <= limit:
-        return [head, f'  {params}){last}']
-    if len(f'{name}(') <= limit:
-        return [ret, f'{name}(', f'  {params}){last}']
-    return [ret, name, f'  ({params}){last}']
-
-
-def _member_lines(indent: str, kind: str, name: str, last: str = ';', limit: int = 100) -> list:
-    """Wrap a struct member the way uncrustify wraps one: after the type."""
-    if len(f'{indent}{kind} {name}{last}') <= limit:
-        return [f'{indent}{kind} {name}{last}']
-    return [f'{indent}{kind}', f'{indent}  {name}{last}']
-
-
-def _string_chunks(content: str, cap: int) -> list:
-    """
-    Split content into string pieces.
-
-    Longest prefix ending after a non-alphanumeric.
-    """
-    piece = content[:cap]
-    cut = len(piece)
-    for at in range(len(piece), 0, -1):
-        if not piece[at - 1].isalnum():
-            cut = at
-            break
-    if cut >= len(content):
-        cut = min(len(content) - 1, cap)
-    return [content[:cut], content[cut:]]
-
-
-def _string_row(indent: str, content: str, last: str, limit: int = 100) -> list:
-    """Split a table string row across lines: never touch the literal text."""
-    if len(f'{indent}"{content}"{last}') <= limit:
-        return [f'{indent}"{content}"{last}']
-    cap = limit - len(indent) - 2
-    final = cap - len(last)
-    chunks: list = []
-    rest = content
-    while len(rest) > final:
-        head, rest = _string_chunks(rest, cap)
-        chunks.append(head)
-    chunks.append(rest)
-    rows = [f'{indent}"{chunks[0]}"']
-    rows.extend(f'{indent}"{chunk}"' for chunk in chunks[1:-1])
-    rows.append(f'{indent}"{chunks[-1]}"{last}')
-    return rows
-
-
-def _define_lines(name: str, value: str, limit: int = 100) -> list:
-    """
-    Emit a define: one line within the limit, else the value on its own line.
-
-    A head past the limit breaks after the define first.
-    """
-    if len(f'#define {name} {value}') <= limit:
-        return [f'#define {name} {value}']
-    if len(f'#define {name}') > limit:
-        return ['#define \\', f'  {name} \\', f'  {value}']
-    return [f'#define {name} \\', f'  {value}']
-
-
-def _comment_lines(first: str, cont: str, last: str, text: str, limit: int = 100) -> list:
-    """Greedy word fill of a comment paragraph, first word always placed."""
-    words = text.split(' ')
-    rows: list = []
-    line = first
-    fresh = True
-    for position, word in enumerate(words):
-        ending = last if position == len(words) - 1 else ''
-        if fresh:
-            line += word
-            fresh = False
-        elif len(line) + 1 + len(word) + len(ending) <= limit:
-            line += ' ' + word
-        else:
-            rows.append(line)
-            line = cont + word
-    rows.append(line + last)
-    return rows
-
-
-def _doc_lines(template: list, text: str, limit: int = 100) -> list:
-    """
-    Refill a doc comment greedily when the template overflows.
-
-    Uncrustify leaves comments alone, so the refill is stable wherever the
-    comment lands.
-    """
-    if all(len(row) <= limit for row in template):
-        return template
-    return _comment_lines('/* ', ' * ', ' */', text, limit)
-
-
-def emit_h(table: TopicTable) -> str:
-    """Emit the topic section of the generated header: limits, IDs, the table and the wrappers."""
+def _header_limits(table: TopicTable) -> list[str]:
+    """Emit the header's count and frame limits: the need a stray build flag must cover."""
     lines = [
         '/* Topics in configuration order: user IDs run from 16 (FRM-3), each',
         ' * topic names its type by the descriptor index the depth-first walk',
@@ -567,76 +211,104 @@ def emit_h(table: TopicTable) -> str:
             '',
         ]
     )
+    return lines
+
+
+def _header_ids(table: TopicTable) -> list[str]:
+    """Emit the header's per-topic ID and type index defines, in configuration order."""
+    lines = []
     for entry in table.entries:
-        lines.extend(_define_lines(f'R2S_TOPIC_{entry.c_name.upper()}_ID', f'{entry.topic_id}u'))
+        name = f'R2S_TOPIC_{entry.c_name.upper()}'
+        lines.extend(formatting.define_lines(f'{name}_ID', f'{entry.topic_id}u'))
     for entry in table.entries:
+        name = f'R2S_TOPIC_{entry.c_name.upper()}'
+        lines.extend(formatting.define_lines(f'{name}_TYPE', f'{entry.type_index}u'))
+    return lines
+
+
+def _header_pub(table: TopicTable) -> list[str]:
+    """Emit the header's publish wrapper declarations, one per published topic."""
+    lines = []
+    for entry in table.entries:
+        if entry.direction != 'pub':
+            continue
+        name = escaping.c_comment_text(entry.name)
         lines.extend(
-            _define_lines(f'R2S_TOPIC_{entry.c_name.upper()}_TYPE', f'{entry.type_index}u')
+            [
+                '',
+                *formatting.doc_lines(
+                    [
+                        f'/* Publishes on {name}. Fails with the not-connected error while',
+                        ' * announcing, with the rejected error when the host did not accept',
+                        ' * the topic, and with the bounds error when the message does not',
+                        ' * fit, sending nothing in each case. */',
+                    ],
+                    f'Publishes on {name}. Fails with the not-connected error while '
+                    'announcing, with the rejected error when the host did not accept '
+                    'the topic, and with the bounds error when the message does not '
+                    'fit, sending nothing in each case.',
+                ),
+                *formatting.decl_lines(
+                    'r2s_status_t',
+                    f'r2s_publish_{entry.c_name}',
+                    f'const {emit.c_name(entry.type_name)} *msg',
+                    ';',
+                ),
+            ]
         )
+    return lines
+
+
+def _header_sub(table: TopicTable) -> list[str]:
+    """Emit the header's subscription handler declarations, one per subscribed topic."""
+    lines = []
     for entry in table.entries:
-        if entry.direction == 'pub':
-            lines.extend(
-                [
-                    '',
-                    *_doc_lines(
-                        [
-                            f'/* Publishes on {entry.name}. Fails with the not-connected error '
-                            'while',
-                            ' * announcing, with the rejected error when the host did not accept',
-                            ' * the topic, and with the bounds error when the message does not',
-                            ' * fit, sending nothing in each case. */',
-                        ],
-                        f'Publishes on {entry.name}. Fails with the not-connected error while '
-                        'announcing, with the rejected error when the host did not accept '
-                        'the topic, and with the bounds error when the message does not '
-                        'fit, sending nothing in each case.',
-                    ),
-                    *_decl_lines(
-                        'r2s_status_t',
-                        f'r2s_publish_{entry.c_name}',
-                        f'const {emit._c_name(entry.type_name)} *msg',
-                        ';',
-                    ),
-                ]
-            )
-    for entry in table.entries:
-        if entry.direction == 'sub':
-            lines.extend(
-                [
-                    '',
-                    *_doc_lines(
-                        [
-                            f'/* Handles {entry.name}; the application implements it. Dispatch '
-                            'calls',
-                            ' * it from r2s_spin_some(), never from inside a publish. */',
-                        ],
-                        f'Handles {entry.name}; the application implements it. Dispatch calls '
-                        'it from r2s_spin_some(), never from inside a publish.',
-                    ),
-                    *_decl_lines(
-                        'void',
-                        f'r2s_on_{entry.c_name}',
-                        f'const {emit._c_name(entry.type_name)} *msg',
-                        ';',
-                    ),
-                ]
-            )
-    lines.extend(
-        [
-            '',
-            '/* The announced topics and the descriptor table the wrappers encode',
-            ' * with; a board that renames topics at launch copies this table. */',
-            'extern const r2s_topic_t R2S_FLASH r2s_topics[R2S_TOPIC_COUNT];',
-            'extern const r2s_codec_table_t r2s_generated_table;',
-        ]
-    )
+        if entry.direction != 'sub':
+            continue
+        name = escaping.c_comment_text(entry.name)
+        lines.extend(
+            [
+                '',
+                *formatting.doc_lines(
+                    [
+                        f'/* Handles {name}; the application implements it. Dispatch calls',
+                        ' * it from r2s_spin_some(), never from inside a publish. */',
+                    ],
+                    f'Handles {name}; the application implements it. Dispatch calls '
+                    'it from r2s_spin_some(), never from inside a publish.',
+                ),
+                *formatting.decl_lines(
+                    'void',
+                    f'r2s_on_{entry.c_name}',
+                    f'const {emit.c_name(entry.type_name)} *msg',
+                    ';',
+                ),
+            ]
+        )
+    return lines
+
+
+def emit_h(table: TopicTable) -> str:
+    """Emit the topic section of the generated header: limits, IDs, the table and the wrappers."""
+    lines = [
+        *_header_limits(table),
+        *_header_ids(table),
+        *_header_pub(table),
+        *_header_sub(table),
+        '',
+        '/* The announced topics and the descriptor table the wrappers encode',
+        ' * with; a board that renames topics at launch copies this table. */',
+        'extern const r2s_topic_t R2S_FLASH r2s_topics[R2S_TOPIC_COUNT];',
+        'extern const r2s_codec_table_t r2s_generated_table;',
+    ]
     return '\n'.join(lines)
 
 
-def emit_c(table: TopicTable) -> str:
-    """Emit the topic section of the generated source: the tables, the wrappers and dispatch."""
+def _source_table(table: TopicTable) -> list[str]:
+    """Emit the source's announced topic table and the shared codec table struct."""
     lines = [
         '',
+        '#include "r2s/r2s.h"',
         '#include "r2s/r2s_error.h"',
         '#include "r2s/r2s_framer.h"',
         '#include "r2s/r2s_session.h"',
@@ -646,21 +318,8 @@ def emit_c(table: TopicTable) -> str:
         'const r2s_topic_t R2S_FLASH r2s_topics[R2S_TOPIC_COUNT] = {',
     ]
     for entry in table.entries:
-        digest = ', '.join(f'0x{byte:02x}u' for byte in entry.type_hash)
-        head = f'  {{R2S_TOPIC_{entry.c_name.upper()}_ID,'
-        body = [
-            f'    (uint8_t)(0x{entry.flags:02x}u | R2S_TOPIC_NARROW_BUILD),',
-            f'    {{{digest}}},',
-            *_string_row('    ', entry.type_name, ','),
-        ]
-        if len(head) <= 100:
-            lines.extend([head, *body, *_string_row('    ', entry.name, '},')])
-        else:
-            lines.extend(
-                ['  {', f'    R2S_TOPIC_{entry.c_name.upper()}_ID,', *body]
-                + _string_row('    ', entry.name, '')
-                + ['  },']
-            )
+        lines.extend(_table_entry(entry))
+
     lines.extend(
         [
             '};',
@@ -673,136 +332,196 @@ def emit_c(table: TopicTable) -> str:
             '};',
         ]
     )
-    if any(entry.direction == 'pub' for entry in table.entries):
+    return lines
+
+
+def _table_entry(entry: TopicEntry) -> list[str]:
+    """Emit one announced topic row: the ID, flags, hash and the two names."""
+    digest = ', '.join(f'0x{byte:02x}u' for byte in entry.type_hash)
+    head = f'  {{R2S_TOPIC_{entry.c_name.upper()}_ID,'
+    body = [
+        f'    (uint8_t)(0x{entry.flags:02x}u | R2S_TOPIC_NARROW_BUILD),',
+        f'    {{{digest}}},',
+        *formatting.string_row('    ', entry.type_name, ','),
+    ]
+    if len(head) <= 100:
+        return [head, *body, *formatting.string_row('    ', entry.name, '},')]
+    return (
+        ['  {', f'    R2S_TOPIC_{entry.c_name.upper()}_ID,', *body]
+        + formatting.string_row('    ', entry.name, '')
+        + ['  },']
+    )
+
+
+def _publish_wrappers(table: TopicTable) -> list[str]:
+    """Emit one publish wrapper per published topic, each calling the core publish."""
+    lines = [
+        '',
+        '/* The typed wrappers call the core publish with their table and type. */',
+    ]
+    for entry in table.entries:
+        if entry.direction != 'pub':
+            continue
+        macro = entry.c_name.upper()
         lines.extend(
             [
                 '',
-                '/* The typed wrappers call the core publish with their table and type. */',
+                *formatting.decl_lines(
+                    'r2s_status_t',
+                    f'r2s_publish_{entry.c_name}',
+                    f'const {emit.c_name(entry.type_name)} *msg',
+                    '',
+                ),
+                '{',
+                *formatting.call_lines(
+                    '  return r2s_publish_msg(',
+                    [
+                        f'R2S_TOPIC_{macro}_ID',
+                        '&r2s_generated_table',
+                        f'R2S_TOPIC_{macro}_TYPE',
+                        'msg',
+                    ],
+                    ');',
+                ),
+                '}',
             ]
         )
-    for entry in table.entries:
-        if entry.direction == 'pub':
-            lines.extend(
-                [
-                    '',
-                    *_decl_lines(
-                        'r2s_status_t',
-                        f'r2s_publish_{entry.c_name}',
-                        f'const {emit._c_name(entry.type_name)} *msg',
-                        '',
-                    ),
-                    '{',
-                    *_call_lines(
-                        '  return r2s_publish_msg(',
-                        [
-                            f'R2S_TOPIC_{entry.c_name.upper()}_ID',
-                            '&r2s_generated_table',
-                            f'R2S_TOPIC_{entry.c_name.upper()}_TYPE',
-                            'msg',
-                        ],
-                        ');',
-                    ),
-                    '}',
-                ]
-            )
+
+    return lines
+
+
+def _dispatch_head(subs: list[TopicEntry]) -> list[str]:
+    """Emit the dispatch head: the shared receive buffer and the switch opening."""
+    lines = [
+        '',
+        '/* One receive buffer shared by every subscription: only one dispatch',
+        ' * runs at a time, so one slot is enough. */',
+        'typedef union r2s_rx_buf {',
+    ]
+    for entry in subs:
+        lines.extend(formatting.member_lines('  ', emit.c_name(entry.type_name), entry.c_name))
+    lines.extend(
+        [
+            '} r2s_rx_buf_t;',
+            '',
+            'static r2s_rx_buf_t r2s_rx_buf;',
+            '',
+            '/* Decodes the subscribed topics into the buffer above and calls the',
+            " * handler of the frame's topic; the slot resets before each decode,",
+            ' * so a shorter message reads clean; anything else is refused and counted. */',
+            'void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t '
+            '*payload, uint16_t len)',
+            '{',
+            '  switch (topic_id) {',
+        ]
+    )
+    return lines
+
+
+def _dispatch_if(macro: str, c_name: str) -> list[str]:
+    """Emit the core dispatch check, breaking its comparison like uncrustify does."""
+    lines = formatting.call_lines(
+        '        if (r2s_dispatch_msg(',
+        [
+            'topic_id',
+            'seq',
+            'payload',
+            'len',
+            '&r2s_generated_table',
+            f'R2S_TOPIC_{macro}_TYPE',
+            f'&r2s_rx_buf.{c_name}',
+        ],
+        ') == R2S_OK)',
+    )
+    if len(lines[-1]) > 100 and lines[-1].endswith(' == R2S_OK)'):
+        # Uncrustify splits a comparison past the width across two
+        # continuation lines, operator first.
+        lines[-1:] = [lines[-1][: -len(' == R2S_OK)')], '          ==', '          R2S_OK)']
+    return lines
+
+
+def _dispatch_entry(entry: TopicEntry) -> list[str]:
+    """Emit one dispatch case: decode into its slot through the core, call its handler."""
+    macro = entry.c_name.upper()
+    case_head = f'    case R2S_TOPIC_{macro}_ID: {{'
+    case_lines = (
+        [case_head]
+        if len(case_head) <= 100
+        else ['    case', f'      R2S_TOPIC_{macro}_ID', '      : {']
+    )
+    return [
+        *case_lines,
+        *formatting.reset_lines(entry.c_name, emit.c_name(entry.type_name)),
+        *_dispatch_if(macro, entry.c_name),
+        '        {',
+        '          r2s_dispatch_enter();',
+        *formatting.call_lines(
+            f'          r2s_on_{entry.c_name}(',
+            [f'&r2s_rx_buf.{entry.c_name}'],
+            ');',
+        ),
+        '          r2s_dispatch_exit();',
+        '        }',
+        '        return;',
+        '      }',
+    ]
+
+
+def _dispatch_tail() -> list[str]:
+    """Emit the dispatch tail: the unknown-topic default and the switch closing."""
+    return [
+        '    default: {',
+        '        if (r2s_session_find_topic(topic_id) == 0xFFu) {',
+        '          r2s_error_note(R2S_ERROR_UNKNOWN_TOPIC, topic_id, 0xFFu, 1u);',
+        '        }',
+        '        r2s_framer_count_refused();',
+        '        return;',
+        '      }',
+        '  }',
+        '}',
+    ]
+
+
+def _dispatch_empty() -> list[str]:
+    """Emit the dispatch for a publish-only node: every user frame is refused and counted."""
+    return [
+        '',
+        '/* No subscriptions: every user frame is refused and counted, and a frame',
+        ' * for no configured topic names an unknown id. */',
+        'void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t '
+        '*payload, uint16_t len)',
+        '{',
+        '  (void)seq;',
+        '  (void)payload;',
+        '  (void)len;',
+        '  if (r2s_session_find_topic(topic_id) == 0xFFu) {',
+        '    r2s_error_note(R2S_ERROR_UNKNOWN_TOPIC, topic_id, 0xFFu, 1u);',
+        '  }',
+        '  r2s_framer_count_refused();',
+        '}',
+    ]
+
+
+def emit_c(table: TopicTable) -> str:
+    """Emit the topic section of the generated source: the tables, the wrappers and dispatch."""
+    lines = _source_table(table)
+    if any(entry.direction == 'pub' for entry in table.entries):
+        lines.extend(_publish_wrappers(table))
+
     subs = [entry for entry in table.entries if entry.direction == 'sub']
     if subs:
-        lines.extend(
-            [
-                '',
-                '/* One receive buffer shared by every subscription: only one dispatch',
-                ' * runs at a time, so one slot is enough. */',
-                'typedef union r2s_rx_buf {',
-            ]
-        )
+        lines.extend(_dispatch_head(subs))
         for entry in subs:
-            lines.extend(_member_lines('  ', emit._c_name(entry.type_name), entry.c_name))
-        lines.extend(
-            [
-                '} r2s_rx_buf_t;',
-                '',
-                'static r2s_rx_buf_t r2s_rx_buf;',
-                '',
-                '/* Decodes the subscribed topics into the buffer above and calls the',
-                " * handler of the frame's topic; anything else is refused and counted. */",
-                'void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t '
-                '*payload, uint16_t len)',
-                '{',
-                '  switch (topic_id) {',
-            ]
-        )
-        for entry in subs:
-            macro = entry.c_name.upper()
-            case_head = f'    case R2S_TOPIC_{macro}_ID: {{'
-            case_lines = (
-                [case_head]
-                if len(case_head) <= 100
-                else ['    case', f'      R2S_TOPIC_{macro}_ID', '      : {']
-            )
-            lines.extend(
-                [
-                    *case_lines,
-                    *_call_lines(
-                        '        if (r2s_dispatch_msg(',
-                        [
-                            'topic_id',
-                            'seq',
-                            'payload',
-                            'len',
-                            '&r2s_generated_table',
-                            f'R2S_TOPIC_{macro}_TYPE',
-                            f'&r2s_rx_buf.{entry.c_name}',
-                        ],
-                        ') == R2S_OK)',
-                    ),
-                    '        {',
-                    *_call_lines(
-                        f'          r2s_on_{entry.c_name}(',
-                        [f'&r2s_rx_buf.{entry.c_name}'],
-                        ');',
-                    ),
-                    '        }',
-                    '        return;',
-                    '      }',
-                ]
-            )
-        lines.extend(
-            [
-                '    default: {',
-                '        if (r2s_session_find_topic(topic_id) == 0xFFu) {',
-                '          r2s_error_note(R2S_ERROR_UNKNOWN_TOPIC, topic_id, 0xFFu, 1u);',
-                '        }',
-                '        r2s_framer_count_refused();',
-                '        return;',
-                '      }',
-                '  }',
-                '}',
-            ]
-        )
+            lines.extend(_dispatch_entry(entry))
+        lines.extend(_dispatch_tail())
+
     else:
-        lines.extend(
-            [
-                '',
-                '/* No subscriptions: every user frame is refused and counted, and a frame',
-                ' * for no configured topic names an unknown id. */',
-                'void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t '
-                '*payload, uint16_t len)',
-                '{',
-                '  (void)seq;',
-                '  (void)payload;',
-                '  (void)len;',
-                '  if (r2s_session_find_topic(topic_id) == 0xFFu) {',
-                '    r2s_error_note(R2S_ERROR_UNKNOWN_TOPIC, topic_id, 0xFFu, 1u);',
-                '  }',
-                '  r2s_framer_count_refused();',
-                '}',
-            ]
-        )
+        lines.extend(_dispatch_empty())
     lines.append('')
     return '\n'.join(lines)
 
 
-def config_hash(loaded: Config) -> str:
+def config_hash(loaded: Config, sources: Mapping[str, msgs.TypeSource] | None = None) -> str:
     """16 hex characters over the whole validated config, so any edit moves it."""
     lines = [
         loaded.node,
@@ -819,21 +538,68 @@ def config_hash(loaded: Config) -> str:
     lines += [f'{action.name} {action.type_name}' for action in loaded.actions]
     lines += [f'{key} {loaded.bounds[key]}' for key in sorted(loaded.bounds)]
     lines.append(str(loaded.max_frame))
+    # The banner names a config, so a definition the ambient prefixes shadow
+    # must move it: each resolved type joins with where it came from.
+    entries = sources or {}
+    for name in sorted(entries):
+        source = entries[name]
+        lines.append(f'{name} {source.kind} {source.package} {source.sha256}')
     return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()[:16]
+
+
+SOURCES_MANIFEST = 'r2s_sources.txt'
+
+
+def render_manifest(stamp: str, sources: Mapping[str, msgs.TypeSource]) -> str:
+    """Render the type sources manifest: the stamp plus one row per resolved type."""
+    lines = [stamp, 'type kind package sha256']
+    for name in sorted(sources):
+        source = sources[name]
+        lines.append(f'{name} {source.kind} {source.package} {source.sha256}')
+    return '\n'.join(lines) + '\n'
+
+
+def display_source(
+    source: str, source_root: str | None = None, source_label: str | None = None
+) -> str:
+    """Name the config for a banner: the label, a root-relative path, or the basename.
+
+    Banners carry no absolute checkout layout, so the same config generates
+    byte-identical files from any directory. A label wins verbatim as the
+    caller's explicit choice; a root names the config relative to it, falling
+    back to the basename outside it.
+
+    :param source: the config path the errors name.
+    :param source_root: the directory the banner shows the config relative to.
+    :param source_label: the name the banner shows for the config.
+    :return: the text the banner names.
+    """
+    if source_label:
+        return source_label
+    if source_root:
+        relative = os.path.relpath(source, source_root)
+        if relative != os.pardir and not relative.startswith(os.pardir + os.sep):
+            return relative
+    return os.path.basename(source)
 
 
 def banner(prefix: str, source: str, digest: str) -> str:
     """Render the file banner naming the generator version, the source config and its hash."""
+    safe = escaping.c_comment_text(source)
     return (
-        f'{prefix} Generated by r2s-gen {__version__} from {source} '
-        f'(config {digest}); do not edit.'
+        f'{prefix} Generated by r2s-gen {__version__} from {safe} (config {digest}); do not edit.'
     )
 
 
 def _stamped(text: str, source: str, digest: str) -> str:
     """Stamp the emitted file with its banner naming the config it came from."""
     first, rest = text.split('\n', 1)
-    assert first.startswith('/* Generated by r2s-gen ')
+    if not first.startswith('/* Generated by r2s-gen '):
+        raise MessageError(
+            source,
+            'the stamped text does not start with the generated banner',
+            'regenerate the sources',
+        )
     return banner('/*', source, digest) + ' */\n' + rest
 
 
@@ -842,14 +608,27 @@ def generate(
     resolved: Mapping[str, ResolvedMessage],
     repository: MessageRepository,
     source: str = 'r2s.yaml',
+    *,
+    source_root: str | None = None,
+    source_label: str | None = None,
+    sources: Mapping[str, msgs.TypeSource] | None = None,
 ) -> tuple[str, str]:
-    """Generate the firmware's header and source pair for `config`, descriptors first."""
-    from r2s_gen import actions
-    from r2s_gen import services
+    """Generate the firmware's header and source pair for `config`, descriptors first.
 
+    The banner names the display form of the config path, so the same config
+    generates byte-identical files from any directory; errors name the path.
+    The digest covers where each resolved type came from, which the sources
+    manifest records.
+
+    :param source_root: the directory the banner shows the config relative to.
+    :param source_label: the name the banner shows for the config.
+    :param sources: the per-type sources, resolved from the roots when omitted.
+    """
     roots = [canonical_type_name(topic.type_name) for topic in config.topics]
     roots.extend(services.roots(config))
     roots.extend(actions.roots(config))
+    if sources is None:
+        sources = repository.closure_sources(roots)
     table = descriptors.build(resolved, roots)
     topic_table = build(config, resolved, repository, table, source)
     service_h, service_c = '', ''
@@ -860,14 +639,26 @@ def generate(
     if config.actions:
         action_table = actions.build(config, resolved, repository, table, source)
         action_h, action_c = actions.emit_h(action_table), actions.emit_c(action_table)
-    digest = config_hash(config)
-    base = _stamped(emit.emit_types(resolved, max_nest=table.max_nest), source, digest)
+    digest = config_hash(config, sources)
+    display = display_source(source, source_root, source_label)
+    base = _stamped(emit.emit_types(resolved, max_nest=table.max_nest), display, digest)
     closing = '#endif\n'
-    assert base.endswith(closing)
+    if not base.endswith(closing):
+        raise MessageError(
+            source,
+            "the emitted header does not end with the '#endif' closing",
+            'regenerate the sources',
+        )
     # A C++ sketch includes this header plainly: the guard below gives the
     # declarations C linkage, so no sketch writes its own extern "C" block.
     anchor = '#include <stdint.h>\n'
-    assert base.count(anchor) == 1
+    anchors = base.count(anchor)
+    if anchors != 1:
+        raise MessageError(
+            source,
+            f'the anchor splice found {anchors} stdint includes, expected 1',
+            'regenerate the sources',
+        )
     guard_open = anchor + '\n#ifdef __cplusplus\nextern "C" {\n#endif\n'
     close = '\n#ifdef __cplusplus\n}\n#endif\n'
     middle = emit_h(topic_table)
@@ -884,6 +675,6 @@ def generate(
         body_c += '\n' + action_c
     return header, _stamped(
         body_c,
-        source,
+        display,
         digest,
     )

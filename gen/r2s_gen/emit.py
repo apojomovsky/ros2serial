@@ -12,27 +12,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from r2s_gen import primitives
 from r2s_gen.bounds import ResolvedField
 from r2s_gen.bounds import ResolvedMessage
+from r2s_gen.msgs import MessageError
+from r2s_gen.msgs import check_depth
 from r2s_gen.version import __version__
 
 INDENT = '  '
 
-_SCALARS = {
-    'bool': 'uint8_t',
-    'byte': 'uint8_t',
-    'char': 'uint8_t',
-    'int8': 'int8_t',
-    'uint8': 'uint8_t',
-    'int16': 'int16_t',
-    'uint16': 'uint16_t',
-    'int32': 'int32_t',
-    'uint32': 'uint32_t',
-    'int64': 'int64_t',
-    'uint64': 'uint64_t',
-    'float32': 'float',
-    'float64': 'double',
-}
+_SCALARS = dict(primitives.C_TYPES)
 
 _ALIGNMENT_PROBE = """typedef struct
 {
@@ -112,12 +101,13 @@ def _ordered(resolved: Mapping[str, ResolvedMessage]) -> list[str]:
     ordered: list[str] = []
     defined: set[str] = set()
 
-    def visit(type_name: str) -> None:
+    def visit(type_name: str, depth: int = 0) -> None:
         if type_name in defined:
             return
+        check_depth(depth, type_name)
         for field in resolved[type_name].fields:
             if field.type_name in resolved:
-                visit(field.type_name)
+                visit(field.type_name, depth + 1)
         defined.add(type_name)
         ordered.append(type_name)
 
@@ -127,7 +117,7 @@ def _ordered(resolved: Mapping[str, ResolvedMessage]) -> list[str]:
 
 
 def _struct(message: ResolvedMessage) -> list[str]:
-    name = _c_name(message.type_name)
+    name = c_name(message.type_name)
     lines = [f'typedef struct {name}', '{']
     for field in message.fields:
         lines.extend(_field(field))
@@ -139,20 +129,30 @@ def _struct(message: ResolvedMessage) -> list[str]:
 
 
 def _checks(message: ResolvedMessage) -> list[str]:
-    owner = _c_name(message.type_name)
-    return [
-        f'R2S_COUNT_CHECK({owner}, {field.name}, {field.array_bound}, '
-        f'{"1" if field.array_bound <= 255 else "R2S_COUNT_ALIGNMENT"});'
-        for field in message.fields
-        if field.is_sequence
-    ]
+    owner = c_name(message.type_name)
+    lines = []
+    for field in message.fields:
+        if not field.is_sequence:
+            continue
+        bound = field.array_bound
+        if bound is None:
+            raise MessageError(
+                'emit._checks',
+                'a sequence carries no count',
+                'report the definition that reached this state',
+            )
+        lines.append(
+            f'R2S_COUNT_CHECK({owner}, {field.name}, {bound}, '
+            f'{"1" if bound <= 255 else "R2S_COUNT_ALIGNMENT"});'
+        )
+    return lines
 
 
 def _field(field: ResolvedField) -> list[str]:
     if not field.is_sequence:
-        return field_members(field, _c_name)
+        return field_members(field, c_name)
     lines = [f'{INDENT}struct', f'{INDENT}{{']
-    lines.extend(sequence_members(field, _c_name))
+    lines.extend(sequence_members(field, c_name))
     lines.append(f'{INDENT}}} {field.name};')
     return lines
 
@@ -170,20 +170,49 @@ def field_members(field: ResolvedField, spell) -> list[str]:
     :return: the declaration lines.
     """
     string = field.type_name == 'string'
+    if string:
+        if field.string_bound is None:
+            raise MessageError(
+                'emit.field_members',
+                'a string field carries no bound',
+                'report the definition that reached this state',
+            )
+        if not field.is_array:
+            return [f'{INDENT}char {field.name}[{field.string_bound + 1}];']
+        if field.array_bound is None:
+            raise MessageError(
+                'emit.field_members',
+                'a fixed array carries no count',
+                'report the definition that reached this state',
+            )
+        return [f'{INDENT}char {field.name}[{field.array_bound}][{field.string_bound + 1}];']
     elements = element_type(field, spell)
     if not field.is_array:
-        if string:
-            return [f'{INDENT}char {field.name}[{field.string_bound + 1}];']
         return [f'{INDENT}{elements} {field.name};']
-    count = field.array_bound
-    if string:
-        return [f'{INDENT}char {field.name}[{count}][{field.string_bound + 1}];']
-    return [f'{INDENT}{elements} {field.name}[{count}];']
+    if field.array_bound is None:
+        raise MessageError(
+            'emit.field_members',
+            'a fixed array carries no count',
+            'report the definition that reached this state',
+        )
+    return [f'{INDENT}{elements} {field.name}[{field.array_bound}];']
 
 
 def sequence_members(field: ResolvedField, spell) -> list[str]:
     """Return the members of a bounded array's struct: the elements and the count."""
+    if field.array_bound is None:
+        raise MessageError(
+            'emit.sequence_members',
+            'a sequence carries no count',
+            'report the definition that reached this state',
+        )
     if field.type_name == 'string':
+        if field.string_bound is None:
+            raise MessageError(
+                'emit.sequence_members',
+                'a string field carries no bound',
+                'report the definition that reached this state',
+            )
         data = f'char data[{field.array_bound}][{field.string_bound + 1}];'
     else:
         data = f'{element_type(field, spell)} data[{field.array_bound}];'
@@ -198,17 +227,19 @@ def count_type(count: int) -> str:
 def element_type(field: ResolvedField, spell) -> str:
     """Return the type of a field's element, a message type spelled by `spell`."""
     if field.type_name == 'string':
+        if field.string_bound is None:
+            raise MessageError(
+                'emit.element_type',
+                'a string field carries no bound',
+                'report the definition that reached this state',
+            )
         return f'char[{field.string_bound + 1}]'
     if field.type_name in _SCALARS:
         return _SCALARS[field.type_name]
     return spell(field.type_name)
 
 
-def _element(field: ResolvedField) -> str:
-    return element_type(field, _c_name)
-
-
-def _c_name(type_name: str) -> str:
+def c_name(type_name: str) -> str:
     """Spell a canonical type as the rosidl C identifier, such as `package__msg__Type`."""
     if '/action/' in type_name:
         package, _, name = type_name.partition('/action/')

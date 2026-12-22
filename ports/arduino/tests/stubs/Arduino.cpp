@@ -18,16 +18,20 @@ void set_stub_millis(unsigned long value)
 
 StubStream::StubStream(void)
 : begun_baud(0), begun(false), tx_space(64), available_calls(0), read_calls(0),
-  read_bytes_calls(0), short_read(0), fail_reads(false), m_head(0), m_tail(0),
-  m_count(0)
+  read_bytes_calls(0), short_read(0), fail_reads(false), write_limit(CAPACITY),
+  m_head(0), m_tail(0), m_count(0)
 {
 }
 
 size_t StubStream::write(const uint8_t *buffer, size_t size)
 {
+  size_t cap = size;
   size_t i;
 
-  for (i = 0; i < size && m_count < CAPACITY; i++) {
+  if (cap > write_limit) {
+    cap = write_limit;
+  }
+  for (i = 0; i < cap && m_count < CAPACITY; i++) {
     m_buf[m_tail] = buffer[i];
     m_tail = (m_tail + 1) % CAPACITY;
     m_count++;

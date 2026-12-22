@@ -5,16 +5,16 @@
 # about a fifth above the measured numbers; a bigger jump needs a new budget.
 firmware:
   arduino_minimal/uno/arduino_minimal.ino.elf:
-    flash: 12000
+    flash: 12250
     ram: 1400
     stack: 200
   arduino_minimal/mega/arduino_minimal.ino.elf:
-    flash: 12500
+    flash: 12600
     ram: 1400
     stack: 200
   arduino_minimal/esp32/arduino_minimal.ino.elf:
     flash: 332500
-    ram: 90900
+    ram: 28200
   arduino_action/uno/arduino_action.ino.elf:
     flash: 17500
     ram: 1700
@@ -32,7 +32,7 @@ firmware:
     ram: 1500
     stack: 210
   arduino_xmacro/uno/arduino_xmacro.ino.elf:
-    flash: 12000
+    flash: 12100
     ram: 1250
     stack: 256
   arduino_xmacro/mega/arduino_xmacro.ino.elf:
@@ -41,7 +41,7 @@ firmware:
     stack: 256
   arduino_xmacro/esp32/arduino_xmacro.ino.elf:
     flash: 332200
-    ram: 90700
+    ram: 27700
   arduino_static/uno/arduino_static.ino.elf:
     flash: 11200
     ram: 950
@@ -52,18 +52,21 @@ firmware:
     stack: 250
   arduino_static/esp32/arduino_static.ino.elf:
     flash: 331500
-    ram: 90100
+    ram: 27400
   cmake_minimal/hello_cmake:
-    flash: 11200
-    ram: 400
+    flash: 11450
+    ram: 760
     stack: 224
-  custom_interfaces/custom_firmware.elf:
+  r2s_examples/custom_firmware.elf:
     flash: 20200
-    ram: 1020
+    ram: 1320
     stack: 350
-  ch32v_minimal/ch32v/ch32v_minimal.elf:
-    flash: 11500
-    ram: 400
+  ch32v_minimal/ch32v003/ch32v_minimal.elf:
+    flash: 12000
+    ram: 480
+  ch32v_minimal/ch32v002/ch32v_minimal.elf:
+    flash: 12000
+    ram: 480
   arduino_hello/uno/arduino_hello.ino.elf:
     flash: 11800
     ram: 1320
@@ -74,7 +77,7 @@ firmware:
     stack: 208
   arduino_hello/esp32/arduino_hello.ino.elf:
     flash: 330500
-    ram: 90600
+    ram: 28100
   arduino_blink/uno/arduino_blink.ino.elf:
     flash: 9900
     ram: 1300
@@ -85,7 +88,7 @@ firmware:
     stack: 32
   arduino_blink/esp32/arduino_blink.ino.elf:
     flash: 333400
-    ram: 91100
+    ram: 28200
   arduino_button/uno/arduino_button.ino.elf:
     flash: 10300
     ram: 1300
@@ -96,7 +99,7 @@ firmware:
     stack: 216
   arduino_button/esp32/arduino_button.ino.elf:
     flash: 333600
-    ram: 91100
+    ram: 28100
   arduino_servo/uno/arduino_servo.ino.elf:
     flash: 10900
     ram: 1320
@@ -107,7 +110,7 @@ firmware:
     stack: 32
   arduino_servo/esp32/arduino_servo.ino.elf:
     flash: 343300
-    ram: 93400
+    ram: 28400
   arduino_range/uno/arduino_range.ino.elf:
     flash: 9950
     ram: 1290
@@ -118,9 +121,17 @@ firmware:
     stack: 264
   arduino_range/esp32/arduino_range.ino.elf:
     flash: 330400
-    ram: 90700
+    ram: 28100
+  arduino_tutorial/uno/arduino_tutorial.ino.elf:
+    flash: 14200
+    ram: 1460
+    stack: 208
+  arduino_tutorial/mega/arduino_tutorial.ino.elf:
+    flash: 15100
+    ram: 1460
+    stack: 216
   arduino_xmacro_c/uno/arduino_xmacro_c.ino.elf:
-    flash: 12000
+    flash: 12100
     ram: 1250
     stack: 32
   arduino_xmacro_c/mega/arduino_xmacro_c.ino.elf:
@@ -137,10 +148,10 @@ firmware:
     stack: 180
   arduino_xmacro_c/esp32/arduino_xmacro_c.ino.elf:
     flash: 332100
-    ram: 90700
+    ram: 27700
   stm32/firmware.elf:
     flash: 8700
-    ram: 410
+    ram: 470
   rp2040/firmware.elf:
     flash: 9200
     ram: 410

@@ -20,7 +20,9 @@ from collections.abc import Mapping
 
 from r2s_gen import descriptors
 from r2s_gen import emit
+from r2s_gen import escaping
 from r2s_gen import typehash
+from r2s_gen import wire
 from r2s_gen.bounds import ResolvedMessage
 from r2s_gen.msgs import MessageRepository
 
@@ -78,10 +80,11 @@ def suffix(type_name: str) -> str:
     """
     Return a canonical type as the bundle's suffix.
 
-    `std_msgs/msg/Float32` to `std_msgs_Float32`.
+    The kind stays in the name, so the spelling is injective: `std_msgs/msg/Float32`
+    to `std_msgs_msg_Float32`, matching the bundle's own mangling.
     """
-    package, _, name = _split(type_name)
-    return f'{package}_{name}'
+    package, kind, name = _split(type_name)
+    return f'{package}_{kind}_{name}'
 
 
 def service_path(service_name: str) -> str:
@@ -94,13 +97,12 @@ def service_path(service_name: str) -> str:
     return f'{package}/srv/{_snake(name)}.hpp'
 
 
-def emit_service_hpp(
+def _service_facts(
     resolved: Mapping[str, ResolvedMessage],
     service_name: str,
     repository: MessageRepository,
-    banner: str,
-) -> str:
-    """Emit one service header: the service struct with its request and response aliases."""
+) -> tuple[str, str, str, int]:
+    """Return the request name, the hash bytes, the short name and the worst part payload."""
     request_name = f'{service_name}_Request'
     response_name = f'{service_name}_Response'
     for needed in (request_name, response_name):
@@ -109,18 +111,15 @@ def emit_service_hpp(
     digest = typehash.service_hash(repository, service_name)
     hash_text = ', '.join(f'0x{byte:02x}u' for byte in bytes.fromhex(digest[len('RIHS01_') :])[:8])
     _, _, short = service_name.partition('/srv/')
-    guard = 'R2S_' + re.sub(r'\W', '_', service_name).upper() + '_HPP'
-    lines = [
-        f'/* {banner} */',
-        f'#ifndef {guard}',
-        f'#define {guard}',
-        '',
-        '#include <stddef.h>',
-        '#include <stdint.h>',
-        '',
-        f'#include "{message_path(request_name)}"',
-        f'#include "{message_path(response_name)}"',
-        '',
+    worst = max(
+        _widest_payload(resolved, f'{service_name}{part}') for part in ('_Request', '_Response')
+    )
+    return request_name, hash_text, short, worst
+
+
+def _service_struct(service_name: str, short: str, hash_text: str) -> list[str]:
+    """Emit the service struct: the pair name, the wire name and the hash bytes."""
+    return [
         '/* The service the request and response parts belong to: the struct',
         ' * names the pair, the wire name and the first eight bytes of the',
         " * service's RIHS01 hash, as the DECLARE frame carries them. */",
@@ -136,7 +135,7 @@ def emit_service_hpp(
         '',
         '  static const char * service_name()',
         '  {',
-        f'    return "{service_name}";',
+        f'    return {escaping.c_string(service_name)};',
         '  }',
         '',
         '  static const uint8_t * type_hash()',
@@ -149,6 +148,17 @@ def emit_service_hpp(
         '} // namespace srv',
         f'}} // namespace {service_name.partition("/srv/")[0]}',
         '',
+    ]
+
+
+def _service_traits(
+    service_name: str,
+    request_name: str,
+    response_name: str,
+    worst: int,
+) -> list[str]:
+    """Emit the srv_traits specialization, with the largest part payload both sides check."""
+    return [
         'namespace r2s',
         '{',
         '',
@@ -174,12 +184,45 @@ def emit_service_hpp(
         '  {',
         f'    return {cpp_type(service_name)}::type_hash();',
         '  }',
+        '',
+        '  /* The largest part payload, in either float64 width: the client',
+        '   * and server declaration checks compare it. */',
+        '  static constexpr uint16_t max_payload()',
+        '  {',
+        f'    return {worst}u;',
+        '  }',
         '};',
         '',
         '} // namespace r2s',
         '',
         '#endif',
         '',
+    ]
+
+
+def emit_service_hpp(
+    resolved: Mapping[str, ResolvedMessage],
+    service_name: str,
+    repository: MessageRepository,
+    banner: str,
+) -> str:
+    """Emit one service header: the service struct with its request and response aliases."""
+    request_name, hash_text, short, worst = _service_facts(resolved, service_name, repository)
+    response_name = f'{service_name}_Response'
+    guard = 'R2S_' + re.sub(r'\W', '_', service_name).upper() + '_HPP'
+    lines = [
+        f'/* {banner} */',
+        f'#ifndef {guard}',
+        f'#define {guard}',
+        '',
+        '#include <stddef.h>',
+        '#include <stdint.h>',
+        '',
+        f'#include "{message_path(request_name)}"',
+        f'#include "{message_path(response_name)}"',
+        '',
+        *_service_struct(service_name, short, hash_text),
+        *_service_traits(service_name, request_name, response_name, worst),
     ]
     return '\n'.join(lines)
 
@@ -244,7 +287,7 @@ def emit_message_hpp(
     lines.append('')
     lines.extend(_layout_checks(message))
     lines.append('')
-    lines.extend(_trait(message, name, table, repository))
+    lines.extend(_trait(resolved, message, name, table, repository))
     lines.extend(['', '#endif', ''])
     return '\n'.join(lines)
 
@@ -295,11 +338,11 @@ def emit_action_hpp(
         lines.append('')
         lines.extend(_layout_checks(resolved[part]))
         lines.append('')
-        lines.extend(_trait(resolved[part], suffix(part), table, repository))
+        lines.extend(_trait(resolved, resolved[part], suffix(part), table, repository))
     lines.append('')
     lines.extend(_action_entity(canonical, repository))
     lines.append('')
-    lines.extend(_action_trait(canonical))
+    lines.extend(_action_trait(resolved, canonical))
     lines.extend(['', '#endif', ''])
     return '\n'.join(lines)
 
@@ -329,7 +372,7 @@ def _action_entity(action_type: str, repository: MessageRepository) -> list[str]
         '',
         '  static const char * type_name()',
         '  {',
-        f'    return "{action_type}";',
+        f'    return {escaping.c_string(action_type)};',
         '  }',
         '',
         '  static const uint8_t * type_hash()',
@@ -344,7 +387,7 @@ def _action_entity(action_type: str, repository: MessageRepository) -> list[str]
     ]
 
 
-def _action_trait(action_type: str) -> list[str]:
+def _action_trait(resolved: Mapping[str, ResolvedMessage], action_type: str) -> list[str]:
     """
     Emit the trait `r2s::action::Server<T>` reads, spelled on the action.
 
@@ -352,6 +395,10 @@ def _action_trait(action_type: str) -> list[str]:
     names, so the server takes it as a constructor argument.
     """
     package, _, short = _split(action_type)
+    worst = max(
+        _widest_payload(resolved, f'{action_type}{part}')
+        for part in ('_Goal', '_Result', '_Feedback')
+    )
     return [
         'namespace r2s',
         '{',
@@ -374,6 +421,13 @@ def _action_trait(action_type: str) -> list[str]:
         '  static const uint8_t * type_hash()',
         '  {',
         f'    return {package}::action::{short}::type_hash();',
+        '  }',
+        '',
+        '  /* The largest part payload, in either float64 width: the server',
+        '   * declaration check compares it. */',
+        '  static constexpr uint16_t max_payload()',
+        '  {',
+        f'    return {worst}u;',
         '  }',
         '};',
         '',
@@ -405,6 +459,20 @@ def _struct(message: ResolvedMessage) -> list[str]:
         # C99 has no empty struct and C++ no empty class, and an empty .msg
         # is valid.
         lines.append(f'{INDENT}uint8_t structure_needs_at_least_one_member;')
+    lines.extend(
+        [
+            '',
+            '  /* A value-initialized copy: a message declared without an',
+            '   * initializer is indeterminate, so this spells the zeroed one.',
+            '   * A static member keeps the struct an aggregate. */',
+            f'  static {name} zeroed()',
+            '  {',
+            f'    {name} out{{}};',
+            '',
+            '    return out;',
+            '  }',
+        ]
+    )
     lines.extend(['};', '', f'}} // namespace {kind}', '} // namespace ' + package])
     return lines
 
@@ -456,7 +524,7 @@ def _same_size(cpp: str, c_name: str) -> list[str]:
 
 def _layout_checks(message: ResolvedMessage) -> list[str]:
     """Emit the checks that the C++ struct holds what the C struct the codec writes into holds."""
-    c_name = emit._c_name(message.type_name)
+    c_name = emit.c_name(message.type_name)
     cpp = cpp_type(message.type_name)
     lines = [
         "/* The codec writes into the C struct's bytes at the offsets the",
@@ -480,7 +548,14 @@ def _layout_checks(message: ResolvedMessage) -> list[str]:
     return lines
 
 
+def _widest_payload(resolved: Mapping[str, ResolvedMessage], type_name: str) -> int:
+    """Return the largest encoded payload of `type_name`, in either float64 width."""
+    memo: dict = {}
+    return max(wire.payload_size(resolved, type_name, narrow, memo) for narrow in (False, True))
+
+
 def _trait(
+    resolved: Mapping[str, ResolvedMessage],
     message: ResolvedMessage,
     name: str,
     table: descriptors.DescriptorTable,
@@ -520,13 +595,20 @@ def _trait(
         '',
         '  static const char * type_name()',
         '  {',
-        f'    return "{type_name}";',
+        f'    return {escaping.c_string(type_name)};',
         '  }',
         '',
         '  static const uint8_t * type_hash()',
         '  {',
         f'    static const uint8_t hash[] = {{{hash_text}}};',
         '    return hash;',
+        '  }',
+        '',
+        '  /* The largest encoded payload, in either float64 width: the',
+        '   * declaration check in the runtime layer compares it. */',
+        '  static constexpr uint16_t max_payload()',
+        '  {',
+        f'    return {_widest_payload(resolved, type_name)}u;',
         '  }',
         '};',
         '',

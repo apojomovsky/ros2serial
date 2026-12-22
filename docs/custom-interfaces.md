@@ -20,8 +20,8 @@ uint16 status
 ```
 
 Its `package.xml` needs `ament_cmake` as a build tool,
-`rosidl_default_generators` as a build dependency, `rosidl_default_runtime` as an
-execution dependency, and membership in `rosidl_interface_packages`.
+`rosidl_default_generators` as a build tool dependency, `rosidl_default_runtime`
+as an execution dependency, and membership in `rosidl_interface_packages`.
 Its `CMakeLists.txt` uses the standard interface generation pattern:
 
 ```text
@@ -71,7 +71,8 @@ The generator searches explicit `--msg-path` directories first, then the sourced
 workspace, then bundled definitions. A message search path contains package
 directories, so `--msg-path ~/ros2_ws/src` can resolve
 `~/ros2_ws/src/my_robot_interfaces/msg/SensorReading.msg` before it is installed.
-Use the same distro for generation and the bridge.
+Pass `--hermetic` to skip the sourced workspace. Use the same distro for
+generation and the bridge.
 
 The result contains `r2s_generated.h`, `r2s_generated.c`, and a CMake wrapper.
 The header provides fixed-storage message types, typed publish functions such as
@@ -175,8 +176,8 @@ void serve_calibrate(void)
     uint8_t req_id;
     uint8_t payload[R2S_MAX_FRAME];
     uint16_t len = 0u;
-    custom_interfaces__srv__Calibrate_Request request;
-    custom_interfaces__srv__Calibrate_Response response;
+    r2s_examples__srv__Calibrate_Request request;
+    r2s_examples__srv__Calibrate_Response response;
     uint8_t field = 0xFFu;
     r2s_codec_out_t out = {payload, (uint16_t)sizeof payload, 0u, 0u};
 
@@ -200,7 +201,7 @@ void serve_calibrate(void)
 
 Actions are served through two hooks the core calls, `r2s_action_on_goal()` and
 `r2s_action_on_cancel()`, and reported through `r2s_actions_feedback()` and
-`r2s_actions_result()`. `examples/custom_interfaces/custom_firmware` implements
+`r2s_actions_result()`. `examples/r2s_examples/custom_firmware` implements
 all three channels against one interface package and is the shortest complete
 example, and `tests/e2e/test_scenario_17_avr.py` runs it against the bridge.
 The C++ runtime route reaches the same three kinds without the hooks, through
@@ -211,7 +212,7 @@ The cancel hook is not optional: it is what answers the host. It calls
 `r2s_actions_answer_cancel()` with `R2S_ACT_CANCEL_ACCEPTED`, which moves the
 core's goal state to CANCELING, and the loop then ends the goal with a
 `R2S_ACT_CANCELED` result through `r2s_actions_result()`, the way
-`examples/custom_interfaces/custom_firmware/main.c` does. A hook left empty
+`examples/r2s_examples/custom_firmware/main.c` does. A hook left empty
 leaves the host's cancel unanswered: the bridge reports the timeout to the ROS
 client and the goal keeps running.
 
@@ -223,7 +224,7 @@ configuration does not fit; the sample above uses 64 bytes for one of each kind.
 
 The generated service table carries `R2S_FLASH`, and `r2s_services_configure()`
 reads every entry through `R2S_FLASH_READ_BYTE`, so it binds as emitted on AVR
-and `examples/custom_interfaces/custom_firmware/main.c` passes it straight to
+and `examples/r2s_examples/custom_firmware/main.c` passes it straight to
 the bind. A table the firmware writes at run time lives in RAM and binds through
 `r2s_services_configure_ram()`, the way the C++ registry does. That pair mirrors
 topics and actions: `r2s_services_get()` returns an entry only for a RAM table,
@@ -263,10 +264,7 @@ accepts a topic from either and cannot tell them apart.
 
 Flash differs by the expansion itself, which defines the table, the publish
 wrapper and the dispatch in the sketch's own translation unit instead of in
-generated sources. Measured on one firmware body with one compiler and one flag
-set, the X-macro build costs 74 bytes of flash and 1 byte of bss more than the
-static one on an ATmega328P: 9856 text / 184 data / 157 bss against 9782 / 184
-/ 156. The route is not the cost; the frame limit is. The bundled library sizes
+generated sources. The route is not the cost; the frame limit is. The bundled library sizes
 its frame from a 31-character name allowance, the static route from the names
 its configuration carries, so matching the limits is what makes the two builds
 comparable.
@@ -294,7 +292,7 @@ built-in types' limits are on [message bounds](message-bounds.md), with the
 table `r2s-gen limits` prints. Bounds apply to the MCU storage; they do not
 alter the ROS interface.
 
-Unsupported fields fail generation. Compact handshake and `--cpp` output are
+Unsupported fields fail generation. Compact handshakes are
 not implemented: use the default full handshake and generated C API.
 See the [generator specification](00-design.md#code-generator-specification)
 for the schema and [troubleshooting](troubleshooting.md) for hash mismatches.
@@ -371,7 +369,7 @@ names it like a message and writes no struct and no traits:
 
 r2s::Service<my_robot_interfaces::srv::Calibrate> calibrate_srv(node, "calibrate",
                                                                on_calibrate);
-r2s::action::Server<my_robot_interfaces::action::Run> run("run", on_run_goal,
+r2s::action::Server<my_robot_interfaces::action::Run> run(node, "run", on_run_goal,
                                                           on_run_cancel,
                                                           on_run_accepted);
 ```

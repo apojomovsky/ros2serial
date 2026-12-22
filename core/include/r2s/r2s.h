@@ -14,7 +14,7 @@
 /**
  * A change on the wire that an older peer cannot handle bumps it.
  */
-#define R2S_PROTOCOL_VERSION 4
+#define R2S_PROTOCOL_VERSION 5
 
 /// What every core call returns: 0 for success, a negative error code.
 typedef int8_t r2s_status_t;
@@ -27,8 +27,32 @@ typedef int8_t r2s_status_t;
 #define R2S_ERR_BOUNDS (-2)
 /// Not enough TX space; nothing was written.
 #define R2S_ERR_TX_BUSY (-3)
-/// The topic the call names is refused.
+/// The host refused the topic the call names.
 #define R2S_ERR_TOPIC_REJECTED (-4)
+/// The firmware never registered what the call names.
+#define R2S_ERR_NOT_REGISTERED (-5)
+
+/// Marks a result the caller must use.
+/**
+ * [[nodiscard]] where the language has it, the GNU warn_unused_result
+ * attribute elsewhere, so an unchecked send fails the -Werror build on
+ * every toolchain, including the C++11 board compiler. A caller that
+ * ignores a result names it, since the GNU attribute reads a (void)
+ * cast as another discard.
+ */
+#if defined(__cplusplus) && __cplusplus >= 201703L
+#define R2S_NODISCARD [[nodiscard]]
+#elif defined(__GNUC__)
+#define R2S_NODISCARD __attribute__((warn_unused_result))
+#else
+#define R2S_NODISCARD
+#endif
+
+/* Interrupt contract: r2s_rx_push() is the only call that runs in an
+ * interrupt, and only with R2S_WITH_RX_RING, fed from the UART receive
+ * interrupt. Every other call runs in thread context, next to
+ * r2s_spin_some(): never call one from an interrupt, since it can
+ * interleave with the thread-context call it preempts. */
 
 #ifdef __cplusplus
 extern "C" {
@@ -46,9 +70,39 @@ void r2s_init(void);
 
 /// Pulls bytes, answers the host, sends heartbeats and watches the link.
 /**
- * Up to R2S_SPIN_MAX_FRAMES frames per call, then the timers.
+ * Up to R2S_SPIN_MAX_FRAMES frames per call and R2S_SPIN_MAX_TX frames sent,
+ * then the timers. Frames past the transmit budget stay queued for later
+ * spins. Returns at once while a user callback runs: the framer still holds
+ * the frame being dispatched, so a nested poll would redeliver it.
  */
 void r2s_spin_some(void);
+
+/// Enters a user callback.
+/**
+ * The dispatch calls it around every handler it invokes, so a spin
+ * from inside a callback refuses instead of re-entering the core.
+ * Calls nest: each enter needs its own exit, and callbacks must return
+ * normally rather than throwing, so an exit is never skipped. The depth
+ * saturates at 255 instead of wrapping, so excess enters keep refusing
+ * spins instead of reading idle.
+ */
+void r2s_dispatch_enter(void);
+
+/// Leaves a user callback.
+/**
+ * Clears one level of the entered depth, so the next spin serves again.
+ * An exit with no enter is ignored, so a missed enter cannot wedge the
+ * link.
+ */
+void r2s_dispatch_exit(void);
+
+/// True while a user callback runs on this link.
+/**
+ * The dispatches enter it around every handler they invoke.
+ *
+ * \return Nonzero while the entered depth is not zero.
+ */
+uint8_t r2s_in_dispatch(void);
 
 /// Nonzero while the handshake completed and user traffic may flow.
 /**
@@ -530,6 +584,11 @@ uint8_t r2s_time_synced(void);
  * Host test builds only, so each test starts from the same place.
  */
 void r2s_test_reset(void);
+/// Resets the dispatch depth for host test builds.
+/**
+ * The same reset, as r2s_test_reset() calls it.
+ */
+void r2s_dispatch_test_reset(void);
 #endif
 
 #if defined(R2S_WITH_LOG) && defined(R2S_TESTING)

@@ -13,6 +13,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from repo_fixtures import git
+from repo_fixtures import init_repo
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -57,3 +60,13 @@ def test_the_shared_helper_clears_every_local_git_variable(tmp_path):
 def test_the_suite_and_the_pre_push_hook_use_the_helper():
     for path in ('scripts/ci-test.sh', '.githooks/pre-push'):
         assert 'clean-git-env.sh' in (ROOT / path).read_text(), path
+
+
+def test_the_shared_git_helper_ignores_a_leaky_environment(tmp_path, monkeypatch):
+    """The shared helper scrubs the GIT_* variables a hook would export."""
+    for var, value in leaky_env(tmp_path).items():
+        if var.startswith('GIT_'):
+            monkeypatch.setenv(var, value)
+    repo = init_repo(tmp_path / 'repo')
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'test(ci): probe')
+    assert git(repo, 'log', '--format=%s').stdout.strip() == 'test(ci): probe'

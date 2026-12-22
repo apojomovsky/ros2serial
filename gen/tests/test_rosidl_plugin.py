@@ -30,9 +30,9 @@ pytestmark = pytest.mark.skipif(
     reason='no checkout plugin here; an isolated build skips plugin-driven tests',
 )
 
-ROOT = Path(__file__).resolve().parents[2]
-PACKAGE = ROOT / 'gen'
-PLUGIN = ROOT / 'rosidl' / 'r2s_rosidl'
+# None in an isolated build: the module skip keeps every use out of it.
+PACKAGE = checkout_tree('gen')
+PLUGIN = checkout_tree('rosidl', 'r2s_rosidl')
 
 GOOD_CONFIG = """\
 node: fw_fixture
@@ -474,7 +474,7 @@ def test_cmake_build_is_steady_without_changes(tmp_path):
     assert first.returncode == 0, first.stdout + first.stderr
     outputs = [
         build / 'r2s_generated' / name
-        for name in ('r2s_generated.h', 'r2s_generated.c', 'CMakeLists.txt')
+        for name in ('r2s_generated.h', 'r2s_generated.c', 'CMakeLists.txt', 'r2s_sources.txt')
     ]
     assert (build / 'r2s_generated.d').is_file()
     before = [output.stat().st_mtime for output in outputs]

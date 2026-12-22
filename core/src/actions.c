@@ -22,6 +22,16 @@
 #define REL_RETRY_MS 500u
 #define REL_RETRIES 3u
 
+/* A reliable response's header bytes ahead of the body: the opcode, the
+ * rel_seq, the goal seq and the verdict. The slot length names it once,
+ * and the fill below writes exactly these four. */
+#define ACT_REL_HDR_LEN 4u
+
+/* A feedback frame's header bytes ahead of the packed body: the opcode,
+ * the goal seq and the action index. The fits check names it once, and
+ * the emit below writes exactly these three. */
+#define ACT_FB_HDR_LEN 3u
+
 static struct
 {
   const r2s_action_t *table;
@@ -31,7 +41,8 @@ static struct
   uint8_t goal_seq[R2S_ACTION_MAX_COUNT];
   uint8_t status[R2S_ACTION_MAX_COUNT];
   uint8_t tx_seq_act;
-  uint8_t rx_rel_expected;
+  uint8_t rx_rel_last;
+  uint8_t rx_rel_valid;
   uint8_t tx_rel_next;
   uint8_t rel_out_active;
   uint8_t rel_out_rel;
@@ -65,16 +76,29 @@ static void table_copy(
   }
 }
 
-/* The DECLARE payload length of one entry, from its names. */
-static uint32_t declare_need(const r2s_action_t *entry)
+/* One DECLARE frame's fields: the opcode, the walk index, the hash and
+ * each name as its length varint and bytes. */
+static void write_declare(
+  r2s_tx_builder_t *b, uint8_t index, const r2s_action_t *entry)
 {
-  uint8_t len_buf[R2S_VARINT_MAX_BYTES];
   size_t type_len = strlen(entry->type_name);
   size_t action_len = strlen(entry->action_name);
 
-  return (uint32_t)10u + (uint32_t)r2s_varint_encode((uint16_t)type_len,
-    len_buf) + (uint32_t)type_len +
-         (uint32_t)r2s_varint_encode((uint16_t)action_len, len_buf) + (uint32_t)action_len;
+  r2s_tx_builder_byte(b, R2S_ACT_OP_DECLARE);
+  r2s_tx_builder_byte(b, index);
+  r2s_tx_builder_bytes(b, entry->type_hash, (uint16_t)sizeof entry->type_hash);
+  r2s_tx_builder_string(b, entry->type_name, (uint16_t)type_len);
+  r2s_tx_builder_string(b, entry->action_name, (uint16_t)action_len);
+}
+
+/* The DECLARE length the walk answer reserves: the same writer counted. */
+static uint32_t measured_declare_len(uint8_t index, const r2s_action_t *entry)
+{
+  r2s_tx_builder_t measure;
+
+  r2s_tx_builder_begin(&measure, 1u);
+  write_declare(&measure, index, entry);
+  return r2s_tx_builder_len(&measure);
 }
 
 static r2s_status_t bind(const r2s_action_t *actions, uint8_t count, uint8_t from_flash)
@@ -94,10 +118,9 @@ static r2s_status_t bind(const r2s_action_t *actions, uint8_t count, uint8_t fro
     if (strlen(entry.type_name) > R2S_VARINT_MAX || strlen(entry.action_name) > R2S_VARINT_MAX) {
       return R2S_ERR_BOUNDS;
     }
-    /* Opcode, index, hash, the length varints and the names: exact. The
-     * sums run in 32 bits, because on a 16-bit size_t a name near 64 KB
-     * would wrap a size_t sum back under the limit. */
-    if (declare_need(&entry) > (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD)) {
+    /* The walk answer measures the same writer, so an entry that fits here
+     * fits there. */
+    if (measured_declare_len(i, &entry) > (uint32_t)(R2S_MAX_FRAME - R2S_TX_OVERHEAD)) {
       return R2S_ERR_BOUNDS;
     }
   }
@@ -151,7 +174,7 @@ uint16_t r2s_actions_declare_len(uint8_t index)
   if (r2s_actions_copy(index, &entry) != R2S_OK) {
     return 0u;
   }
-  return (uint16_t)declare_need(&entry);
+  return (uint16_t)measured_declare_len(index, &entry);
 }
 
 uint8_t r2s_actions_state(uint8_t index)
@@ -178,30 +201,30 @@ uint8_t r2s_actions_status(uint8_t index)
   return act.status[index];
 }
 
-/* Streams one payload on the actions channel with the next frame seq. */
-static void send_bytes(const uint8_t *payload, uint16_t len)
-{
-  uint16_t i;
-
-  for (i = 0u; i < len; i++) {
-    (void)r2s_tx_byte(payload[i]);
-  }
-}
-
 /* One reliable payload from its bytes, with the next frame seq (REL-4). A
  * frame that finds no space stays outstanding and due at once, without
  * counting a retry the link never carried. Reports whether the frame went
  * on the wire, so the timer spends retries only on it. */
 static r2s_status_t send_reliable_now(const uint8_t *payload, uint16_t len, uint32_t now)
 {
+  uint16_t i;
+
   if (r2s_tx_begin(8u, act.tx_seq_act, len) != R2S_OK) {
     act.rel_out_deadline = now - ((uint32_t)R2S_TICK_HZ * (uint32_t)REL_RETRY_MS / 1000u);
     return R2S_ERR_TX_BUSY;
   }
-  send_bytes(payload, len);
-  /* The begin reserved the frame and the loop feeds exactly its length,
-   * while port errors never surface, so the end below cannot fail. */
-  (void)r2s_tx_end();
+  /* The retry buffer holds exactly the reserved length, so the emit below
+   * feeds it byte for byte. */
+  for (i = 0u; i < len; i++) {
+    (void)r2s_tx_byte(payload[i]);
+  }
+  /* GCOVR_EXCL_START: the buffer holds exactly this layout, so the emit
+   * cannot fall short. */
+  if (r2s_tx_end() != R2S_OK) {
+    act.rel_out_deadline = now - ((uint32_t)R2S_TICK_HZ * (uint32_t)REL_RETRY_MS / 1000u);
+    return R2S_ERR_TX_BUSY;
+  }
+  /* GCOVR_EXCL_STOP */
   act.tx_seq_act++;
   act.rel_out_deadline = now;
   return R2S_OK;
@@ -242,9 +265,27 @@ static uint8_t response_slot_free(void)
   return act.rel_out_active == 0u || act.rel_pending_active == 0u;
 }
 
+/* Whether a terminal RESULT for this goal is still in the retry stream:
+ * queued or outstanding, it holds the goal past the application's last
+ * call until the stream lets it go (ACT-8). */
+static uint8_t result_in_flight(uint8_t goal_seq)
+{
+  if (act.rel_out_active != 0u && act.rel_out_payload[0] == R2S_ACT_OP_RESULT &&
+    act.rel_out_payload[2] == goal_seq)
+  {
+    return 1u;
+  }
+  if (act.rel_pending_active != 0u && act.rel_pending_payload[0] == R2S_ACT_OP_RESULT &&
+    act.rel_pending_payload[2] == goal_seq)
+  {
+    return 1u;
+  }
+  return 0u;
+}
+
 /* Holds one reliable response for the retransmit timer: opcode, rel_seq,
  * goal seq, verdict and the optional body. The response carries the next
- * rel_seq of this direction's own stream (REL-3), stamped here instead of
+ * rel_seq of this direction's own stream (REL-8), stamped here instead of
  * in each caller. Staging into the retry buffers keeps the stack flat. */
 static void queue_response(
   uint8_t op, uint8_t goal_seq, uint8_t tail, const uint8_t *body, uint16_t body_len,
@@ -252,7 +293,7 @@ static void queue_response(
 {
   uint8_t *slot;
   uint8_t rel;
-  uint16_t len = (uint16_t)(4u + (uint32_t)body_len);
+  uint16_t len = (uint16_t)((uint32_t)body_len + ACT_REL_HDR_LEN);
   uint16_t i;
 
   if (act.rel_out_active == 0u) {
@@ -314,6 +355,11 @@ r2s_status_t r2s_actions_answer_cancel(uint8_t index, uint8_t goal_seq, uint8_t 
   if (index >= act.count || act.state[index] == R2S_ACT_IDLE || act.goal_seq[index] != goal_seq) {
     return R2S_ERR_BOUNDS;
   }
+  /* A terminal RESULT already holds this goal: the application decided,
+   * and a cancel past that decides nothing (ACT-8). */
+  if (result_in_flight(goal_seq) != 0u) {
+    return R2S_ERR_BOUNDS;
+  }
   if (response_slot_free() == 0u) {
     return R2S_ERR_TX_BUSY;
   }
@@ -341,22 +387,37 @@ r2s_status_t r2s_actions_feedback(
   {
     return R2S_ERR_BOUNDS;
   }
+  /* Feedback past the terminal RESULT reports on a goal that is over. */
+  if (result_in_flight(goal_seq) != 0u) {
+    return R2S_ERR_BOUNDS;
+  }
   if (payload == NULL && len != 0u) {
     return R2S_ERR_BOUNDS;
   }
   /* Opcode, goal seq, action index and the packed Feedback. */
-  need = (uint32_t)3u + (uint32_t)len;
+  need = (uint32_t)len + ACT_FB_HDR_LEN;
   if (fits_on_wire(need) == 0u) {
     return R2S_ERR_BOUNDS;
   }
   if (r2s_tx_begin(8u, act.tx_seq_act, (uint16_t)need) != R2S_OK) {
     return R2S_ERR_TX_BUSY;
   }
-  (void)r2s_tx_byte(R2S_ACT_OP_FEEDBACK);
-  (void)r2s_tx_byte(goal_seq);
-  (void)r2s_tx_byte(index);
-  send_bytes(payload, len);
-  (void)r2s_tx_end();
+  {
+    uint16_t i;
+
+    (void)r2s_tx_byte(R2S_ACT_OP_FEEDBACK);
+    (void)r2s_tx_byte(goal_seq);
+    (void)r2s_tx_byte(index);
+    for (i = 0u; i < len; i++) {
+      (void)r2s_tx_byte(payload[i]);
+    }
+    /* GCOVR_EXCL_START: the fits check above reserved this layout, so the
+     * emit cannot fall short. */
+    if (r2s_tx_end() != R2S_OK) {
+      return R2S_ERR_TX_BUSY;
+    }
+    /* GCOVR_EXCL_STOP */
+  }
   act.tx_seq_act++;
   return R2S_OK;
 }
@@ -377,20 +438,24 @@ r2s_status_t r2s_actions_result(
   if (index >= act.count || act.state[index] == R2S_ACT_IDLE || act.goal_seq[index] != goal_seq) {
     return R2S_ERR_BOUNDS;
   }
+  /* One terminal verdict per goal: a second RESULT decides nothing. */
+  if (result_in_flight(goal_seq) != 0u) {
+    return R2S_ERR_BOUNDS;
+  }
   if (payload == NULL && len != 0u) {
     return R2S_ERR_BOUNDS;
   }
   /* Opcode, rel seq, goal seq, outcome and the packed Result. */
-  need = (uint32_t)4u + (uint32_t)len;
+  need = (uint32_t)len + ACT_REL_HDR_LEN;
   if (fits_on_wire(need) == 0u) {
     return R2S_ERR_BOUNDS;
   }
   if (response_slot_free() == 0u) {
     return R2S_ERR_TX_BUSY;
   }
+  /* The goal stays busy past the queueing: a terminal RESULT returns it
+   * to IDLE once the retry stream lets it go, acked or dropped (ACT-8). */
   queue_response(R2S_ACT_OP_RESULT, goal_seq, outcome, payload, len, r2s_port_tick());
-  act.state[index] = R2S_ACT_IDLE;
-  act.goal_seq[index] = 0u;
   return R2S_OK;
 }
 
@@ -399,52 +464,25 @@ r2s_status_t r2s_actions_result(
 static void send_declare(uint8_t index)
 {
   r2s_action_t entry;
-  uint16_t len;
-  size_t type_len;
-  size_t action_len;
-  uint16_t i;
+  r2s_tx_builder_t measure;
+  r2s_tx_builder_t emit;
 
   /* on_frame answers a QUERY for an announced index only, so the copy
-   * holds and the length below is not zero. */
+   * holds. */
   (void)r2s_actions_copy(index, &entry);
-  len = r2s_actions_declare_len(index);
-  if (r2s_tx_begin(8u, act.tx_seq_act, len) != R2S_OK) {
+  r2s_tx_builder_begin(&measure, 1u);
+  write_declare(&measure, index, &entry);
+  if (r2s_tx_begin(8u, act.tx_seq_act, (uint16_t)r2s_tx_builder_len(&measure)) != R2S_OK) {
     return;
   }
-  type_len = strlen(entry.type_name);
-  action_len = strlen(entry.action_name);
-  (void)r2s_tx_byte(R2S_ACT_OP_DECLARE);
-  (void)r2s_tx_byte(index);
-  for (i = 0u; i < 8u; i++) {
-    (void)r2s_tx_byte(entry.type_hash[i]);
+  r2s_tx_builder_begin(&emit, 0u);
+  write_declare(&emit, index, &entry);
+  /* GCOVR_EXCL_START: the measure reserved this layout, so the emit cannot
+   * fall short. */
+  if (r2s_tx_end() != R2S_OK) {
+    return;
   }
-  {
-    uint8_t varint[R2S_VARINT_MAX_BYTES];
-    uint8_t n = r2s_varint_encode((uint16_t)type_len, varint);
-    uint8_t k;
-
-    for (k = 0u; k < n; k++) {
-      (void)r2s_tx_byte(varint[k]);
-    }
-  }
-  for (i = 0u; i < (uint16_t)type_len; i++) {
-    (void)r2s_tx_byte((uint8_t)entry.type_name[i]);
-  }
-  {
-    uint8_t varint[R2S_VARINT_MAX_BYTES];
-    uint8_t n = r2s_varint_encode((uint16_t)action_len, varint);
-    uint8_t k;
-
-    for (k = 0u; k < n; k++) {
-      (void)r2s_tx_byte(varint[k]);
-    }
-  }
-  for (i = 0u; i < (uint16_t)action_len; i++) {
-    (void)r2s_tx_byte((uint8_t)entry.action_name[i]);
-  }
-  /* The begin reserved the frame and the loop feeds exactly its length,
-   * while port errors never surface, so the end below cannot fail. */
-  (void)r2s_tx_end();
+  /* GCOVR_EXCL_STOP */
   act.tx_seq_act++;
 }
 
@@ -453,16 +491,26 @@ static void send_declare(uint8_t index)
 static void send_plain_status(uint8_t index)
 {
   uint8_t payload[4];
+  uint8_t i;
 
   payload[0] = R2S_ACT_OP_STATUS;
   payload[1] = 0u;
   payload[2] = index;
   payload[3] = 1u;
-  if (r2s_tx_begin(8u, act.tx_seq_act, sizeof payload) != R2S_OK) {
+  if (r2s_tx_begin(8u, act.tx_seq_act, (uint16_t)sizeof payload) != R2S_OK) {
     return;
   }
-  send_bytes(payload, sizeof payload);
-  (void)r2s_tx_end();
+  /* The array above holds exactly the reserved length, so the emit below
+   * feeds it byte for byte. */
+  for (i = 0u; i < (uint8_t)sizeof payload; i++) {
+    (void)r2s_tx_byte(payload[i]);
+  }
+  /* GCOVR_EXCL_START: the array holds exactly this layout, so the emit
+   * cannot fall short. */
+  if (r2s_tx_end() != R2S_OK) {
+    return;
+  }
+  /* GCOVR_EXCL_STOP */
   act.tx_seq_act++;
 }
 
@@ -536,23 +584,25 @@ static void on_exchange(const uint8_t *payload, uint16_t len, uint32_t now)
     goal_seq = payload[2];
     index = payload[3];
     /* Every reliable frame is acked, duplicates included, and the payload
-     * applies at most once: only the expected rel_seq applies and
-     * advances the counter (REL-3). */
-    if (rel != act.rx_rel_expected) {
+     * applies at most once: only a rel_seq past the last applied one
+     * applies (REL-8). */
+    if (act.rx_rel_valid != 0u && rel == act.rx_rel_last) {
       r2s_session_send_ack(8u, rel);
       return;
     }
-    /* The answer rides the same reliable stream: when both slots are
-     * full no answer can go out, so the frame stays unacked and the
-     * host's retry brings it back to a free slot (REL-2). Acking it
-     * first would consume the retry while the answer is lost. A held
-     * frame is not a refused one: only the TX_BUSY note reports it. */
+    /* Every reliable frame is acked (REL-8); when both response slots are
+     * full no answer can go out, so the frame is reported busy and dropped
+     * instead of answered, and the bridge call timeout answers the caller.
+     * A dropped frame is counted, but the last applied rel_seq is left
+     * alone so a retry can still apply (REL-9). */
+    r2s_session_send_ack(8u, rel);
     if (response_slot_free() == 0u) {
       r2s_error_note(R2S_ERROR_TX_BUSY, 8u, index, 1u);
+      r2s_framer_count_refused();
       return;
     }
-    r2s_session_send_ack(8u, rel);
-    act.rx_rel_expected++;
+    act.rx_rel_last = rel;
+    act.rx_rel_valid = 1u;
     if (index >= act.count || act.status[index] != R2S_ACT_STATUS_OK ||
       act.state[index] != R2S_ACT_IDLE)
     {
@@ -571,19 +621,21 @@ static void on_exchange(const uint8_t *payload, uint16_t len, uint32_t now)
     }
     rel = payload[1];
     goal_seq = payload[2];
-    if (rel != act.rx_rel_expected) {
+    if (act.rx_rel_valid != 0u && rel == act.rx_rel_last) {
       r2s_session_send_ack(8u, rel);
       return;
     }
-    /* As above: no answer can go out with both slots full, so the frame
-     * stays unacked for the host's retry. A held frame is not a
-     * refused one: only the TX_BUSY note reports it. */
+    /* As above: no answer can go out with both slots full, so the CANCEL
+     * is reported busy and dropped instead of dispatched, and the bridge
+     * call timeout answers the caller (REL-9). */
+    r2s_session_send_ack(8u, rel);
     if (response_slot_free() == 0u) {
       r2s_error_note(R2S_ERROR_TX_BUSY, 8u, 0xFFu, 1u);
+      r2s_framer_count_refused();
       return;
     }
-    r2s_session_send_ack(8u, rel);
-    act.rx_rel_expected++;
+    act.rx_rel_last = rel;
+    act.rx_rel_valid = 1u;
     index = find_goal(goal_seq);
     if (index == 0xFFu) {
       queue_response(R2S_ACT_OP_CANCEL_RESP, goal_seq, R2S_ACT_CANCEL_UNKNOWN_GOAL, NULL, 0u, now);
@@ -610,9 +662,24 @@ void r2s_actions_on_frame(const uint8_t *payload, uint16_t len, uint32_t now, ui
   on_exchange(payload, len, now);
 }
 
+/* A terminal RESULT leaves its goal when the retry stream lets it go:
+ * acked here, or dropped in the poll below (ACT-8). */
+static void retire_result_goal(void)
+{
+  if (act.rel_out_payload[0] == R2S_ACT_OP_RESULT) {
+    uint8_t index = find_goal(act.rel_out_payload[2]);
+
+    if (index != 0xFFu) {
+      act.state[index] = R2S_ACT_IDLE;
+      act.goal_seq[index] = 0u;
+    }
+  }
+}
+
 void r2s_actions_on_ack(uint8_t rel_seq, uint32_t now)
 {
   if (act.rel_out_active != 0u && rel_seq == act.rel_out_rel) {
+    retire_result_goal();
     act.rel_out_active = 0u;
     promote_pending(now);
   }
@@ -630,6 +697,7 @@ void r2s_actions_poll(uint32_t now)
     return;
   }
   if (act.rel_out_retries >= REL_RETRIES) {
+    retire_result_goal();
     act.rel_out_active = 0u;
     r2s_framer_count_refused();
     promote_pending(now);
@@ -651,7 +719,8 @@ void r2s_actions_note_reset(void)
     act.status[i] = R2S_ACT_WALK_UNKNOWN;
   }
   act.tx_seq_act = 0u;
-  act.rx_rel_expected = 0u;
+  act.rx_rel_last = 0u;
+  act.rx_rel_valid = 0u;
   act.tx_rel_next = 0u;
   act.rel_out_active = 0u;
   act.rel_out_retries = 0u;

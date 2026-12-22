@@ -298,6 +298,7 @@ void test_codec_publish_grown_message_fails_without_advancing_seq(void)
   s_mutate_mode = 1u;
   fake_port_once_on_tx_free(mutate_text);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_publish_log_text(&s_mutable_text));
+  TEST_ASSERT_EQUAL_UINT16(0, r2s_tx_test_take_end_failures());
   TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
 }
 
@@ -319,6 +320,7 @@ void test_codec_publish_shrunk_message_fails_without_advancing_seq(void)
   s_mutate_mode = 2u;
   fake_port_once_on_tx_free(mutate_text);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_publish_log_text(&s_mutable_text));
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
   TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
 }
 
@@ -340,6 +342,7 @@ void test_codec_publish_message_over_bound_on_second_pass_fails_without_advancin
   s_mutate_mode = 3u;
   fake_port_once_on_tx_free(mutate_text);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_publish_log_text(&s_mutable_text));
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
   TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
 }
 
@@ -482,4 +485,24 @@ void test_codec_frame_on_unknown_or_publish_topic_is_refused(void)
   feed_host(R2S_HANDWRITTEN_BATTERY_ID, 0, payload, len);
   TEST_ASSERT_EQUAL_UINT8(0, got_calls);
   TEST_ASSERT_EQUAL_UINT16((uint16_t)(drops_before + 2u), r2s_framer_counters()->dropped_frames);
+}
+
+/* A spin from inside a dispatch serves nothing: the framer still holds
+ * the frame being dispatched, so a nested poll would redeliver it. */
+void test_codec_spin_while_dispatched_leaves_the_frame_queued(void)
+{
+  static const geometry_msgs__msg__Twist sent = {{1.5, -2.0, 0.5}, {1.0, -0.0, 3.0}};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+
+  configure();
+  handshake();
+  len = twist_payload(payload, &sent, 0u);
+  r2s_dispatch_enter();
+  feed_host(R2S_HANDWRITTEN_CMD_VEL_ID, 0, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(0, got_calls);
+  r2s_dispatch_exit();
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, got_calls);
+  TEST_ASSERT_EQUAL_MEMORY(&sent, &got_cmd_vel, sizeof sent);
 }

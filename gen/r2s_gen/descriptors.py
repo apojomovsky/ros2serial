@@ -21,45 +21,20 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from r2s_gen import primitives
 from r2s_gen.bounds import ResolvedField
 from r2s_gen.bounds import ResolvedMessage
-from r2s_gen.emit import _c_name
+from r2s_gen.emit import c_name
 from r2s_gen.msgs import MessageError
 from r2s_gen.msgs import canonical_type_name
+from r2s_gen.msgs import check_depth
 from r2s_gen.version import __version__
 
-KINDS = {
-    'bool': 0,
-    'byte': 1,
-    'char': 1,
-    'uint8': 1,
-    'int8': 2,
-    'uint16': 3,
-    'int16': 4,
-    'uint32': 5,
-    'int32': 6,
-    'uint64': 7,
-    'int64': 8,
-    'float32': 9,
-    'float64': 10,
-    'string': 11,
-}
+KINDS = dict(primitives.CODEC_KINDS)
 
-_ELEMENT_BYTES = {
-    'bool': 1,
-    'byte': 1,
-    'char': 1,
-    'uint8': 1,
-    'int8': 1,
-    'uint16': 2,
-    'int16': 2,
-    'uint32': 4,
-    'int32': 4,
-    'float32': 4,
-    'uint64': 8,
-    'int64': 8,
-    'float64': 8,
-}
+_ELEMENT_BYTES = dict(primitives.ELEMENT_BYTES)
+
+_WIDE_MODE = primitives.BOUNDED_MODE | primitives.COUNT16_FLAG
 
 
 @dataclass(frozen=True)
@@ -130,7 +105,7 @@ def build(resolved: Mapping[str, ResolvedMessage], roots: Sequence[str]) -> Desc
         records.append(
             TypeRecord(
                 type_name=name,
-                size=f'sizeof({_c_name(name)})',
+                size=f'sizeof({c_name(name)})',
                 first_field=first,
                 field_count=len(message.fields),
             )
@@ -164,13 +139,14 @@ def _ordered(resolved: Mapping[str, ResolvedMessage], roots: list[str]) -> list[
     visiting: set[str] = set()
     done: set[str] = set()
 
-    def visit(name: str) -> None:
+    def visit(name: str, depth: int = 0) -> None:
         if name in done:
             return
         if name in visiting:
             raise MessageError(
                 name, 'breaks DSC-12: recursive types have no descriptor form', 'break the cycle'
             )
+        check_depth(depth, name)
         if name not in resolved:
             raise MessageError(
                 name, f"unknown message type '{name}'", 'resolve it before building descriptors'
@@ -178,7 +154,7 @@ def _ordered(resolved: Mapping[str, ResolvedMessage], roots: list[str]) -> list[
         visiting.add(name)
         for field in resolved[name].fields:
             if field.type_name in resolved:
-                visit(field.type_name)
+                visit(field.type_name, depth + 1)
             elif field.type_name not in KINDS:
                 raise MessageError(
                     f'{name}.{field.name}',
@@ -205,12 +181,12 @@ def _entry(
 
     Kinds, modes, counts and bounds are literals, the offset a C expression.
     """
-    name = _c_name(owner)
+    name = c_name(owner)
     if field.type_name in resolved:
-        kind = 12
+        kind = primitives.NEST_KIND
         aux = index_of[field.type_name]
     elif field.type_name == 'string':
-        kind = 11
+        kind = KINDS['string']
         if field.string_bound is None:
             raise MessageError(
                 f'{owner}.{field.name}',
@@ -228,7 +204,7 @@ def _entry(
                 "breaks DSC-44: a scalar's count is 0, so it takes no bound",
                 'remove the bound',
             )
-        mode, count = 0, 0
+        mode, count = primitives.SCALAR_MODE, 0
         offset = f'offsetof({name}, {field.name})'
     else:
         if field.is_sequence and field.array_bound is None:
@@ -244,7 +220,11 @@ def _entry(
                 'bound the array',
             )
         wide = field.is_sequence and field.array_bound > 255
-        mode = 1 if not field.is_sequence else (2 | (0x80 if wide else 0))
+        mode = (
+            primitives.FIXED_MODE
+            if not field.is_sequence
+            else (primitives.BOUNDED_MODE | (primitives.COUNT16_FLAG if wide else 0))
+        )
         count = field.array_bound
         offset = (
             f'offsetof({name}, {field.name}.data)'
@@ -256,14 +236,17 @@ def _entry(
     )
 
 
-def _minimum_size(resolved: Mapping[str, ResolvedMessage], name: str, memo: dict[str, int]) -> int:
+def _minimum_size(
+    resolved: Mapping[str, ResolvedMessage], name: str, memo: dict[str, int], depth: int = 0
+) -> int:
     """Return a lower bound of the struct's size: padding only adds, so over 65535 never fits."""
     if name in memo:
         return memo[name]
+    check_depth(depth, name)
     total = 0
     for field in resolved[name].fields:
         if field.type_name in resolved:
-            element = _minimum_size(resolved, field.type_name, memo)
+            element = _minimum_size(resolved, field.type_name, memo, depth + 1)
         elif field.type_name == 'string':
             element = (field.string_bound or 0) + 1
         else:
@@ -280,7 +263,9 @@ def _minimum_size(resolved: Mapping[str, ResolvedMessage], name: str, memo: dict
     return memo[name]
 
 
-def _depth(resolved: Mapping[str, ResolvedMessage], name: str, memo: dict[str, int]) -> int:
+def _depth(
+    resolved: Mapping[str, ResolvedMessage], name: str, memo: dict[str, int], depth: int = 0
+) -> int:
     """
     Return the nesting depth of `name`.
 
@@ -288,8 +273,11 @@ def _depth(resolved: Mapping[str, ResolvedMessage], name: str, memo: dict[str, i
     """
     if name in memo:
         return memo[name]
+    check_depth(depth, name)
     nested = [f.type_name for f in resolved[name].fields if f.type_name in resolved]
-    memo[name] = 1 + max([_depth(resolved, nested_name, memo) for nested_name in nested] or [0])
+    memo[name] = 1 + max(
+        [_depth(resolved, nested_name, memo, depth + 1) for nested_name in nested] or [0]
+    )
     return memo[name]
 
 
@@ -298,7 +286,7 @@ def _depth(resolved: Mapping[str, ResolvedMessage], name: str, memo: dict[str, i
 _BACKSLASH_COLUMN = 99
 
 
-def _check_lines(head: str, args: list, last: str, limit: int = 100) -> list:
+def check_lines(head: str, args: list, last: str, limit: int = 100) -> list:
     """
     Format a check invocation uncrustify keeps.
 
@@ -326,7 +314,7 @@ def _check_lines(head: str, args: list, last: str, limit: int = 100) -> list:
     return lines
 
 
-_FIELD_CHECK_DEFINE = [
+FIELD_CHECK_DEFINE = [
     '#define R2S_FIELD_CHECK(type, field, end) \\',
     '  typedef char r2s_dsc48_storage_check_ ## type ## __ ## field \\',
     '    [((uint32_t)(offsetof(type, \\',
@@ -338,9 +326,9 @@ def record_lines(table: DescriptorTable) -> list[str]:
     """Emit one record's five bytes per type, in the layout `r2s_codec_table_t` walks."""
     lines = []
     for record in table.records:
-        c_name = _c_name(record.type_name)
-        lines.append(f'  R2S_U16_LO(sizeof({c_name})),')
-        lines.append(f'  R2S_U16_HI(sizeof({c_name})),')
+        spelled = c_name(record.type_name)
+        lines.append(f'  R2S_U16_LO(sizeof({spelled})),')
+        lines.append(f'  R2S_U16_HI(sizeof({spelled})),')
         lines.append(f'  0x{record.first_field & 0xFF:02x},')
         lines.append(f'  0x{(record.first_field >> 8) & 0xFF:02x},')
         lines.append(f'  0x{record.field_count:02x}, /* {record.type_name} */')
@@ -351,8 +339,8 @@ def entry_lines(table: DescriptorTable) -> list[str]:
     """Emit one entry's eight bytes per field, in the layout `r2s_codec_table_t` walks."""
     lines = []
     for entry in table.entries:
-        lines.append(f'  0x{entry.kind:02x},')
-        lines.append(f'  0x{entry.mode:02x},')
+        lines.append(f'  {primitives.kind_symbol(entry.kind)},')
+        lines.append(f'  {primitives.mode_symbol(entry.mode)},')
         lines.append(f'  R2S_U16_LO({entry.offset}),')
         lines.append(f'  R2S_U16_HI({entry.offset}),')
         lines.append(f'  0x{entry.count & 0xFF:02x},')
@@ -394,21 +382,15 @@ def emit_c(table: DescriptorTable) -> str:
         '<= \\',
         '      0xffffu) ? 1 : -1]',
         '',
-        *_FIELD_CHECK_DEFINE,
+        *FIELD_CHECK_DEFINE,
         '',
     ]
     for record in table.records:
-        lines.append(f'R2S_SIZE_CHECK({_c_name(record.type_name)});')
+        lines.append(f'R2S_SIZE_CHECK({c_name(record.type_name)});')
     if table.records:
         lines.append('')
         lines.append('const uint8_t R2S_FLASH r2s_type_records[] = {')
-        for record in table.records:
-            c_name = _c_name(record.type_name)
-            lines.append(f'  R2S_U16_LO(sizeof({c_name})),')
-            lines.append(f'  R2S_U16_HI(sizeof({c_name})),')
-            lines.append(f'  0x{record.first_field & 0xFF:02x},')
-            lines.append(f'  0x{(record.first_field >> 8) & 0xFF:02x},')
-            lines.append(f'  0x{record.field_count:02x}, /* {record.type_name} */')
+        lines.extend(record_lines(table))
         lines.append('};')
         lines.append('')
     else:
@@ -420,15 +402,7 @@ def emit_c(table: DescriptorTable) -> str:
         lines.append('')
     if table.entries:
         lines.append('const uint8_t R2S_FLASH r2s_field_entries[] = {')
-        for entry in table.entries:
-            lines.append(f'  0x{entry.kind:02x},')
-            lines.append(f'  0x{entry.mode:02x},')
-            lines.append(f'  R2S_U16_LO({entry.offset}),')
-            lines.append(f'  R2S_U16_HI({entry.offset}),')
-            lines.append(f'  0x{entry.count & 0xFF:02x},')
-            lines.append(f'  0x{(entry.count >> 8) & 0xFF:02x},')
-            lines.append(f'  0x{entry.aux & 0xFF:02x},')
-            lines.append(f'  0x{(entry.aux >> 8) & 0xFF:02x}, /* {entry.owner}.{entry.field} */')
+        lines.extend(entry_lines(table))
         lines.append('};')
         lines.append('')
     else:
@@ -439,12 +413,12 @@ def emit_c(table: DescriptorTable) -> str:
         lines.append('')
     for entry in table.entries:
         member = entry.offset.split(', ', 1)[1][:-1]
-        if entry.mode in (2, 0x82):
+        if entry.mode in (primitives.BOUNDED_MODE, _WIDE_MODE):
             member = f'{entry.field}.size'
         lines.extend(
-            _check_lines(
+            check_lines(
                 'R2S_FIELD_CHECK(',
-                [_c_name(entry.owner), entry.field, member],
+                [c_name(entry.owner), entry.field, member],
                 ');',
             )
         )

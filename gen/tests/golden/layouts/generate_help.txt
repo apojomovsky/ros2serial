@@ -1,0 +1,24 @@
+usage: r2s-gen generate [-h] --config CONFIG --out OUT [--msg-path DIR]
+                        [--hermetic] [--layout LAYOUT] [--source-root DIR]
+                        [--source-label TEXT] [--depfile FILE]
+
+Generate the firmware sources for r2s.yaml plus the wrapper the layout's
+toolchain reads, writing every file under the out directory.
+
+options:
+  -h, --help           show this help message and exit
+  --config CONFIG      the r2s.yaml configuration file
+  --out OUT            the directory receiving the layout files
+  --msg-path DIR       search DIR for message packages; repeatable
+  --hermetic           ignore AMENT_PREFIX_PATH and resolve from --msg-path
+                       and the snapshot only
+  --layout LAYOUT      the wrapper to emit: arduino, cmake or platformio
+                       (default arduino)
+  --source-root DIR    name the config in banners relative to DIR (default:
+                       the basename)
+  --source-label TEXT  name the config TEXT in banners, over --source-root and
+                       the basename
+  --depfile FILE       write a Makefile depfile naming every definition file
+                       read
+
+Message bounds: https://apojomovsky.github.io/ros2serial/message-bounds.html

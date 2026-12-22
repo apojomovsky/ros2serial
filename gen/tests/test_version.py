@@ -11,12 +11,14 @@ import pytest
 from r2s_gen import bundle
 from r2s_gen.version import PROTOCOL_VERSION
 from r2s_gen.version import __version__
+from support import checkout_tree
 from support import in_checkout
 from support import require_checkout
 from support import require_core_tree
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = ROOT / 'spec' / 'protocol.md'
+# None in an isolated build: every reader guards with require_checkout first.
+SPEC = checkout_tree('spec', 'protocol.md')
 GENERATED_ROOTS = (
     'gen/tests/golden',
     'examples/cmake_minimal/lib',
@@ -125,6 +127,22 @@ def test_the_readme_names_the_protocol_version_the_wire_speaks():
     readme = require_checkout('README.md').read_text(encoding='utf-8')
     assert f'protocol v{PROTOCOL_VERSION}' in readme, (
         'README.md states the wire protocol version; it must match PROTOCOL_VERSION'
+    )
+
+
+def test_the_release_page_compatibility_table_names_the_current_protocol():
+    root = require_checkout()
+    page = root / 'docs' / 'releasing.md'
+    assert page.is_file(), 'docs/releasing.md: the release policy page is missing'
+    text = page.read_text(encoding='utf-8')
+    assert '## Compatibility' in text, (
+        'docs/releasing.md: the compatibility table lost its heading'
+    )
+    section = text[text.index('## Compatibility') :]
+    rows = re.findall(r'^\|\s*([^|]+?)\s*\|\s*(\d+)\s*\|', section, re.MULTILINE)
+    assert rows, 'docs/releasing.md: the compatibility table names no package row'
+    assert rows[-1][1] == str(PROTOCOL_VERSION), (
+        'docs/releasing.md: the newest compatibility row must name the current protocol version'
     )
 
 

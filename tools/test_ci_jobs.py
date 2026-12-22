@@ -8,11 +8,12 @@ must leave out. The trees every job builds in select the full matrix, and so
 does a path no section reads: an unknown path must never select too few.
 """
 
-import subprocess
 from pathlib import Path
 
 import ci_jobs
 import yaml
+from repo_fixtures import git
+from repo_fixtures import init_repo
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -50,6 +51,14 @@ CASES = (
     (
         # The walkthrough check greps this page for its anchors.
         ['docs/without-hardware.md'],
+        {'lint', 'docs', 'mermaid', 'readme'},
+        {'scripts', 'budgets', 'bridge', 'core', 'e2e-avr'},
+    ),
+    (
+        # The tutorial check greps this page for its anchors, checks its
+        # file blocks match, and runs its sketch and host node on the
+        # emulated Uno.
+        ['docs/tutorial.md'],
         {'lint', 'docs', 'mermaid', 'readme'},
         {'scripts', 'budgets', 'bridge', 'core', 'e2e-avr'},
     ),
@@ -281,21 +290,13 @@ def test_outputs_avoid_dashes_github_expression_syntax_reserves():
         assert '-' not in output, f'{job} maps to {output}'
 
 
-def git(repo, *args):
-    return subprocess.run(['git', *args], cwd=repo, capture_output=True, text=True, check=True)
-
-
 def head_commit(repo, message):
     git(repo, 'add', '-A')
     git(repo, 'commit', '-q', '-m', message)
 
 
 def test_changed_paths_reads_the_merge_base_not_the_base_tip(tmp_path):
-    repo = tmp_path / 'repo'
-    repo.mkdir()
-    git(repo, 'init', '-q', '-b', 'master')
-    git(repo, 'config', 'user.email', 't@example.com')
-    git(repo, 'config', 'user.name', 't')
+    repo = init_repo(tmp_path / 'repo')
     (repo / 'docs').mkdir()
     (repo / 'docs' / 'page.md').write_text('one\n')
     head_commit(repo, 'docs: one')
@@ -311,11 +312,7 @@ def test_changed_paths_reads_the_merge_base_not_the_base_tip(tmp_path):
 
 
 def test_changed_paths_names_both_sides_of_a_rename(tmp_path):
-    repo = tmp_path / 'repo'
-    repo.mkdir()
-    git(repo, 'init', '-q', '-b', 'master')
-    git(repo, 'config', 'user.email', 't@example.com')
-    git(repo, 'config', 'user.name', 't')
+    repo = init_repo(tmp_path / 'repo')
     (repo / 'core').mkdir()
     (repo / 'core' / 'framer.c').write_text('/* core */\n')
     head_commit(repo, 'feat(core): framer')
@@ -327,11 +324,7 @@ def test_changed_paths_names_both_sides_of_a_rename(tmp_path):
 
 
 def test_a_base_that_cannot_be_read_falls_back_to_the_full_matrix(tmp_path, capsys):
-    repo = tmp_path / 'repo'
-    repo.mkdir()
-    git(repo, 'init', '-q', '-b', 'master')
-    git(repo, 'config', 'user.email', 't@example.com')
-    git(repo, 'config', 'user.name', 't')
+    repo = init_repo(tmp_path / 'repo')
     (repo / 'docs').mkdir()
     (repo / 'docs' / 'page.md').write_text('one\n')
     head_commit(repo, 'docs: one')
@@ -343,11 +336,7 @@ def test_a_base_that_cannot_be_read_falls_back_to_the_full_matrix(tmp_path, caps
 
 
 def test_main_prints_one_line_per_selected_job(tmp_path, capsys):
-    repo = tmp_path / 'repo'
-    repo.mkdir()
-    git(repo, 'init', '-q', '-b', 'master')
-    git(repo, 'config', 'user.email', 't@example.com')
-    git(repo, 'config', 'user.name', 't')
+    repo = init_repo(tmp_path / 'repo')
     (repo / 'README.md').write_text('one\n')
     head_commit(repo, 'docs: readme')
     git(repo, 'checkout', '-q', '-b', 'work')

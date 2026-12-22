@@ -29,6 +29,49 @@ extern "C" {
 #define R2S_TX_CHUNK 8
 #endif
 
+/// Frames sent per r2s_spin_some() call.
+/**
+ * The solicited answers, the retries, the heartbeat and the error reports of
+ * one spin share this budget, so a host in a retry loop cannot keep a
+ * blocking port writing for the whole receive budget. Frames a spin cannot
+ * send wait for later spins, and the host retry rules already cover the
+ * wait. Two answers fit one spin, so one request that earns a pair, an ack
+ * with its reply, still goes out together.
+ */
+#ifndef R2S_SPIN_MAX_TX
+#define R2S_SPIN_MAX_TX 2u
+#endif
+
+#if R2S_SPIN_MAX_TX < 1 || R2S_SPIN_MAX_TX > 255
+#error "R2S_SPIN_MAX_TX is a per-spin frame count from 1 to 255"
+#endif
+
+/// Opens the per-spin transmit window.
+/**
+ * Resets the count of frames begun in this spin and arms the
+ * R2S_SPIN_MAX_TX bound, so r2s_spin_some() shares one budget across its
+ * answers, retries, heartbeat and error reports. Firmware never calls it;
+ * the spin owns the window it measures.
+ */
+void r2s_tx_note_spin_start(void);
+
+/// Closes the per-spin transmit window.
+/**
+ * Disarms the R2S_SPIN_MAX_TX bound, so publishes and logs outside the spin
+ * stand alone again. Firmware never calls it; the spin owns the window it
+ * measures.
+ */
+void r2s_tx_note_spin_end(void);
+
+/// Frames begun since the spin window opened.
+/**
+ * The spin reads it to leave RX bytes queued once the budget is spent, so
+ * the rest waits for later spins instead of writing on a blocking port.
+ *
+ * \return How many frames began since r2s_tx_note_spin_start().
+ */
+uint8_t r2s_tx_spin_used(void);
+
 #if R2S_TX_CHUNK < 1 || R2S_TX_CHUNK > 255
 #error "R2S_TX_CHUNK is a byte count from 1 to 255"
 #endif
@@ -55,9 +98,10 @@ uint16_t r2s_tx_wire_bound(uint16_t payload_len);
  * \param[in] topic_id the frame's topic.
  * \param[in] seq the frame's sequence number.
  * \param[in] payload_len how many payload bytes will follow.
- * \return R2S_OK, R2S_ERR_TX_BUSY when the port cannot take the frame now so
- * the caller may try later, or R2S_ERR_BOUNDS, writing nothing, when the
- * frame would be longer than R2S_MAX_FRAME (FRM-11) or one is already active.
+ * \return R2S_OK, R2S_ERR_TX_BUSY, writing nothing, when a frame is
+ * already active or the port cannot take the frame now, or R2S_ERR_BOUNDS,
+ * writing nothing, when the frame would be longer than R2S_MAX_FRAME
+ * (FRM-11).
  */
 r2s_status_t r2s_tx_begin(uint8_t topic_id, uint8_t seq, uint16_t payload_len);
 
@@ -81,6 +125,88 @@ r2s_status_t r2s_tx_byte(uint8_t byte);
  */
 r2s_status_t r2s_tx_end(void);
 
+/// A frame builder: one field pass counts in measure mode, writes in emit.
+/**
+ * The system senders run their field code twice over the same calls: once
+ * counting, once writing, so the length r2s_tx_begin() reserves always
+ * matches the bytes the emit pass feeds. A failed write keeps the first
+ * error in status and skips the rest, so a short emit still ends the frame
+ * it began and the caller holds its seq.
+ */
+typedef struct
+{
+  uint8_t measure;      ///< Nonzero while counting, zero while writing.
+  uint32_t count;       ///< Bytes counted or fed so far.
+  r2s_status_t status;  ///< The first emit error, R2S_OK while clean.
+} r2s_tx_builder_t;
+
+/// Starts a builder pass over the sender's field code.
+/**
+ * \param[out] b the builder to start.
+ * \param[in] measure nonzero to count bytes, zero to write them.
+ */
+void r2s_tx_builder_begin(r2s_tx_builder_t *b, uint8_t measure);
+
+/// Feeds one field byte to the builder.
+/**
+ * Counts the byte in measure mode; writes it with r2s_tx_byte() in emit
+ * mode, keeping the first error in status and skipping the rest.
+ *
+ * \param[in,out] b the builder running the pass.
+ * \param[in] byte the next field byte.
+ */
+void r2s_tx_builder_byte(r2s_tx_builder_t *b, uint8_t byte);
+
+/// Feeds len bytes to the builder, in order.
+/**
+ * Counts len in measure mode without reading the bytes; writes them in emit
+ * mode, keeping the first error in status and skipping the rest. A NULL
+ * data with a nonzero len is a caller bug and reports R2S_ERR_BOUNDS.
+ *
+ * \param[in,out] b the builder running the pass.
+ * \param[in] data the field bytes, read only in emit mode.
+ * \param[in] len how many bytes data holds.
+ */
+void r2s_tx_builder_bytes(r2s_tx_builder_t *b, const uint8_t *data, uint16_t len);
+
+/// Feeds value to the builder little-endian.
+/**
+ * \param[in,out] b the builder running the pass.
+ * \param[in] value the 16-bit field.
+ */
+void r2s_tx_builder_u16(r2s_tx_builder_t *b, uint16_t value);
+
+/// Feeds value to the builder little-endian.
+/**
+ * \param[in,out] b the builder running the pass.
+ * \param[in] value the 32-bit field.
+ */
+void r2s_tx_builder_u32(r2s_tx_builder_t *b, uint32_t value);
+
+/// Feeds value to the builder as an unsigned LEB128 varint.
+/**
+ * \param[in,out] b the builder running the pass.
+ * \param[in] value the field, at most R2S_VARINT_MAX.
+ */
+void r2s_tx_builder_varint(r2s_tx_builder_t *b, uint16_t value);
+
+/// Feeds a string to the builder as its length varint and its bytes.
+/**
+ * \param[in,out] b the builder running the pass.
+ * \param[in] text the string bytes, read only in emit mode.
+ * \param[in] len how many bytes text holds.
+ */
+void r2s_tx_builder_string(r2s_tx_builder_t *b, const char *text, uint16_t len);
+
+/// How many bytes the builder counted or fed.
+/**
+ * The measure pass length the sender reserves with r2s_tx_begin().
+ *
+ * \param[in] b the builder that ran the pass.
+ * \return The bytes counted or fed so far.
+ */
+uint32_t r2s_tx_builder_len(const r2s_tx_builder_t *b);
+
 /// Closes whatever is on the line with one delimiter.
 /**
  * Writes a single `0x00` and nothing else, so bytes left on the line, a boot
@@ -100,6 +226,16 @@ r2s_status_t r2s_tx_flush_line(void);
  * The same reset, as r2s_test_reset() calls it.
  */
 void r2s_tx_test_reset(void);
+
+/// Takes the unexpected frame-end count for host test builds.
+/**
+ * Every r2s_tx_end() that returns non-OK raises the count, so the suite
+ * fails when a sender ends a frame it did not feed exactly. A test that
+ * ends a frame short on purpose takes the count it caused.
+ *
+ * \return How many r2s_tx_end() calls returned non-OK, clearing the count.
+ */
+uint16_t r2s_tx_test_take_end_failures(void);
 #endif
 
 #ifdef __cplusplus

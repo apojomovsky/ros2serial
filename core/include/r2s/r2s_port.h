@@ -34,9 +34,10 @@ extern "C" {
 
 /// Copies up to max received bytes into buf without blocking.
 /**
- * While assembling a frame the core asks for one byte at a time, so a port
- * never has to buffer past a delimiter for it. With R2S_WITH_RX_RING the
- * core provides this function itself, and the port must not define it.
+ * The framer asks for up to its chunk size at once and stages what it does
+ * not consume, so a port serves whatever max it can and never has to buffer
+ * past a delimiter for the core. With R2S_WITH_RX_RING the core provides
+ * this function itself, and the port must not define it.
  *
  * \param[out] buf where to copy the bytes.
  * \param[in] max how many bytes buf holds.
@@ -57,6 +58,12 @@ void r2s_port_write(const uint8_t *buf, uint16_t len);
 
 /// Returns how many bytes r2s_port_write() accepts right now without blocking.
 /**
+ * The core reserves a whole frame before it writes any of it, so the
+ * report covers a whole frame: at least the encoded bound of a maximum
+ * frame (see r2s_tx_wire_bound()), or 0xFFFF when the port may block and
+ * any length is fine. A smaller nonzero report refuses every larger frame
+ * with R2S_ERR_TX_BUSY.
+ *
  * \return The free space, or 0xFFFF when the port may block and any length
  * is fine.
  */
@@ -64,6 +71,10 @@ uint16_t r2s_port_tx_free(void);
 
 /// Returns a free-running tick counter that wraps at 2^32, at R2S_TICK_HZ.
 /**
+ * A 32-bit read tears on an 8-bit core while the timer interrupt writes,
+ * so a port on such a core masks that interrupt around the read
+ * (docs/04-porting.md).
+ *
  * \return The current tick.
  */
 uint32_t r2s_port_tick(void);

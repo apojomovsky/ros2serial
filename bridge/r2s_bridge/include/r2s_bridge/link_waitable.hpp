@@ -32,7 +32,8 @@ namespace r2s_bridge
  * blocks in poll() on that condition's wakeup pipe and the link's
  * descriptor, and triggers the condition when the link has bytes or hung up.
  * The ready callback runs on the executor's thread, never on the helper's,
- * so the session keeps its single-threaded contract. A watch() of -1 keeps
+ * so the bridge keeps its one-callback-at-a-time discipline. A watch() of
+ * -1 keeps
  * the class inert, which is what a transport with no descriptor gets:
  * exactly the timer-only receive of before.
  */
@@ -89,6 +90,10 @@ public:
 
   /// Adds this waitable's guard condition to the wait set.
   /**
+   * Re-fires the condition while an edge is latched but not yet executed,
+   * so a pass that runs another entity instead of this waitable never
+   * drops the edge the helper already parked on.
+   *
    * \param[in] wait_set the wait set to add to.
    */
   void add_to_wait_set(rcl_wait_set_t & wait_set) override;
@@ -128,6 +133,13 @@ public:
   void set_on_ready_callback(std::function<void(std::size_t, int)> callback) override;
 
   /// Forgets the callback set above.
+  /**
+   * Waits until no invocation copied from it is still running, so once
+   * this returns nothing running touches the state the callback captured.
+   * The remover runs this while the executor still stands, which keeps a
+   * helper wakeup from outliving the executor it reports to. Never runs on
+   * a thread inside the callback itself, which would wait for its own return.
+   */
   void clear_on_ready_callback() override;
 
 #if RCLCPP_VERSION_MAJOR >= 29
@@ -181,9 +193,13 @@ private:
   rclcpp::GuardCondition::SharedPtr guard_;
   ReadyCallback ready_;
   // Its own mutex: notify_ready() runs with the state mutex held, and the
-  // callback must never wait on that lock.
+  // callback must never wait on that lock. The counter tracks invocations
+  // running without the lock, so the clear below waits them out instead
+  // of racing them.
   std::mutex on_ready_mutex_;
+  std::condition_variable on_ready_idle_;
   std::function<void(std::size_t, int)> on_ready_callback_;
+  std::size_t in_flight_ = 0u;
   bool pending_ = false;
   std::thread thread_;
 

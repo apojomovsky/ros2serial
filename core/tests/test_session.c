@@ -120,9 +120,12 @@ static uint16_t hello_payload(uint8_t *out, uint32_t token, uint8_t topic_count)
   out[14] = (uint8_t)((R2S_TICK_HZ >> 24u) & 0xFFu);
   out[15] = EXPECTED_FEATURES;
   out[16] = topic_count;
-  memcpy(out + 17u, varint, varint_len);
-  memcpy(out + 17u + varint_len, name, name_len);
-  len = (uint16_t)(17u + varint_len + name_len);
+  out[17] = 0u;
+  out[18] = 0u;
+  out[19] = 0u;
+  memcpy(out + 20u, varint, varint_len);
+  memcpy(out + 20u + varint_len, name, name_len);
+  len = (uint16_t)(20u + varint_len + name_len);
   return len;
 }
 
@@ -266,6 +269,9 @@ void test_session_names_of_128_bytes_or_more_travel_whole(void)
   expected[n++] = (uint8_t)((R2S_TICK_HZ >> 24u) & 0xFFu);
   expected[n++] = EXPECTED_FEATURES;
   expected[n++] = 0x01u;
+  expected[n++] = 0x00u;
+  expected[n++] = 0x00u;
+  expected[n++] = 0x00u;
   n += r2s_varint_encode(200u, expected + n);
   memcpy(expected + n, big_node, 200u);
   n += 200u;
@@ -724,6 +730,59 @@ void test_session_flags_past_the_count_are_zero(void)
   TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_topic_flags(0xFFu));
 }
 
+/* Every other accessor ignores an index at or past the count the same way:
+ * past-count reads carry the reset value, and past-count writes change
+ * nothing the bound indexes observe. */
+void test_session_topic_accessors_ignore_an_index_past_the_count(void)
+{
+  const uint8_t ok[] = {0x05u, 0x10u, 0x00u};
+
+  configure(one_topic, 1);
+  feed_host(0, 0, ok, sizeof ok);
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_topic_status(0u));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, r2s_session_topic_status(1u));
+  TEST_ASSERT_EQUAL_UINT8(0xFFu, r2s_session_topic_status(0xFFu));
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_tx_seq(1u));
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_tx_seq(0xFFu));
+  TEST_ASSERT_EQUAL_UINT16(0u, r2s_session_rx_lost(1u));
+  TEST_ASSERT_EQUAL_UINT16(0u, r2s_session_rx_lost(0xFFu));
+  TEST_ASSERT_EQUAL_UINT16(0u, r2s_session_note_rx_seq(1u, 10u));
+  TEST_ASSERT_EQUAL_UINT16(0u, r2s_session_note_rx_seq(0xFFu, 10u));
+  r2s_session_advance_tx_seq(1u);
+  r2s_session_advance_tx_seq(0xFFu);
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_tx_seq(1u));
+  TEST_ASSERT_EQUAL_UINT16(0u, r2s_session_rx_lost(1u));
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_tx_seq(0u));
+  TEST_ASSERT_EQUAL_UINT16(0u, r2s_session_rx_lost(0u));
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_topic_status(0u));
+}
+
+/* A bind the topic table refuses leaves the announced table unchanged,
+ * whatever the refusal names: a reserved id, an id repeated in the same
+ * direction or a reserved flag bit. */
+void test_session_bind_refuses_a_reserved_id_a_duplicate_and_flag_bits(void)
+{
+  static const r2s_topic_t reserved_id[] = {
+    {0x0Fu, 0x00u, {0u}, "t", "n"},
+  };
+  static const r2s_topic_t dup[] = {
+    {0x10u, 0x00u, {0u}, "t", "a"},
+    {0x10u, 0x00u, {0u}, "t", "b"},
+  };
+  static const r2s_topic_t bad_flags[] = {
+    {0x10u, 0x80u, {0u}, "t", "n"},
+  };
+
+  configure(one_topic, 1);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_session_configure("other", reserved_id, 1u));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_session_configure("other", dup, 2u));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_session_configure("other", bad_flags, 1u));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_session_configure_ram("other", reserved_id, 1u));
+  TEST_ASSERT_EQUAL_UINT8(1u, r2s_topic_count());
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_find_topic(0x10u));
+  TEST_ASSERT_EQUAL_UINT8(0x03u, r2s_session_topic_flags(0u));
+}
+
 /* A RAM table announces exactly what it configures, like a flash table. */
 void test_session_a_ram_table_announces_what_it_configures(void)
 {
@@ -793,14 +852,13 @@ void test_session_a_huge_topic_name_changes_nothing(void)
 void test_session_without_a_configuration_announces_no_name_and_no_topics(void)
 {
   uint8_t expected[64];
-  uint16_t len;
 
   r2s_init();
   TEST_ASSERT_EQUAL_UINT8(0, r2s_connected());
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
-  len = hello_payload(expected, 0u, 0);
-  expected[17] = 0x00u;
-  assert_tx(0, 0, 0, expected, (uint16_t)(len - 4u));
+  hello_payload(expected, 0u, 0);
+  expected[20] = 0x00u;
+  assert_tx(0, 0, 0, expected, 21u);
 }
 
 /* A configuration without topics is valid: the node announces its name and
@@ -942,6 +1000,101 @@ void test_session_a_spin_serves_at_most_eight_frames(void)
   TEST_ASSERT_EQUAL_UINT16((uint16_t)(before + 10u), r2s_framer_counters()->rx_frames);
 }
 
+/* covers: SES-2 */
+void test_session_a_spin_answers_at_most_the_tx_budget(void)
+{
+  static uint8_t queued[WIRE_MAX];
+  const uint8_t topic_req[] = {0x03u, 0x00u};
+  uint16_t total = 0u;
+  uint16_t spins = 0u;
+  uint16_t i;
+
+  configure(one_topic, 1);
+  fake_port_tx_clear();
+  for (i = 0u; i < 100u; i++) {
+    uint16_t wire_len = r2s_test_frame(queued, 0, (uint8_t)i, topic_req, sizeof topic_req);
+
+    fake_port_queue_rx(queued, wire_len);
+  }
+  r2s_spin_some();
+  total = fake_port_tx_frame_count();
+  TEST_ASSERT_LESS_OR_EQUAL_UINT16(R2S_SPIN_MAX_TX, total);
+  /* Later spins drain what the first spin left queued. */
+  while (total < 100u && spins < 100u / R2S_SPIN_MAX_TX + 2u) {
+    uint16_t before = total;
+
+    fake_port_tx_clear();
+    r2s_spin_some();
+    total = (uint16_t)(total + fake_port_tx_frame_count());
+    TEST_ASSERT_LESS_OR_EQUAL_UINT16(R2S_SPIN_MAX_TX, (uint16_t)(total - before));
+    spins++;
+  }
+  TEST_ASSERT_EQUAL_UINT16(100u, total);
+}
+
+/* covers: SES-9 */
+void test_session_heartbeat_waits_for_the_next_spin_past_the_budget(void)
+{
+  const uint8_t hello_req[] = {0x01u, 0x01u};
+  const uint8_t topic_req[] = {0x03u, 0x00u};
+  const uint8_t topic_status[] = {0x05u, 0x10u, 0x00u};
+  const uint8_t ready[] = {0x06u, 0x01u, 0x00u, 0x00u, 0x00u};
+  const uint8_t heartbeat[] = {0x06u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
+  static uint8_t queued[WIRE_MAX];
+  uint16_t i;
+
+  configure(one_topic, 1);
+  feed_host(0, 0, hello_req, sizeof hello_req);
+  feed_host(0, 1, topic_req, sizeof topic_req);
+  feed_host(0, 2, topic_status, sizeof topic_status);
+  feed_host(0, 3, ready, sizeof ready);
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_connected());
+  /* The heartbeat comes due together with two answers. */
+  fake_port_advance(500);
+  fake_port_tx_clear();
+  for (i = 0u; i < 2u; i++) {
+    uint16_t wire_len = r2s_test_frame(queued, 0, (uint8_t)(4u + i), topic_req,
+      sizeof topic_req);
+
+    fake_port_queue_rx(queued, wire_len);
+  }
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  /* The beat keeps its stamp and goes out on the next spin. */
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(2, 4, 0, heartbeat, sizeof heartbeat);
+}
+
+/* covers: ERR-2, ERR-6 */
+void test_session_busy_error_report_waits_for_the_next_spin_past_the_budget(void)
+{
+  const uint8_t status_unknown[] = {0x05u, 0x12u, 0x00u};
+  /* code 2, the unknown 0x12 id, one occurrence, no field. */
+  const uint8_t report[] = {0x02u, 0x12u, 0x01u, 0x00u, 0xFFu};
+  static uint8_t queued[WIRE_MAX];
+  uint16_t i;
+
+  configure(one_topic, 1);
+  fake_port_tx_clear();
+  for (i = 0u; i < 3u; i++) {
+    uint16_t wire_len = r2s_test_frame(queued, 0, (uint8_t)i, status_unknown,
+      sizeof status_unknown);
+
+    fake_port_queue_rx(queued, wire_len);
+  }
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 5, 0, report, sizeof report);
+  assert_tx(1, 5, 1, report, sizeof report);
+  /* The third refusal stays queued while its report waits. */
+  TEST_ASSERT_EQUAL_UINT16(2, r2s_framer_counters()->dropped_frames);
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  TEST_ASSERT_EQUAL_UINT16(3, r2s_framer_counters()->dropped_frames);
+  assert_tx(2, 5, 2, report, sizeof report);
+}
+
 /* Without the C++ layer the weak upcalls refuse: the goal is rejected while
  * idle, and the cancel of an accepted goal is rejected while executing. */
 void test_session_actions_without_layer_refuse_goal_and_cancel(void)
@@ -990,4 +1143,126 @@ void test_session_actions_without_layer_refuse_goal_and_cancel(void)
   assert_tx(0, 6, 1, ack_cancel, sizeof ack_cancel);
   assert_tx(1, 8, 3, rejected_cancel, sizeof rejected_cancel);
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+}
+
+/* covers: SES-1 */
+void test_session_a_name_at_the_hello_bound_binds(void)
+{
+  static char name[487];
+  static const r2s_topic_t none[] = {
+    {0x10u, 0x00u, {0u}, "t", "n"},
+  };
+
+  /* 20 fixed bytes, a two-byte varint and 486 name bytes: 508. */
+  memset(name, 'n', 486);
+  name[486] = '\0';
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_session_configure(name, none, 1));
+  r2s_init();
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_topic_count());
+}
+
+/* covers: SES-1 */
+void test_session_a_name_past_the_hello_bound_is_refused(void)
+{
+  static char name[488];
+  static const r2s_topic_t none[] = {
+    {0x10u, 0x00u, {0u}, "t", "n"},
+  };
+  const r2s_framer_counters_t *count;
+
+  /* 509 bytes of HELLO payload: the bind refuses and counts nothing. */
+  memset(name, 'n', 487);
+  name[487] = '\0';
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_session_configure(name, none, 1));
+  r2s_init();
+  count = r2s_framer_counters();
+  TEST_ASSERT_EQUAL_UINT16(0, count->dropped_frames);
+}
+
+/* covers: SES-11 */
+void test_session_per_topic_seqs_restart_after_each_handshake(void)
+{
+  const uint8_t ready[] = {0x06u, 0x01u, 0x00u, 0x00u, 0x00u};
+
+  configure(one_topic, 1);
+  feed_host(0, 0, ready, sizeof ready);
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_connected());
+  r2s_session_advance_tx_seq(0);
+  /* The link drops back to ANNOUNCING: the re-announce restarts the seq. */
+  fake_port_advance(2000);
+  r2s_spin_some();
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_connected());
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_session_tx_seq(0));
+  /* Dirtied past the announce, the re-connect restarts it again. */
+  r2s_session_advance_tx_seq(0);
+  feed_host(0, 1, ready, sizeof ready);
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_connected());
+  TEST_ASSERT_EQUAL_UINT8(0, r2s_session_tx_seq(0));
+}
+
+/* covers: FRM-15 */
+void test_session_rx_lost_survives_a_handshake(void)
+{
+  const uint8_t ready[] = {0x06u, 0x01u, 0x00u, 0x00u, 0x00u};
+
+  configure(one_topic, 1);
+  /* Two gaps leave 355 lost on topic 0, nonzero in both bytes. */
+  r2s_session_note_rx_seq(0, 200);
+  r2s_session_note_rx_seq(0, 100);
+  TEST_ASSERT_EQUAL_UINT16(355, r2s_session_rx_lost(0));
+  feed_host(0, 0, ready, sizeof ready);
+  TEST_ASSERT_EQUAL_UINT8(1, r2s_connected());
+  TEST_ASSERT_EQUAL_UINT16(355, r2s_session_rx_lost(0));
+}
+
+/* covers: CTL-14 */
+void test_session_a_topic_request_at_the_count_is_refused(void)
+{
+  const uint8_t req[] = {0x03u, 0x01u};
+  const r2s_framer_counters_t *count;
+
+  configure(one_topic, 1);
+  feed_host(0, 0, req, sizeof req);
+  /* Past the one announced topic: refused and counted, never declared. */
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  count = r2s_framer_counters();
+  TEST_ASSERT_EQUAL_UINT16(1, count->dropped_frames);
+}
+
+/* covers: CTL-16 */
+void test_session_a_full_verdict_is_stored_silently(void)
+{
+  const uint8_t status[] = {0x05u, 0x10u, 0x03u};
+  const r2s_framer_counters_t *count;
+
+  configure(one_topic, 1);
+  feed_host(0, 0, status, sizeof status);
+  /* A verdict of 3 still stores: nothing is refused or sent. */
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  count = r2s_framer_counters();
+  TEST_ASSERT_EQUAL_UINT16(0, count->dropped_frames);
+}
+
+/* covers: SES-3 */
+void test_session_announcing_answers_a_quiet_link_once(void)
+{
+  const uint8_t empty[1] = {0u};
+
+  configure(one_topic, 1);
+  /* Past the 100 ms nack wait, one empty heartbeat earns one HELLO. */
+  fake_port_advance(100);
+  feed_host(4, 0, empty, 0);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+}
+
+/* covers: SES-3 */
+void test_session_announcing_answers_a_stale_ack_with_hello(void)
+{
+  const uint8_t ack[] = {0x03u, 0x00u};
+
+  configure(one_topic, 1);
+  /* Past the 100 ms nack wait, a params ack nobody sent earns one HELLO. */
+  fake_port_advance(100);
+  feed_host(6, 0, ack, sizeof ack);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
 }

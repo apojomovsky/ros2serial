@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Message payloads",
+  "title": "Message payloads, including rejections and inline custom types",
   "type": "object",
   "properties": {
     "name": {
@@ -31,12 +31,27 @@
       ],
       "additionalProperties": false
     },
+    "definitions": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*/msg/[A-Z][A-Za-z0-9]*$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      },
+      "minProperties": 1
+    },
     "message": {
       "type": "object"
     },
     "payload": {
       "type": "string",
       "pattern": "^$|^[0-9a-f]{2}( [0-9a-f]{2})*$"
+    },
+    "rejects": {
+      "type": "string",
+      "pattern": "^[A-Z]{2,4}-[0-9]+$",
+      "description": "the spec ID of the rule that drops the payload"
     }
   },
   "required": [
@@ -44,8 +59,21 @@
     "covers",
     "type",
     "profile",
-    "message",
     "payload"
+  ],
+  "allOf": [
+    {
+      "oneOf": [
+        {
+          "required": ["message"],
+          "properties": {"rejects": false}
+        },
+        {
+          "required": ["rejects"],
+          "properties": {"message": false}
+        }
+      ]
+    }
   ],
   "additionalProperties": false
 }

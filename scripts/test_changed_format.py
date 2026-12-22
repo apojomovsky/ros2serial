@@ -15,41 +15,12 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from repo_fixtures import commit
+from repo_fixtures import fixture
+from repo_fixtures import git
+from repo_fixtures import run
 
 ROOT = Path(__file__).resolve().parent.parent
-
-
-def git(repo: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(['git', *args], cwd=repo, capture_output=True, text=True, check=True)
-
-
-def run(args, cwd, env_extra=None, stdin=None):
-    env = {**os.environ, **(env_extra or {})}
-    return subprocess.run(args, cwd=cwd, input=stdin, capture_output=True, text=True, env=env)
-
-
-def commit(repo: Path, files: dict[str, str], message: str) -> None:
-    for name, text in files.items():
-        (repo / name).parent.mkdir(parents=True, exist_ok=True)
-        (repo / name).write_text(text)
-    git(repo, 'add', '-A')
-    git(repo, 'commit', '-q', '-m', message)
-
-
-def fixture(tmp_path: Path) -> tuple[Path, Path]:
-    """A bare origin, a main clone on master, and a worktree on a branch."""
-    origin = tmp_path / 'origin.git'
-    git(tmp_path, 'init', '-q', '--bare', '-b', 'master', str(origin))
-    main = tmp_path / 'main'
-    main.mkdir()
-    git(main, 'init', '-q', '-b', 'master')
-    git(main, 'config', 'user.email', 't@example.com')
-    git(main, 'config', 'user.name', 't')
-    git(main, 'remote', 'add', 'origin', str(origin))
-    commit(main, {'README.md': '# x\n'}, 'chore: start')
-    git(main, 'push', '-q', 'origin', 'master')
-    git(main, 'worktree', 'add', '-q', '.worktrees/feat', '-b', 'feat/1-thing')
-    return main, main / '.worktrees' / 'feat'
 
 
 def pre_push(wt: Path, line: str, **env) -> subprocess.CompletedProcess:
@@ -220,6 +191,22 @@ def test_a_host_without_the_tools_skips_and_still_pushes(tmp_path):
     assert out.count('SKIP') == 3, out
     for tool in ('ament_cpplint', 'ruff', 'uncrustify'):
         assert tool in out, out
+
+
+def test_vendored_ch32fun_lines_skip_the_push_gate(tmp_path):
+    """Upstream bytes are pinned, not styled: the push gate skips them."""
+    require_cpplint()
+    _, wt = fixture(tmp_path)
+    long_line = 'int ' + 'v' * 92 + ' = 0;'
+    assert len(long_line) == 101, len(long_line)
+    commit(
+        wt,
+        {'ports/ch32v/ch32fun/ch32fun.c': 'int ch32fun_flag = 0;\n' + long_line + '\n'},
+        'feat(ports): vendor ch32fun',
+    )
+    result = pre_push(wt, new_branch_line(wt))
+    out = result.stdout + result.stderr
+    assert result.returncode == 0, out
 
 
 def test_the_hook_and_ci_agree_on_the_limits():

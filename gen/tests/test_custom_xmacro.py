@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from r2s_gen import msgs
 from r2s_gen import typehash
-from r2s_gen import types
+from r2s_gen import typelib
 from r2s_gen.reference import messages
 from support import checkout_tree
 
@@ -28,14 +28,14 @@ pytestmark = pytest.mark.skipif(
     reason='no checkout examples here; an isolated build skips example-driven tests',
 )
 
-ROOT = Path(__file__).resolve().parents[2]
-EXAMPLES = ROOT / 'examples'
-CORE_INCLUDE = ROOT / 'core' / 'include'
-CORE_SRC = ROOT / 'core' / 'src'
+# None in an isolated build: the module skip keeps every use out of it.
+EXAMPLES = checkout_tree('examples')
+CORE_INCLUDE = checkout_tree('core', 'include')
+CORE_SRC = checkout_tree('core', 'src')
 
-TYPE_NAME = 'custom_interfaces/msg/SensorReading'
-C_TYPE = 'custom_interfaces__msg__SensorReading'
-CPP_TYPE = 'custom_interfaces::msg::SensorReading'
+TYPE_NAME = 'r2s_examples/msg/SensorReading'
+C_TYPE = 'r2s_examples__msg__SensorReading'
+CPP_TYPE = 'r2s_examples::msg::SensorReading'
 
 WARNINGS = (
     '-pedantic',
@@ -163,8 +163,8 @@ void r2s_framer_count_refused(void)
 
 def plan():
     """The type library `r2s-gen types` resolves for the example package's message."""
-    return types.plan(
-        [types.Entry(TYPE_NAME)],
+    return typelib.plan(
+        [typelib.Entry(TYPE_NAME)],
         distro='jazzy',
         msg_paths=[str(EXAMPLES)],
         source='the command line',
@@ -172,7 +172,7 @@ def plan():
 
 
 def emitted():
-    return types.emit(plan(), 'arduino')
+    return typelib.emit(plan(), 'arduino')
 
 
 def staged(tmp_path, files):
@@ -407,7 +407,9 @@ def core_units(root):
         (str(root / 'stubs.c'), 'cc', 'c99'),
         (str(root / 'src' / 'r2s_bundled.c'), 'cc', 'c99'),
         (str(CORE_SRC / 'codec.c'), 'cc', 'c99'),
+        (str(CORE_SRC / 'float.c'), 'cc', 'c99'),
         (str(CORE_SRC / 'varint.c'), 'cc', 'c99'),
+        (str(CORE_SRC / 'dispatch.c'), 'cc', 'c99'),
     ]
 
 

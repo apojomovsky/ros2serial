@@ -13,7 +13,7 @@ result.
 import sys
 from pathlib import Path
 
-import yaml
+from repo_fixtures import load_workflow
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
 
@@ -43,6 +43,7 @@ PLAN_OUTPUTS = (
     'e2e',
     'fuzz',
     'nightly',
+    'isolated',
     'examples',
     'esp32',
     'pic',
@@ -55,7 +56,7 @@ PLAN_OUTPUTS = (
 
 
 def workflow():
-    return yaml.safe_load(WORKFLOW.read_text(encoding='utf-8'))
+    return load_workflow(WORKFLOW)
 
 
 def jobs():
@@ -68,17 +69,22 @@ def needs(job):
 
 
 # The matrix jobs, whose expanded names the ruleset requires (`bridge (jazzy)`,
-# `scripts (1)`, `e2e-posix (jazzy, rmw_cyclonedds_cpp)`). A job-level skip on
-# one of them expands no matrix, so GitHub reports the unexpanded name instead.
-MATRIX_JOBS = ('scripts', 'bridge', 'e2e-posix')
+# `scripts (1)`, `e2e-posix (jazzy, rmw_cyclonedds_cpp)`, `e2e-avr (0)`). A
+# job-level skip on one of them expands no matrix, so GitHub reports the
+# unexpanded name instead.
+MATRIX_JOBS = ('scripts', 'bridge', 'e2e-posix', 'e2e-avr')
 
 # A docs-only change: the prose gates select, no matrix job does.
 DOCS_ONLY = ('docs/00-design.md', 'README.md', 'CHANGELOG.md')
 
 
 # What every step of a gated matrix job carries: the plan output reaches the
-# steps through the job's R2S_SELECTED, which the job's env sets once.
+# steps through the job's R2S_SELECTED, which the job's env sets once. An
+# artifact upload stays gated but also rides through a failed run, so its
+# flakes record uploads on any outcome and its scenario logs on a red job.
 GATED_STEP = "env.R2S_SELECTED == '1'"
+ALWAYS_GATED_STEP = "always() && env.R2S_SELECTED == '1'"
+FAILURE_GATED_STEP = "failure() && env.R2S_SELECTED == '1'"
 
 
 def matrix_jobs():
@@ -91,11 +97,16 @@ def gate(name):
     A plain job carries it as its `if`. A matrix job carries it once as the
     job's R2S_SELECTED environment value, and its steps read that value: a
     job-level skip never expands the matrix, so the required expanded names
-    would never report (#702).
+    would never report (#702). The isolated caller always runs so its inner
+    checks always report, and carries the gate as its `selected` input for
+    the steps inside to read.
     """
     job = jobs()[name]
     if 'if' in job:
         return str(job['if'])
+    selected = (job.get('with') or {}).get('selected')
+    if selected is not None:
+        return str(selected)
     return str(job['env']['R2S_SELECTED'])
 
 
@@ -163,6 +174,10 @@ def test_a_matrix_job_carries_its_gate_on_the_steps_not_the_job():
             str(step.get('uses') or step.get('run'))[:40]
             for step in job['steps']
             if step.get('if') != GATED_STEP
+            and not (
+                step.get('if') in (ALWAYS_GATED_STEP, FAILURE_GATED_STEP)
+                and 'upload-artifact' in str(step.get('uses', ''))
+            )
         ]
         assert not ungated, f'{name} runs steps outside its gate: {ungated}'
 
@@ -231,10 +246,15 @@ def test_pull_request_runs_supersede_but_master_runs_never_cancel():
 
 def test_the_section_jobs_run_through_make_or_the_host_gate():
     for name in ci_jobs.JOBS:
-        steps = jobs()[name]['steps']
+        job = jobs()[name]
+        if 'uses' in job:
+            assert 'nightly-jobs.yml' in str(job['uses']) or 'isolated-package-build.yml' in str(
+                job['uses']
+            ), name
+            continue
+        steps = job['steps']
         runs = ' '.join(str(step.get('run', '')) for step in steps)
-        uses = ' '.join(str(step.get('uses', '')) for step in steps)
-        assert 'make test' in runs or 'lint-docs.sh' in runs or 'nightly-jobs.yml' in uses, name
+        assert 'make test' in runs or 'lint-docs.sh' in runs, name
 
 
 def test_the_workflow_file_is_readable_after_the_map_change():

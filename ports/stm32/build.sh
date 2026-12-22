@@ -62,7 +62,7 @@ cp core/include/r2s/*.h "$stage/r2s/" || exit 1
 cp core/src/*.c "$stage/" || exit 1
 rm -f "$stage/test_reset.c"
 cp ports/common/firmware.c ports/common/r2s_board.h ports/stm32/r2s_bluepill.c \
-  ports/stm32/stm32f103.ld "$stage/" || exit 1
+  ports/stm32/r2s_stm32_regs.h ports/stm32/stm32f103.ld "$stage/" || exit 1
 
 # The core never includes the generated header, so the limits travel as -D
 # flags read from it: the same set the cmake layout passes as definitions.
@@ -84,6 +84,16 @@ case "$extras" in
   *R2S_WITH_CODEC*R2S_MAX_FRAME=[0-9]*R2S_MAX_NEST=[0-9]*) ;;
   *) echo "stm32 build: the extracted flags name no limits ($extras)" >&2; exit 1 ;;
 esac
+# The port feeds the core's receive ring from its USART1 interrupt. The
+# ring must hold the wire form of one maximum frame (frame plus COBS and
+# delimiter overhead) that can arrive during a blocking write. One slot
+# stays empty, so the loop sizes past frame + 2 instead of stopping at it.
+frame=$(printf '%s\n' "$extras" | grep -o 'R2S_MAX_FRAME=[0-9]*' | cut -d= -f2)
+ring=32
+while [ "$ring" -le "$((frame + 2))" ]; do
+  ring=$((ring * 2))
+done
+extras="$extras -DR2S_WITH_RX_RING -DR2S_RX_RING_SIZE=$ring"
 echo "stm32 build: limits $extras"
 [ "$stage_only" = 1 ] && exit 0
 
@@ -94,8 +104,8 @@ specs="--specs=nano.specs --specs=nosys.specs"
 "$arm_gcc" -mcpu=cortex-m3 -mthumb $cflags $extras -I "$stage" \
   -T "$stage/stm32f103.ld" -nostartfiles $specs -Wl,--gc-sections,-Map,"$out/firmware.map" \
   $stage/firmware.c $stage/r2s_bluepill.c $stage/actions.c $stage/codec.c $stage/crc.c \
-  $stage/error.c $stage/framer.c $stage/log.c $stage/params.c $stage/rcobs.c $stage/rx.c \
+  $stage/error.c $stage/float.c $stage/framer.c $stage/log.c $stage/params.c $stage/rcobs.c $stage/rx.c \
   $stage/services.c $stage/session.c $stage/time.c $stage/topics.c $stage/tx.c \
-  $stage/varint.c $stage/r2s_generated.c \
+  $stage/varint.c $stage/r2s_generated.c $stage/dispatch.c \
   -o "$out/firmware.elf" || exit 1
 echo "stm32 build: firmware at $out"

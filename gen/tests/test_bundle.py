@@ -12,9 +12,12 @@ dispatch against the Python reference; an unknown type in the list must fail
 naming it.
 """
 
+import os
 import re
 import subprocess
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from r2s_gen import bounds
@@ -22,8 +25,10 @@ from r2s_gen import bundle
 from r2s_gen import cli
 from r2s_gen import cpp
 from r2s_gen import descriptors
+from r2s_gen import emit
 from r2s_gen import msgs
 from r2s_gen import typehash
+from r2s_gen import typelib
 from r2s_gen.docs import BOUNDS_URL
 from r2s_gen.reference import messages
 from r2s_gen.version import __version__
@@ -116,6 +121,7 @@ def test_files_for_names_the_exact_bundle_set():
         'src/std_srvs/srv/set_bool.hpp',
         'src/std_srvs/srv/trigger.hpp',
         'src/tf2_msgs/action/lookup_transform.hpp',
+        'r2s_sources.txt',
     )
 
 
@@ -131,7 +137,7 @@ def test_every_file_carries_the_version_and_distro_but_no_digest():
 
 
 def test_the_digest_lives_only_in_the_bundled_header():
-    digest = bundle._bundled_digest('jazzy')
+    digest = bundle._bundled_digest('jazzy', bundle.bundled_library('jazzy').sources)
     for name, text in files().items():
         if name == 'src/r2s_bundled.h':
             assert f'#define R2S_BUNDLE_HASH "{digest}"' in text, name
@@ -205,9 +211,10 @@ def test_a_bundled_field_without_its_entry_is_refused_naming_it(type_name, field
         key: value for key, value in bundle.BUNDLE_BOUNDS.items() if key != f'{type_name}.{field}'
     }
     repository = msgs.MessageRepository(distro='jazzy')
+    roots = [*bundle.BUNDLED_TYPES, *bundle.ACTION_NESTED_HEADERS]
 
     with pytest.raises(bundle.MessageError) as caught:
-        bounds.resolve(repository, [type_name], bounds=without)
+        bounds.resolve(repository, roots, bounds=without)
 
     assert str(caught.value) == (
         f"{type_name}.{field}: unbounded string; set bounds['{type_name}.{field}'];"
@@ -241,6 +248,27 @@ def test_the_golden_static_header_is_emitted():
 
 def test_the_golden_bundled_header_is_emitted():
     assert files()['src/r2s_bundled.h'] == (GOLDEN / 'r2s_bundled.h').read_text(encoding='utf-8')
+
+
+def test_the_bundled_header_matches_golden_under_optimization():
+    """The header splicing holds without asserts: normal and -O emits are golden."""
+    golden = (GOLDEN / 'r2s_bundled.h').read_text(encoding='utf-8')
+    package = Path(bundle.__file__).resolve().parent.parent
+    command = [
+        'from r2s_gen import bundle',
+        'import sys',
+        'sys.stdout.write(bundle.bundle()["src/r2s_bundled.h"])',
+    ]
+    for flag in ([], ['-O']):
+        emitted = subprocess.run(
+            [sys.executable, *flag, '-c', '; '.join(command)],
+            capture_output=True,
+            text=True,
+            env={**os.environ, 'PYTHONPATH': str(package)},
+        )
+
+        assert emitted.returncode == 0, emitted.stderr
+        assert emitted.stdout == golden
 
 
 def test_the_golden_bundled_source_is_emitted():
@@ -678,8 +706,8 @@ int main(void)
     field = 0xFFu;
     CHECK(
         r2s_codec_encode(
-            &R2S_BUNDLED_TABLE_sensor_msgs_JointState,
-            R2S_BUNDLED_INDEX_sensor_msgs_JointState,
+            &R2S_BUNDLED_TABLE_sensor_msgs_msg_JointState,
+            R2S_BUNDLED_INDEX_sensor_msgs_msg_JointState,
             &joints,
             narrow,
             &out,
@@ -704,8 +732,8 @@ int main(void)
         narrow_twist.angular.z = 6.0;
         CHECK(
             r2s_codec_encode(
-                &R2S_BUNDLED_TABLE_geometry_msgs_Twist,
-                R2S_BUNDLED_INDEX_geometry_msgs_Twist,
+                &R2S_BUNDLED_TABLE_geometry_msgs_msg_Twist,
+                R2S_BUNDLED_INDEX_geometry_msgs_msg_Twist,
                 &narrow_twist,
                 narrow,
                 &out,
@@ -831,7 +859,9 @@ def test_the_expansion_matches_the_reference_on_the_host(tmp_path):
         ],
         [
             str(core_src() / 'codec.c'),
+            str(core_src() / 'float.c'),
             str(core_src() / 'varint.c'),
+            str(core_src() / 'dispatch.c'),
         ],
         extra=(
             '-DR2S_WITH_CODEC',
@@ -983,8 +1013,8 @@ int main(void)
     field = 0xFFu;
     CHECK(
         r2s_codec_encode(
-            &R2S_BUNDLED_TABLE_sensor_msgs_JointState,
-            R2S_BUNDLED_INDEX_sensor_msgs_JointState,
+            &R2S_BUNDLED_TABLE_sensor_msgs_msg_JointState,
+            R2S_BUNDLED_INDEX_sensor_msgs_msg_JointState,
             &joints,
             narrow,
             &out,
@@ -1009,8 +1039,8 @@ int main(void)
         narrow_twist.angular.z = 6.0;
         CHECK(
             r2s_codec_encode(
-                &R2S_BUNDLED_TABLE_geometry_msgs_Twist,
-                R2S_BUNDLED_INDEX_geometry_msgs_Twist,
+                &R2S_BUNDLED_TABLE_geometry_msgs_msg_Twist,
+                R2S_BUNDLED_INDEX_geometry_msgs_msg_Twist,
                 &narrow_twist,
                 narrow,
                 &out,
@@ -1043,7 +1073,9 @@ def test_the_c_expansion_matches_the_reference_on_the_host(tmp_path):
         ],
         [
             str(core_src() / 'codec.c'),
+            str(core_src() / 'float.c'),
             str(core_src() / 'varint.c'),
+            str(core_src() / 'dispatch.c'),
         ],
         extra=(
             '-DR2S_WITH_CODEC',
@@ -1305,6 +1337,7 @@ def test_a_scalar_only_bundle_compiles_under_the_ch32v_flags(tmp_path, monkeypat
     )
     monkeypatch.setattr(bundle, 'BUNDLED_ACTIONS', ())
     monkeypatch.setattr(bundle, 'ACTION_NESTED_HEADERS', ())
+    monkeypatch.setattr(bundle, 'BUNDLE_BOUNDS', {})
     root = sketch_dir(tmp_path, bundle.bundle())
     body = (
         '#define R2S_TOPICS(X) \\\n'
@@ -1371,7 +1404,7 @@ def test_a_bundled_type_without_entries_keeps_its_table_defined(tmp_path, monkey
     text = bundle._bundled_c(library, {'test_msgs/msg/Empty': table})
 
     assert (
-        'const uint8_t R2S_FLASH r2s_bundled_entries_test_msgs_Empty[1] = {0x00};'
+        'const uint8_t R2S_FLASH r2s_bundled_entries_test_msgs_msg_Empty[1] = {0x00};'
         in text.splitlines()
     )
 
@@ -1438,7 +1471,9 @@ def test_a_cxx_sketch_links_against_the_c_library(tmp_path):
             'stubs.c',
             'src/r2s_bundled.c',
             str(core_src() / 'codec.c'),
+            str(core_src() / 'float.c'),
             str(core_src() / 'varint.c'),
+            str(core_src() / 'dispatch.c'),
         )
     ]
     linked = subprocess.run(
@@ -1473,7 +1508,7 @@ def test_the_action_header_tables_match_the_bundle_tables():
     repository = msgs.MessageRepository(distro='jazzy')
     resolved = bounds.resolve(
         repository,
-        list(ACTION_PARTS),
+        [*bundle.BUNDLED_TYPES, *bundle.ACTION_NESTED_HEADERS],
         bounds=dict(bundle.BUNDLE_BOUNDS),
     )
     table = descriptors.build(resolved, list(ACTION_PARTS))
@@ -1517,3 +1552,110 @@ def test_the_bundle_ships_every_frozen_action_nested_header():
         assert path in files(), path
         frozen = root / 'include' / Path(path).relative_to('src')
         assert files()[path] == frozen.read_text(encoding='utf-8'), path
+
+
+def write_action(root: Path, type_name: str, text: str) -> Path:
+    """Write `text` as the action definition of `type_name` under a message root."""
+    package, _, name = type_name.partition('/action/')
+    path = root / package / 'action' / f'{name}.action'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding='utf-8')
+    return path
+
+
+def test_a_message_and_an_action_part_keep_distinct_c_names(tmp_path):
+    root = tmp_path / 'messages'
+    write_message(root, 'demo_msgs/msg/X_Goal', 'int32 goal_count\n')
+    write_action(
+        root,
+        'demo_msgs/action/X',
+        'int32 order\n---\nint32 outcome\n---\nint32 progress\n',
+    )
+    library = typelib.plan(
+        [typelib.Entry('demo_msgs/msg/X_Goal'), typelib.Entry('demo_msgs/action/X')],
+        msg_paths=[str(root)],
+    )
+
+    cnames = [bundle._cname(name) for name in sorted(library.resolved)]
+    suffixes = [cpp.suffix(name) for name in sorted(library.resolved)]
+    structs = [emit.c_name(name) for name in sorted(library.resolved)]
+
+    assert len(set(cnames)) == len(cnames), cnames
+    assert len(set(suffixes)) == len(suffixes), suffixes
+    assert len(set(structs)) == len(structs), structs
+
+
+def test_a_bundled_header_with_a_missing_guard_marker_is_an_error(monkeypatch):
+    monkeypatch.setattr(bundle.emit, 'emit_types', lambda _resolved, _max_nest: 'int x;\n')
+
+    with pytest.raises(bundle.MessageError) as caught:
+        bundle._bundled_h(SimpleNamespace(resolved={}), {}, 0)
+
+    assert str(caught.value) == (
+        'src/r2s_bundled.h: the guard splice found 0 R2S_GENERATED_H markers, expected 2;'
+        ' regenerate the sources'
+    )
+
+
+def test_a_bundled_header_without_the_banner_is_an_error(monkeypatch):
+    monkeypatch.setattr(
+        bundle.emit,
+        'emit_types',
+        lambda _resolved, _max_nest: 'R2S_GENERATED_H\nint x;\nR2S_GENERATED_H\n#endif\n',
+    )
+
+    with pytest.raises(bundle.MessageError) as caught:
+        bundle._bundled_h(SimpleNamespace(resolved={}), {}, 0)
+
+    assert str(caught.value) == (
+        'src/r2s_bundled.h: the banner splice missed the first line of the emitted types;'
+        ' regenerate the sources'
+    )
+
+
+def test_a_bundled_header_without_the_closing_is_an_error(monkeypatch):
+    monkeypatch.setattr(
+        bundle.emit,
+        'emit_types',
+        lambda _resolved, _max_nest: (
+            '/* Generated by r2s-gen 0 from x; do not edit. */\n'
+            '#define R2S_GENERATED_H\n'
+            'R2S_GENERATED_H\n'
+        ),
+    )
+    library = SimpleNamespace(
+        kind='bundle',
+        origin='o',
+        distro='jazzy',
+        types=[],
+        services=[],
+        actions=[],
+        resolved={},
+        frame_checks=False,
+        digest='deadbeef',
+        sources={},
+    )
+
+    with pytest.raises(bundle.MessageError) as caught:
+        bundle._bundled_h(library, {}, 0)
+
+    assert str(caught.value) == (
+        "src/r2s_bundled.h: the emitted types do not end with the '#endif' closing;"
+        ' regenerate the sources'
+    )
+
+
+def test_bundled_wrappers_route_through_the_core_publish_and_dispatch():
+    emitted = files()
+    for name, text in emitted.items():
+        assert 'r2s_publish_one' not in text, name
+
+    publish_calls = [
+        (name, line)
+        for name, text in emitted.items()
+        for line in text.splitlines()
+        if 'return r2s_publish_msg(' in line
+    ]
+    assert publish_calls
+    dispatch_calls = [name for name, text in emitted.items() if 'r2s_dispatch_msg(' in text]
+    assert dispatch_calls

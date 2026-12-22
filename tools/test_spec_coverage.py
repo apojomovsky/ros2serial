@@ -147,6 +147,73 @@ def test_the_repository_passes():
     assert spec_coverage.check(Path(__file__).resolve().parent.parent).problems == []
 
 
+SIDED_SPEC = """# spec
+
+- [REL-1] A reliable rule.
+- [PAR-1] A parameter rule.
+"""
+
+
+def sided_tree(root: Path, files: dict[str, str]) -> Path:
+    for name, text in {'spec/protocol.md': SIDED_SPEC, **files}.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    return root
+
+
+def test_sided_rules_count_mcu_and_host_claims_separately(tmp_path):
+    root = sided_tree(
+        tmp_path,
+        {
+            'spec/vectors/rcobs/a.yaml': 'covers: [REL-1, PAR-1]\ncases: []\n',
+            'core/tests/test_rel.c': '/* covers: REL-1 */\nvoid test_rel(void) {}\n',
+            'bridge/r2s_bridge/test/test_rel.cpp': '// covers: REL-1\n// covers: PAR-1\n',
+        },
+    )
+    sides = spec_coverage.side_coverage(spec_coverage.check(root))
+    assert [w.split(':')[0] for w in sides['REL-1']['mcu']] == ['core/tests/test_rel.c']
+    assert [w.split(':')[0] for w in sides['REL-1']['host']] == [
+        'bridge/r2s_bridge/test/test_rel.cpp'
+    ]
+    assert sides['PAR-1']['mcu'] == []
+    assert [w.split(':')[0] for w in sides['PAR-1']['host']] == [
+        'bridge/r2s_bridge/test/test_rel.cpp'
+    ]
+
+
+def test_vectors_count_for_neither_side(tmp_path):
+    root = sided_tree(
+        tmp_path,
+        {'spec/vectors/session/a.yaml': 'covers: [REL-1]\nsteps: []\n'},
+    )
+    sides = spec_coverage.side_coverage(spec_coverage.check(root))
+    assert sides['REL-1'] == {'mcu': [], 'host': []}
+
+
+def test_non_sided_rules_are_not_in_side_coverage(tmp_path):
+    root = tree(
+        tmp_path,
+        {
+            'spec/vectors/rcobs/a.yaml': 'covers: [AAA-1]\\ncases: []\\n',
+            'core/tests/test_a.c': '/* covers: AAA-1 */\\nvoid test_a(void) {}\\n',
+        },
+    )
+    assert spec_coverage.side_coverage(spec_coverage.check(root)) == {}
+
+
+def test_the_side_summary_counts_each_side(tmp_path):
+    root = sided_tree(
+        tmp_path,
+        {
+            'spec/vectors/rcobs/a.yaml': 'covers: [REL-1, PAR-1]\ncases: []\n',
+            'core/tests/test_rel.c': '/* covers: REL-1 */\nvoid test_rel(void) {}\n',
+        },
+    )
+    assert spec_coverage.side_summary(spec_coverage.side_coverage(spec_coverage.check(root))) == (
+        'side coverage:\n  REL-1: mcu 1 host 0\n  PAR-1: mcu 0 host 0'
+    )
+
+
 DESIGN = '| C5 | Framer | C2 | x |\n| S4 | Vectors | S1 | x |\n'
 
 
@@ -329,3 +396,73 @@ def test_a_base_spec_that_is_not_utf8_is_named(tmp_path):
     assert spec_coverage.check(root, base='HEAD').problems == [
         'spec/protocol.md at HEAD: unreadable (not UTF-8)'
     ]
+
+
+DECODE_SPEC = """# spec
+
+- [VAR-2] A decoder refuses it.
+- [VAR-3] A decoder refuses it.
+- [VAR-4] A decoder refuses it.
+- [ENC-6] A decoder refuses it.
+- [ENC-14] A decoder refuses it.
+- [ENC-16] A decoder refuses it.
+- [ENC-17] A decoder refuses it.
+- [ENC-18] A decoder refuses it.
+"""
+
+
+def decode_tree(root: Path, files: dict[str, str]) -> Path:
+    for name, text in {'spec/protocol.md': DECODE_SPEC, **files}.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    return root
+
+
+def test_shared_vectors_prove_the_implementations_that_consume_them(tmp_path):
+    root = decode_tree(
+        tmp_path,
+        {
+            'spec/vectors/messages/a.yaml': 'covers: [ENC-6]\n',
+            'spec/vectors/varint/b.yaml': 'covers: [VAR-2]\ncases: []\n',
+        },
+    )
+    covered = spec_coverage.impl_coverage(spec_coverage.check(root))
+    assert set(covered['ENC-6']) == {'core', 'python', 'bridge'}
+    assert all(covered['ENC-6'][impl] for impl in covered['ENC-6'])
+    assert [impl for impl, wheres in covered['VAR-2'].items() if wheres] == [
+        'core',
+        'python',
+    ]
+
+
+def test_each_implementation_proves_its_own_tests(tmp_path):
+    root = decode_tree(
+        tmp_path,
+        {
+            'core/tests/test_a.c': '/* covers: ENC-17 */\n',
+            'gen/tests/test_b.py': '# covers: ENC-14\n',
+            'bridge/r2s_bridge/test/test_c.cpp': '// covers: ENC-16\n',
+            'cpp/tests/test_d.cpp': '// covers: VAR-3\n',
+        },
+    )
+    covered = spec_coverage.impl_coverage(spec_coverage.check(root))
+    assert [impl for impl, wheres in covered['ENC-17'].items() if wheres] == ['core']
+    assert [impl for impl, wheres in covered['ENC-14'].items() if wheres] == ['python']
+    assert [impl for impl, wheres in covered['ENC-16'].items() if wheres] == ['bridge']
+    assert not any(covered['VAR-3'].values())
+
+
+def test_decode_coverage_skips_rules_the_spec_retires(tmp_path):
+    root = decode_tree(tmp_path, {'spec/vectors/messages/a.yaml': 'covers: []\n'})
+    (root / 'spec/protocol.md').write_text(
+        DECODE_SPEC.replace('- [ENC-6] A decoder refuses it.', '- [ENC-6] Retired.')
+    )
+    covered = spec_coverage.impl_coverage(spec_coverage.check(root))
+    assert 'ENC-6' not in covered
+
+
+def test_the_decode_summary_names_the_proving_implementations(tmp_path):
+    root = decode_tree(tmp_path, {'core/tests/test_a.c': '/* covers: ENC-17, ENC-6 */\n'})
+    summary = spec_coverage.impl_summary(spec_coverage.impl_coverage(spec_coverage.check(root)))
+    assert '  ENC-17: core\n' in summary
+    assert '  ENC-14: none\n' in summary

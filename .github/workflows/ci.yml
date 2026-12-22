@@ -4,8 +4,7 @@
 name: ci
 
 # Every job runs `make test` with a scope inside the dev image, exactly as a
-# contributor does locally. Placeholder jobs mark where each test layer lands;
-# each names the ticket that fills it in.
+# contributor does locally.
 #
 # The plan job maps a pull request's changed files to the jobs they can
 # affect and exposes one output per job. Each section job needs the plan and
@@ -67,6 +66,7 @@ jobs:
       e2e: ${{ steps.jobs.outputs.e2e }}
       fuzz: ${{ steps.jobs.outputs.fuzz }}
       nightly: ${{ steps.jobs.outputs.nightly }}
+      isolated: ${{ steps.jobs.outputs.isolated }}
       examples: ${{ steps.jobs.outputs.examples }}
       esp32: ${{ steps.jobs.outputs.esp32 }}
       pic: ${{ steps.jobs.outputs.pic }}
@@ -77,14 +77,15 @@ jobs:
       full: ${{ steps.jobs.outputs.full }}
     steps:
       # Full history: the map diffs the pull request against its merge base.
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
           fetch-depth: 0
       # The tool reads Taskfile.yml, whose parser is PyYAML: the pinned
       # interpreter keeps the install out of the system Python.
       - name: Load pinned versions
         run: grep -v '^#' ci/versions.env >> "$GITHUB_ENV"
-      - uses: actions/setup-python@v5.3.0
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Install PyYAML at the pinned version
@@ -121,8 +122,9 @@ jobs:
     timeout-minutes: 30
     steps:
       # Full history: the spec coverage check compares the pending list with the PR's base.
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/dev-image
       - run: |
@@ -141,7 +143,9 @@ jobs:
     timeout-minutes: 30
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test AMENT_LINT=1
   # The SCRIPTS scope runs as one job per shard over the collected node
@@ -165,7 +169,9 @@ jobs:
     env:
       R2S_SELECTED: ${{ (github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.scripts == '1') && '1' || '' }}
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
         if: env.R2S_SELECTED == '1'
       - uses: ./.github/actions/dev-image
         if: env.R2S_SELECTED == '1'
@@ -178,7 +184,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test CORE=1
 
@@ -188,7 +196,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test GEN=1
 
@@ -198,7 +208,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test CPP=1
 
@@ -208,7 +220,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test DOCS=1
 
@@ -221,8 +235,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4.2.2
-      - uses: actions/cache@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
           path: ~/.cache/ros2serial/npm
           key: mermaid-npm-${{ hashFiles('tools/mermaid-check/package-lock.json') }}
@@ -237,7 +253,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test README=1
 
@@ -248,8 +266,9 @@ jobs:
     timeout-minutes: 30
     steps:
       # Full history: the gate measures the base commit in the same run.
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/dev-image
       - run: |
@@ -257,23 +276,63 @@ jobs:
           COMMIT_RANGE="$range" make test COVERAGE=1
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
+          # Only master publishes: the gate draws the badges from this run's
+          # head reports when the directory is set, and PRs leave it unset.
+          R2S_COVERAGE_BADGES_DIR: ${{ github.ref == 'refs/heads/master' && 'build/coverage-badges' || '' }}
+      # The pages workflow overlays these files onto the last-good badges it
+      # builds in from the checkout, so a missing artifact keeps the old ones.
+      - if: github.ref == 'refs/heads/master'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage-badges
+          path: build/coverage-badges/
+          if-no-files-found: error
 
+  # The avr suite runs as one job per shard: R2S_E2E_AVR_SHARD=i/n picks the
+  # scenario files tests/e2e/avr-shard.sh assigns to the leg, and every leg
+  # builds the same firmware. The gate sits on the steps, so each shard
+  # reports its expanded name whether or not it is selected (#702).
   e2e-avr:
     needs: plan
-    if: github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.e2e == 'avr' || needs.plan.outputs.e2e == 'both'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    env:
+      R2S_SELECTED: ${{ (github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.e2e == 'avr' || needs.plan.outputs.e2e == 'both') && '1' || '' }}
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: env.R2S_SELECTED == '1'
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
-      # The emulated suite flakes the same way the posix one does, so it
-      # runs twice before the job may fail: a real regression fails both
-      # attempts and stays red.
-      - run: |
-          for attempt in 1 2; do
-            make test E2E=avr && break
-            [ "$attempt" = 2 ] && exit 1
-          done
+        if: env.R2S_SELECTED == '1'
+      # A failed scenario reruns once inside run-avr.sh, which warns
+      # with e2e-flake and records the tag in flakes.txt: the job runs
+      # the suite once, and a red job means a scenario failed twice.
+      - if: env.R2S_SELECTED == '1'
+        run: make test E2E=avr
+        env:
+          R2S_BUILD_DIR: /tmp/r2s-build
+          R2S_E2E_AVR_SHARD: ${{ matrix.shard }}/2
+      # The flakes record uploads on any outcome, so a green job still
+      # shows what the rerun recovered. An empty file means no flakes.
+      - if: always() && env.R2S_SELECTED == '1'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-flakes-avr-${{ matrix.shard }}
+          path: /tmp/r2s-build/e2e/avr/flakes.txt
+          if-no-files-found: warn
+      # The per-scenario logs upload only on failure, so a red job keeps
+      # every scenario file instead of the 30-line tail the log shows.
+      - if: failure() && env.R2S_SELECTED == '1'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-scenario-logs-avr-${{ matrix.shard }}
+          path: /tmp/r2s-build/e2e/avr/scenario-logs/
+          if-no-files-found: warn
 
   # The bridge job's distro images, resolved from ci/versions.env before it
   # starts: a job's container is fixed before any step runs, so the bridge job
@@ -285,7 +344,9 @@ jobs:
       matrix: ${{ steps.pins.outputs.matrix }}
       images: ${{ steps.pins.outputs.images }}
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - id: pins
         run: bash scripts/bridge-images.sh >> "$GITHUB_OUTPUT"
 
@@ -304,11 +365,13 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.bridge-images.outputs.matrix) }}
     container:
-      image: ${{ fromJSON(needs.bridge-images.outputs.images)[matrix.distro] }}
+      image: ${{ fromJSON(needs.bridge-images.outputs.images)[matrix.distro] }} # zizmor: ignore[unpinned-images] the bridge-images job resolves this from digest-pinned ROS_*_IMAGE pins
     env:
       R2S_SELECTED: ${{ (github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.bridge == '1') && '1' || '' }}
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
         if: env.R2S_SELECTED == '1'
       # The distro images carry no dev image: the runner installs pinned Task.
       - name: Install Task
@@ -337,11 +400,13 @@ jobs:
         distro: ${{ fromJSON(needs.bridge-images.outputs.matrix).distro }}
         rmw: [rmw_fastrtps_cpp, rmw_cyclonedds_cpp, rmw_zenoh_cpp]
     container:
-      image: ${{ fromJSON(needs.bridge-images.outputs.images)[matrix.distro] }}
+      image: ${{ fromJSON(needs.bridge-images.outputs.images)[matrix.distro] }} # zizmor: ignore[unpinned-images] the bridge-images job resolves this from digest-pinned ROS_*_IMAGE pins
     env:
       R2S_SELECTED: ${{ (github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.e2e == 'posix' || needs.plan.outputs.e2e == 'both') && '1' || '' }}
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
         if: env.R2S_SELECTED == '1'
       - if: env.R2S_SELECTED == '1'
         run: |
@@ -353,33 +418,60 @@ jobs:
       - name: Install Task
         if: env.R2S_SELECTED == '1'
         run: python3 scripts/install-task.py
-      # A load transient fails one attempt the way the nightly strict
-      # suite showed: the suite runs twice before the job may fail, so a
-      # real regression failing both attempts still stays red.
+      # A failed scenario reruns once inside run.sh, which warns with
+      # e2e-flake and records the tag in flakes.txt: the job runs the
+      # suite once, and a red job means a scenario failed twice.
       - if: env.R2S_SELECTED == '1'
-        run: |
-          for attempt in 1 2; do
-            make test E2E=posix && break
-            [ "$attempt" = 2 ] && exit 1
-          done
+        run: make test E2E=posix
         env:
           R2S_IN_IMAGE: 1
           R2S_BUILD_DIR: /tmp/r2s-build
           R2S_RMWS: ${{ matrix.rmw }}
           # Scenario 8's median bound: pinned to the 5 ms default for the shared host.
           R2S_SYNC_BOUND_NS: 5000000
+      # The flakes record uploads on any outcome, so a green job still
+      # shows what the rerun recovered. An empty file means no flakes.
+      - if: always() && env.R2S_SELECTED == '1'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-flakes-posix-${{ matrix.distro }}-${{ matrix.rmw }}
+          path: /tmp/r2s-build/e2e/posix/flakes.txt
+          if-no-files-found: warn
+      # The per-scenario logs upload only on failure, named per distro
+      # and RMW leg, so a red job keeps every scenario file instead of
+      # the 30-line tail the log shows.
+      - if: failure() && env.R2S_SELECTED == '1'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-scenario-logs-posix-${{ matrix.distro }}-${{ matrix.rmw }}
+          path: /tmp/r2s-build/e2e/posix/scenario-logs/
+          if-no-files-found: warn
 
-  # Placeholders. Each becomes a real job in the ticket it names, and stays
-  # out of the required checks until then.
+  # The short libFuzzer smoke over every target; the nightly runs the long
+  # fuzzing instead.
   fuzz-smoke:
     needs: plan
     if: github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.fuzz == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test FUZZ=1
+        env:
+          # A fixed seed keeps the smoke reproducible; the log prints it, so a
+          # red run replays with the same seed. Crashers land under
+          # fuzz-crashers/crashers/ instead of dying with the scratch copy.
+          R2S_FUZZ_SEED: 42
+          R2S_FUZZ_ARTIFACTS_DIR: fuzz-crashers
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fuzz-smoke-crashers
+          path: fuzz-crashers/crashers/
+          if-no-files-found: warn
 
   # Two full e2e sections side by side on one host, measured about 28
   # minutes including setup (#577): the bound keeps roughly double
@@ -396,7 +488,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test NIGHTLY=1
         env:
@@ -408,11 +502,54 @@ jobs:
       - if: always()
         run: bash scripts/collect-isolation-logs.sh "$HOME/.cache/ros2serial" isolation-logs
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: e2e-isolation-logs
           path: isolation-logs/
           if-no-files-found: warn
+
+  # The bloom-shaped isolated package build on one distro: every released
+  # package builds alone from its own directory, the way bloom builds it,
+  # so a test that reads outside its package fails before it merges. The
+  # call itself always runs so both inner checks always report: `isolated /
+  # pins`, which resolves the images, and `isolated / isolated (jazzy)`,
+  # which builds every package alone. The pull request passes its plan
+  # selection as `selected`, and the steps inside gate on it, so an
+  # unselected pull request passes the pins check and reports the leg as
+  # skipped, and the ruleset keeps requiring both (#702). The jazzy leg runs here, where the dev image
+  # matches; the nightly runs every pinned distro, and the tag gates the
+  # publish on all of them. A reusable workflow call takes no
+  # timeout-minutes; the called jobs carry theirs.
+  isolated:
+    needs: plan
+    permissions:
+      contents: read
+    uses: ./.github/workflows/isolated-package-build.yml
+    with:
+      only_distro: jazzy
+      selected: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'push' || needs.plan.outputs.full == '1' || needs.plan.outputs.isolated == '1') && '1' || '' }}
+
+  # The threaded bridge tests under ThreadSanitizer, required since #942:
+  # the helper threads beside the executor share state behind mutexes, and
+  # only this leg runs them under TSan (#800). A direct job, not a
+  # reusable-workflow call, so the pull request shows bridge-tsan instead
+  # of a nightly caller (#586). The dev image is the jazzy one, so this is
+  # the jazzy leg. A pull request runs it when the plan selects the bridge
+  # scope, while master pushes and manual runs keep it.
+  bridge-tsan:
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' || needs.plan.outputs.full == '1' || needs.plan.outputs.bridge == '1'
+    runs-on: ubuntu-24.04
+    # The five threaded tests under TSan, plus the image floor.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/dev-image
+      - run: make test BRIDGE=1
+        env:
+          R2S_SANITIZE: thread
 
   # The reusable nightly jobs left on a pull request: only the long
   # fuzzing, and only when the fuzz-long label opts in. The isolation
@@ -440,6 +577,13 @@ jobs:
       mutation: false
       # The big-endian qemu job is nightly-only too: it never runs here.
       bigendian: false
+      # The PIC simulator installs Task with sudo, so a pull request never
+      # runs it: the schedule and the tag keep it, while only the long
+      # fuzzing runs here.
+      pic_sim: false
+      # The scaled session model is schedule-only too: pull requests run
+      # the 30-example PR run through the gen scope instead.
+      model: false
 
   # Blocking since #785: a broken example fails the pull request. A sketch
   # that cannot build yet skips by name with its ticket instead, through
@@ -450,7 +594,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test EXAMPLES=1
 
@@ -464,14 +610,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
-      - uses: actions/cache@v4.2.2
+      - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
           path: ~/.cache/ros2serial/arduino-esp32
           key: esp32-core-${{ hashFiles('ci/versions.env') }}
-          restore-keys: |
-            esp32-core-
       - run: make test ESP32=1
 
   # The PIC canary: the core and the static C++ sketch compile with
@@ -488,14 +634,14 @@ jobs:
     timeout-minutes: 30
     continue-on-error: ${{ github.event_name == 'pull_request' }}
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
-      - uses: actions/cache@v4.2.2
+      - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
           path: ~/.cache/ros2serial/epic-cc
           key: epic-cc-${{ hashFiles('ci/versions.env') }}
-          restore-keys: |
-            epic-cc-
       - run: make test PIC=1
   # The STM32 firmware: the core and the generated pair link with
   # arm-none-eabi-gcc for the Blue Pill. The toolchain ships in the
@@ -506,7 +652,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
       - run: make test STM32=1
 
@@ -520,14 +668,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
-      - uses: actions/cache@v4.2.2
+      - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
           path: ~/.cache/ros2serial/pico-sdk-2.3.1
           key: pico-sdk-${{ hashFiles('ci/versions.env') }}
-          restore-keys: |
-            pico-sdk-
       - run: make test RP2040=1
 
   platformio:
@@ -536,14 +684,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/dev-image
-      - uses: actions/cache@v4.2.2
+      - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
           path: ~/.cache/ros2serial/platformio
           key: platformio-${{ hashFiles('ci/versions.env') }}
-          restore-keys: |
-            platformio-
       - run: make test PLATFORMIO=1
 
   budgets:
@@ -553,21 +701,19 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      pull-requests: write
     steps:
       # Full history: the head numbers are judged by the base commit's tools.
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/dev-image
       # The budgets build compiles the ESP32 firmware too, so it restores
       # the same cached core the esp32 job installs.
-      - uses: actions/cache@v4.2.2
+      - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
           path: ~/.cache/ros2serial/arduino-esp32
           key: esp32-core-${{ hashFiles('ci/versions.env') }}
-          restore-keys: |
-            esp32-core-
       - run: |
           range="$(bash scripts/pr-title-range.sh)" || exit 1
           export BASE="${range%%..*}"

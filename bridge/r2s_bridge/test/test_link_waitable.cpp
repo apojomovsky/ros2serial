@@ -14,9 +14,11 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <mutex>
 #include <thread>
 #include <stdexcept>
 #include <string>
@@ -29,6 +31,7 @@
 #include "r2s_bridge/session.hpp"
 #include "r2s_bridge/termios_transport.hpp"
 #include "manual_clock.hpp"
+#include "slot_guard.hpp"
 
 namespace r2s_bridge
 {
@@ -107,6 +110,10 @@ protected:
   {
     rclcpp::shutdown();
   }
+
+  // The table is process-global: the guard fails the test that leaks a
+  // slot instead of a later one.
+  SlotLeakGuard leak_guard_;
 };
 
 // One bounded wait on a wait set holding the waitable's guard condition. The
@@ -196,6 +203,36 @@ TEST_F(LinkWaitableTest, WakesAgainAfterTheExecuteAcknowledges)
 
   waitable.execute(waitable.take_data());
   EXPECT_EQ(ready, 2);
+  EXPECT_EQ(rcl_wait_set_fini(&wait_set), RCL_RET_OK);
+}
+
+// An edge the executor spends elsewhere must survive to the next wait: the
+// first wait below consumes the guard trigger the way rcl_wait does, and no
+// execute() follows, standing in for an executor pass that runs another
+// entity while this edge waits its turn. The helper parks on the pending
+// latch meanwhile, so a dropped edge never fires again.
+TEST_F(LinkWaitableTest, AnUnexecutedEdgeSurvivesTheNextWait)
+{
+  Pty pty;
+  TermiosTransport transport(TermiosOptions{pty.name()});
+  int ready = 0;
+  LinkWaitable waitable(
+    rclcpp::contexts::get_global_default_context(), [&ready]() {++ready;});
+  waitable.watch(transport.native_handle());
+  rcl_wait_set_t wait_set = rcl_get_zero_initialized_wait_set();
+  ASSERT_EQ(
+    rcl_wait_set_init(&wait_set, 0, 1, 0, 0, 0, 0,
+    rclcpp::contexts::get_global_default_context()->get_rcl_context().get(),
+    rcl_get_default_allocator()), RCL_RET_OK);
+
+  pty.write_byte();
+  ASSERT_EQ(wait_once(wait_set, waitable, std::chrono::seconds(5)), RCL_RET_OK);
+  // No execute() here: the pass above ran something else instead.
+  ASSERT_EQ(wait_once(wait_set, waitable, std::chrono::seconds(5)), RCL_RET_OK)
+    << "an edge the executor has not run yet must fire again";
+  EXPECT_TRUE(waitable.is_ready(wait_set));
+  waitable.execute(waitable.take_data());
+  EXPECT_EQ(ready, 1);
   EXPECT_EQ(rcl_wait_set_fini(&wait_set), RCL_RET_OK);
 }
 
@@ -526,6 +563,74 @@ TEST_F(LinkWaitableTest, AByteFromBeforeTheSyncStillRunsUnderEventsCBG)
 
   EXPECT_GE(ready.load(), 1) << "the pre-sync edge must not stay latched behind pending_";
   node->get_node_waitables_interface()->remove_waitable(waitable, group);
+}
+
+// The clear is a barrier: a callback already running when it lands must
+// finish first, so nothing still touches the executor state the callback
+// captured once the clear returns. The trigger below runs the callback on
+// its own thread, which is the helper's place in production.
+TEST_F(LinkWaitableTest, ClearWaitsForAnInFlightCallback)
+{
+  LinkWaitable waitable(rclcpp::contexts::get_global_default_context(), []() {});
+  std::mutex gate_mutex;
+  std::condition_variable gate;
+  bool release = false;
+  std::atomic<bool> entered{false};
+  waitable.set_on_ready_callback([&](std::size_t, int) {
+      entered.store(true);
+      std::unique_lock<std::mutex> lock(gate_mutex);
+      gate.wait(lock, [&] {return release;});
+    });
+  std::thread caller([&waitable]() {waitable.trigger();});
+  const auto entered_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!entered.load() && std::chrono::steady_clock::now() < entered_deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(entered.load()) << "the trigger must reach the callback";
+  std::atomic<bool> clearing{false};
+  std::atomic<bool> cleared{false};
+  std::thread clearer([&waitable, &clearing, &cleared]() {
+      clearing.store(true);
+      waitable.clear_on_ready_callback();
+      cleared.store(true);
+    });
+  const auto clearing_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!clearing.load() && std::chrono::steady_clock::now() < clearing_deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(clearing.load()) << "the clearer must reach the clear";
+  // The gate stays shut, so a clear that returns here never waited: the
+  // clearer above already runs, so the wait below only stretches past the
+  // clear's own return, which cannot come early once the barrier stands.
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_FALSE(cleared.load()) << "the clear must wait out the running callback";
+  {
+    std::lock_guard<std::mutex> lock(gate_mutex);
+    release = true;
+  }
+  gate.notify_all();
+  caller.join();
+  clearer.join();
+  EXPECT_TRUE(cleared.load()) << "the clear must return once the callback leaves";
+}
+
+// A trigger from inside the callback nests two invocations: the inner
+// return leaves the count above zero, so only the outer return wakes a
+// waiting clear. Counting only the outer run would let a clear slip
+// between the two and miss the one still running.
+TEST_F(LinkWaitableTest, ANestedTriggerCountsBothInvocations)
+{
+  LinkWaitable waitable(rclcpp::contexts::get_global_default_context(), []() {});
+  int calls = 0;
+  waitable.set_on_ready_callback([&](std::size_t, int) {
+      ++calls;
+      if (calls == 1) {
+        waitable.trigger();
+      }
+    });
+  waitable.trigger();
+  EXPECT_EQ(calls, 2) << "the nested trigger must run the callback again";
+  waitable.clear_on_ready_callback();
 }
 
 TEST_F(LinkWaitableTest, ArmsAgainAfterAnotherWatch)

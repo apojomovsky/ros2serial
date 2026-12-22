@@ -11,6 +11,7 @@
 #include "r2s/r2s_framer.h"
 #include "r2s/r2s_port.h"
 #include "r2s/r2s_rcobs.h"
+#include "r2s/r2s_varint.h"
 
 /* What r2s_port_tx_free() reports when the port may block. */
 #define TX_FREE_BLOCKING 0xFFFFu
@@ -24,6 +25,11 @@ static struct
   r2s_rcobs_encoder_t enc;
   uint8_t chunk[R2S_TX_CHUNK];
   uint8_t chunk_len;
+  uint8_t spin_used;      /* frames begun since the spin window opened */
+  uint8_t spin_armed;     /* nonzero while a spin bounds transmits */
+#ifdef R2S_TESTING
+  uint16_t end_failures;  /* tx_end calls that returned non-OK */
+#endif
 } tx;
 
 static void flush(void)
@@ -69,8 +75,18 @@ r2s_status_t r2s_tx_begin(uint8_t topic_id, uint8_t seq, uint16_t payload_len)
   uint16_t bound;
   uint16_t free_bytes;
 
-  if (tx.active != 0u || payload_len > max_payload) {
+  if (tx.active != 0u) {
+    return R2S_ERR_TX_BUSY;
+  }
+  if (payload_len > max_payload) {
     return R2S_ERR_BOUNDS;
+  }
+  /* A spin shares one transmit budget across its answers, retries and
+   * reports, so a flooding host cannot keep a blocking port writing. The
+   * busy paths already cover a momentarily full link, so they cover the
+   * spent budget the same way. Outside a spin every begin stands alone. */
+  if (tx.spin_armed != 0u && tx.spin_used >= R2S_SPIN_MAX_TX) {
+    return R2S_ERR_TX_BUSY;
   }
   /* The whole frame is reserved before the first byte moves: a port that
    * cannot take all of it now gets nothing, so no frame is left half-sent
@@ -79,6 +95,9 @@ r2s_status_t r2s_tx_begin(uint8_t topic_id, uint8_t seq, uint16_t payload_len)
   free_bytes = r2s_port_tx_free();
   if (free_bytes != TX_FREE_BLOCKING && free_bytes < bound) {
     return R2S_ERR_TX_BUSY;
+  }
+  if (tx.spin_armed != 0u) {
+    tx.spin_used++;
   }
   tx.active = 1u;
   tx.payload_len = payload_len;
@@ -104,11 +123,92 @@ r2s_status_t r2s_tx_byte(uint8_t byte)
   return R2S_OK;
 }
 
+void r2s_tx_builder_begin(r2s_tx_builder_t *b, uint8_t measure)
+{
+  b->measure = measure;
+  b->count = 0u;
+  b->status = R2S_OK;
+}
+
+void r2s_tx_builder_byte(r2s_tx_builder_t *b, uint8_t byte)
+{
+  if (b->status != R2S_OK) {
+    return;
+  }
+  if (b->measure != 0u) {
+    b->count++;
+    return;
+  }
+  /* Only the measure length is read back, so the emit only tracks failure. */
+  if (r2s_tx_byte(byte) != R2S_OK) {
+    b->status = R2S_ERR_BOUNDS;
+  }
+}
+
+void r2s_tx_builder_bytes(r2s_tx_builder_t *b, const uint8_t *data, uint16_t len)
+{
+  uint16_t i;
+
+  if (b->status != R2S_OK) {
+    return;
+  }
+  if (data == NULL && len > 0u) {
+    b->status = R2S_ERR_BOUNDS;
+    return;
+  }
+  if (b->measure != 0u) {
+    b->count += (uint32_t)len;
+    return;
+  }
+  /* The emit feeds the reserved frame byte for byte; the end check judges
+   * a short one. */
+  for (i = 0u; i < len; i++) {
+    if (r2s_tx_byte(data[i]) != R2S_OK) {
+      b->status = R2S_ERR_BOUNDS;
+      return;
+    }
+  }
+}
+
+void r2s_tx_builder_u16(r2s_tx_builder_t *b, uint16_t value)
+{
+  r2s_tx_builder_byte(b, (uint8_t)(value & 0xFFu));
+  r2s_tx_builder_byte(b, (uint8_t)((value >> 8u) & 0xFFu));
+}
+
+void r2s_tx_builder_u32(r2s_tx_builder_t *b, uint32_t value)
+{
+  r2s_tx_builder_u16(b, (uint16_t)(value & 0xFFFFu));
+  r2s_tx_builder_u16(b, (uint16_t)((value >> 16u) & 0xFFFFu));
+}
+
+void r2s_tx_builder_varint(r2s_tx_builder_t *b, uint16_t value)
+{
+  uint8_t out[R2S_VARINT_MAX_BYTES];
+  uint8_t n = r2s_varint_encode(value, out);
+
+  r2s_tx_builder_bytes(b, out, n);
+}
+
+void r2s_tx_builder_string(r2s_tx_builder_t *b, const char *text, uint16_t len)
+{
+  r2s_tx_builder_varint(b, len);
+  r2s_tx_builder_bytes(b, (const uint8_t *)text, len);
+}
+
+uint32_t r2s_tx_builder_len(const r2s_tx_builder_t *b)
+{
+  return b->count;
+}
+
 r2s_status_t r2s_tx_end(void)
 {
   uint8_t out[R2S_RCOBS_MAX_EMIT];
 
   if (tx.active == 0u) {
+#ifdef R2S_TESTING
+    tx.end_failures++;
+#endif
     return R2S_ERR_BOUNDS;
   }
   tx.active = 0u;
@@ -118,6 +218,9 @@ r2s_status_t r2s_tx_end(void)
      * delimiter cuts it off and the receiver drops it. */
     emit(0x00u);
     flush();
+#ifdef R2S_TESTING
+    tx.end_failures++;
+#endif
     return R2S_ERR_BOUNDS;
   }
   encode((uint8_t)(tx.crc & 0xFFu));
@@ -143,6 +246,22 @@ r2s_status_t r2s_tx_flush_line(void)
   return R2S_OK;
 }
 
+void r2s_tx_note_spin_start(void)
+{
+  tx.spin_used = 0u;
+  tx.spin_armed = 1u;
+}
+
+void r2s_tx_note_spin_end(void)
+{
+  tx.spin_armed = 0u;
+}
+
+uint8_t r2s_tx_spin_used(void)
+{
+  return tx.spin_used;
+}
+
 #ifdef R2S_TESTING
 void r2s_tx_test_reset(void)
 {
@@ -151,6 +270,17 @@ void r2s_tx_test_reset(void)
   tx.fed = 0u;
   tx.crc = R2S_CRC16_INIT;
   tx.chunk_len = 0u;
+  tx.spin_used = 0u;
+  tx.spin_armed = 0u;
+  tx.end_failures = 0u;
   r2s_rcobs_encoder_init(&tx.enc);
+}
+
+uint16_t r2s_tx_test_take_end_failures(void)
+{
+  uint16_t failures = tx.end_failures;
+
+  tx.end_failures = 0u;
+  return failures;
 }
 #endif

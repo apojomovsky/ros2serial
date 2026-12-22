@@ -121,7 +121,8 @@ void setup()
 void loop()
 {
     battery.data = read_battery();
-    (void)battery_pub.publish(battery);
+    r2s_status_t pub_rc = battery_pub.publish(battery);
+    (void)pub_rc;
     print_tx("publish");
     node.spin_some();
 }
@@ -354,7 +355,12 @@ def compile_variant(tmp_path, bundle_root, decls, name, extra_sources):
         )
         assert compiled.returncode == 0, compiled.stderr
         objects.append(obj)
-    for source in (core_src() / 'codec.c', core_src() / 'varint.c'):
+    for source in (
+        core_src() / 'codec.c',
+        core_src() / 'float.c',
+        core_src() / 'varint.c',
+        core_src() / 'dispatch.c',
+    ):
         obj = root / (source.stem + '.o')
         compiled = subprocess.run(
             [

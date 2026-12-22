@@ -7,14 +7,19 @@
 Mull and mutmut speak different formats, so scripts/run-mutation.sh
 normalizes each into {"component", "mutants": [{id, file, line, mutator,
 outcome}]} before calling this: mull.json for the core, mutmut.json for
-the generator, bridge.json for the ROS-free bridge harness. This script
-scores each component against the floors in tools/robustness.yaml (which
-repeat docs/01-testing.md, section 6), lists the surviving mutants that
-still need a test, and records the acknowledged equivalents with their
-reasons. Without --gate a low score only shows in the report; with it a
-measured score below its floor fails, so the nightly run goes red. An
-area without results reads no data and never fails. Malformed input
-always fails, so a broken nightly run is loud.
+the generator, bridge.json for the ROS-free bridge harness, cpp.json for
+the C++ layer harness. Only the results passed score: a leg that uploads
+no result file leaves its suite at no data, which never fails the gate.
+An optional --timings file maps each component to
+the wall seconds its suite took, which the report shows beside the score.
+This script scores each component against the
+floors in tools/robustness.yaml (which repeat docs/01-testing.md,
+section 6), lists the surviving mutants that still need a test, and
+records the acknowledged equivalents with their reasons. Without --gate
+a low score only shows in the report; with it a measured score below its
+floor fails, so the nightly run goes red. An area without results reads
+no data and never fails. Malformed input always fails, so a broken
+nightly run is loud.
 """
 
 import argparse
@@ -49,6 +54,25 @@ def load_equivalent(path):
     for entry in entries:
         known[entry['mutant']] = entry['reason']
     return known
+
+
+def load_timings(path):
+    try:
+        timings = json.loads(Path(path).read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        sys.exit(f'mutation_triage: timings file not found: {path}')
+    except json.JSONDecodeError as exc:
+        sys.exit(f'mutation_triage: timings file is not valid JSON: {path}: {exc}')
+    if not isinstance(timings, dict):
+        sys.exit(f'mutation_triage: timings file names no suite times: {path}')
+    for component, seconds in timings.items():
+        if component not in COMPONENTS:
+            sys.exit(f'mutation_triage: timings file names no component {component!r}: {path}')
+        if not isinstance(seconds, int) or isinstance(seconds, bool) or seconds < 0:
+            sys.exit(
+                f'mutation_triage: timings file names no second count for {component}: {path}'
+            )
+    return timings
 
 
 def load_floors(path):
@@ -97,25 +121,37 @@ def gate_failures(by_component, floors):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--mull', required=True)
-    parser.add_argument('--mutmut', required=True)
+    parser.add_argument('--mull', default=None)
+    parser.add_argument('--mutmut', default=None)
     parser.add_argument('--bridge', default=None)
+    parser.add_argument('--cpp', default=None)
     parser.add_argument('--equivalent', required=True)
     parser.add_argument('--out', required=True)
+    parser.add_argument('--timings', default=None)
     parser.add_argument('--gate', action='store_true')
     parser.add_argument('--floors', default=str(DEFAULT_FLOORS))
     args = parser.parse_args()
     floors = load_floors(args.floors)
-    results = [load_json(args.mull), load_json(args.mutmut)]
+    results = []
+    if args.mull is not None:
+        results.append(load_json(args.mull))
+    if args.mutmut is not None:
+        results.append(load_json(args.mutmut))
     if args.bridge is not None:
         results.append(load_json(args.bridge))
+    if args.cpp is not None:
+        results.append(load_json(args.cpp))
     check_results(results, floors)
+    timings = load_timings(args.timings) if args.timings is not None else {}
     known = load_equivalent(args.equivalent)
     by_component = {result['component']: result.get('mutants', []) for result in results}
+    # The wall time each suite took, when the run measured it: one suite per
+    # nightly leg, so the margin each keeps inside its timeout stays visible
+    # beside its score. An unmeasured suite reads n/a and never fails.
     lines = ['# Mutation triage', '']
     lines += [
-        '| Component | Killed | Total | Score | Floor | Status |',
-        '| --- | --- | --- | --- | --- | --- |',
+        '| Component | Killed | Total | Score | Floor | Status | Seconds |',
+        '| --- | --- | --- | --- | --- | --- | --- |',
     ]
     for component in COMPONENTS:
         killed, total, percent = score(by_component.get(component, []))
@@ -124,9 +160,22 @@ def main():
             if total and 100 * killed // total >= floors[component]
             else ('below floor' if total else 'no data')
         )
-        lines.append(
-            f'| {component} | {killed} | {total} | {percent} | {floors[component]}% | {mark} |'
-        )
+        seconds = timings.get(component, 'n/a')
+        row = [component, killed, total, percent, f'{floors[component]}%', mark, seconds]
+        lines.append('| ' + ' | '.join(str(cell) for cell in row) + ' |')
+    lines += ['', '## Scores per file', '']
+    lines += [
+        '| Component | File | Killed | Total | Score | Status |',
+        '| --- | --- | --- | --- | --- | --- |',
+    ]
+    for component in COMPONENTS:
+        by_file = {}
+        for mutant in by_component.get(component, []):
+            by_file.setdefault(mutant['file'], []).append(mutant)
+        for path in sorted(by_file):
+            killed, total, percent = score(by_file[path])
+            mark = 'ok' if 100 * killed // total >= floors[component] else 'below floor'
+            lines.append(f'| {component} | {path} | {killed} | {total} | {percent} | {mark} |')
     survivors = [
         m for mutants in by_component.values() for m in mutants if m['outcome'] == 'survived'
     ]

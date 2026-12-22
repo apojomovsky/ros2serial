@@ -14,7 +14,11 @@
 
 #ifdef R2S_WITH_ACTIONS
 
-#include "r2s/action.hpp"
+/* The registry defines its own records and only needs the dispatch
+ * guard: reaching the server header would pull the runtime registry
+ * into translation units that stage no runtime header. */
+#include "r2s/dispatch.hpp"
+#include "r2s/registry.hpp"
 
 #include "r2s/r2s_actions.h"
 
@@ -38,13 +42,19 @@ action_record r2s_action_servers[R2S_ACTION_MAX_COUNT];
 
 namespace
 {
-/* The registry: the count, whether the first spin closed it, and the
- * flag the firmware asks about. */
+/* The registry: the count, the flag the firmware asks about, and one
+ * lost-goal watch per server: whether the pump watches a goal, which seq
+ * it watches, and the thunk reaching the server that owns the handle.
+ * The bound lives in the shared helper, so every channel refuses
+ * post-bind registration through the same flag. */
 struct registry
 {
   uint8_t count;
-  uint8_t bound;
   uint8_t error;
+  uint8_t watching[R2S_ACTION_MAX_COUNT];
+  uint8_t watched_seq[R2S_ACTION_MAX_COUNT];
+  void *lost_record[R2S_ACTION_MAX_COUNT];
+  void (*lost_thunk[R2S_ACTION_MAX_COUNT])(void *);
 };
 
 registry reg;
@@ -61,15 +71,18 @@ namespace action
 namespace detail
 {
 uint8_t register_server(
-  const char *action_name, const char *type_name, const uint8_t *type_hash,
-  void *record,
+  const void *owner, const char *action_name, const char *type_name,
+  const uint8_t *type_hash, void *record,
   void (*dispatch_goal)(void *, uint8_t, uint8_t, const uint8_t *, uint16_t),
   void (*dispatch_cancel)(void *, uint8_t, uint8_t))
 {
   uint8_t i;
   r2s_action_t entry;
 
-  if (reg.bound != 0u || reg.count >= R2S_ACTION_MAX_COUNT) {
+  if (!r2s::detail::registry_admit(owner, reg.error)) {
+    return 0xFFu;
+  }
+  if (reg.count >= R2S_ACTION_MAX_COUNT) {
     reg.error = 1u;
     return 0xFFu;
   }
@@ -103,14 +116,12 @@ void unregister_server(uint8_t index)
   r2s_action_servers[index].server = nullptr;
   r2s_action_servers[index].dispatch_goal = nullptr;
   r2s_action_servers[index].dispatch_cancel = nullptr;
-  if (reg.bound != 0u) {
+  reg.watching[index] = 0u;
+  reg.lost_record[index] = nullptr;
+  reg.lost_thunk[index] = nullptr;
+  if (r2s::detail::registry_is_bound()) {
     reg.error = 1u;
   }
-}
-
-void note_bound(void)
-{
-  reg.bound = 1u;
 }
 
 bool registration_error(void)
@@ -121,6 +132,72 @@ bool registration_error(void)
 uint8_t * scratch_buffer(void)
 {
   return scratch;
+}
+
+void set_lost_callback(uint8_t index, void *record, void (*on_lost)(void *))
+{
+  if (index >= R2S_ACTION_MAX_COUNT) {
+    return;
+  }
+  reg.lost_record[index] = record;
+  reg.lost_thunk[index] = on_lost;
+}
+
+void note_accepted(uint8_t index, uint8_t goal_seq)
+{
+  if (index >= R2S_ACTION_MAX_COUNT) {
+    return;
+  }
+  reg.watching[index] = 1u;
+  reg.watched_seq[index] = goal_seq;
+}
+
+void note_terminal(uint8_t index, uint8_t goal_seq)
+{
+  if (index >= R2S_ACTION_MAX_COUNT) {
+    return;
+  }
+  if (reg.watching[index] != 0u && reg.watched_seq[index] == goal_seq) {
+    reg.watching[index] = 0u;
+  }
+}
+
+void pump_lost_goals(void)
+{
+  uint8_t i = 0u;
+
+  for (i = 0u; i < reg.count; i++) {
+    void (*thunk)(void *) = nullptr;
+    void *record = nullptr;
+
+    if (reg.watching[i] == 0u) {
+      continue;
+    }
+    /* GCOVR_EXCL_START: unregister_server clears the watch in the same
+     * call that clears the slot, so a watched dead server is unreachable
+     * through the API. The check stays so a future split of the two
+     * clears reads quiet instead of firing a lost callback. */
+    if (r2s_action_servers[i].server == nullptr) {
+      reg.watching[i] = 0u;
+      continue;
+    }
+    /* GCOVR_EXCL_STOP */
+    /* The core drops every goal to IDLE on a link loss or a reset, so
+     * a watched goal the core no longer runs was dropped outside any
+     * terminal call. */
+    if (r2s_actions_state(i) != R2S_ACT_IDLE && r2s_actions_goal_seq(i) == reg.watched_seq[i]) {
+      continue;
+    }
+    reg.watching[i] = 0u;
+    thunk = reg.lost_thunk[i];
+    record = reg.lost_record[i];
+    if (thunk != nullptr && record != nullptr) {
+      /* The thunk ends in the server's lost callback, so the flag covers
+       * it: a spin or a blocking call from inside refuses. */
+      r2s::detail::dispatch_guard guard;
+      thunk(record);
+    }
+  }
 }
 } // namespace detail
 } // namespace action
@@ -165,10 +242,14 @@ extern "C" void r2s_action_test_reset(void)
     r2s_action_servers[i].server = nullptr;
     r2s_action_servers[i].dispatch_goal = nullptr;
     r2s_action_servers[i].dispatch_cancel = nullptr;
+    reg.watching[i] = 0u;
+    reg.watched_seq[i] = 0u;
+    reg.lost_record[i] = nullptr;
+    reg.lost_thunk[i] = nullptr;
   }
   reg.count = 0u;
-  reg.bound = 0u;
   reg.error = 0u;
+  r2s::detail::registry_test_reset();
 }
 #endif
 #else

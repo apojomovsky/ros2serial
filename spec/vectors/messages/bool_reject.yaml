@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
+
+# A bool byte that is neither 0 nor 1, which a receiver must drop (ENC-6).
+# The type is defined inline: no bundled message holds a lone bool.
+name: bool_reject
+covers: [ENC-6]
+type: vec_msgs/msg/Flag
+profile: {narrow_float64: false}
+definitions:
+  vec_msgs/msg/Flag: |
+    bool flag
+payload: "02"
+rejects: ENC-6

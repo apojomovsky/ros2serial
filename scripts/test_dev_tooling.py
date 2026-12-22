@@ -11,6 +11,9 @@ import threading
 import time
 from pathlib import Path
 
+from repo_fixtures import git
+from repo_fixtures import init_repo
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -19,7 +22,13 @@ def run(args, cwd=ROOT, env=None, check=False):
 
 
 def copy_tag_inputs(dest: Path) -> Path:
-    for name in ['Dockerfile', 'ci/versions.env', 'scripts/dev-image-tag.sh']:
+    for name in [
+        'Dockerfile',
+        'ci/versions.env',
+        'ci/requirements-dev.lock',
+        'ci/requirements-dev-build.lock',
+        'scripts/dev-image-tag.sh',
+    ]:
         (dest / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, dest / name)
     return dest
@@ -39,6 +48,10 @@ def test_image_tag_is_deterministic_and_content_addressed(tmp_path):
     assert second != first
     (root / 'ci/versions.env').write_text((root / 'ci/versions.env').read_text() + 'X=1\n')
     assert tag_of(root) != second
+    third = tag_of(root)
+    lock = root / 'ci' / 'requirements-dev.lock'
+    lock.write_text(lock.read_text() + '# probe\n')
+    assert tag_of(root) != third
 
 
 def fake_bin(tmp_path: Path, names: list[str]) -> Path:
@@ -60,16 +73,9 @@ def test_doctor_names_a_missing_dependency(tmp_path):
 
 
 def make_repo_with_worktree(tmp_path: Path) -> Path:
-    repo = tmp_path / 'repo'
-    repo.mkdir()
-    for args in (
-        ['init', '-q', '-b', 'master'],
-        ['config', 'user.email', 't@example.com'],
-        ['config', 'user.name', 't'],
-        ['commit', '-q', '--allow-empty', '-m', 'chore: start'],
-        ['worktree', 'add', '-q', '.worktrees/feat-1', '-b', 'feat/1-x'],
-    ):
-        run(['git', *args], cwd=repo, check=True)
+    repo = init_repo(tmp_path / 'repo')
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'chore: start')
+    git(repo, 'worktree', 'add', '-q', '.worktrees/feat-1', '-b', 'feat/1-x')
     return repo
 
 
@@ -85,9 +91,7 @@ def test_guard_refuses_the_main_clone_while_worktrees_exist(tmp_path):
 
 
 def test_guard_allows_the_main_clone_without_worktrees(tmp_path):
-    repo = tmp_path / 'solo'
-    repo.mkdir()
-    run(['git', 'init', '-q', '-b', 'master'], cwd=repo, check=True)
+    repo = init_repo(tmp_path / 'solo')
     assert run(['bash', str(ROOT / 'scripts/check-main-clone-build.sh')], cwd=repo).returncode == 0
 
 
@@ -172,6 +176,9 @@ def test_the_suite_refuses_a_second_run_on_the_same_tree(tmp_path):
         'R2S_SUITE_LOCK_TREE': str(tree),
         'LINT': '1',
     }
+    # The outer suite may queue behind a held lock; this run must refuse, so
+    # it drops the ambient queue flag instead of inheriting it.
+    env.pop('R2S_SUITE_LOCK_WAIT', None)
     holder = subprocess.Popen(
         ['bash', str(ROOT / 'scripts/with-build-lock.sh'), str(lock), 'sleep', '5'],
         stdout=subprocess.DEVNULL,
@@ -199,8 +206,11 @@ def test_two_containers_do_not_share_the_lock_of_their_copies(tmp_path):
         shutil.copy2(ROOT / 'scripts' / name, tree / 'scripts' / name)
 
     def env(container):
+        # As above: the inner runs refuse a held lock even when the outer
+        # suite queues, so the ambient queue flag stays out of their env.
+        inherited = {k: v for k, v in os.environ.items() if k != 'R2S_SUITE_LOCK_WAIT'}
         return {
-            **os.environ,
+            **inherited,
             'LINT': '1',
             'R2S_HOST_MOUNT': str(tmp_path / 'host'),
             'TMPDIR': str(tmp_path / container / 'tmp'),
@@ -256,6 +266,52 @@ def test_the_suite_queues_when_asked(tmp_path):
     finally:
         holder.kill()
         holder.wait()
+
+
+def test_pre_commit_treats_a_staged_python_name_with_metacharacters_as_one_path(tmp_path):
+    """A staged name with spaces and shell metacharacters reaches the format check as one path.
+
+    The docker fallback replays its command through one more shell (`make
+    exec` runs `bash -c` on it), so the test replays the recorded command
+    the same way and reads back what the formatter received.
+    """
+    repo = init_repo(tmp_path / 'repo')
+    evil = 'a b;c$(echo d).py'
+    (repo / evil).write_text('x = 1\n')
+    run(['git', 'add', '-A'], cwd=repo, check=True)
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    for name in ('bash', 'git', 'dirname'):
+        (bindir / name).symlink_to(shutil.which(name))
+    (bindir / 'python3').write_text('#!/usr/bin/env bash\nexit 1\n')
+    (bindir / 'python3').chmod(0o755)
+    (bindir / 'docker').write_text('#!/usr/bin/env bash\nexit 0\n')
+    (bindir / 'docker').chmod(0o755)
+    make_log = tmp_path / 'make-args.txt'
+    (bindir / 'make').write_text(
+        '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" >> "' + str(make_log) + '"\n'
+    )
+    (bindir / 'make').chmod(0o755)
+    env = {**os.environ, 'PATH': str(bindir) + os.pathsep + os.environ['PATH']}
+    result = run(['bash', str(ROOT / '.githooks/pre-commit')], cwd=repo, env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    cmds = [ln for ln in make_log.read_text().splitlines() if ln.startswith('CMD=')]
+    assert len(cmds) == 1, make_log.read_text()
+    ruff_log = tmp_path / 'ruff-args.txt'
+    ruffbin = tmp_path / 'ruffbin'
+    ruffbin.mkdir()
+    (ruffbin / 'ruff').write_text(
+        '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" >> "' + str(ruff_log) + '"\n'
+    )
+    (ruffbin / 'ruff').chmod(0o755)
+    replay = subprocess.run(
+        ['bash', '-c', cmds[0][len('CMD=') :]],
+        capture_output=True,
+        text=True,
+        env={**os.environ, 'PATH': str(ruffbin) + os.pathsep + os.environ['PATH']},
+    )
+    assert replay.returncode == 0, replay.stderr
+    assert ruff_log.read_text().splitlines() == ['format', '--check', '--', evil]
 
 
 def test_the_suite_runs_without_flock(tmp_path):

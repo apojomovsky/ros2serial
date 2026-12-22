@@ -36,7 +36,7 @@ for mcu in atmega328p atmega2560; do
   # build input no build may leave out (#640); these images exchange short
   # announce frames, so they take the 84-byte frame the harness's
   # transcripts were recorded at.
-  mapfile -t core_sources < <(ls "$root"/core/src/*.c | grep -v test_reset.c)
+  mapfile -t core_sources < <(printf '%s\n' "$root"/core/src/*.c | grep -v test_reset.c)
   harness_frames=(-DR2S_MAX_FRAME=84)
   avr-gcc -mmcu="$mcu" -DF_CPU=16000000UL -Os -Wall -Wextra -Werror \
     "${harness_frames[@]}" -I "$root/core/include" \
@@ -67,10 +67,11 @@ rstage="$build/runtime"
 rm -rf "$rstage"
 mkdir -p "$rstage/src/r2s" "$rstage/obj" || status=1
 PYTHONPATH="$root/gen" python3 -m r2s_gen.cli bundle --distro jazzy --out "$rstage" || status=1
-cp "$root"/cpp/include/r2s/runtime.hpp "$rstage/src/r2s/" || status=1
+cp "$root"/cpp/include/r2s/runtime.hpp "$root"/cpp/include/r2s/dispatch.hpp \
+  "$root"/cpp/include/r2s/registry.hpp "$rstage/src/r2s/" || status=1
 cp "$root"/core/include/r2s/*.h "$rstage/src/r2s/" || status=1
 cp "$root"/cpp/src/runtime.cpp "$rstage/" || status=1
-mapfile -t core_sources < <(ls "$root"/core/src/*.c | grep -v test_reset.c)
+mapfile -t core_sources < <(printf '%s\n' "$root"/core/src/*.c | grep -v test_reset.c)
 runtime_flags=(-DF_CPU=16000000UL -Os -Wall -Wextra -Werror
   -DR2S_WITH_CODEC -DR2S_MAX_FRAME=325 -DR2S_MAX_NEST=3
   -I "$rstage/src" -I "$root/core/include")
@@ -96,7 +97,7 @@ rm -rf "$sstage"
 mkdir -p "$sstage/src/r2s" "$sstage/obj" || status=1
 PYTHONPATH="$root/gen" python3 -m r2s_gen.cli bundle --distro jazzy --out "$sstage" || status=1
 cp "$root"/core/include/r2s/*.h "$sstage/src/r2s/" || status=1
-mapfile -t core_sources < <(ls "$root"/core/src/*.c | grep -v test_reset.c)
+mapfile -t core_sources < <(printf '%s\n' "$root"/core/src/*.c | grep -v test_reset.c)
 static_flags=(-DF_CPU=16000000UL -Os -Wall -Wextra -Werror
   -DR2S_WITH_CODEC -DR2S_MAX_FRAME=325 -DR2S_MAX_NEST=3
   -I "$sstage/src" -I "$root/core/include")

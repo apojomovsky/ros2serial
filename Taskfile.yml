@@ -20,16 +20,18 @@ tasks:
     desc: Run every section whose inputs changed.
     deps: [lint, commits, scripts, core, gen, bridge, ament_lint, cpp, coverage, docs, examples, esp32, pic, platformio, stm32, rp2040, budgets, readme, fuzz, e2e-avr, e2e-posix, nightly]
 
-  # What the pre-push hook and the takeoff run: only the fast gates that
-  # catch the mistakes a push actually makes. Everything else stays in the
-  # default task and runs in CI on every pull request: scripts, bridge,
-  # ament_lint, coverage, examples, budgets, readme and fuzz are too slow
-  # for a host several agents push from under one suite lock, and the
-  # end-to-end ones (e2e-avr, e2e-posix and the nightly isolation pairs)
-  # assume a quiet host for their timing bounds, which a shared one is not;
-  # the ESP32 Arduino core, the epic-cc bundle, the PlatformIO toolchain
-  # and the Pico SDK install only in their CI jobs. A green push means
-  # the fast gates passed, never that the PR is green.
+  # What the takeoff runs: only the fast gates that catch the mistakes
+  # a push actually makes. The pre-push hook runs a smaller host-only
+  # subset (no container call, no suite lane) and never this task.
+  # Everything else stays in the default task and runs in CI on every
+  # pull request: scripts, bridge, ament_lint, coverage, examples,
+  # budgets, readme and fuzz are too slow for a host several agents push
+  # from under one suite lock, and the end-to-end ones (e2e-avr, e2e-posix
+  # and the nightly isolation pairs) assume a quiet host for their timing
+  # bounds, which a shared one is not; the ESP32 Arduino core, the
+  # epic-cc bundle, the PlatformIO toolchain and the Pico SDK install only
+  # in their CI jobs. A green push means the fast gates passed, never that
+  # the PR is green.
   local:
     desc: Run the stale fast gates; CI runs the rest on every pull request.
     deps: [lint, commits, core, gen, cpp, docs]
@@ -57,6 +59,10 @@ tasks:
       - Dockerfile
       - .dockerignore
       - ci/versions.env
+      # The pin gate reads the Python lock files beside the pins.
+      - ci/*.lock
+      # The docs-surface check reads the user-visible surface list.
+      - ci/docs-surface.txt
       - Makefile
       - scripts/pass-vars.list
       - scripts/ci-test.sh
@@ -76,6 +82,9 @@ tasks:
       - cliff.toml
       - AGENTS.md
       - VERSION
+      # The release tests assert the artifacts carry these licence texts.
+      - LICENSE
+      - THIRD_PARTY_NOTICES
       # Conformance vectors and the fuzzer seeds generated from them.
       - spec/**
       # The overlap, skip and bound tests load the legs they gate.
@@ -102,6 +111,8 @@ tasks:
       - examples/cmake_minimal/r2s.yaml
       - ports/posix/src/**
       - ports/posix/r2s.yaml
+      # The version tests bump the umbrella package manifest with the release.
+      - ros2serial/**
     cmds:
       - SCRIPTS=1 bash scripts/ci-test.sh
 
@@ -122,16 +133,20 @@ tasks:
       - scripts/with-build-lock.sh
       - scripts/e2e-lease.sh
       - scripts/core-test.sh
+      # The project's Python interpreter, which every core configure names.
+      - scripts/r2s-python.sh
       # The host library builds the core for the generator model tests.
       - scripts/build-host-lib.sh
       - core/**
       # Vectors replay through the conformance runners.
       - spec/**
-      # The scope runs the posix, arduino, ch32v, epic-hal and template
-      # port tests.
+      # The scope runs the posix, arduino, ch32v, stm32, rp2040, epic-hal
+      # and template port tests.
       - ports/posix/**
       - ports/arduino/**
       - ports/ch32v/**
+      - ports/stm32/**
+      - ports/rp2040/**
       - ports/epic-hal/**
       - ports/template/**
     cmds:
@@ -256,6 +271,8 @@ tasks:
       - scripts/with-build-lock.sh
       - scripts/e2e-lease.sh
       - scripts/cpp-test.sh
+      # The project's Python interpreter, which the configure step names.
+      - scripts/r2s-python.sh
       - cpp/**
       # The host tests build the core sources in.
       - core/**
@@ -281,10 +298,13 @@ tasks:
       - scripts/coverage-gate.sh
       - scripts/coverage-filters.sh
       - scripts/build-host-lib.sh
+      - scripts/cpp-test.sh
       - tools/coverage_gate.py
-      # The gate measures the core and the bridge builds.
+      - tools/coverage_badges.py
+      # The gate measures the core, bridge and C++ layer builds.
       - core/**
       - bridge/**
+      - cpp/**
       # The gate measures the generator tests under coverage.py.
       - gen/r2s_gen/**
       - gen/tests/**
@@ -443,7 +463,7 @@ tasks:
       - ESP32=1 bash scripts/ci-test.sh
 
   platformio:
-    desc: Installs PlatformIO and builds the pio_hello sketch for Uno and Mega.
+    desc: Installs PlatformIO and builds the pio_hello sketch for Uno and Mega plus the ch32v_pio example for both parts.
     sources:
       - Taskfile.yml
       - .gitignore
@@ -460,12 +480,16 @@ tasks:
       - scripts/e2e-lease.sh
       - scripts/build-examples-pio.sh
       - examples/pio_hello/**
+      - examples/ch32v_pio/**
       # The platformio layout is emitted at build time; the core and the
       # port glue are staged into it.
       - gen/**
       - exclude: gen/tests/**
       - core/**
       - ports/arduino/**
+      - ports/ch32v/r2s_ch32v_port.c
+      - ports/ch32v/r2s_ch32v_port.h
+      - ports/ch32v/funconfig.h
     cmds:
       - PLATFORMIO=1 bash scripts/ci-test.sh
 
@@ -594,6 +618,15 @@ tasks:
       - scripts/check-walkthrough-arduino-ide.sh
       - tools/docs_walkthrough.py
       - docs/arduino-ide-custom-messages.md
+      # The tutorial section compiles the tutorial sketch, runs it on the
+      # harness against a built bridge, and reads back both its topics.
+      # The check runs the file-block test itself, so that file is an
+      # input too.
+      - scripts/check-tutorial.sh
+      - tools/test_tutorial_files.py
+      - docs/tutorial.md
+      - docs/tutorial-screenshots.md
+      - examples/arduino_tutorial/**
       - README.md
       - docs/installation.md
       - docs/without-hardware.md
@@ -629,6 +662,7 @@ tasks:
       - scripts/e2e-lease.sh
       - scripts/fuzz.sh
       - scripts/fuzz-bridge.sh
+      - scripts/r2s-python.sh
       - tools/fuzz_corpus.py
       - tools/fuzz_coverage.py
       # Every target parses the core; the bridge targets parse the bridge
@@ -638,6 +672,39 @@ tasks:
       - spec/**
     cmds:
       - FUZZ=1 bash scripts/ci-test.sh
+
+  isolated:
+    desc: Builds every released package from its own directory, the bloom shape.
+    sources:
+      - Taskfile.yml
+      - .gitignore
+      - Dockerfile
+      - .dockerignore
+      - ci/versions.env
+      - Makefile
+      - scripts/pass-vars.list
+      - scripts/ci-test.sh
+      - scripts/run-tasks.sh
+      - scripts/suite-lock.sh
+      - scripts/clean-git-env.sh
+      - scripts/with-build-lock.sh
+      - scripts/e2e-lease.sh
+      # The reusable workflow and the scripts one isolated run executes:
+      # the build itself, the pins resolver and the rosdep step.
+      - .github/workflows/isolated-package-build.yml
+      - scripts/isolated-package-build.sh
+      - scripts/bridge-images.sh
+      - scripts/apt-install.sh
+      # Every released package bloom builds alone. Shared trees select
+      # the full matrix before these, so they only document the watch.
+      - core/**
+      - cpp/**
+      - ports/**
+      - gen/**
+      - rosidl/**
+      - bridge/**
+    cmds:
+      - ISOLATED=1 bash scripts/ci-test.sh
 
   e2e-avr:
     desc: Runs the avr scenarios on simavr firmware.
@@ -669,7 +736,7 @@ tasks:
       - examples/arduino_service/**
       # Scenario 17 builds the custom-type example from its r2s.yaml and
       # the interface package beside it, so both join the same watch.
-      - examples/custom_interfaces/**
+      - examples/r2s_examples/**
       # The shared leg files. The posix runner, the posix scenarios and the
       # posix firmware helper stay with the posix leg; the isolation pairs
       # run in the e2e-isolation job and the soak checks in the nightly
@@ -776,6 +843,9 @@ tasks:
       # The soak builds the avr leg and runs its own checks and the launch
       # checks the e2e legs share.
       - tests/e2e/run-avr.sh
+      - tests/e2e/rerun-scenario.sh
+      - tests/e2e/zenoh-router.sh
+      - tests/e2e/avr-shard.sh
       - tests/e2e/test_avr_support.py
       - tests/e2e/checks_test.py
       # The soak driver, its helpers and its checks. The soak runs on
@@ -829,6 +899,7 @@ tasks:
       - docker/bigendian/**
       - scripts/run-bigendian.sh
       - scripts/bigendian-suite.sh
+      - scripts/r2s-python.sh
       - scripts/build-host-lib.sh
       - tools/vectors_check.py
       - tools/unity_runner.py

@@ -12,10 +12,12 @@ from dataclasses import dataclass
 
 from r2s_gen import bounds
 from r2s_gen import descriptors
+from r2s_gen import escaping
+from r2s_gen import formatting
 from r2s_gen import msgs
-from r2s_gen import topics
 from r2s_gen import typehash
 from r2s_gen.config import Config
+from r2s_gen.config import check_collisions
 from r2s_gen.msgs import MessageError
 from r2s_gen.msgs import MessageRepository
 from r2s_gen.version import __version__
@@ -60,7 +62,7 @@ def build(
     source: str = 'r2s.yaml',
 ) -> ServiceTable:
     """Build the service table for `config`: IDs, roles, hashes and descriptor indices."""
-    topics.check_collisions(
+    check_collisions(
         [service.name for service in loaded.services],
         source,
         section='services',
@@ -79,7 +81,7 @@ def build(
             name=service.name,
             type_name=msgs.canonical_type_name(service.type_name),
             role=service.role,
-            c_name=topics.c_identifier(service.name),
+            c_name=escaping.c_identifier(service.name),
             service_id=position,
             type_index_request=table.index_of[
                 f'{msgs.canonical_type_name(service.type_name)}_Request'
@@ -124,25 +126,24 @@ def emit_h(table: ServiceTable) -> str:
             ]
         )
     for entry in table.entries:
-        lines.extend(
-            topics._define_lines(f'R2S_SERVICE_{entry.c_name.upper()}_ID', f'{entry.service_id}u')
-        )
+        macro = entry.c_name.upper()
+        lines.extend(formatting.define_lines(f'R2S_SERVICE_{macro}_ID', f'{entry.service_id}u'))
     for entry in table.entries:
         lines.extend(
-            topics._define_lines(
+            formatting.define_lines(
                 f'R2S_SERVICE_{entry.c_name.upper()}_ROLE', f'0x{entry.role_byte:02x}u'
             )
         )
     for entry in table.entries:
         lines.extend(
-            topics._define_lines(
+            formatting.define_lines(
                 f'R2S_SERVICE_{entry.c_name.upper()}_REQUEST_TYPE',
                 f'{entry.type_index_request}u',
             )
         )
     for entry in table.entries:
         lines.extend(
-            topics._define_lines(
+            formatting.define_lines(
                 f'R2S_SERVICE_{entry.c_name.upper()}_RESPONSE_TYPE',
                 f'{entry.type_index_response}u',
             )
@@ -175,8 +176,8 @@ def emit_c(table: ServiceTable) -> str:
         digest = ', '.join(f'0x{byte:02x}u' for byte in entry.type_hash)
         lines.extend(
             [
-                *topics._string_row('  {', entry.type_name, ','),
-                *topics._string_row('    ', entry.name, ','),
+                *formatting.string_row('  {', entry.type_name, ','),
+                *formatting.string_row('    ', entry.name, ','),
                 f'    R2S_SERVICE_{entry.c_name.upper()}_ROLE,',
                 f'    {{{digest}}}}},',
             ]
