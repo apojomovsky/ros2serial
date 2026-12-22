@@ -6,12 +6,13 @@
 
 CI (pr-body.yml) runs the newline check on every PR, since a body written with
 an inline "\\n" string renders as one line. The takeoff ritual runs --full: a
-Closes #N line and a ## Review section. With --base, the check also reads the
-diff: a change under gen/tests/golden/ needs a Goldens: line with the reason,
+Closes #N line and a ## Review section. The golden and vector reasons live
+here too: golden_vector_check.py reads the diff and calls evaluate_changed,
+so a change under gen/tests/golden/ needs a Goldens: line with the reason
 and a change under spec/vectors/ needs a Vectors: line with the reason.
 
 Usage:
-  pr_body_check.py [--full] --file <path> [--base <ref> --repo <dir> --head <ref>]
+  pr_body_check.py [--full] --file <path>
   pr_body_check.py [--full] --env <VAR>    read the body from an environment variable
 """
 
@@ -125,9 +126,6 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument('--full', action='store_true')
-    ap.add_argument('--base', default=None)
-    ap.add_argument('--head', default='HEAD')
-    ap.add_argument('--repo', default='.')
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument('--file')
     src.add_argument('--env')
@@ -141,13 +139,6 @@ def main() -> int:
     else:
         body = os.environ.get(args.env, '')
     problems = check(body, args.full)
-    if args.base:
-        try:
-            changed = changed_files(args.repo, args.base, args.head)
-        except SystemExit as e:
-            print(e)
-            return 2
-        problems += evaluate_changed(changed, body)
     for p in problems:
         print(p)
     return 1 if problems else 0

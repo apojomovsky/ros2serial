@@ -75,9 +75,9 @@ jobs:
           PR_BODY_TEXT: ${{ github.event.pull_request.body }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
-          script=base/scripts/pr_body_check.py
+          script=base/scripts/golden_vector_check.py
           if [ ! -f "$script" ]; then
-            script=head/scripts/pr_body_check.py
+            script=head/scripts/golden_vector_check.py
           fi
           git -C head fetch --quiet origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
-          python3 "$script" --env PR_BODY_TEXT --repo head --base "origin/$BASE_REF"
+          python3 "$script" --repo head --base "origin/$BASE_REF" --env PR_BODY_TEXT
