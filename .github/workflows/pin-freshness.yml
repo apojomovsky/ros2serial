@@ -15,8 +15,7 @@ on:
 permissions:
   contents: read
   issues: write
-  # The Dependabot alerts API answers only with this scope; without it the
-  # alerts leg reports the setting as off on every run.
+  # The Dependabot alerts API answers only with this scope.
   security-events: read
 
 jobs:
