@@ -78,6 +78,9 @@ STAMPED = [
 
 def repo_with(tmp_path: Path, tag: str, subjects: list[str]) -> Path:
     repo = init_repo(tmp_path / 'repo')
+    # The cut runs the generator, which writes bytecode caches the real
+    # tree's .gitignore hides; the fixture mirrors that ignore.
+    (repo / '.gitignore').write_text('__pycache__/\n*.pyc\n')
     version = tag.removeprefix('v')
     (repo / 'VERSION').write_text(version + '\n')
     (repo / 'core').mkdir(parents=True)
