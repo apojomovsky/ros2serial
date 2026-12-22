@@ -238,12 +238,16 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 endif()
 
 # A frame past the CRC-16 detection envelope warns but still builds, and a
-# frame at the edge stays silent. The check only syntax-checks the probe, so
-# it runs under every compiler the suite configures, with no emulator.
-add_test(NAME max_frame_warning
-  COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/max_frame_warning_check.py"
-    "${CMAKE_C_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/max_frame_warning_probe.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../include")
+# frame at the edge stays silent. The check runs on the host interpreter,
+# which a cross emulator cannot execute, so a build that sets one leaves
+# this test out with the const-table probe: the big-endian suite runs the
+# same check directly with the cross compiler.
+if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
+  add_test(NAME max_frame_warning
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/max_frame_warning_check.py"
+      "${CMAKE_C_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/max_frame_warning_probe.c"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../include")
+endif()
 
 # Power-up probe: its own main without the Unity reset, so it observes the
 # BSS defaults the firmware boots with.

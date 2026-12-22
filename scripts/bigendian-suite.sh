@@ -45,12 +45,15 @@ cmake -S core -B "$build/core" -G Ninja -DPython3_EXECUTABLE="$r2s_python" \
 cmake --build "$build/core" >"$build/core-build.log" 2>&1 || { tail -20 "$build/core-build.log"; exit 1; }
 ctest --test-dir "$build/core" --output-on-failure --schedule-random || exit 1
 
-# The const-table probe is a host-interpreter script test, so the emulated
-# run above leaves it out: qemu cannot execute the host python. The suite
-# runs the same check directly with the cross compiler, which still proves
-# the qualifier error on s390x gcc.
+# The const-table and max-frame probes are host-interpreter script tests,
+# so the emulated run above leaves them out: qemu cannot execute the host
+# python. The suite runs the same checks directly with the cross compiler,
+# which still proves the qualifier error and the envelope warning on
+# s390x gcc.
 "$r2s_python" "$root/core/tests/params_const_check.py" s390x-linux-gnu-gcc \
   "$root/core/tests/params_const_probe.c" "$root/core/include" || exit 1
+"$r2s_python" "$root/core/tests/max_frame_warning_check.py" s390x-linux-gnu-gcc \
+  "$root/core/tests/max_frame_warning_probe.c" "$root/core/include" || exit 1
 
 # The generator reference suite with the image's Python, from the scratch
 # directory: hypothesis writes its example database under the working
