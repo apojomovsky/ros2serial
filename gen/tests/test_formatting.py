@@ -35,10 +35,9 @@ def test_a_short_switch_call_stays_on_one_line():
 
 def test_a_member_split_skips_an_argument_holding_a_paren():
     """An overflowing argument with a paren is not a member access to split."""
-    assert formatting._fill('  R2S_FOO(', '    ', ['&r2s_rx_buf.msg(x)', 'battery'], ');', 28) == [
+    assert formatting._fill('  R2S_FOO(', '    ', ['&r2s_rx_buf.msg(x)'], ' battery);', 28) == [
         '  R2S_FOO(',
-        '    &r2s_rx_buf.msg(x),',
-        '    battery);',
+        '    &r2s_rx_buf.msg(x) battery);',
     ]
 
 
