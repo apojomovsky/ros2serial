@@ -448,53 +448,65 @@ def _parse_type(token: str, package: str, where: str) -> dict:
     }
 
 
+def _check_bool(value: str, where: str) -> None:
+    """Refuse a bool default or constant value rosidl would refuse, naming the value."""
+    if value.lower() not in ('true', 'false', '1', '0'):
+        raise MessageError(
+            where, f"'{value}' is not a valid bool value", 'write true, false, 1 or 0'
+        )
+
+
+def _check_integer(base: str, value: str, where: str) -> None:
+    """Refuse an integer default or constant value outside its range, naming the value."""
+    low, high = _INTEGER_RANGES[base]
+    number: int | None = None
+    if '_' not in value:
+        if _INT_DECIMAL.fullmatch(value) is not None:
+            try:
+                number = int(value)
+            except ValueError:
+                number = None
+        elif _INT_BASED.fullmatch(value) is not None:
+            try:
+                number = int(value, 0)
+            except ValueError:  # pragma: no cover - prefixed forms skip the digit limit
+                number = None  # pragma: no cover - unreachable with the guard above
+    if number is None or not low <= number <= high:
+        raise MessageError(
+            where,
+            f"'{value}' is not a valid {base} value",
+            f'write a whole number from {low} to {high}',
+        )
+
+
+def _check_float(base: str, value: str, where: str) -> None:
+    """Refuse a float default or constant value that is not a decimal number."""
+    valid = '_' not in value
+    if valid:
+        try:
+            float(value)
+        except ValueError:
+            valid = False
+    if not valid:
+        raise MessageError(
+            where, f"'{value}' is not a valid {base} value", 'write a decimal number'
+        )
+
+
 def _check_scalar(base: str, value: str, where: str, string_bound: int | None) -> None:
     """Refuse a default or constant value rosidl would refuse, naming the value."""
     if base == 'bool':
-        if value.lower() not in ('true', 'false', '1', '0'):
-            raise MessageError(
-                where, f"'{value}' is not a valid bool value", 'write true, false, 1 or 0'
-            )
-        return
-    if base in _INTEGER_RANGES:
-        low, high = _INTEGER_RANGES[base]
-        number: int | None = None
-        if '_' not in value:
-            if _INT_DECIMAL.fullmatch(value) is not None:
-                try:
-                    number = int(value)
-                except ValueError:
-                    number = None
-            elif _INT_BASED.fullmatch(value) is not None:
-                try:
-                    number = int(value, 0)
-                except ValueError:  # pragma: no cover - prefixed forms skip the digit limit
-                    number = None  # pragma: no cover - unreachable with the guard above
-        if number is None or not low <= number <= high:
-            raise MessageError(
-                where,
-                f"'{value}' is not a valid {base} value",
-                f'write a whole number from {low} to {high}',
-            )
-        return
-    if base in ('float32', 'float64'):
-        valid = '_' not in value
-        if valid:
-            try:
-                float(value)
-            except ValueError:
-                valid = False
-        if not valid:
-            raise MessageError(
-                where, f"'{value}' is not a valid {base} value", 'write a decimal number'
-            )
-        return
-    if base in ('string', 'wstring'):
+        _check_bool(value, where)
+    elif base in _INTEGER_RANGES:
+        _check_integer(base, value, where)
+    elif base in ('float32', 'float64'):
+        _check_float(base, value, where)
+    elif base in ('string', 'wstring'):
         _check_string(base, value, where, string_bound)
-        return
-    raise MessageError(  # pragma: no cover - message and wchar types are refused above
-        where, f"'{value}' is not a valid {base} value", 'write a number, bool or string'
-    )
+    else:
+        raise MessageError(  # pragma: no cover - message and wchar types are refused above
+            where, f"'{value}' is not a valid {base} value", 'write a number, bool or string'
+        )
 
 
 def _check_string(base: str, value: str, where: str, string_bound: int | None) -> None:
@@ -583,6 +595,29 @@ def _split_strings(inner: str, default: str, label: str, where: str) -> list[str
     return elements
 
 
+def _default_shape(parsed: dict) -> tuple[str, int | None, bool]:
+    """Return the array default's label, element limit and exactness."""
+    base = parsed['type_name']
+    if parsed['array_length'] is not None:
+        return f'{base}[{parsed["array_length"]}]', parsed['array_length'], True
+    if parsed['array_bound'] is not None:
+        return f'{base}[<={parsed["array_bound"]}]', parsed['array_bound'], False
+    return f'{base}[]', None, False
+
+
+def _check_default_elements(parsed: dict, base: str, elements: list[str], where: str) -> None:
+    """Refuse a default element failing the scalar check, naming the element."""
+    for index, element in enumerate(elements):
+        try:
+            _check_scalar(base, element, where, parsed['string_bound'])
+        except MessageError as error:
+            raise MessageError(
+                where,
+                f"'{element}' is not a valid {base} value in element {index}",
+                error.fix,
+            ) from None
+
+
 def _check_default(parsed: dict, default: str, where: str) -> None:
     """Refuse a field default rosidl would refuse, naming the value and the rule."""
     base = parsed['type_name']
@@ -595,18 +630,7 @@ def _check_default(parsed: dict, default: str, where: str) -> None:
     if not parsed['is_array']:
         _check_scalar(base, default, where, parsed['string_bound'])
         return
-    if parsed['array_length'] is not None:
-        label = f'{base}[{parsed["array_length"]}]'
-        limit: int | None = parsed['array_length']
-        exact = True
-    elif parsed['array_bound'] is not None:
-        label = f'{base}[<={parsed["array_bound"]}]'
-        limit = parsed['array_bound']
-        exact = False
-    else:
-        label = f'{base}[]'
-        limit = None
-        exact = False
+    label, limit, exact = _default_shape(parsed)
     if not (default.startswith('[') and default.endswith(']')):
         raise MessageError(
             where,
@@ -632,15 +656,60 @@ def _check_default(parsed: dict, default: str, where: str) -> None:
                 f"'{default}' is not a valid {label} value",
                 f'write at most {limit} elements',
             )
-    for index, element in enumerate(elements):
-        try:
-            _check_scalar(base, element, where, parsed['string_bound'])
-        except MessageError as error:
-            raise MessageError(
-                where,
-                f"'{element}' is not a valid {base} value in element {index}",
-                error.fix,
-            ) from None
+    _check_default_elements(parsed, base, elements, where)
+
+
+def _add_constant(
+    constant: re.Match, package: str, where: str, names: set[str], constants: list[Constant]
+) -> None:
+    """Append one constant line, refusing the shapes rosidl refuses."""
+    parsed = _parse_type(constant['type'], package, where)
+    if parsed['is_array'] or parsed['string_bound'] is not None:
+        raise MessageError(
+            where,
+            'a constant cannot be an array or a bounded string',
+            'declare it without a bound',
+        )
+    if '/' in parsed['type_name'] or parsed['type_name'] == 'wchar':
+        raise MessageError(
+            where,
+            f"a constant of type '{parsed['type_name']}' is not supported",
+            'use a number, bool or string',
+        )
+    name = constant['name']
+    _check_constant_name(name, where)
+    if name in names:
+        raise MessageError(where, f"'{name}' is declared twice", 'rename one of them')
+    names.add(name)
+    value = constant['value'].strip()
+    _check_scalar(parsed['type_name'], value, where, None)
+    constants.append(Constant(name, parsed['type_name'], value))
+
+
+def _add_field(line: str, package: str, where: str, names: set[str], fields: list[Field]) -> None:
+    """Append one field line, refusing the names and defaults rosidl refuses."""
+    tokens = line.split(maxsplit=2)
+    if len(tokens) < 2:
+        raise MessageError(
+            where, 'expected a type and a field name', f"write it as '{line} value'"
+        )
+    parsed = _parse_type(tokens[0], package, where)
+    name = tokens[1]
+    if _FIELD_NAME.fullmatch(name) is None:
+        raise MessageError(
+            where,
+            f"'{name}' is not a field name",
+            'use lowercase letters, digits and single underscores, starting with a letter',
+        )
+    if name in _RESERVED:
+        raise MessageError(where, f"'{name}' is a reserved word in C or C++", 'rename the field')
+    if name in names:
+        raise MessageError(where, f"'{name}' is declared twice", 'rename one of them')
+    names.add(name)
+    default = tokens[2] if len(tokens) == 3 else None
+    if default is not None:
+        _check_default(parsed, default, where)
+    fields.append(Field(name=name, default=default, **parsed))
 
 
 def _parse_section(text: str, type_name: str, path: Path, base: int) -> Message:
@@ -657,52 +726,9 @@ def _parse_section(text: str, type_name: str, path: Path, base: int) -> Message:
         where = f'{path}:{number}'
         constant = _CONSTANT.fullmatch(line)
         if constant is not None:
-            parsed = _parse_type(constant['type'], package, where)
-            if parsed['is_array'] or parsed['string_bound'] is not None:
-                raise MessageError(
-                    where,
-                    'a constant cannot be an array or a bounded string',
-                    'declare it without a bound',
-                )
-            if '/' in parsed['type_name'] or parsed['type_name'] == 'wchar':
-                raise MessageError(
-                    where,
-                    f"a constant of type '{parsed['type_name']}' is not supported",
-                    'use a number, bool or string',
-                )
-            name = constant['name']
-            _check_constant_name(name, where)
-            if name in names:
-                raise MessageError(where, f"'{name}' is declared twice", 'rename one of them')
-            names.add(name)
-            value = constant['value'].strip()
-            _check_scalar(parsed['type_name'], value, where, None)
-            constants.append(Constant(name, parsed['type_name'], value))
+            _add_constant(constant, package, where, names, constants)
             continue
-        tokens = line.split(maxsplit=2)
-        if len(tokens) < 2:
-            raise MessageError(
-                where, 'expected a type and a field name', f"write it as '{line} value'"
-            )
-        parsed = _parse_type(tokens[0], package, where)
-        name = tokens[1]
-        if _FIELD_NAME.fullmatch(name) is None:
-            raise MessageError(
-                where,
-                f"'{name}' is not a field name",
-                'use lowercase letters, digits and single underscores, starting with a letter',
-            )
-        if name in _RESERVED:
-            raise MessageError(
-                where, f"'{name}' is a reserved word in C or C++", 'rename the field'
-            )
-        if name in names:
-            raise MessageError(where, f"'{name}' is declared twice", 'rename one of them')
-        names.add(name)
-        default = tokens[2] if len(tokens) == 3 else None
-        if default is not None:
-            _check_default(parsed, default, where)
-        fields.append(Field(name=name, default=default, **parsed))
+        _add_field(line, package, where, names, fields)
     return Message(
         type_name=type_name, fields=tuple(fields), constants=tuple(constants), path=path
     )
@@ -924,6 +950,48 @@ class MessageRepository:
             'add its package to --msg-path or check the type name',
         )
 
+    def _load_service_part(self, canonical: str) -> Message:
+        """Return the service part `canonical` names, loading its service first."""
+        base = _service_base(canonical)
+        if base is None:
+            raise MessageError(
+                canonical,
+                'a service has no message of its own',
+                "name its request or response as 'package/srv/Name_Request'",
+            )
+        service = self.load_service(base)
+        if canonical == service.request.type_name:
+            return service.request
+        if canonical == service.response.type_name:
+            return service.response
+        raise MessageError(  # pragma: no cover - every service suffix returns above
+            canonical,
+            'not a request or response type',
+            "name it as 'package/srv/Name_Request' or '_Response'",
+        )
+
+    def _load_action_part(self, canonical: str) -> Message:
+        """Return the action part `canonical` names, loading its action first."""
+        base = _action_base(canonical)
+        if base is None:
+            raise MessageError(
+                canonical,
+                'an action has no message of its own',
+                "name its goal, result or feedback as 'package/action/Name_Goal'",
+            )
+        action = self.load_action(base)
+        if canonical == action.goal.type_name:
+            return action.goal
+        if canonical == action.result.type_name:
+            return action.result
+        if canonical == action.feedback.type_name:
+            return action.feedback
+        raise MessageError(  # pragma: no cover - every action suffix returns above
+            canonical,
+            'not a goal, result or feedback type',
+            "name it as 'package/action/Name_Goal', '_Result' or '_Feedback'",
+        )
+
     def load(self, type_name: str) -> Message:
         """Load the definition of `type_name`, from the first file that has it."""
         canonical = canonical_type_name(type_name)
@@ -931,43 +999,9 @@ class MessageRepository:
         if cached is not None:
             return cached
         if '/srv/' in canonical:
-            base = _service_base(canonical)
-            if base is None:
-                raise MessageError(
-                    canonical,
-                    'a service has no message of its own',
-                    "name its request or response as 'package/srv/Name_Request'",
-                )
-            service = self.load_service(base)
-            if canonical == service.request.type_name:
-                return service.request
-            if canonical == service.response.type_name:
-                return service.response
-            raise MessageError(  # pragma: no cover - every service suffix returns above
-                canonical,
-                'not a request or response type',
-                "name it as 'package/srv/Name_Request' or '_Response'",
-            )
+            return self._load_service_part(canonical)
         if '/action/' in canonical:
-            base = _action_base(canonical)
-            if base is None:
-                raise MessageError(
-                    canonical,
-                    'an action has no message of its own',
-                    "name its goal, result or feedback as 'package/action/Name_Goal'",
-                )
-            action = self.load_action(base)
-            if canonical == action.goal.type_name:
-                return action.goal
-            if canonical == action.result.type_name:
-                return action.result
-            if canonical == action.feedback.type_name:
-                return action.feedback
-            raise MessageError(  # pragma: no cover - every action suffix returns above
-                canonical,
-                'not a goal, result or feedback type',
-                "name it as 'package/action/Name_Goal', '_Result' or '_Feedback'",
-            )
+            return self._load_action_part(canonical)
         package, _, name = canonical.partition('/msg/')
         for path in self._files(package, name):
             if path.is_file():

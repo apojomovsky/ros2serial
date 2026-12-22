@@ -370,7 +370,7 @@ def run(args: argparse.Namespace) -> int:
         source_root=args.source_root,
         source_label=args.source_label,
     )
-    _write(args.out, files)
+    write_files(args.out, files)
     if args.depfile is not None:
         inputs = [str(Path(args.config).absolute())]
         inputs.extend(str(path) for path in repository.files_read)
@@ -418,7 +418,7 @@ def _repository(args: argparse.Namespace, distro: str) -> msgs.MessageRepository
     return repository(args.msg_path, distro, hermetic=getattr(args, 'hermetic', False))
 
 
-def _write(out: str, files: dict[str, str]) -> None:
+def write_files(out: str, files: dict[str, str]) -> None:
     """Write every layout file under `out`, creating directories as needed."""
     root = Path(out)
     for name, text in files.items():

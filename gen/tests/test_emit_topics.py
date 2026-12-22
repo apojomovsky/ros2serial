@@ -20,6 +20,7 @@ import golden_cases
 import pytest
 from r2s_gen import bounds
 from r2s_gen import config
+from r2s_gen import formatting
 from r2s_gen import msgs
 from r2s_gen import topics
 from r2s_gen import typehash as typehash_module
@@ -627,7 +628,9 @@ def test_the_golden_pair_is_uncrustify_clean():
 
 def test_a_nested_call_packing_onto_its_line():
     """A nested call that fits joins the open line instead of flushing it."""
-    assert topics._fill('  R2S_FOO(', '    ', ['bar', ('R2S_BAR', ['x' * 30], ')')], ');', 40) == [
+    assert formatting._fill(
+        '  R2S_FOO(', '    ', ['bar', ('R2S_BAR', ['x' * 30], ')')], ');', 40
+    ) == [
         '  R2S_FOO(bar, R2S_BAR(',
         '    ' + 'x' * 30 + ')));',
     ]
@@ -742,10 +745,10 @@ def test_long_topic_names_emit_uncrustify_clean_code(tmp_path):
 
 def test_an_overflowing_call_head_without_a_paren_is_an_error():
     with pytest.raises(MessageError) as caught:
-        topics._call_lines('r2s_publish_' + 'x' * 100, ['battery'], ');')
+        formatting.call_lines('r2s_publish_' + 'x' * 100, ['battery'], ');')
 
     assert str(caught.value) == (
-        'topics._call_lines: the overflowing head does not end with an opening paren;'
+        'formatting.call_lines: the overflowing head does not end with an opening paren;'
         ' regenerate the sources'
     )
 

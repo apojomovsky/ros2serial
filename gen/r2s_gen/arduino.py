@@ -130,7 +130,7 @@ def write_archive(path: str | Path, library: bundle.Library, files: Mapping[str,
         raise MessageError('--zip', f'{destination} is a directory', 'name the archive file')
     with tempfile.TemporaryDirectory() as staging:
         root = Path(staging) / library.name
-        layouts._write(str(root), dict(files))
+        layouts.write_files(str(root), dict(files))
         stage_runtime(root)
         entries = sorted(
             item.relative_to(staging).as_posix() for item in root.rglob('*') if item.is_file()
@@ -162,7 +162,7 @@ def _library(args: argparse.Namespace) -> int:
     _tree_root(CPP_PACKAGE, *CPP_TREE)
     _tree_root(ARDUINO_PACKAGE, *ARDUINO_TREE)
     examples = _examples_root()
-    layouts._write(str(destination), files)
+    layouts.write_files(str(destination), files)
     stage_runtime(destination)
     if examples is None:
         print(

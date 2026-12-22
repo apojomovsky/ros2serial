@@ -97,13 +97,12 @@ def service_path(service_name: str) -> str:
     return f'{package}/srv/{_snake(name)}.hpp'
 
 
-def emit_service_hpp(
+def _service_facts(
     resolved: Mapping[str, ResolvedMessage],
     service_name: str,
     repository: MessageRepository,
-    banner: str,
-) -> str:
-    """Emit one service header: the service struct with its request and response aliases."""
+) -> tuple[str, str, str, int]:
+    """Return the request name, the hash bytes, the short name and the worst part payload."""
     request_name = f'{service_name}_Request'
     response_name = f'{service_name}_Response'
     for needed in (request_name, response_name):
@@ -115,18 +114,12 @@ def emit_service_hpp(
     worst = max(
         _widest_payload(resolved, f'{service_name}{part}') for part in ('_Request', '_Response')
     )
-    guard = 'R2S_' + re.sub(r'\W', '_', service_name).upper() + '_HPP'
-    lines = [
-        f'/* {banner} */',
-        f'#ifndef {guard}',
-        f'#define {guard}',
-        '',
-        '#include <stddef.h>',
-        '#include <stdint.h>',
-        '',
-        f'#include "{message_path(request_name)}"',
-        f'#include "{message_path(response_name)}"',
-        '',
+    return request_name, hash_text, short, worst
+
+
+def _service_struct(service_name: str, short: str, hash_text: str) -> list[str]:
+    """Emit the service struct: the pair name, the wire name and the hash bytes."""
+    return [
         '/* The service the request and response parts belong to: the struct',
         ' * names the pair, the wire name and the first eight bytes of the',
         " * service's RIHS01 hash, as the DECLARE frame carries them. */",
@@ -155,6 +148,17 @@ def emit_service_hpp(
         '} // namespace srv',
         f'}} // namespace {service_name.partition("/srv/")[0]}',
         '',
+    ]
+
+
+def _service_traits(
+    service_name: str,
+    request_name: str,
+    response_name: str,
+    worst: int,
+) -> list[str]:
+    """Emit the srv_traits specialization, with the largest part payload both sides check."""
+    return [
         'namespace r2s',
         '{',
         '',
@@ -193,6 +197,32 @@ def emit_service_hpp(
         '',
         '#endif',
         '',
+    ]
+
+
+def emit_service_hpp(
+    resolved: Mapping[str, ResolvedMessage],
+    service_name: str,
+    repository: MessageRepository,
+    banner: str,
+) -> str:
+    """Emit one service header: the service struct with its request and response aliases."""
+    request_name, hash_text, short, worst = _service_facts(resolved, service_name, repository)
+    response_name = f'{service_name}_Response'
+    guard = 'R2S_' + re.sub(r'\W', '_', service_name).upper() + '_HPP'
+    lines = [
+        f'/* {banner} */',
+        f'#ifndef {guard}',
+        f'#define {guard}',
+        '',
+        '#include <stddef.h>',
+        '#include <stdint.h>',
+        '',
+        f'#include "{message_path(request_name)}"',
+        f'#include "{message_path(response_name)}"',
+        '',
+        *_service_struct(service_name, short, hash_text),
+        *_service_traits(service_name, request_name, response_name, worst),
     ]
     return '\n'.join(lines)
 
@@ -494,7 +524,7 @@ def _same_size(cpp: str, c_name: str) -> list[str]:
 
 def _layout_checks(message: ResolvedMessage) -> list[str]:
     """Emit the checks that the C++ struct holds what the C struct the codec writes into holds."""
-    c_name = emit._c_name(message.type_name)
+    c_name = emit.c_name(message.type_name)
     cpp = cpp_type(message.type_name)
     lines = [
         "/* The codec writes into the C struct's bytes at the offsets the",

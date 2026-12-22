@@ -117,7 +117,7 @@ def _ordered(resolved: Mapping[str, ResolvedMessage]) -> list[str]:
 
 
 def _struct(message: ResolvedMessage) -> list[str]:
-    name = _c_name(message.type_name)
+    name = c_name(message.type_name)
     lines = [f'typedef struct {name}', '{']
     for field in message.fields:
         lines.extend(_field(field))
@@ -129,7 +129,7 @@ def _struct(message: ResolvedMessage) -> list[str]:
 
 
 def _checks(message: ResolvedMessage) -> list[str]:
-    owner = _c_name(message.type_name)
+    owner = c_name(message.type_name)
     lines = []
     for field in message.fields:
         if not field.is_sequence:
@@ -150,9 +150,9 @@ def _checks(message: ResolvedMessage) -> list[str]:
 
 def _field(field: ResolvedField) -> list[str]:
     if not field.is_sequence:
-        return field_members(field, _c_name)
+        return field_members(field, c_name)
     lines = [f'{INDENT}struct', f'{INDENT}{{']
-    lines.extend(sequence_members(field, _c_name))
+    lines.extend(sequence_members(field, c_name))
     lines.append(f'{INDENT}}} {field.name};')
     return lines
 
@@ -240,10 +240,10 @@ def element_type(field: ResolvedField, spell) -> str:
 
 
 def _element(field: ResolvedField) -> str:
-    return element_type(field, _c_name)
+    return element_type(field, c_name)
 
 
-def _c_name(type_name: str) -> str:
+def c_name(type_name: str) -> str:
     """Spell a canonical type as the rosidl C identifier, such as `package__msg__Type`."""
     if '/action/' in type_name:
         package, _, name = type_name.partition('/action/')

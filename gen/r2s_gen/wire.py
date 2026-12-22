@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from collections.abc import Sequence
 
-from r2s_gen import descriptors
+from r2s_gen import primitives
 from r2s_gen.bounds import ResolvedMessage
 from r2s_gen.msgs import check_depth
 
@@ -72,8 +72,8 @@ def _field_wire(
 ) -> int:
     if field.type_name == 'string':
         element = varint_len(field.string_bound) + field.string_bound
-    elif field.type_name in descriptors._ELEMENT_BYTES:
-        element = descriptors._ELEMENT_BYTES[field.type_name]
+    elif field.type_name in primitives.ELEMENT_BYTES:
+        element = primitives.ELEMENT_BYTES[field.type_name]
         if field.type_name == 'float64' and narrow:
             element = 4
     else:

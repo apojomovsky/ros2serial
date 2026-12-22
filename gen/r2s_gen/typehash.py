@@ -176,106 +176,111 @@ def _uuid_description() -> dict:
     }
 
 
-def action_hash(repository: msgs.MessageRepository, type_name: str) -> str:
-    """Return the `RIHS01_` hash of a `package/action/Name`, equal to the installed action hash.
-
-    The action description names its goal, result and feedback messages, the
-    synthesized send-goal and get-result services and the feedback message;
-    the goal ID, the event info and every nested message but the goal, the
-    result and the feedback load from fixed descriptions or the repository
-    like any other message.
-    """
-    action = repository.load_action(type_name)
+def _action_root(action) -> dict:
+    """Return the action description: its goal, result, feedback and synthesized services."""
     goal_name = action.goal.type_name
-    result_name = action.result.type_name
-    feedback_name = action.feedback.type_name
-    send_goal = f'{action.type_name}_SendGoal'
-    get_result = f'{action.type_name}_GetResult'
-    root = {
+    return {
         'type_name': action.type_name,
         'fields': [
             {'name': name, 'type': _nested(nested)}
             for name, nested in (
                 ('goal', goal_name),
-                ('result', result_name),
-                ('feedback', feedback_name),
-                ('send_goal_service', send_goal),
-                ('get_result_service', get_result),
+                ('result', action.result.type_name),
+                ('feedback', action.feedback.type_name),
+                ('send_goal_service', f'{action.type_name}_SendGoal'),
+                ('get_result_service', f'{action.type_name}_GetResult'),
                 ('feedback_message', f'{action.type_name}_FeedbackMessage'),
             )
         ],
     }
-    send_goal_root = {
-        'type_name': send_goal,
-        'fields': [
-            {'name': 'request_message', 'type': _nested(f'{send_goal}_Request')},
-            {'name': 'response_message', 'type': _nested(f'{send_goal}_Response')},
-            {'name': 'event_message', 'type': _nested(f'{send_goal}_Event')},
-        ],
-    }
-    send_goal_request = {
-        'type_name': f'{send_goal}_Request',
-        'fields': [
-            {'name': 'goal_id', 'type': _nested('unique_identifier_msgs/msg/UUID')},
-            {'name': 'goal', 'type': _nested(goal_name)},
-        ],
-    }
-    send_goal_response = {
-        'type_name': f'{send_goal}_Response',
-        'fields': [
-            {
-                'name': 'accepted',
-                'type': {
-                    'type_id': _PRIMITIVE_TYPE_IDS['bool'],
-                    'capacity': 0,
-                    'string_capacity': 0,
-                    'nested_type_name': '',
+
+
+def _send_goal_descriptions(send_goal: str, goal_name: str) -> dict[str, dict]:
+    """Return the send-goal service descriptions: the root, request and response."""
+    return {
+        send_goal: {
+            'type_name': send_goal,
+            'fields': [
+                {'name': 'request_message', 'type': _nested(f'{send_goal}_Request')},
+                {'name': 'response_message', 'type': _nested(f'{send_goal}_Response')},
+                {'name': 'event_message', 'type': _nested(f'{send_goal}_Event')},
+            ],
+        },
+        f'{send_goal}_Request': {
+            'type_name': f'{send_goal}_Request',
+            'fields': [
+                {'name': 'goal_id', 'type': _nested('unique_identifier_msgs/msg/UUID')},
+                {'name': 'goal', 'type': _nested(goal_name)},
+            ],
+        },
+        f'{send_goal}_Response': {
+            'type_name': f'{send_goal}_Response',
+            'fields': [
+                {
+                    'name': 'accepted',
+                    'type': {
+                        'type_id': _PRIMITIVE_TYPE_IDS['bool'],
+                        'capacity': 0,
+                        'string_capacity': 0,
+                        'nested_type_name': '',
+                    },
                 },
-            },
-            {'name': 'stamp', 'type': _nested('builtin_interfaces/msg/Time')},
-        ],
+                {'name': 'stamp', 'type': _nested('builtin_interfaces/msg/Time')},
+            ],
+        },
     }
-    get_result_root = {
-        'type_name': get_result,
-        'fields': [
-            {'name': 'request_message', 'type': _nested(f'{get_result}_Request')},
-            {'name': 'response_message', 'type': _nested(f'{get_result}_Response')},
-            {'name': 'event_message', 'type': _nested(f'{get_result}_Event')},
-        ],
-    }
-    get_result_request = {
-        'type_name': f'{get_result}_Request',
-        'fields': [
-            {'name': 'goal_id', 'type': _nested('unique_identifier_msgs/msg/UUID')},
-        ],
-    }
-    get_result_response = {
-        'type_name': f'{get_result}_Response',
-        'fields': [
-            {
-                'name': 'status',
-                'type': {
-                    'type_id': _PRIMITIVE_TYPE_IDS['int8'],
-                    'capacity': 0,
-                    'string_capacity': 0,
-                    'nested_type_name': '',
+
+
+def _get_result_descriptions(get_result: str, result_name: str) -> dict[str, dict]:
+    """Return the get-result service descriptions: the root, request and response."""
+    return {
+        get_result: {
+            'type_name': get_result,
+            'fields': [
+                {'name': 'request_message', 'type': _nested(f'{get_result}_Request')},
+                {'name': 'response_message', 'type': _nested(f'{get_result}_Response')},
+                {'name': 'event_message', 'type': _nested(f'{get_result}_Event')},
+            ],
+        },
+        f'{get_result}_Request': {
+            'type_name': f'{get_result}_Request',
+            'fields': [
+                {'name': 'goal_id', 'type': _nested('unique_identifier_msgs/msg/UUID')},
+            ],
+        },
+        f'{get_result}_Response': {
+            'type_name': f'{get_result}_Response',
+            'fields': [
+                {
+                    'name': 'status',
+                    'type': {
+                        'type_id': _PRIMITIVE_TYPE_IDS['int8'],
+                        'capacity': 0,
+                        'string_capacity': 0,
+                        'nested_type_name': '',
+                    },
                 },
-            },
-            {'name': 'result', 'type': _nested(result_name)},
-        ],
+                {'name': 'result', 'type': _nested(result_name)},
+            ],
+        },
     }
-    descriptions: dict[str, dict] = {
-        action.type_name: root,
+
+
+def _action_descriptions(repository: msgs.MessageRepository, action) -> dict[str, dict]:
+    """Return every fixed description the action hash needs, before the closure walk."""
+    goal_name = action.goal.type_name
+    result_name = action.result.type_name
+    feedback_name = action.feedback.type_name
+    send_goal = f'{action.type_name}_SendGoal'
+    get_result = f'{action.type_name}_GetResult'
+    return {
+        action.type_name: _action_root(action),
         goal_name: _individual_description(action.goal),
         result_name: _individual_description(action.result),
         feedback_name: _individual_description(action.feedback),
-        send_goal: send_goal_root,
-        f'{send_goal}_Request': send_goal_request,
-        f'{send_goal}_Response': send_goal_response,
+        **_send_goal_descriptions(send_goal, goal_name),
         f'{send_goal}_Event': _goal_event(send_goal),
-        get_result: get_result_root,
-        f'{get_result}_Request': get_result_request,
-        f'{get_result}_Response': get_result_response,
+        **_get_result_descriptions(get_result, result_name),
         f'{get_result}_Event': _goal_event(get_result),
         f'{action.type_name}_FeedbackMessage': {
             'type_name': f'{action.type_name}_FeedbackMessage',
@@ -290,9 +295,15 @@ def action_hash(repository: msgs.MessageRepository, type_name: str) -> str:
             repository.load('builtin_interfaces/msg/Time')
         ),
     }
+
+
+def _close_descriptions(
+    repository: msgs.MessageRepository, descriptions: dict[str, dict], roots: tuple[str, ...]
+) -> None:
+    """Load every nested message the roots reach into the descriptions, in place."""
     queue = [
         field['type']['nested_type_name']
-        for name in (goal_name, result_name, feedback_name)
+        for name in roots
         for field in descriptions[name]['fields']
         if field['type']['nested_type_name']
     ]
@@ -307,6 +318,21 @@ def action_hash(repository: msgs.MessageRepository, type_name: str) -> str:
             for field in descriptions[name]['fields']
             if field['type']['nested_type_name']
         )
+
+
+def action_hash(repository: msgs.MessageRepository, type_name: str) -> str:
+    """Return the `RIHS01_` hash of a `package/action/Name`, equal to the installed action hash.
+
+    The action description names its goal, result and feedback messages, the
+    synthesized send-goal and get-result services and the feedback message;
+    the goal ID, the event info and every nested message but the goal, the
+    result and the feedback load from fixed descriptions or the repository
+    like any other message.
+    """
+    action = repository.load_action(type_name)
+    descriptions = _action_descriptions(repository, action)
+    roots = (action.goal.type_name, action.result.type_name, action.feedback.type_name)
+    _close_descriptions(repository, descriptions, roots)
     full = _full_description(action.type_name, descriptions)
     digest = hashlib.sha256(json.dumps(full, separators=(', ', ': ')).encode('utf-8')).hexdigest()
     return f'RIHS01_{digest}'
