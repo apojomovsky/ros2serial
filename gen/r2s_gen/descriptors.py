@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from r2s_gen import primitives
 from r2s_gen.bounds import ResolvedField
 from r2s_gen.bounds import ResolvedMessage
-from r2s_gen.emit import _c_name
+from r2s_gen.emit import c_name
 from r2s_gen.msgs import MessageError
 from r2s_gen.msgs import canonical_type_name
 from r2s_gen.msgs import check_depth
@@ -105,7 +105,7 @@ def build(resolved: Mapping[str, ResolvedMessage], roots: Sequence[str]) -> Desc
         records.append(
             TypeRecord(
                 type_name=name,
-                size=f'sizeof({_c_name(name)})',
+                size=f'sizeof({c_name(name)})',
                 first_field=first,
                 field_count=len(message.fields),
             )
@@ -181,7 +181,7 @@ def _entry(
 
     Kinds, modes, counts and bounds are literals, the offset a C expression.
     """
-    name = _c_name(owner)
+    name = c_name(owner)
     if field.type_name in resolved:
         kind = primitives.NEST_KIND
         aux = index_of[field.type_name]
@@ -286,7 +286,7 @@ def _depth(
 _BACKSLASH_COLUMN = 99
 
 
-def _check_lines(head: str, args: list, last: str, limit: int = 100) -> list:
+def check_lines(head: str, args: list, last: str, limit: int = 100) -> list:
     """
     Format a check invocation uncrustify keeps.
 
@@ -314,7 +314,7 @@ def _check_lines(head: str, args: list, last: str, limit: int = 100) -> list:
     return lines
 
 
-_FIELD_CHECK_DEFINE = [
+FIELD_CHECK_DEFINE = [
     '#define R2S_FIELD_CHECK(type, field, end) \\',
     '  typedef char r2s_dsc48_storage_check_ ## type ## __ ## field \\',
     '    [((uint32_t)(offsetof(type, \\',
@@ -326,9 +326,9 @@ def record_lines(table: DescriptorTable) -> list[str]:
     """Emit one record's five bytes per type, in the layout `r2s_codec_table_t` walks."""
     lines = []
     for record in table.records:
-        c_name = _c_name(record.type_name)
-        lines.append(f'  R2S_U16_LO(sizeof({c_name})),')
-        lines.append(f'  R2S_U16_HI(sizeof({c_name})),')
+        spelled = c_name(record.type_name)
+        lines.append(f'  R2S_U16_LO(sizeof({spelled})),')
+        lines.append(f'  R2S_U16_HI(sizeof({spelled})),')
         lines.append(f'  0x{record.first_field & 0xFF:02x},')
         lines.append(f'  0x{(record.first_field >> 8) & 0xFF:02x},')
         lines.append(f'  0x{record.field_count:02x}, /* {record.type_name} */')
@@ -382,21 +382,15 @@ def emit_c(table: DescriptorTable) -> str:
         '<= \\',
         '      0xffffu) ? 1 : -1]',
         '',
-        *_FIELD_CHECK_DEFINE,
+        *FIELD_CHECK_DEFINE,
         '',
     ]
     for record in table.records:
-        lines.append(f'R2S_SIZE_CHECK({_c_name(record.type_name)});')
+        lines.append(f'R2S_SIZE_CHECK({c_name(record.type_name)});')
     if table.records:
         lines.append('')
         lines.append('const uint8_t R2S_FLASH r2s_type_records[] = {')
-        for record in table.records:
-            c_name = _c_name(record.type_name)
-            lines.append(f'  R2S_U16_LO(sizeof({c_name})),')
-            lines.append(f'  R2S_U16_HI(sizeof({c_name})),')
-            lines.append(f'  0x{record.first_field & 0xFF:02x},')
-            lines.append(f'  0x{(record.first_field >> 8) & 0xFF:02x},')
-            lines.append(f'  0x{record.field_count:02x}, /* {record.type_name} */')
+        lines.extend(record_lines(table))
         lines.append('};')
         lines.append('')
     else:
@@ -422,9 +416,9 @@ def emit_c(table: DescriptorTable) -> str:
         if entry.mode in (primitives.BOUNDED_MODE, _WIDE_MODE):
             member = f'{entry.field}.size'
         lines.extend(
-            _check_lines(
+            check_lines(
                 'R2S_FIELD_CHECK(',
-                [_c_name(entry.owner), entry.field, member],
+                [c_name(entry.owner), entry.field, member],
                 ');',
             )
         )

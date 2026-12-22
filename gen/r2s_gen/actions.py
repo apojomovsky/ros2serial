@@ -13,10 +13,11 @@ from dataclasses import dataclass
 from r2s_gen import bounds
 from r2s_gen import descriptors
 from r2s_gen import escaping
+from r2s_gen import formatting
 from r2s_gen import msgs
-from r2s_gen import topics
 from r2s_gen import typehash
 from r2s_gen.config import Config
+from r2s_gen.config import check_collisions
 from r2s_gen.msgs import MessageError
 from r2s_gen.msgs import MessageRepository
 from r2s_gen.version import __version__
@@ -59,7 +60,7 @@ def build(
     source: str = 'r2s.yaml',
 ) -> ActionTable:
     """Build the action table for `config`: IDs, hashes and descriptor indices."""
-    topics.check_collisions(
+    check_collisions(
         [action.name for action in loaded.actions], source, section='actions', kind='action'
     )
     if len(loaded.actions) > MAX_ACTIONS:
@@ -120,25 +121,25 @@ def emit_h(table: ActionTable) -> str:
         )
     for entry in table.entries:
         lines.extend(
-            topics._define_lines(f'R2S_ACTION_{entry.c_name.upper()}_ID', f'{entry.action_id}u')
+            formatting.define_lines(f'R2S_ACTION_{entry.c_name.upper()}_ID', f'{entry.action_id}u')
         )
     for entry in table.entries:
         lines.extend(
-            topics._define_lines(
+            formatting.define_lines(
                 f'R2S_ACTION_{entry.c_name.upper()}_GOAL_TYPE',
                 f'{entry.type_index_goal}u',
             )
         )
     for entry in table.entries:
         lines.extend(
-            topics._define_lines(
+            formatting.define_lines(
                 f'R2S_ACTION_{entry.c_name.upper()}_FEEDBACK_TYPE',
                 f'{entry.type_index_feedback}u',
             )
         )
     for entry in table.entries:
         lines.extend(
-            topics._define_lines(
+            formatting.define_lines(
                 f'R2S_ACTION_{entry.c_name.upper()}_RESULT_TYPE',
                 f'{entry.type_index_result}u',
             )
@@ -170,8 +171,8 @@ def emit_c(table: ActionTable) -> str:
         lines.extend(
             [
                 f'  {{{{{digest}}},',
-                *topics._string_row('    ', entry.type_name, ','),
-                *topics._string_row('    ', entry.name, '},'),
+                *formatting.string_row('    ', entry.type_name, ','),
+                *formatting.string_row('    ', entry.name, '},'),
             ]
         )
     lines.append('};')

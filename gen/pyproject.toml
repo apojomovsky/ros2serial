@@ -1,3 +1,27 @@
 [build-system]
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
+
+# Scoped lint gate for the generator (ticket 867): the root config stays
+# untouched, so this file restates its selections and adds the complexity
+# rules the split enforces. Ruff resolves settings from the nearest config,
+# which a test pins against the root. Keep every section but select in sync
+# with the root pyproject.toml.
+[tool.ruff]
+target-version = "py310"
+line-length = 99
+# The nearest config sets the import roots, so restate the root's own:
+# gen/ is one level below the checkout root ruff resolves the rest from.
+src = [".."]
+
+[tool.ruff.format]
+quote-style = "single"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "Q", "C901", "PLR0915"]
+
+[tool.ruff.lint.flake8-quotes]
+inline-quotes = "single"
+
+[tool.ruff.lint.isort]
+force-single-line = true

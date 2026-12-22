@@ -99,6 +99,26 @@ def test_ready_with_zero_token_is_refused():
     assert session.snapshot()['token'] == 0
 
 
+# covers: SYS-5
+def test_short_hello_req_is_refused_and_counted():
+    session = fresh()
+    session.feed(wire(0, 0, bytes((model.OP_HELLO_REQ,))))
+    session.spin()
+    assert session.take_tx() == []
+    assert session.snapshot()['connected'] == model.ANNOUNCING
+    assert session.counters['dropped'] == 1
+
+
+# covers: SYS-5
+def test_short_topic_req_is_refused_and_counted():
+    session = fresh()
+    session.feed(wire(0, 0, bytes((model.OP_TOPIC_REQ,))))
+    session.spin()
+    assert session.take_tx() == []
+    assert session.snapshot()['connected'] == model.ANNOUNCING
+    assert session.counters['dropped'] == 1
+
+
 # covers: SES-10
 def test_hello_echoes_the_last_ready_token():
     session = fresh()
@@ -561,3 +581,31 @@ def test_the_retry_timer_without_an_outstanding_action_response_is_an_error():
         ' the retry timer ran with no outstanding action response;'
         ' report the transcript that reached this state'
     )
+
+
+def test_a_bool_default_of_the_wrong_type_is_refused():
+    session = fresh()
+    param = model.Param('led', model.PARAM_BOOL, 0, 0, 'on', 'on')
+    with pytest.raises(model.MessageError, match='not an integer'):
+        session._default_bytes(param)
+
+
+def test_an_i64_default_of_the_wrong_type_is_refused():
+    session = fresh()
+    param = model.Param('count', model.PARAM_I64, 0, 0, '7', '7')
+    with pytest.raises(model.MessageError, match='not an integer'):
+        session._default_bytes(param)
+
+
+def test_an_f64_default_of_the_wrong_type_is_refused():
+    session = fresh()
+    param = model.Param('gain', model.PARAM_F64, 0, 0, 7, 7)
+    with pytest.raises(model.MessageError, match='not a float'):
+        session._default_bytes(param)
+
+
+def test_a_string_default_of_the_wrong_type_is_refused():
+    session = fresh()
+    param = model.Param('name', model.PARAM_STRING, 0, 0, 7, 7)
+    with pytest.raises(model.MessageError, match='not bytes'):
+        session._default_bytes(param)

@@ -377,7 +377,7 @@ The SCRIPTS scope runs in CI as one job per shard over the collected node ids, s
 
 - **Flaky tests are bugs.** A test that fails without a code change gets an issue and is fixed at the root cause. Only the end-to-end runners retry, and only once per scenario with the recovery counted in flakes.txt; unit and component tests are never retried automatically, skipped or quarantined to get green (the ground rule in `AGENTS.md`).
 - **Tests are reviewed first.** The reviewer agent and the maintainer read the tests before the code: do they cover the ticket's acceptance criteria, the boundaries and the error paths, and would they fail if the code was wrong?
-- **Golden files and vectors change only on purpose.** A diff in either is called out in the PR body with the reason.
+- **Golden files and vectors change only on purpose.** A diff under `gen/tests/golden/` names its reason on a `Goldens:` line in the PR body, and a diff under `spec/vectors/` on a `Vectors:` line.
 - **Fakes are tested.** The fake port, fake transport, manual clock and posix virtual MCU have their own tests against the real components' contracts.
 - **Coverage and mutation results are published** per PR (coverage) and per night (mutation), so regressions are visible.
 

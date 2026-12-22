@@ -72,13 +72,14 @@ jobs:
       - name: The ruleset matches the workflow gates
         env:
           GH_TOKEN: ${{ secrets.R2S_RELEASE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           if [ ! -f scripts/required-checks.sh ]; then
             echo "the base commit predates the drift check; the check is skipped"
             exit 0
           fi
           status=0
-          bash scripts/required-checks.sh "${{ github.repository }}" || status=$?
+          bash scripts/required-checks.sh "$GH_REPO" || status=$?
           if [ "$status" = 75 ]; then
             echo "the required checks are not visible to this token; the check is skipped"
           elif [ "$status" != 0 ]; then
@@ -104,9 +105,10 @@ jobs:
         # fork's pull request has neither, so the check says so and passes.
         env:
           GH_TOKEN: ${{ secrets.R2S_RELEASE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           status=0
-          bash scripts/merge-settings.sh "${{ github.repository }}" || status=$?
+          bash scripts/merge-settings.sh "$GH_REPO" || status=$?
           if [ "$status" = 75 ]; then
             echo "the merge settings are not visible to this token; the check is skipped"
           elif [ "$status" != 0 ]; then

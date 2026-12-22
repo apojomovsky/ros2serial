@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import golden_cases
 import pytest
 from r2s_gen import bounds
 from r2s_gen import cpp
@@ -37,7 +38,7 @@ def test_an_action_loads_its_goal_result_and_feedback(tmp_path):
     write_action(
         root,
         'demo_msgs/action/Spin',
-        'int32 order\n---\nint32[] sequence\n---\nint32[] partial_sequence\n',
+        golden_cases.SPIN_ACTION_TEXT,
     )
     repository = msgs.MessageRepository(msg_paths=[root])
 
@@ -159,7 +160,7 @@ def test_a_result_loads_first_from_a_fresh_repository(tmp_path):
     write_action(
         root,
         'demo_msgs/action/Spin',
-        'int32 order\n---\nint32[] sequence\n---\nint32[] partial_sequence\n',
+        golden_cases.SPIN_ACTION_TEXT,
     )
     repository = msgs.MessageRepository(msg_paths=[root])
 
@@ -192,9 +193,7 @@ def test_load_action_rejects_a_message_type():
 def test_an_action_loads_from_a_sourced_prefix(tmp_path):
     package_dir = tmp_path / 'prefix' / 'share' / 'demo_msgs' / 'action'
     package_dir.mkdir(parents=True)
-    (package_dir / 'Spin.action').write_text(
-        'int32 order\n---\nint32[] sequence\n---\nint32[] partial_sequence\n', encoding='utf-8'
-    )
+    (package_dir / 'Spin.action').write_text(golden_cases.SPIN_ACTION_TEXT, encoding='utf-8')
     repository = msgs.MessageRepository(ament_prefix_path=[tmp_path / 'prefix'])
 
     assert [field.name for field in repository.load('demo_msgs/action/Spin_Goal').fields] == [
@@ -233,7 +232,7 @@ def test_a_user_action_hashes_deterministically(tmp_path):
     write_action(
         root,
         'demo_msgs/action/Spin',
-        'int32 order\n---\nint32[] sequence\n---\nint32[] partial_sequence\n',
+        golden_cases.SPIN_ACTION_TEXT,
     )
     repository = msgs.MessageRepository(msg_paths=[root])
 
@@ -269,25 +268,22 @@ def test_a_bundled_action_hashes_match_the_ros_type_support():
 
 
 def _lookup_bounds() -> dict:
-    return {
-        'tf2_msgs/action/LookupTransform_Goal.target_frame': 16,
-        'tf2_msgs/action/LookupTransform_Goal.source_frame': 16,
-        'tf2_msgs/action/LookupTransform_Goal.fixed_frame': 16,
-        'tf2_msgs/msg/TF2Error.error_string': 16,
-        'std_msgs/msg/Header.frame_id': 16,
-        'geometry_msgs/msg/TransformStamped.child_frame_id': 16,
-    }
+    return dict(golden_cases.ACTION_BOUNDS)
 
 
 def _lookup_resolved():
     repository = msgs.MessageRepository()
-    roots = [
-        'tf2_msgs/action/LookupTransform_Goal',
-        'tf2_msgs/action/LookupTransform_Result',
-        'tf2_msgs/action/LookupTransform_Feedback',
-    ]
+    roots = list(golden_cases.ACTION_ROOTS)
     resolved = bounds.resolve(repository, roots, bounds=_lookup_bounds())
     return repository, resolved
+
+
+def _spin_bounds() -> dict:
+    return dict(golden_cases.SPIN_USER_BOUNDS)
+
+
+def _spin_roots() -> list:
+    return list(golden_cases.SPIN_USER_ROOTS)
 
 
 def test_a_bundled_action_emits_c_names_and_descriptors():
@@ -331,21 +327,14 @@ def test_a_user_action_emits_its_cpp_header(tmp_path):
     write_action(
         root,
         'demo_msgs/action/Spin',
-        'int32 order\n---\nint32[] sequence\n---\nint32[] partial_sequence\n',
+        golden_cases.SPIN_ACTION_TEXT,
     )
     repository = msgs.MessageRepository(msg_paths=[root])
-    roots = [
-        'demo_msgs/action/Spin_Goal',
-        'demo_msgs/action/Spin_Result',
-        'demo_msgs/action/Spin_Feedback',
-    ]
+    roots = _spin_roots()
     resolved = bounds.resolve(
         repository,
         roots,
-        bounds={
-            'demo_msgs/action/Spin_Result.sequence': 4,
-            'demo_msgs/action/Spin_Feedback.partial_sequence': 4,
-        },
+        bounds=_spin_bounds(),
     )
     header = cpp.emit_action_hpp(resolved, 'demo_msgs/action/Spin', repository, bundle_banner())
 
@@ -370,21 +359,14 @@ def test_the_user_action_header_matches_its_golden(tmp_path):
     write_action(
         root,
         'demo_msgs/action/Spin',
-        'int32 order\n---\nint32[] sequence\n---\nint32[] partial_sequence\n',
+        golden_cases.SPIN_ACTION_TEXT,
     )
     repository = msgs.MessageRepository(msg_paths=[root])
-    roots = [
-        'demo_msgs/action/Spin_Goal',
-        'demo_msgs/action/Spin_Result',
-        'demo_msgs/action/Spin_Feedback',
-    ]
+    roots = _spin_roots()
     resolved = bounds.resolve(
         repository,
         roots,
-        bounds={
-            'demo_msgs/action/Spin_Result.sequence': 4,
-            'demo_msgs/action/Spin_Feedback.partial_sequence': 4,
-        },
+        bounds=_spin_bounds(),
     )
 
     assert cpp.emit_action_hpp(resolved, 'demo_msgs/action/Spin', repository, bundle_banner()) == (
@@ -425,21 +407,14 @@ def test_a_user_action_header_compiles_as_cxx(tmp_path):
     write_action(
         root,
         'demo_msgs/action/Spin',
-        'int32 order\n---\nint32[] sequence\n---\nint32[] partial_sequence\n',
+        golden_cases.SPIN_ACTION_TEXT,
     )
     repository = msgs.MessageRepository(msg_paths=[root])
-    roots = [
-        'demo_msgs/action/Spin_Goal',
-        'demo_msgs/action/Spin_Result',
-        'demo_msgs/action/Spin_Feedback',
-    ]
+    roots = _spin_roots()
     resolved = bounds.resolve(
         repository,
         roots,
-        bounds={
-            'demo_msgs/action/Spin_Result.sequence': 4,
-            'demo_msgs/action/Spin_Feedback.partial_sequence': 4,
-        },
+        bounds=_spin_bounds(),
     )
     (tmp_path / 'r2s_bundled.h').write_text(emit.emit_types(resolved), encoding='utf-8')
     (tmp_path / 'spin.hpp').write_text(
@@ -515,11 +490,7 @@ def test_the_action_header_names_the_entity_a_user_sketch_serves(tmp_path):
     root = tmp_path / 'messages'
     write_action(root, 'demo_msgs/action/Spin', 'int32 order\n---\nint32 value\n---\nint32 x\n')
     repository = msgs.MessageRepository(msg_paths=[root])
-    roots = [
-        'demo_msgs/action/Spin_Goal',
-        'demo_msgs/action/Spin_Result',
-        'demo_msgs/action/Spin_Feedback',
-    ]
+    roots = _spin_roots()
     resolved = bounds.resolve(repository, roots, bounds={})
     header = cpp.emit_action_hpp(resolved, 'demo_msgs/action/Spin', repository, bundle_banner())
 
@@ -537,11 +508,7 @@ def test_a_user_sketch_serves_the_action_with_no_hand_written_traits(tmp_path):
     root = tmp_path / 'messages'
     write_action(root, 'demo_msgs/action/Spin', 'int32 order\n---\nint32 value\n---\nint32 x\n')
     repository = msgs.MessageRepository(msg_paths=[root])
-    roots = [
-        'demo_msgs/action/Spin_Goal',
-        'demo_msgs/action/Spin_Result',
-        'demo_msgs/action/Spin_Feedback',
-    ]
+    roots = _spin_roots()
     resolved = bounds.resolve(repository, roots, bounds={})
     library = tmp_path / 'library'
     for name, text in (

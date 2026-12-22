@@ -72,11 +72,13 @@ NAMES = frozenset(primitive.name for primitive in PRIMITIVES)
 
 WIDE = frozenset(primitive.name for primitive in PRIMITIVES if primitive.codec is None)
 
-CODEC_KINDS = {primitive.name: primitive.kind for primitive in WIRE}
+CODEC_KINDS = {primitive.name: primitive.kind for primitive in WIRE if primitive.kind is not None}
 
 CODEC_SYMBOLS = {primitive.name: primitive.codec for primitive in WIRE}
 
-KIND_SYMBOLS = {primitive.kind: primitive.codec for primitive in WIRE}
+KIND_SYMBOLS = {
+    primitive.kind: primitive.codec for primitive in WIRE if primitive.codec is not None
+}
 KIND_SYMBOLS[NEST_KIND] = NEST_CODEC
 
 C_TYPES = {primitive.name: primitive.c_type for primitive in WIRE if primitive.c_type is not None}
@@ -91,18 +93,28 @@ INTEGER_RANGES = {
     if primitive.integer_range is not None
 }
 
-ROS_TYPE_IDS = {primitive.name: primitive.ros_type_id for primitive in WIRE}
+ROS_TYPE_IDS = {
+    primitive.name: primitive.ros_type_id
+    for primitive in WIRE
+    if primitive.ros_type_id is not None
+}
 
 SIGNED_WIDTHS = {
-    primitive.name: primitive.width for primitive in WIRE if primitive.family == 'int'
+    primitive.name: primitive.width
+    for primitive in WIRE
+    if primitive.family == 'int' and primitive.width is not None
 }
 
 UNSIGNED_WIDTHS = {
-    primitive.name: primitive.width for primitive in WIRE if primitive.family == 'uint'
+    primitive.name: primitive.width
+    for primitive in WIRE
+    if primitive.family == 'uint' and primitive.width is not None
 }
 
 FLOAT_WIDTHS = {
-    primitive.name: primitive.width for primitive in WIRE if primitive.family == 'float'
+    primitive.name: primitive.width
+    for primitive in WIRE
+    if primitive.family == 'float' and primitive.width is not None
 }
 
 MODE_SYMBOLS = {
