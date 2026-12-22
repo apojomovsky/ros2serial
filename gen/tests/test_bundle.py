@@ -1578,7 +1578,7 @@ def test_a_message_and_an_action_part_keep_distinct_c_names(tmp_path):
 
     cnames = [bundle._cname(name) for name in sorted(library.resolved)]
     suffixes = [cpp.suffix(name) for name in sorted(library.resolved)]
-    structs = [emit._c_name(name) for name in sorted(library.resolved)]
+    structs = [emit.c_name(name) for name in sorted(library.resolved)]
 
     assert len(set(cnames)) == len(cnames), cnames
     assert len(set(suffixes)) == len(suffixes), suffixes

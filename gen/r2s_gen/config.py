@@ -14,16 +14,16 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
 from typing import Any
 
 from r2s_gen import docs
+from r2s_gen import escaping
 from r2s_gen.bounds import BoundsError
 from r2s_gen.msgs import MessageError
-from r2s_gen.topics import check_collisions
-from r2s_gen.topics import check_non_empty
 
 SCHEMA_PATH = Path(__file__).resolve().parent / 'schema' / 'r2s.schema.json'
 
@@ -136,24 +136,20 @@ def load(path: str | Path) -> Config:
     return _model(path, data)
 
 
+def _string_keys_in(path: str | Path, data: dict, section: str) -> None:
+    """Every mapping key in one list section must be a string."""
+    entries = data.get(section)
+    if isinstance(entries, list):
+        for index, entry in enumerate(entries):
+            if isinstance(entry, dict):
+                _string_keys_at(f'{path}: {section}[{index}]', entry)
+
+
 def _string_keys(path: str | Path, data: dict) -> None:
     """Every mapping key must be a string; schema validation assumes string keys."""
     _string_keys_at(str(path), data)
-    topics = data.get('topics')
-    if isinstance(topics, list):
-        for index, entry in enumerate(topics):
-            if isinstance(entry, dict):
-                _string_keys_at(f'{path}: topics[{index}]', entry)
-    services = data.get('services')
-    if isinstance(services, list):
-        for index, entry in enumerate(services):
-            if isinstance(entry, dict):
-                _string_keys_at(f'{path}: services[{index}]', entry)
-    actions = data.get('actions')
-    if isinstance(actions, list):
-        for index, entry in enumerate(actions):
-            if isinstance(entry, dict):
-                _string_keys_at(f'{path}: actions[{index}]', entry)
+    for section in ('topics', 'services', 'actions'):
+        _string_keys_in(path, data, section)
     for section in ('bounds', 'limits'):
         mapping = data.get(section)
         if isinstance(mapping, dict):
@@ -441,6 +437,100 @@ def _describe_minimum(path: str, error: Any) -> MessageError:
     if key == 'max_frame':
         return MessageError(path, f'must be at least {error.validator_value}', 'raise it')
     return MessageError(path, f'the bound must be at least {error.validator_value}', 'raise it')
+
+
+_TAKEN = frozenset(
+    {
+        # The generated file's own publish helper, which a wrapper would
+        # otherwise redefine.
+        'one',
+        # A C keyword is no identifier in the receive union, so no topic
+        # takes one even when only its publish wrapper would compile. The
+        # underscore keywords sit with the rest: _Bool, _Complex and
+        # _Imaginary are C99, the others C11, and _Pragma is an operator.
+        'auto',
+        'break',
+        'case',
+        'char',
+        'const',
+        'continue',
+        'default',
+        'do',
+        'double',
+        'else',
+        'enum',
+        'extern',
+        'float',
+        'for',
+        'goto',
+        'if',
+        'inline',
+        'int',
+        'long',
+        'register',
+        'restrict',
+        'return',
+        'short',
+        'signed',
+        'sizeof',
+        'static',
+        'struct',
+        'switch',
+        'typedef',
+        'union',
+        'unsigned',
+        'void',
+        'volatile',
+        'while',
+        '_Alignas',
+        '_Alignof',
+        '_Atomic',
+        '_Bool',
+        '_Complex',
+        '_Generic',
+        '_Imaginary',
+        '_Noreturn',
+        '_Pragma',
+        '_Static_assert',
+        '_Thread_local',
+    }
+)
+
+
+def check_collisions(
+    names: Sequence[str], source: str, section: str = 'topics', kind: str = 'topic'
+) -> None:
+    """Reject names that map onto the same C identifier, naming both entries."""
+    seen: dict[str, str] = {}
+    for index, name in enumerate(names):
+        ident = escaping.c_identifier(name)
+        key = ident.upper()
+        if key in seen:
+            if seen[key] != name:
+                raise MessageError(
+                    f'{source}: {section}[{index}].name',
+                    f"{kind} name '{name}' collides with '{seen[key]}' as C identifier '{ident}'",
+                    f'rename one of the {kind}s',
+                )
+        else:
+            seen[key] = name
+        if kind == 'topic' and ident in _TAKEN:
+            raise MessageError(
+                f'{source}: {section}[{index}].name',
+                f"topic name '{name}' has no C identifier the generated file can use "
+                f"('{ident}' is taken)",
+                'rename the topic',
+            )
+
+
+def check_non_empty(names: Sequence[str], source: str) -> None:
+    """Reject an empty topic list: a node with no topics has nothing to announce."""
+    if not names:
+        raise MessageError(
+            f'{source}: topics',
+            'a node with no topics has nothing to announce',
+            'add at least one topic',
+        )
 
 
 def _model(path: str | Path, data: dict) -> Config:

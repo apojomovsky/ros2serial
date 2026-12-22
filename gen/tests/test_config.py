@@ -1172,6 +1172,11 @@ def test_action_names_differing_only_by_case_collide(tmp_path):
     )
 
 
+def test_an_exact_duplicate_passes_the_collision_check():
+    """Exact duplicates are the schema's duplicate error, not a collision."""
+    assert config.check_collisions(['battery', 'battery'], 'r2s.yaml', 'topics', 'topic') is None
+
+
 def test_the_same_name_in_each_section_is_valid(tmp_path):
     loaded = load_text(
         tmp_path,

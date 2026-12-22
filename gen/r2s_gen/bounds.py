@@ -89,6 +89,167 @@ def _whole(value: object, where: str, least: int, what: str) -> int:
     return value
 
 
+def _reject_unsupported(field: Field, where: str) -> None:
+    """Reject a wide-character field: it has no wire form here."""
+    if field.type_name in WIDE_TYPES:
+        fix = 'use a bounded string' if field.type_name == 'wstring' else 'use an 8-bit integer'
+        raise BoundsError(where, f'{field.type_name} is not supported', fix)
+
+
+def _apply_list_bound(
+    bound: list,
+    field: Field,
+    where: str,
+    path: Path,
+    array_bound: int | None,
+    string_bound: int | None,
+    sequence_unbounded: bool,
+    string_unbounded: bool,
+) -> tuple[int | None, int | None]:
+    """Apply a [count, string_bound] configured bound, returning the new bounds."""
+    if not (field.is_array and field.type_name == 'string'):
+        raise BoundsError(
+            where,
+            'a list bound is [count, string_bound], which needs a sequence of strings',
+            'use an integer bound instead',
+        )
+    if len(bound) != 2:
+        raise BoundsError(
+            where,
+            'a list bound is [count, string_bound]',
+            'give the count and the string bound',
+        )
+    count = _whole(bound[0], where, 1, 'sequence')
+    element = _whole(bound[1], where, 0, 'string')
+    if sequence_unbounded:
+        array_bound = count
+    elif array_bound != count:
+        raise BoundsError(
+            where,
+            f'the sequence length is already bounded in {path}',
+            'remove the count',
+        )
+    if not string_unbounded:
+        raise BoundsError(where, f'the field is already bounded in {path}', 'remove the bound')
+    return array_bound, element
+
+
+def _apply_scalar_bound(
+    bound: object,
+    field: Field,
+    where: str,
+    path: Path,
+    sequence_unbounded: bool,
+    string_unbounded: bool,
+) -> tuple[int | None, int | None]:
+    """Apply an integer configured bound, returning the new array and string bounds."""
+    if sequence_unbounded:
+        return _whole(bound, where, 1, 'sequence'), field.string_bound
+    if string_unbounded:
+        return field.array_bound, _whole(bound, where, 0, 'string')
+    variable = field.is_array or field.type_name == 'string'
+    problem = (
+        f'the field is already bounded in {path}'
+        if variable
+        else 'the field has no variable length'
+    )
+    raise BoundsError(where, problem, 'remove the bound')
+
+
+def _reject_unbounded(
+    field: Field,
+    where: str,
+    array_bound: int | None,
+    string_bound: int | None,
+    sequence_unbounded: bool,
+    string_unbounded: bool,
+) -> None:
+    """Reject a field the definitions and the config both leave unbounded."""
+    if sequence_unbounded and array_bound is None:
+        raise BoundsError(
+            where, 'unbounded sequence', f"set bounds['{where}'] to its element count"
+        )
+    if string_unbounded and string_bound is None:
+        fix = (
+            f"set bounds['{where}'] to [count, string_bound]"
+            if field.is_array
+            else f"set bounds['{where}']"
+        )
+        raise BoundsError(where, 'unbounded string', fix)
+
+
+def _visit(
+    repository: MessageRepository,
+    configured: dict[str, object],
+    resolved: dict[str, ResolvedMessage],
+    type_name: str,
+    stack: tuple[str, ...],
+) -> None:
+    """Resolve one reachable message and everything it fields, in depth-first order."""
+    if type_name in resolved:
+        return
+    if type_name in stack:
+        raise MessageError(type_name, 'recursive message type', 'break the cycle')
+    check_depth(len(stack), type_name)
+    message = repository.load(type_name)
+    fields = tuple(
+        _resolve_field(
+            repository, configured, resolved, field, message.type_name, message.path, stack
+        )
+        for field in message.fields
+    )
+    resolved[type_name] = ResolvedMessage(message.type_name, fields)
+
+
+def _resolve_field(
+    repository: MessageRepository,
+    configured: dict[str, object],
+    resolved: dict[str, ResolvedMessage],
+    field: Field,
+    owner: str,
+    path: Path,
+    stack: tuple[str, ...],
+) -> ResolvedField:
+    """Resolve one field: reject the unsupported, apply the configured bound, recurse."""
+    where = f'{owner}.{field.name}'
+    _reject_unsupported(field, where)
+    sequence_unbounded = (
+        field.is_array and field.array_length is None and field.array_bound is None
+    )
+    string_unbounded = field.type_name == 'string' and field.string_bound is None
+    array_bound = field.array_length if field.array_length is not None else field.array_bound
+    string_bound = field.string_bound
+    configured_bound = configured.get(where)
+    if isinstance(configured_bound, list):
+        array_bound, string_bound = _apply_list_bound(
+            configured_bound,
+            field,
+            where,
+            path,
+            array_bound,
+            string_bound,
+            sequence_unbounded,
+            string_unbounded,
+        )
+    elif configured_bound is not None:
+        array_bound, string_bound = _apply_scalar_bound(
+            configured_bound, field, where, path, sequence_unbounded, string_unbounded
+        )
+    _reject_unbounded(
+        field, where, array_bound, string_bound, sequence_unbounded, string_unbounded
+    )
+    if field.type_name not in PRIMITIVES:
+        _visit(repository, configured, resolved, field.type_name, stack + (owner,))
+    return ResolvedField(
+        name=field.name,
+        type_name=field.type_name,
+        is_array=field.is_array,
+        is_sequence=field.is_array and field.array_length is None,
+        array_bound=array_bound,
+        string_bound=string_bound,
+    )
+
+
 def resolve(
     repository: MessageRepository,
     type_names: list[str] | tuple[str, ...],
@@ -108,101 +269,8 @@ def resolve(
     for key in sorted(set(configured) - carried_field_paths(repository, type_names)):
         raise BoundsError(key, 'names no carried field', 'fix the field path, or add the type')
     resolved: dict[str, ResolvedMessage] = {}
-
-    def visit(type_name: str, stack: tuple[str, ...]) -> None:
-        if type_name in resolved:
-            return
-        if type_name in stack:
-            raise MessageError(type_name, 'recursive message type', 'break the cycle')
-        check_depth(len(stack), type_name)
-        message = repository.load(type_name)
-        fields = tuple(
-            resolve_field(field, message.type_name, message.path, stack + (type_name,))
-            for field in message.fields
-        )
-        resolved[type_name] = ResolvedMessage(message.type_name, fields)
-
-    def resolve_field(
-        field: Field, owner: str, path: Path, stack: tuple[str, ...]
-    ) -> ResolvedField:
-        where = f'{owner}.{field.name}'
-        if field.type_name in WIDE_TYPES:
-            fix = (
-                'use a bounded string' if field.type_name == 'wstring' else 'use an 8-bit integer'
-            )
-            raise BoundsError(where, f'{field.type_name} is not supported', fix)
-        sequence_unbounded = (
-            field.is_array and field.array_length is None and field.array_bound is None
-        )
-        string_unbounded = field.type_name == 'string' and field.string_bound is None
-        array_bound = field.array_length if field.array_length is not None else field.array_bound
-        string_bound = field.string_bound
-        configured_bound = configured.get(where)
-        if configured_bound is not None:
-            if isinstance(configured_bound, list):
-                if not (field.is_array and field.type_name == 'string'):
-                    raise BoundsError(
-                        where,
-                        'a list bound is [count, string_bound], which needs a sequence of strings',
-                        'use an integer bound instead',
-                    )
-                if len(configured_bound) != 2:
-                    raise BoundsError(
-                        where,
-                        'a list bound is [count, string_bound]',
-                        'give the count and the string bound',
-                    )
-                count = _whole(configured_bound[0], where, 1, 'sequence')
-                element = _whole(configured_bound[1], where, 0, 'string')
-                if sequence_unbounded:
-                    array_bound = count
-                elif array_bound != count:
-                    raise BoundsError(
-                        where,
-                        f'the sequence length is already bounded in {path}',
-                        'remove the count',
-                    )
-                if not string_unbounded:
-                    raise BoundsError(
-                        where, f'the field is already bounded in {path}', 'remove the bound'
-                    )
-                string_bound = element
-            elif sequence_unbounded:
-                array_bound = _whole(configured_bound, where, 1, 'sequence')
-            elif string_unbounded:
-                string_bound = _whole(configured_bound, where, 0, 'string')
-            else:
-                variable = field.is_array or field.type_name == 'string'
-                problem = (
-                    f'the field is already bounded in {path}'
-                    if variable
-                    else 'the field has no variable length'
-                )
-                raise BoundsError(where, problem, 'remove the bound')
-        if sequence_unbounded and array_bound is None:
-            raise BoundsError(
-                where, 'unbounded sequence', f"set bounds['{where}'] to its element count"
-            )
-        if string_unbounded and string_bound is None:
-            fix = (
-                f"set bounds['{where}'] to [count, string_bound]"
-                if field.is_array
-                else f"set bounds['{where}']"
-            )
-            raise BoundsError(where, 'unbounded string', fix)
-        if field.type_name not in PRIMITIVES:
-            visit(field.type_name, stack)
-        return ResolvedField(
-            name=field.name,
-            type_name=field.type_name,
-            is_array=field.is_array,
-            is_sequence=field.is_array and field.array_length is None,
-            array_bound=array_bound,
-            string_bound=string_bound,
-        )
-
     for type_name in type_names:
-        visit(canonical_type_name(type_name), ())
+        _visit(repository, configured, resolved, canonical_type_name(type_name), ())
     return resolved
 
 

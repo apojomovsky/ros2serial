@@ -686,7 +686,7 @@ def run(args: argparse.Namespace) -> int:
         )
     if args.write_config:
         write_config(args.write_config, library)
-    layouts._write(args.out, files)
+    layouts.write_files(args.out, files)
     if args.zip:
         arduino.write_archive(args.zip, library, files)
     for name in files:
