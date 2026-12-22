@@ -373,6 +373,7 @@ void test_codec_publish_message_over_the_frame_bound_fails_without_advancing_seq
   handshake();
   feed_host(0, 6, status_log_text, sizeof status_log_text);
   fake_port_tx_clear();
+  memset(big.data, 0x5Au, sizeof big.data);
   big.size = 600u;
   index = r2s_session_find_topic(R2S_HANDWRITTEN_LOG_TEXT_ID);
   before = r2s_session_tx_seq(index);
