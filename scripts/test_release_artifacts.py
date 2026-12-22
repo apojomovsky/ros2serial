@@ -88,7 +88,7 @@ def test_the_arduino_zip_stages_the_bundle_and_the_core(tmp_path):
 
 def test_the_arduino_zip_is_the_platformio_artifact(tmp_path):
     """PlatformIO installs Arduino-format libraries, so the release ships no
-    separate PlatformIO package: the Arduino zip carries the manifest, the
+    separate PlatformIO package: the Arduino zip carries the manifests, the
     sources under src/ and the flags the PlatformIO layout expects."""
     out, result = build(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -106,13 +106,14 @@ def test_the_arduino_zip_is_the_platformio_artifact(tmp_path):
     assert files, 'the zip stages no files'
     # An Arduino library keeps its sketches beside src/, which is what the
     # IDE's File > Examples menu lists. The licence texts ride at the root
-    # beside the manifest.
+    # beside the manifests.
     assert not [
         path
         for path in files
         if path.relative_to(lib).parts[0] not in ('src', 'examples')
-        and path.name not in ('library.properties', 'LICENSE', 'THIRD_PARTY_NOTICES')
-    ], 'every staged file but the manifest and the licence texts sits under src/ or examples/'
+        and path.name
+        not in ('library.properties', 'r2s_sources.txt', 'LICENSE', 'THIRD_PARTY_NOTICES')
+    ], 'every staged file but the manifests and the licence texts sits under src/ or examples/'
     for name in (
         'src/ros2serial.h',
         'src/r2s_bundled.h',
