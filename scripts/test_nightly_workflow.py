@@ -830,6 +830,99 @@ def test_the_mutation_run_declares_its_script_tests():
     in one declared list instead of a special case per name."""
     runner = (ROOT / 'scripts' / 'run-mutation.sh').read_text(encoding='utf-8')
     assert 'params_const_rejected' in runner
+    assert 'max_frame_warning' in runner
+
+
+def script_test_allow_list():
+    """Every script-driven ctest entry the mutation runner declares."""
+    import re
+
+    runner = (ROOT / 'scripts' / 'run-mutation.sh').read_text(encoding='utf-8')
+    match = re.search(r'script_tests="([^"]+)"', runner)
+    assert match, 'run-mutation.sh names no script_tests allow list'
+    return [part for part in re.split(r'[|\s]+', match.group(1)) if part]
+
+
+def literal_ctest_entries(path):
+    """Literal add_test NAME entries and the executables beside them."""
+    import re
+
+    text = path.read_text(encoding='utf-8')
+    names = re.findall(r'add_test\s*\(\s*NAME\s+([A-Za-z0-9_]+)', text)
+    executables = set(re.findall(r'add_executable\s*\(\s*([A-Za-z0-9_]+)', text))
+    return names, executables
+
+
+def test_every_binary_less_ctest_sits_on_the_allow_list():
+    """A script-based ctest with no binary cannot reach master without a
+    nightly decision: every literal entry with no executable beside it
+    must sit on the runner's declared allow list, and every allow list
+    entry must name such an entry, so a new script test fails here until
+    the big-endian and mutation paths account for it."""
+    allow = script_test_allow_list()
+    cmake_files = [
+        ROOT / 'core' / 'tests' / 'CMakeLists.txt',
+        ROOT / 'mutation' / 'bridge' / 'CMakeLists.txt',
+        ROOT / 'mutation' / 'cpp' / 'CMakeLists.txt',
+    ]
+    binary_less = []
+    for path in cmake_files:
+        names, executables = literal_ctest_entries(path)
+        for name in names:
+            if name not in executables:
+                binary_less.append((path, name))
+    assert binary_less, 'no binary-less ctest entry found to guard'
+    for path, name in binary_less:
+        assert name in allow, f'{path.name} registers {name} with no binary outside the allow list'
+    for entry in allow:
+        assert any(name == entry for _, name in binary_less), (
+            f'allow list entry {entry} names no binary-less test'
+        )
+
+
+def test_every_allow_listed_probe_runs_outside_qemu():
+    """Each allow-listed script test runs directly with the cross compiler
+    in the big-endian suite: the emulated ctest cannot execute the host
+    python, so the suite carries the same check the emulator guard leaves
+    out."""
+    import re
+
+    allow = script_test_allow_list()
+    core = (ROOT / 'core' / 'tests' / 'CMakeLists.txt').read_text(encoding='utf-8')
+    suite = (ROOT / 'scripts' / 'bigendian-suite.sh').read_text(encoding='utf-8')
+    for entry in allow:
+        block = re.search(
+            r'add_test\s*\(\s*NAME\s+' + re.escape(entry) + r'\b(.*?)(?:\)\s*$)',
+            core,
+            re.DOTALL | re.MULTILINE,
+        )
+        assert block, f'core/tests/CMakeLists.txt registers no {entry}'
+        scripts = re.findall(r'([A-Za-z0-9_]+\.py)', block.group(1))
+        assert scripts, f'{entry} names no script to run outside qemu'
+        for script in scripts:
+            assert script in suite, f'bigendian-suite.sh runs no {script} for {entry}'
+
+
+def test_the_big_endian_suite_runs_the_max_frame_probe_outside_qemu():
+    """The max-frame probe is a host-interpreter script test like the
+    const-table probe: the suite runs the same check directly with the
+    cross compiler and fails the leg when the probe passes."""
+    suite = (ROOT / 'scripts' / 'bigendian-suite.sh').read_text(encoding='utf-8')
+    assert 'max_frame_warning_check.py' in suite
+    assert 'max_frame_warning_probe.c' in suite
+    assert 's390x-linux-gnu-gcc' in suite
+    assert '|| exit 1' in suite
+
+
+def test_the_max_frame_probe_stays_out_of_the_emulated_run():
+    """The emulated ctest cannot execute the host python script, so the
+    max-frame probe registers only when no cross emulator is set, the
+    same guard the const-table probe carries."""
+    text = (ROOT / 'core' / 'tests' / 'CMakeLists.txt').read_text(encoding='utf-8')
+    idx = text.find('max_frame_warning')
+    assert idx != -1, 'core/tests/CMakeLists.txt registers no max_frame_warning'
+    guard = text.rfind('CMAKE_CROSSCOMPILING_EMULATOR', 0, idx)
+    assert guard != -1, 'max_frame_warning sits outside the emulator guard'
 
 
 def test_the_mutation_image_resolves_the_mull_package_dependencies():
