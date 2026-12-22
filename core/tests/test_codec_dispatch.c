@@ -299,6 +299,7 @@ void test_codec_publish_grown_message_fails_without_advancing_seq(void)
   fake_port_once_on_tx_free(mutate_text);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_publish_log_text(&s_mutable_text));
   TEST_ASSERT_EQUAL_UINT16(0, r2s_tx_test_take_end_failures());
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
 }
 
@@ -344,6 +345,50 @@ void test_codec_publish_message_over_bound_on_second_pass_fails_without_advancin
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_publish_log_text(&s_mutable_text));
   TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
   TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
+}
+
+/* Sequence numbers are per topic: a narrow and a wide topic count apart, and
+ * a failed publish on one leaves the other's count where it was. */
+/* covers: FRM-4, FRM-5, CTL-5 */
+void test_codec_publish_seq_is_independent_per_topic_across_narrow_flags(void)
+{
+  static r2s_topic_t mixed[3];
+  const uint8_t status_log_text[] = {0x05u, R2S_HANDWRITTEN_LOG_TEXT_ID, 0x00u};
+  std_msgs__msg__Float32 battery = {1.5f};
+  uint8_t battery_index;
+  uint8_t text_index;
+
+  memcpy(mixed, narrow_topics, sizeof mixed);
+  mixed[2].flags = 0x00u;
+  got_calls = 0u;
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_session_configure("node", mixed, 3u));
+  r2s_init();
+  handshake();
+  feed_host(0, 6, status_log_text, sizeof status_log_text);
+  fake_port_tx_clear();
+  battery_index = r2s_session_find_topic(R2S_HANDWRITTEN_BATTERY_ID);
+  text_index = r2s_session_find_topic(R2S_HANDWRITTEN_LOG_TEXT_ID);
+  TEST_ASSERT_NOT_EQUAL_UINT8(0u, r2s_session_topic_flags(battery_index) & R2S_TOPIC_FLAG_NARROW);
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_topic_flags(text_index) & R2S_TOPIC_FLAG_NARROW);
+
+  memset(&s_mutable_text, 0, sizeof s_mutable_text);
+  memcpy(s_mutable_text.data, "hi", 3u);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_publish_battery(&battery));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_publish_battery(&battery));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_publish_log_text(&s_mutable_text));
+  TEST_ASSERT_EQUAL_UINT8(2u, r2s_session_tx_seq(battery_index));
+  TEST_ASSERT_EQUAL_UINT8(1u, r2s_session_tx_seq(text_index));
+
+  s_mutate_mode = 3u;
+  fake_port_once_on_tx_free(mutate_text);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_publish_log_text(&s_mutable_text));
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
+  TEST_ASSERT_EQUAL_UINT8(2u, r2s_session_tx_seq(battery_index));
+  TEST_ASSERT_EQUAL_UINT8(1u, r2s_session_tx_seq(text_index));
+
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_publish_battery(&battery));
+  TEST_ASSERT_EQUAL_UINT8(3u, r2s_session_tx_seq(battery_index));
+  TEST_ASSERT_EQUAL_UINT8(1u, r2s_session_tx_seq(text_index));
 }
 
 /* A bounded byte run past the largest frame: the measure pass accepts it, so
