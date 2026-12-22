@@ -422,8 +422,9 @@ def _digest(
     lines += [f'{key} {bounds[key]}' for key in sorted(bounds)]
     # A shadowed definition must move the name, so each type joins with where
     # it came from.
-    for name in sorted(sources or {}):
-        source = sources[name]
+    entries = sources or {}
+    for name in sorted(entries):
+        source = entries[name]
         lines.append(f'{name} {source.kind} {source.package} {source.sha256}')
     return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()[:16]
 

@@ -902,8 +902,9 @@ def config_hash(loaded: Config, sources: Mapping[str, msgs.TypeSource] | None = 
     lines.append(str(loaded.max_frame))
     # The banner names a config, so a definition the ambient prefixes shadow
     # must move it: each resolved type joins with where it came from.
-    for name in sorted(sources or {}):
-        source = sources[name]
+    entries = sources or {}
+    for name in sorted(entries):
+        source = entries[name]
         lines.append(f'{name} {source.kind} {source.package} {source.sha256}')
     return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()[:16]
 

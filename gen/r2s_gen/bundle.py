@@ -277,8 +277,9 @@ def _bundled_digest(distro: str, sources: Mapping[str, msgs.TypeSource] | None =
     lines += [f'{key} {BUNDLE_BOUNDS[key]}' for key in sorted(BUNDLE_BOUNDS)]
     # A shadowed definition must move the banner, so each type joins with
     # where it came from.
-    for name in sorted(sources or {}):
-        source = sources[name]
+    entries = sources or {}
+    for name in sorted(entries):
+        source = entries[name]
         lines.append(f'{name} {source.kind} {source.package} {source.sha256}')
     return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()[:16]
 
