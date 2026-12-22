@@ -205,6 +205,7 @@ def test_the_types_file_set_is_pinned():
             'src/r2s_examples/srv/calibrate_response.hpp',
             'src/r2s_examples/srv/calibrate.hpp',
             'src/r2s_examples/action/run.hpp',
+            'r2s_sources.txt',
         )
     )
 

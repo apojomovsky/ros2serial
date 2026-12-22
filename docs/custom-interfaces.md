@@ -71,7 +71,8 @@ The generator searches explicit `--msg-path` directories first, then the sourced
 workspace, then bundled definitions. A message search path contains package
 directories, so `--msg-path ~/ros2_ws/src` can resolve
 `~/ros2_ws/src/my_robot_interfaces/msg/SensorReading.msg` before it is installed.
-Use the same distro for generation and the bridge.
+Pass `--hermetic` to skip the sourced workspace. Use the same distro for
+generation and the bridge.
 
 The result contains `r2s_generated.h`, `r2s_generated.c`, and a CMake wrapper.
 The header provides fixed-storage message types, typed publish functions such as

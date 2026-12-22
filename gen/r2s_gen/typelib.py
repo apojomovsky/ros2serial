@@ -36,6 +36,7 @@ from r2s_gen import bundle
 from r2s_gen import docs
 from r2s_gen import layouts
 from r2s_gen import msgs
+from r2s_gen import topics
 from r2s_gen.bundle import Library
 from r2s_gen.msgs import MessageError
 from r2s_gen.version import __version__
@@ -61,6 +62,7 @@ def plan(
     msg_paths: Iterable[str] = (),
     source: str = 'the type list',
     flagged: Mapping[str, object] | None = None,
+    hermetic: bool = False,
 ) -> Library:
     """
     Resolve a type list into the library its emission reads.
@@ -70,6 +72,7 @@ def plan(
     :param msg_paths: the message packages to search before the snapshot.
     :param source: what the banner names as the library's origin.
     :param flagged: bounds from the command line, keyed as the file keys them.
+    :param hermetic: ignore `AMENT_PREFIX_PATH` when set.
     :return: the resolved library.
     :raises MessageError: on an unbounded field or a contradictory bound.
     """
@@ -95,15 +98,16 @@ def plan(
         else:
             roots.append(canonical)
     _whole(entries)
-    repository = layouts.repository(list(msg_paths), distro)
+    repository = layouts.repository(list(msg_paths), distro, hermetic=hermetic)
     carried = _carried_fields(roots, repository)
     configured = _merge(source, entries, flagged or {}, carried)
     resolved = bounds_module.resolve(repository, roots, bounds=configured)
     types = tuple(sorted(roots))
+    sources = repository.closure_sources(roots)
     # The digest covers everything the emission keys on, so two libraries with
     # different content can never share a name: the parts, the action headers
-    # that carry them, and the bounds.
-    digest = _digest(types, actions, configured, distro)
+    # that carry them, the bounds, and where each definition came from.
+    digest = _digest(types, actions, configured, distro, sources)
     return Library(
         types=types,
         bounds=configured,
@@ -118,6 +122,7 @@ def plan(
         actions=tuple(sorted(actions)),
         nested=_nested(types, resolved),
         frame_checks=True,
+        sources=sources,
     )
 
 
@@ -142,10 +147,10 @@ def files_for(library: Library, layout: str) -> tuple[str, ...]:
 
     :param library: the library to write.
     :param layout: `arduino`, `platformio` or `cmake`.
-    :return: the relative paths.
+    :return: the relative paths, the sources manifest last.
     :raises MessageError: if the layout is unknown.
     """
-    return (wrapper_name(layout), *bundle.library_files(library))
+    return (wrapper_name(layout), *bundle.library_files(library), topics.SOURCES_MANIFEST)
 
 
 def wrapper_name(layout: str) -> str:
@@ -402,15 +407,25 @@ def _carried_fields(roots: Iterable[str], repository: msgs.MessageRepository) ->
 
 
 def _digest(
-    types: Iterable[str], actions: Iterable[str], bounds: Mapping[str, object], distro: str
+    types: Iterable[str],
+    actions: Iterable[str],
+    bounds: Mapping[str, object],
+    distro: str,
+    sources: Mapping[str, msgs.TypeSource] | None = None,
 ) -> str:
-    """16 hex characters over the resolved types, their actions, their bounds and the distro."""
+    """16 hex characters over the resolved types, actions, bounds, distro and sources."""
     lines = [distro, *sorted(types)]
     # The action headers ship an entity the parts do not name on their own, and
     # the part indices differ between the two spellings, so the actions join
     # the digest: an action and its bare parts must not share a name.
     lines += [f'action {name}' for name in sorted(actions)]
     lines += [f'{key} {bounds[key]}' for key in sorted(bounds)]
+    # A shadowed definition must move the name, so each type joins with where
+    # it came from.
+    entries = sources or {}
+    for name in sorted(entries):
+        source = entries[name]
+        lines.append(f'{name} {source.kind} {source.package} {source.sha256}')
     return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()[:16]
 
 
@@ -614,6 +629,11 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         help='search DIR for message packages; repeatable',
     )
     parser.add_argument(
+        '--hermetic',
+        action='store_true',
+        help='ignore AMENT_PREFIX_PATH and resolve from --msg-path and the snapshot only',
+    )
+    parser.add_argument(
         '--bound',
         action='append',
         default=[],
@@ -653,6 +673,7 @@ def run(args: argparse.Namespace) -> int:
         msg_paths=args.msg_path,
         source=args.types_file or 'the command line',
         flagged=flagged,
+        hermetic=getattr(args, 'hermetic', False),
     )
     files = emit(library, args.layout)
     if args.zip and args.layout != 'arduino':

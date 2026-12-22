@@ -474,7 +474,7 @@ def test_cmake_build_is_steady_without_changes(tmp_path):
     assert first.returncode == 0, first.stdout + first.stderr
     outputs = [
         build / 'r2s_generated' / name
-        for name in ('r2s_generated.h', 'r2s_generated.c', 'CMakeLists.txt')
+        for name in ('r2s_generated.h', 'r2s_generated.c', 'CMakeLists.txt', 'r2s_sources.txt')
     ]
     assert (build / 'r2s_generated.d').is_file()
     before = [output.stat().st_mtime for output in outputs]

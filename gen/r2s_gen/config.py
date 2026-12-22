@@ -184,6 +184,11 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         metavar='DIR',
         help='search DIR for message packages; repeatable',
     )
+    parser.add_argument(
+        '--hermetic',
+        action='store_true',
+        help='ignore AMENT_PREFIX_PATH and resolve from --msg-path and the snapshot only',
+    )
     parser.set_defaults(run=run)
     return docs.note(parser)
 
@@ -200,7 +205,9 @@ def run(args: argparse.Namespace) -> int:
     from r2s_gen import services
 
     loaded = load(Path(args.config))
-    repository = layouts.repository(args.msg_path, loaded.distro)
+    repository = layouts.repository(
+        args.msg_path, loaded.distro, hermetic=getattr(args, 'hermetic', False)
+    )
     roots = (
         [topic.type_name for topic in loaded.topics]
         + services.roots(loaded)

@@ -1,5 +1,5 @@
 usage: r2s-gen generate [-h] --config CONFIG --out OUT [--msg-path DIR]
-                        [--layout LAYOUT] [--source-root DIR]
+                        [--hermetic] [--layout LAYOUT] [--source-root DIR]
                         [--source-label TEXT] [--depfile FILE]
 
 Generate the firmware sources for r2s.yaml plus the wrapper the layout's
@@ -10,6 +10,8 @@ options:
   --config CONFIG      the r2s.yaml configuration file
   --out OUT            the directory receiving the layout files
   --msg-path DIR       search DIR for message packages; repeatable
+  --hermetic           ignore AMENT_PREFIX_PATH and resolve from --msg-path
+                       and the snapshot only
   --layout LAYOUT      the wrapper to emit: arduino, cmake or platformio
                        (default arduino)
   --source-root DIR    name the config in banners relative to DIR (default:

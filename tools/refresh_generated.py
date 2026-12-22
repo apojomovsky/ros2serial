@@ -184,7 +184,7 @@ def _refresh_topics() -> None:
 
 def _refresh_bundle() -> None:
     for name, text in bundle.bundle().items():
-        if name == 'library.properties':
+        if name in ('library.properties', topics.SOURCES_MANIFEST):
             (GOLDEN / 'bundle' / name).write_text(text, encoding='utf-8')
         elif name == 'src/r2s_config.h':
             # The limits header belongs to the staged library alone. cpp/ is

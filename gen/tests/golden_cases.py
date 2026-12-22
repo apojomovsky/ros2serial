@@ -135,6 +135,7 @@ BUNDLE_GOLDENS = (
     'r2s_bundled.c',
     'r2s_bundled.h',
     'r2s_config.h',
+    'r2s_sources.txt',
     'ros2serial.h',
     'ros2serial.hpp',
 )
@@ -143,6 +144,7 @@ CUSTOM_FIRMWARE_GOLDENS = (
     'CMakeLists.txt',
     'r2s_generated.c',
     'r2s_generated.h',
+    'r2s_sources.txt',
 )
 
 LAYOUTS_GOLDENS = (
