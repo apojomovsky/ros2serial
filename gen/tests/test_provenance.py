@@ -56,6 +56,29 @@ def test_sources_record_kind_package_and_sha(tmp_path):
     assert source == repository.source_of('demo_msgs/msg/Small')
 
 
+def test_closure_sources_expands_bare_service_and_action_names(tmp_path):
+    from support import write_service
+
+    root = tmp_path / 'messages'
+    write_service(root, 'demo_srvs/srv/Spin', 'int32 order\n---\nint32 sequence\n')
+    action = root / 'demo_actions' / 'action' / 'Spin.action'
+    action.parent.mkdir(parents=True, exist_ok=True)
+    action.write_text('int32 order\n---\nint32 sequence\n---\nint32 progress\n', encoding='utf-8')
+    repository = msgs.repository([str(root)], 'jazzy')
+
+    service = repository.closure_sources(['demo_srvs/srv/Spin'])
+    assert sorted(service) == ['demo_srvs/srv/Spin_Request', 'demo_srvs/srv/Spin_Response']
+    assert {source.kind for source in service.values()} == {'srv'}
+
+    action_sources = repository.closure_sources(['demo_actions/action/Spin'])
+    assert sorted(action_sources) == [
+        'demo_actions/action/Spin_Feedback',
+        'demo_actions/action/Spin_Goal',
+        'demo_actions/action/Spin_Result',
+    ]
+    assert {source.kind for source in action_sources.values()} == {'action'}
+
+
 def test_comment_only_changes_keep_the_source_hash(tmp_path):
     first = tmp_path / 'first'
     second = tmp_path / 'second'
