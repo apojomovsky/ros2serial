@@ -12,6 +12,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import golden_cases
 import pytest
 from r2s_gen import actions
 from r2s_gen import bounds
@@ -29,23 +30,7 @@ def core_include() -> Path:
     return require_core_tree('include')
 
 
-CONFIG_TEXT = """\
-node: base_controller
-topics:
-  - name: battery
-    type: std_msgs/msg/Float32
-    direction: pub
-actions:
-  - name: spin
-    type: tf2_msgs/action/LookupTransform
-bounds:
-  tf2_msgs/action/LookupTransform_Goal.target_frame: 16
-  tf2_msgs/action/LookupTransform_Goal.source_frame: 16
-  tf2_msgs/action/LookupTransform_Goal.fixed_frame: 16
-  tf2_msgs/msg/TF2Error.error_string: 16
-  std_msgs/msg/Header.frame_id: 16
-  geometry_msgs/msg/TransformStamped.child_frame_id: 16
-"""
+CONFIG_TEXT = golden_cases.ACTION_EMIT_TEXT
 
 ACTION_HASH = bytes.fromhex('0b8adf6bc0b59588')
 
