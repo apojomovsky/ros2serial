@@ -370,6 +370,13 @@ def test_the_mutation_run_skips_a_missing_binary_and_names_it(tmp_path):
     assert result.returncode == 0, result.stderr + result.stdout
     assert 'test_ghost' in result.stderr, result.stderr
     assert 'skipping' in result.stderr, result.stderr
+    # The stub lists the ghost in the core, bridge and cpp trees: each loop
+    # names and skips it, and each still completes its report.
+    skips = [line for line in result.stderr.splitlines() if 'binary not built: test_ghost' in line]
+    assert len(skips) == 3, result.stderr
+    assert 'test_ghost' not in calls.read_text()
+    assert (report_dir / 'mull-bridge.sqlite').is_file()
+    assert (report_dir / 'mull-cpp.sqlite').is_file()
 
 
 def test_the_bridge_mutation_runs_name_an_explicit_timeout(tmp_path):
