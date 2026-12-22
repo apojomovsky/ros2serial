@@ -1179,7 +1179,7 @@ def test_the_bridge_mutation_harness_builds_every_source_the_session_links():
 
 
 def test_the_bridge_mutation_harness_framing_library_matches_the_bridge_framing_library():
-    """The harness compiles the same core sources as core/framing, so a new one cannot link-fail it."""
+    """The harness compiles every core source core/framing does, so none can fail to link."""
     framing = (ROOT / 'core' / 'framing' / 'CMakeLists.txt').read_text(encoding='utf-8')
     harness = (ROOT / 'mutation' / 'bridge' / 'CMakeLists.txt').read_text(encoding='utf-8')
     for source in re.findall(r'\.\./src/(\w+\.c)\b', framing):
