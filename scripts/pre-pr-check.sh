@@ -105,14 +105,14 @@ while read -r line; do
   [ -n "$line" ] && fix "prose: $line"
 done < <(python3 "$root/scripts/prose_check.py" --verify --base "$base" 2>&1)
 
-# 10. PR body.
+# 10. PR body, plus the golden and vector reasons for what the diff touches.
 if [ -n "${PR_BODY:-}" ]; then
   if [ ! -f "$PR_BODY" ]; then
     fix "PR_BODY file $PR_BODY not found"
   else
     while read -r line; do
       [ -n "$line" ] && fix "$line"
-    done < <(python3 "$root/scripts/pr_body_check.py" --full --file "$PR_BODY" 2>&1 || echo "PR body check failed to run")
+    done < <(python3 "$root/scripts/pr_body_check.py" --full --file "$PR_BODY" --base "$base" 2>&1 || echo "PR body check failed to run")
   fi
 else
   note "PR body: pass PR_BODY=<file> to check it"

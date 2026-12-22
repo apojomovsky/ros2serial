@@ -60,6 +60,10 @@ if [ -f "$PWD/tools/capacity_report.py" ]; then
 fi
 python3 "$root/scripts/set_version.py" "$next" "$PWD"
 make -C "$PWD" regen
+# The regeneration above may only move the version stamp: generated output
+# that drifted without its own ticket fails the cut here instead of
+# shipping inside the release.
+python3 "$root/scripts/check_release_regen.py"
 # The stamp rewrites banners under cpp/ that the capacity digest hashes
 # without moving a measured byte, so the digest is refreshed here and the
 # release commit describes its own tree with the budgets gate green.

@@ -117,7 +117,7 @@ Work is plain GitHub issues.
 7. Zone check: `tools/zone_check.py` (no function pointers, float operations or C++ includes in `core/`).
 8. Spec sync: if `spec/protocol.md` changed, vectors changed in the same PR. A vectors-only PR passes when every rule ID its vectors cover is already defined there; a vector naming an unknown rule fails.
 9. Prose: `scripts/prose_check.py` lists every added comment block; the mechanical rules (20-line cap, no separator art, no narrative, no em-dashes) fail the ritual. Content judgment stays with the author.
-10. PR body: real newlines, `Closes #N`, a `## Review` section.
+10. PR body: real newlines, `Closes #N`, a `## Review` section, a `Goldens:` reason when goldens change and a `Vectors:` reason when vectors change.
 11. Hooks installed.
 12. README and docs freshness: a pull request touching the user-visible surface in `ci/docs-surface.txt` updates `README.md` or `docs/` in the same PR, or its body carries a `docs: not needed` line with the reason; the `docs-surface` check blocks the merge otherwise.
 13. `make pre-pr-check TEST=1` runs only the stale fast gates locally (the `local` task: `lint`, `commits`, `core`, `gen`, `cpp`, `docs`); a fresh tree is a fast no-op once every checksum matches. Scopes named on the command line and `R2S_FULL=1` still run locally. It leaves `scripts`, `bridge`, `ament_lint`, `coverage`, `examples`, `budgets`, `readme`, `fuzz`, the end-to-end legs, the port builds (`esp32`, `pic`, `platformio`, `stm32`, `rp2040`) and `nightly` to CI; `soak` stays schedule-only. CI is where the suite runs: it still runs everything on the merge with master, and a PR merges only on green CI. A green push does not mean a green PR.
