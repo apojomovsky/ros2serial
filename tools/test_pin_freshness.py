@@ -225,6 +225,12 @@ def test_the_body_names_every_finding_and_the_unknown():
         assert token in body, f'the body misses {token}'
 
 
+def test_no_dependabot_section_when_alerts_are_unreachable():
+    body = pin_freshness.render_body([], [], [], 'run-1', None)
+    assert 'Dependabot alerts' not in body
+    assert 'setting may be off' not in body
+
+
 def test_alert_lines_name_package_severity_and_summary():
     alerts = [
         {
