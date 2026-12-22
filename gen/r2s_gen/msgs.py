@@ -13,7 +13,10 @@ configured distro.
 
 from __future__ import annotations
 
+import hashlib
+import os
 import re
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -231,6 +234,15 @@ class Action:
     result: Message
     feedback: Message
     path: Path
+
+
+@dataclass(frozen=True)
+class TypeSource:
+    """Which definition one type name resolved to: its kind, package and hash."""
+
+    kind: str
+    package: str
+    sha256: str
 
 
 ACTION_SUFFIXES = ('_Goal', '_Result', '_Feedback')
@@ -754,6 +766,40 @@ def parse_service(text: str, type_name: str, path: Path) -> Service:
     return Service(type_name=type_name, request=request, response=response, path=path)
 
 
+def _message_digest(message: Message) -> str:
+    """sha256 over the parsed message: its name, its fields and its constants."""
+    lines = [message.type_name]
+    for field in message.fields:
+        lines.append(
+            f'{field.name} {field.type_name} {int(field.is_array)} '
+            f'{field.array_length} {field.array_bound} {field.string_bound} {field.default}'
+        )
+    for constant in message.constants:
+        lines.append(f'{constant.type_name} {constant.name} {constant.value}')
+    return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()
+
+
+def _service_digest(service: Service) -> str:
+    """sha256 over the parsed service: its name and its two part digests."""
+    lines = [
+        service.type_name,
+        _message_digest(service.request),
+        _message_digest(service.response),
+    ]
+    return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()
+
+
+def _action_digest(action: Action) -> str:
+    """sha256 over the parsed action: its name and its three part digests."""
+    lines = [
+        action.type_name,
+        _message_digest(action.goal),
+        _message_digest(action.result),
+        _message_digest(action.feedback),
+    ]
+    return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()
+
+
 class MessageRepository:
     """
     Resolves message and action type names through the paths and a distro snapshot.
@@ -934,3 +980,117 @@ class MessageRepository:
             'no message definition found',
             'add its package to --msg-path or check the type name',
         )
+
+    def source_of(self, type_name: str) -> TypeSource:
+        """
+        Return where the definition of `type_name` was resolved from.
+
+        The hash covers the parsed definition, so two files that parse the
+        same way share it: comments and blank space never move a banner.
+
+        :param type_name: the type in any accepted form.
+        :return: the definition kind, package and content hash.
+        :raises MessageError: if the type has no definition.
+        """
+        canonical = canonical_type_name(type_name)
+        if '/srv/' in canonical:
+            return TypeSource(
+                kind='srv',
+                package=canonical.split('/')[0],
+                sha256=_service_digest(self.load_service(canonical)),
+            )
+        if '/action/' in canonical:
+            return TypeSource(
+                kind='action',
+                package=canonical.split('/')[0],
+                sha256=_action_digest(self.load_action(canonical)),
+            )
+        return TypeSource(
+            kind='msg',
+            package=canonical.split('/')[0],
+            sha256=_message_digest(self.load(canonical)),
+        )
+
+    def closure_sources(self, roots: Sequence[str]) -> dict[str, TypeSource]:
+        """
+        Return the source of every message the roots reach, keyed by type.
+
+        A service or action name expands to its parts, so only messages land
+        in the mapping, each carrying its whole definition's digest.
+
+        :param roots: the entry-point types to walk from.
+        :return: one source per reachable message.
+        :raises MessageError: if a type has no definition.
+        """
+        found: dict[str, TypeSource] = {}
+        pending = [canonical_type_name(root) for root in roots]
+        while pending:
+            name = pending.pop()
+            if name in found:
+                continue
+            if '/srv/' in name and _service_base(name) is None:
+                service = self.load_service(name)
+                pending.extend([service.request.type_name, service.response.type_name])
+                continue
+            if '/action/' in name and _action_base(name) is None:
+                action = self.load_action(name)
+                pending.extend(
+                    [action.goal.type_name, action.result.type_name, action.feedback.type_name]
+                )
+                continue
+            found[name] = self.source_of(name)
+            message = self.load(name)
+            pending.extend(
+                field.type_name
+                for field in message.fields
+                if '/' in field.type_name and field.type_name not in found
+            )
+        return found
+
+
+def repository(
+    msg_paths: Sequence[str | Path] = (),
+    distro: str = 'jazzy',
+    *,
+    hermetic: bool = False,
+    snapshot_root: Path | None = None,
+) -> MessageRepository:
+    """
+    Build the repository every subcommand resolves from.
+
+    The search order is the message paths, the sourced ROS prefixes, then
+    the snapshot for the distro; a hermetic build skips the ambient
+    prefixes. Every message path must name a directory.
+
+    :param msg_paths: directories holding message packages.
+    :param distro: the snapshot distro to fall back to.
+    :param hermetic: ignore `AMENT_PREFIX_PATH` when set.
+    :param snapshot_root: the snapshots directory, defaulting to the shipped one.
+    :return: the repository.
+    :raises MessageError: if a message path is not a directory.
+    """
+    for entry in msg_paths:
+        if not Path(entry).is_dir():
+            raise MessageError(
+                '--msg-path',
+                f"'{entry}' is not a directory",
+                'pass a directory holding message packages',
+            )
+    prefixes: list[Path] = []
+    sourced: str | None = None
+    if not hermetic:
+        ambient = os.environ.get('AMENT_PREFIX_PATH', '')
+        prefixes = [Path(entry) for entry in ambient.split(os.pathsep) if entry]
+        sourced = os.environ.get('ROS_DISTRO') or None
+        if not prefixes:
+            sourced = None
+    found = MessageRepository(
+        msg_paths=list(msg_paths),
+        ament_prefix_path=prefixes,
+        distro=distro,
+        sourced_distro=sourced,
+        snapshot_root=snapshot_root,
+    )
+    for warning in found.warnings:
+        print(f'r2s-gen: warning: {warning}', file=sys.stderr)
+    return found

@@ -18,6 +18,7 @@ import argparse
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from dataclasses import field
 
 from r2s_gen import bounds
 from r2s_gen import cpp
@@ -28,6 +29,7 @@ from r2s_gen import layouts
 from r2s_gen import msgs
 from r2s_gen import primitives
 from r2s_gen import static_api
+from r2s_gen import topics
 from r2s_gen import typehash
 from r2s_gen import wire
 from r2s_gen.bounds import ResolvedMessage
@@ -160,6 +162,7 @@ class Library:
     actions: tuple[str, ...] = ()
     nested: tuple[str, ...] = ()
     frame_checks: bool = False
+    sources: Mapping[str, msgs.TypeSource] = field(default_factory=dict)
 
     @property
     def paragraph(self) -> str:
@@ -207,7 +210,11 @@ def library_files(library: Library) -> tuple[str, ...]:
 
 def files_for() -> tuple[str, ...]:
     """Return the exact relative paths `bundle` writes, in build order."""
-    return ('library.properties',) + library_files(bundled_library('jazzy'))
+    return (
+        'library.properties',
+        *library_files(bundled_library('jazzy')),
+        topics.SOURCES_MANIFEST,
+    )
 
 
 def _cname(type_name: str) -> str:
@@ -264,10 +271,16 @@ def _kind(type_name: str) -> tuple[str, str, str]:
     return package, 'msg', name
 
 
-def _bundled_digest(distro: str) -> str:
-    """16 hex characters over the distro, the bundled types and their bounds."""
+def _bundled_digest(distro: str, sources: Mapping[str, msgs.TypeSource] | None = None) -> str:
+    """16 hex characters over the distro, the bundled types, their bounds and sources."""
     lines = [distro, *BUNDLED_TYPES]
     lines += [f'{key} {BUNDLE_BOUNDS[key]}' for key in sorted(BUNDLE_BOUNDS)]
+    # A shadowed definition must move the banner, so each type joins with
+    # where it came from.
+    entries = sources or {}
+    for name in sorted(entries):
+        source = entries[name]
+        lines.append(f'{name} {source.kind} {source.package} {source.sha256}')
     return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()[:16]
 
 
@@ -283,9 +296,12 @@ def bundled_library(distro: str = 'jazzy') -> Library:
         raise MessageError(
             '--distro', f"unknown distro '{distro}'", 'use one of: jazzy, lyrical, rolling'
         )
-    repository = msgs.MessageRepository(distro=distro)
+    # The bundle ships one pinned set: it resolves from the snapshot alone,
+    # never from the ambient prefixes.
+    repository = msgs.repository([], distro, hermetic=True)
     roots = [*BUNDLED_TYPES, *ACTION_NESTED_HEADERS]
     resolved = bounds.resolve(repository, roots, bounds=dict(BUNDLE_BOUNDS))
+    sources = repository.closure_sources(roots)
     return Library(
         types=tuple(BUNDLED_TYPES),
         bounds=dict(BUNDLE_BOUNDS),
@@ -294,10 +310,11 @@ def bundled_library(distro: str = 'jazzy') -> Library:
         repository=repository,
         origin='bundle',
         name='ros2serial',
-        digest=_bundled_digest(distro),
+        digest=_bundled_digest(distro, sources),
         sentence='ros2serial firmware library with bundled common types',
         actions=tuple(BUNDLED_ACTIONS),
         nested=tuple(ACTION_NESTED_HEADERS),
+        sources=sources,
     )
 
 
@@ -306,7 +323,7 @@ def emit_library(library: Library) -> dict[str, str]:
     Emit every file of a type library below its wrapper.
 
     :param library: the library to emit.
-    :return: file name to file text, in build order.
+    :return: file name to file text, in build order, the sources manifest last.
     """
     resolved = library.resolved
     repository = library.repository
@@ -350,6 +367,7 @@ def emit_library(library: Library) -> dict[str, str]:
         files[f'src/{cpp.message_path(action)}'] = cpp.emit_action_hpp(
             resolved, action, repository, banner=text
         )
+    files[topics.SOURCES_MANIFEST] = topics.render_manifest(text, library.sources)
     return files
 
 

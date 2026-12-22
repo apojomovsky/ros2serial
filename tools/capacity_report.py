@@ -26,15 +26,27 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'gen'))
+sys.path.insert(0, str(ROOT / 'gen' / 'tests'))
+
 PAGE = ROOT / 'docs' / 'capacity.md'
 MEASUREMENTS = ROOT / 'tools' / 'capacity_measurements.json'
 
 SCHEMA = 1
 ROUTES = ('runtime', 'xmacro')
 BOARDS = ('uno', 'mega')
+
+
+def _bundle_frame() -> int:
+    """The frame limit the bundled library emits, read from the bundle itself."""
+    import golden_cases
+
+    return golden_cases.bundle_frame()
+
+
 # The two limits the page compares: the one a firmware caps itself at to fit
 # an Uno beside its own buffers, and the one the bundled library emits.
-FRAMES = {'128': 128, 'bundle': 325}
+FRAMES = {'128': 128, 'bundle': _bundle_frame()}
 # The service channel shares one scratch buffer, and a bigger frame fails
 # the AVR frame guard, so a service firmware caps at 64; this is the cap
 # examples/arduino_service already builds at.

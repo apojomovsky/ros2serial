@@ -18,6 +18,7 @@ import subprocess
 from dataclasses import replace
 from pathlib import Path
 
+import golden_cases
 import pytest
 from r2s_gen import bounds
 from r2s_gen import cli
@@ -49,21 +50,7 @@ def examples() -> Path:
     return require_checkout('examples')
 
 
-POSIX_TEXT = """\
-node: r2s_posix
-topics:
-  - name: battery
-    type: std_msgs/msg/Float32
-    direction: pub
-  - name: cmd_vel
-    type: geometry_msgs/msg/Twist
-    direction: sub
-  - name: log_text
-    type: std_msgs/msg/String
-    direction: pub
-bounds:
-  std_msgs/msg/String.data: 8
-"""
+POSIX_TEXT = golden_cases.TOPICS_TEXT
 
 
 def write_config(text, tmp_path):
@@ -83,6 +70,20 @@ def resolve_for(loaded):
     return repository, resolved
 
 
+def digest_for(loaded):
+    """The banner digest the generator stamps: the config plus where each type came from."""
+    from r2s_gen import actions
+    from r2s_gen import services
+
+    repository = msgs.MessageRepository()
+    roots = (
+        [topic.type_name for topic in loaded.topics]
+        + services.roots(loaded)
+        + actions.roots(loaded)
+    )
+    return topics.config_hash(loaded, repository.closure_sources(roots))
+
+
 def generated(layout, tmp_path, text=POSIX_TEXT):
     loaded = load(text, tmp_path)
     repository, resolved = resolve_for(loaded)
@@ -90,7 +91,12 @@ def generated(layout, tmp_path, text=POSIX_TEXT):
 
 
 def test_cmake_layout_names_its_exact_file_set():
-    assert layouts.files_for('cmake') == ('r2s_generated.h', 'r2s_generated.c', 'CMakeLists.txt')
+    assert layouts.files_for('cmake') == (
+        'r2s_generated.h',
+        'r2s_generated.c',
+        'CMakeLists.txt',
+        'r2s_sources.txt',
+    )
 
 
 def test_arduino_layout_names_its_exact_file_set():
@@ -98,6 +104,7 @@ def test_arduino_layout_names_its_exact_file_set():
         'library.properties',
         'src/r2s_generated.h',
         'src/r2s_generated.c',
+        'r2s_sources.txt',
     )
 
 
@@ -139,7 +146,7 @@ def test_generate_is_byte_identical_run_to_run(tmp_path):
 
 def test_every_file_names_the_version_and_the_config_hash(tmp_path):
     loaded, files = generated('cmake', tmp_path)
-    digest = topics.config_hash(loaded)
+    digest = digest_for(loaded)
 
     assert len(digest) == 16
     for name, text in files.items():
@@ -394,6 +401,7 @@ def test_the_generate_command_writes_the_cmake_layout(tmp_path, capsys):
         'CMakeLists.txt',
         'r2s_generated.c',
         'r2s_generated.h',
+        'r2s_sources.txt',
     ]
 
 
@@ -865,6 +873,7 @@ def test_platformio_layout_names_its_exact_file_set():
         'library.json',
         'src/r2s_generated.h',
         'src/r2s_generated.c',
+        'r2s_sources.txt',
     )
 
 
@@ -926,7 +935,7 @@ def test_the_platformio_manifest_carries_the_build_flags(tmp_path):
 
 def test_every_platformio_file_names_the_version_and_the_config_hash(tmp_path):
     loaded, files = generated('platformio', tmp_path)
-    digest = topics.config_hash(loaded)
+    digest = digest_for(loaded)
 
     assert len(digest) == 16
     for name, text in files.items():

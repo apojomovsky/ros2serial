@@ -27,6 +27,9 @@ set_target_properties(r2s_core_framing PROPERTIES
   C_EXTENSIONS OFF
   POSITION_INDEPENDENT_CODE ON)
 target_compile_definitions(r2s_core_framing PUBLIC
-  R2S_MAX_FRAME=${R2S_HOST_MAX_FRAME} R2S_MAX_LINKS=${R2S_HOST_MAX_LINKS})
+  R2S_MAX_FRAME=${R2S_HOST_MAX_FRAME} R2S_MAX_LINKS=${R2S_HOST_MAX_LINKS}
+  # The host takes 65277 by rule (FRM-10), past the CRC-16 envelope of 4094
+  # (spec/protocol.md, section 3), so it owns the weaker cover on purpose.
+  R2S_ACK_LARGE_FRAME)
 # The option lives in the core build above; this directory only follows it.
 target_compile_options(r2s_core_framing PRIVATE -Wall -Wextra -Wpedantic ${R2S_WERROR_FLAG})

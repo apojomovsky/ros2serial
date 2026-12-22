@@ -6,7 +6,8 @@
 #   r2s_generate_firmware(CONFIG <r2s.yaml> [MSG_PATHS <dir>...] [OUTPUT_DIR <dir>])
 #
 # Runs `r2s-gen generate --layout cmake` on the config at build time and
-# writes r2s_generated.h, r2s_generated.c and CMakeLists.txt under OUTPUT_DIR.
+# writes r2s_generated.h, r2s_generated.c, CMakeLists.txt and r2s_sources.txt
+# under OUTPUT_DIR.
 # CONFIG is required; a relative path reads from the caller's source directory.
 # The wrapper names the config in the generated banners as a label relative
 # to the caller's source directory, so the files stay byte-identical across
@@ -97,7 +98,7 @@ function(r2s_generate_firmware)
   # see the generator's dependencies, while the build environment does.
   find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
-  set(_outputs "${_out}/r2s_generated.h" "${_out}/r2s_generated.c" "${_out}/CMakeLists.txt")
+  set(_outputs "${_out}/r2s_generated.h" "${_out}/r2s_generated.c" "${_out}/CMakeLists.txt" "${_out}/r2s_sources.txt")
   set(_depfile "${_out}.d")
   add_custom_command(
     OUTPUT ${_outputs}

@@ -18,7 +18,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'gen'))
+sys.path.insert(0, str(ROOT / 'gen' / 'tests'))
 
+import golden_cases  # noqa: E402
 from r2s_gen import actions  # noqa: E402
 from r2s_gen import bounds  # noqa: E402
 from r2s_gen import bundle  # noqa: E402
@@ -38,54 +40,9 @@ EXAMPLES = ROOT / 'examples'
 POSIX = ROOT / 'ports' / 'posix'
 CPP = ROOT / 'cpp'
 
-HEADER_BOUNDS = {'std_msgs/msg/Header.frame_id': 24}
-TF_BOUNDS = {
-    **HEADER_BOUNDS,
-    'geometry_msgs/msg/TransformStamped.child_frame_id': 24,
-    'tf2_msgs/msg/TFMessage.transforms': 4,
-}
-STAMPED_BOUNDS = {
-    **HEADER_BOUNDS,
-    'geometry_msgs/msg/TransformStamped.child_frame_id': 24,
-}
-TYPES_CASES = [
-    ('std_msgs/msg/Float32', {}, 'float32.h'),
-    ('geometry_msgs/msg/Transform', {}, 'transform.h'),
-    ('geometry_msgs/msg/TransformStamped', STAMPED_BOUNDS, 'transform_stamped.h'),
-    ('geometry_msgs/msg/Twist', {}, 'twist.h'),
-    ('std_msgs/msg/Header', HEADER_BOUNDS, 'header.h'),
-    ('tf2_msgs/msg/TFMessage', TF_BOUNDS, 'tf_message.h'),
-    (
-        'sensor_msgs/msg/JointState',
-        {
-            **HEADER_BOUNDS,
-            'sensor_msgs/msg/JointState.name': [4, 12],
-            'sensor_msgs/msg/JointState.position': 4,
-            'sensor_msgs/msg/JointState.velocity': 4,
-            'sensor_msgs/msg/JointState.effort': 4,
-        },
-        'joint_state.h',
-    ),
-    ('sensor_msgs/msg/Imu', HEADER_BOUNDS, 'imu.h'),
-    ('sensor_msgs/msg/Range', HEADER_BOUNDS, 'range.h'),
-]
-DESCRIPTOR_ROOTS = ['std_msgs/msg/Float32', 'geometry_msgs/msg/Twist']
-
-TOPICS_TEXT = """\
-node: r2s_posix
-topics:
-  - name: battery
-    type: std_msgs/msg/Float32
-    direction: pub
-  - name: cmd_vel
-    type: geometry_msgs/msg/Twist
-    direction: sub
-  - name: log_text
-    type: std_msgs/msg/String
-    direction: pub
-bounds:
-  std_msgs/msg/String.data: 8
-"""
+TYPES_CASES = golden_cases.TYPES_CASES
+DESCRIPTOR_ROOTS = list(golden_cases.DESCRIPTOR_ROOTS)
+TOPICS_TEXT = golden_cases.TOPICS_TEXT
 
 
 def _write(path: Path, text: str) -> bool:
@@ -124,19 +81,8 @@ def _refresh_types() -> bool:
     return changed
 
 
-ACTION_BOUNDS = {
-    'tf2_msgs/action/LookupTransform_Goal.target_frame': 16,
-    'tf2_msgs/action/LookupTransform_Goal.source_frame': 16,
-    'tf2_msgs/action/LookupTransform_Goal.fixed_frame': 16,
-    'tf2_msgs/msg/TF2Error.error_string': 16,
-    'std_msgs/msg/Header.frame_id': 16,
-    'geometry_msgs/msg/TransformStamped.child_frame_id': 16,
-}
-ACTION_ROOTS = [
-    'tf2_msgs/action/LookupTransform_Goal',
-    'tf2_msgs/action/LookupTransform_Result',
-    'tf2_msgs/action/LookupTransform_Feedback',
-]
+ACTION_BOUNDS = dict(golden_cases.ACTION_BOUNDS)
+ACTION_ROOTS = list(golden_cases.ACTION_ROOTS)
 
 
 def _refresh_actions() -> bool:
@@ -147,7 +93,7 @@ def _refresh_actions() -> bool:
         actions / 'lookup_transform.hpp',
         cpp.emit_action_hpp(
             resolved,
-            'tf2_msgs/action/LookupTransform',
+            golden_cases.ACTION_NAME,
             repository,
             bundle.banner(bundle.bundled_library()),
         ),
@@ -156,28 +102,19 @@ def _refresh_actions() -> bool:
         root = Path(tmp) / 'messages'
         action_dir = root / 'demo_msgs' / 'action'
         action_dir.mkdir(parents=True)
-        (action_dir / 'Spin.action').write_text(
-            'int32 order\n---\nint32[] sequence\n---\nint32[] partial_sequence\n', encoding='utf-8'
-        )
+        (action_dir / 'Spin.action').write_text(golden_cases.SPIN_ACTION_TEXT, encoding='utf-8')
         user_repo = msgs.MessageRepository(msg_paths=[root])
-        user_roots = [
-            'demo_msgs/action/Spin_Goal',
-            'demo_msgs/action/Spin_Result',
-            'demo_msgs/action/Spin_Feedback',
-        ]
+        user_roots = list(golden_cases.SPIN_USER_ROOTS)
         user_resolved = bounds.resolve(
             user_repo,
             user_roots,
-            bounds={
-                'demo_msgs/action/Spin_Result.sequence': 4,
-                'demo_msgs/action/Spin_Feedback.partial_sequence': 4,
-            },
+            bounds=dict(golden_cases.SPIN_USER_BOUNDS),
         )
         changed |= _write(
             actions / 'spin.hpp',
             cpp.emit_action_hpp(
                 user_resolved,
-                'demo_msgs/action/Spin',
+                golden_cases.SPIN_ACTION_NAME,
                 user_repo,
                 bundle.banner(bundle.bundled_library()),
             ),
@@ -199,23 +136,7 @@ def _load_text(text: str) -> config.Config:
         return config.load(path)
 
 
-ACTION_EMIT_TEXT = """\
-node: base_controller
-topics:
-  - name: battery
-    type: std_msgs/msg/Float32
-    direction: pub
-actions:
-  - name: spin
-    type: tf2_msgs/action/LookupTransform
-bounds:
-  tf2_msgs/action/LookupTransform_Goal.target_frame: 16
-  tf2_msgs/action/LookupTransform_Goal.source_frame: 16
-  tf2_msgs/action/LookupTransform_Goal.fixed_frame: 16
-  tf2_msgs/msg/TF2Error.error_string: 16
-  std_msgs/msg/Header.frame_id: 16
-  geometry_msgs/msg/TransformStamped.child_frame_id: 16
-"""
+ACTION_EMIT_TEXT = golden_cases.ACTION_EMIT_TEXT
 
 
 def _refresh_action_emit() -> bool:
@@ -233,24 +154,9 @@ def _refresh_action_emit() -> bool:
     return changed
 
 
-SERVICE_EMIT_TEXT = """\
-node: base_controller
-topics:
-  - name: battery
-    type: std_msgs/msg/Float32
-    direction: pub
-services:
-  - name: reset
-    type: demo_srvs/srv/Spin
-    role: server
-  - name: trigger
-    type: demo_srvs/srv/Spin
-    role: client
-bounds:
-  demo_srvs/srv/Spin_Response.sequence: 4
-"""
-SPIN_SERVICE = 'int32 order\n---\nint32[] sequence\n'
-TIME_MESSAGE = 'int32 sec\nuint32 nanosec\n'
+SERVICE_EMIT_TEXT = golden_cases.SERVICE_EMIT_TEXT
+SPIN_SERVICE = golden_cases.SPIN_SERVICE_TEXT
+TIME_MESSAGE = golden_cases.TIME_MESSAGE_TEXT
 
 
 def _write_type(root: Path, type_name: str, text: str) -> None:
@@ -293,7 +199,7 @@ def _refresh_topics() -> bool:
 def _refresh_bundle() -> bool:
     changed = False
     for name, text in bundle.bundle().items():
-        if name == 'library.properties':
+        if name in ('library.properties', topics.SOURCES_MANIFEST):
             changed |= _write(GOLDEN / 'bundle' / name, text)
         elif name == 'src/r2s_config.h':
             # The limits header belongs to the staged library alone. cpp/ is

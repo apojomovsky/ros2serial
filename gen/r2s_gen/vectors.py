@@ -46,6 +46,11 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         help='search DIR for message packages; repeatable',
     )
     parser.add_argument(
+        '--hermetic',
+        action='store_true',
+        help='ignore AMENT_PREFIX_PATH and resolve from --msg-path and the snapshot only',
+    )
+    parser.add_argument(
         '--distro',
         default='jazzy',
         choices=('jazzy', 'lyrical', 'rolling'),
@@ -70,7 +75,9 @@ def run(args: argparse.Namespace) -> int:
 
 def _repository(args: argparse.Namespace) -> msgs.MessageRepository:
     """Build the repository from the parsed arguments."""
-    return layouts.repository(args.msg_path, args.distro)
+    return layouts.repository(
+        args.msg_path, args.distro, hermetic=getattr(args, 'hermetic', False)
+    )
 
 
 def _read_message(spec: str) -> Mapping:

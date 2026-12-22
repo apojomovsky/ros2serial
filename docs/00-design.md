@@ -1151,15 +1151,16 @@ void r2s_on_<name>(const <Type> *msg);               /* subscribed topics: proto
 
 ```
 r2s-gen generate --config r2s.yaml --out <dir> [--msg-path <dir>]... [--layout cmake|arduino|platformio]
-               [--source-root <dir>] [--source-label <text>]
+               [--source-root <dir>] [--source-label <text>] [--hermetic]
 r2s-gen bundle   --distro <name> --out <dir>                    # the Arduino library with bundled types
 r2s-gen types    <pkg/msg/Type>... | --types-file <yaml> --out <dir> [--msg-path <dir>]...
                  [--bound <pkg/msg/Type.field>=<n>]... [--layout arduino|platformio|cmake]
-                 [--write-config <yaml>] [--distro <name>] [--zip <file>]
+                 [--write-config <yaml>] [--distro <name>] [--zip <file>] [--hermetic]
                                                                # a library for the user's own types
-r2s-gen check    --config r2s.yaml [--msg-path <dir>]...       # validate only, exit code 0 or 1
+r2s-gen check    --config r2s.yaml [--msg-path <dir>]... [--hermetic]
+                                                               # validate only, exit code 0 or 1
 r2s-gen limits   [--distro <name>]                             # the built-in types' limits and their source
-r2s-gen vectors  --type <pkg/msg/Type> --message <yaml> [--msg-path <dir>]... [--distro <name>] [--narrow]
+r2s-gen vectors  --type <pkg/msg/Type> --message <yaml> [--msg-path <dir>]... [--distro <name>] [--narrow] [--hermetic]
 r2s-gen version
 
 r2s-arduino library --out <dir> [--distro <name>]
@@ -1168,7 +1169,7 @@ r2s-arduino compile --library <dir> --fqbn <fqbn> --out <dir> <sketch>
 
 ### Message sources
 
-The generator searches `--msg-path` directories first, then `share/*/msg` under `AMENT_PREFIX_PATH` when ROS is sourced, and finally the bundled snapshot of `common_interfaces` and `rcl_interfaces` for the configured distro (Apache 2.0, with attribution), so it works without ROS. When ROS is sourced and its distro differs from the configured one, the generator warns.
+The generator searches `--msg-path` directories first, then `share/*/msg` under `AMENT_PREFIX_PATH` when ROS is sourced, and finally the bundled snapshot of `common_interfaces` and `rcl_interfaces` for the configured distro (Apache 2.0, with attribution), so it works without ROS. When ROS is sourced and its distro differs from the configured one, the generator warns. Every resolving subcommand also takes `--hermetic`, which skips `AMENT_PREFIX_PATH` and resolves from `--msg-path` and the snapshot alone. One function builds every repository, so the flag and the search order hold in one place.
 
 ### Config schema
 
@@ -1203,7 +1204,7 @@ Generator errors are precise and actionable: file, key or field path, what is wr
 - `r2s_generated.h` and `r2s_generated.c`: types, descriptors, topic table, publish functions, dispatch, `R2S_MAX_FRAME` with its `R2S_FRAME_NEED` floor, `R2S_MAX_NEST` and `R2S_TOPIC_COUNT`. A build flag sizing `R2S_MAX_FRAME` below the floor fails naming `R2S_FRAME_NEED`. No feature macro and no protocol version is emitted.
 - A `layout`-specific wrapper (`library.properties`, `library.json` or `CMakeLists.txt`); the Arduino and PlatformIO layouts place the generated pair under `src/`, the cmake layout at the output root.
 - The compact-mode `r2s_node_map.yaml` is not emitted yet: it fails with the fix to apply, and `handshake: full` is the working mode.
-- Every output file starts with a header naming the generator version and config hash. Output is deterministic: same inputs, byte-identical files.
+- Every output file starts with a header naming the generator version and config hash. A `r2s_sources.txt` manifest beside them records where each resolved type definition came from: one row per type with its kind, package and sha256 over the parsed definition, so comments and blank space never move it. The rows join the config hash, so a shadowed definition moves the banner. Output is deterministic: same inputs, byte-identical files.
 
 ### Type hash
 

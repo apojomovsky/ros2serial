@@ -153,6 +153,13 @@ def repo_with(tmp_path: Path, tag: str, subjects: list[str]) -> Path:
     )
     (repo / 'tools').mkdir()
     shutil.copy(ROOT / 'tools' / 'refresh_generated.py', repo / 'tools' / 'refresh_generated.py')
+    # The refresh tool shares the golden case tables with the generator
+    # tests, so the staged tree carries that module too.
+    (repo / 'gen' / 'tests').mkdir(parents=True, exist_ok=True)
+    shutil.copy(
+        ROOT / 'gen' / 'tests' / 'golden_cases.py',
+        repo / 'gen' / 'tests' / 'golden_cases.py',
+    )
     # This fixture predates the capacity measurement, as a 0.1.0 tree did, so
     # it carries no capacity_report.py and the cut skips the digest work. It
     # keeps the measurements file the staged list names.
