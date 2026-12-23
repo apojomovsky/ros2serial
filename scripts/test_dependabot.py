@@ -109,6 +109,12 @@ def test_the_freshness_job_files_issues_but_opens_no_pull_requests():
     )
 
 
+def test_the_freshness_job_names_no_setting_note():
+    text = FRESHNESS.read_text(encoding='utf-8')
+    assert 'setting may be off' not in text
+    assert 'setting as off' not in text
+
+
 def test_no_workflow_auto_merges_a_dependabot_pull_request():
     """The only automatic merge is the release cut merging its own branch."""
     workflows = ROOT / '.github' / 'workflows'

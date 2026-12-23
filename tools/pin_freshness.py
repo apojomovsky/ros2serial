@@ -388,14 +388,7 @@ def render_body(findings, advisories, unknown, run_ref, alerts=None):
         for hit in advisories:
             lines.append(f'- {hit.pin} {hit.current}: {hit.advisory} {hit.summary}'.rstrip())
         lines.append('')
-    if alerts is None:
-        lines += [
-            '## Dependabot alerts',
-            '',
-            'The alerts API did not answer; the repository setting may be off.',
-            '',
-        ]
-    elif alerts:
+    if alerts:
         lines.append('## Dependabot alerts')
         lines.append('')
         lines += alert_lines(alerts)
