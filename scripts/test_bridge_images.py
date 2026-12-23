@@ -15,8 +15,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / 'scripts' / 'bridge-images.sh'
 WORKFLOW = ROOT / '.github' / 'workflows' / 'ci.yml'
 
-JAZZY = 'ros:jazzy-ros-base-noble@sha256:' + '1' * 64
-LYRICAL = 'ros:lyrical-ros-base-resolute@sha256:' + '2' * 64
+JAZZY = 'public.ecr.aws/docker/library/ros:jazzy-ros-base-noble@sha256:' + '1' * 64
+LYRICAL = 'public.ecr.aws/docker/library/ros:lyrical-ros-base-resolute@sha256:' + '2' * 64
 PINS = f'PYTHON_VERSION=3.12\nROS_JAZZY_IMAGE={JAZZY}\nROS_LYRICAL_IMAGE={LYRICAL}\n'
 
 
@@ -42,6 +42,14 @@ def outputs(root: Path) -> dict[str, str]:
     return dict(line.split('=', 1) for line in result.stdout.splitlines())
 
 
+def test_a_docker_hub_image_is_refused(tmp_path):
+    """A job container cannot retry elsewhere, so its pin names the mirror (#1099)."""
+    hub = JAZZY.removeprefix('public.ecr.aws/docker/library/')
+    result = run(tree(tmp_path, PINS.replace(JAZZY, hub)))
+    assert result.returncode == 1
+    assert 'ROS_JAZZY_IMAGE' in result.stderr
+
+
 def test_the_matrix_and_the_images_come_from_the_pinned_file(tmp_path):
     out = outputs(tree(tmp_path, PINS))
     assert json.loads(out['matrix']) == {'distro': ['jazzy', 'lyrical']}
@@ -54,14 +62,14 @@ def test_the_dev_image_pin_is_not_a_matrix_entry(tmp_path):
 
 
 def test_a_distro_added_to_the_file_reaches_the_matrix(tmp_path):
-    humble = 'ros:humble-ros-base-jammy@sha256:' + '3' * 64
+    humble = 'public.ecr.aws/docker/library/ros:humble-ros-base-jammy@sha256:' + '3' * 64
     out = outputs(tree(tmp_path, PINS + f'ROS_HUMBLE_IMAGE={humble}\n'))
     assert json.loads(out['matrix']) == {'distro': ['jazzy', 'lyrical', 'humble']}
     assert json.loads(out['images'])['humble'] == humble
 
 
 def test_a_pin_without_a_digest_is_refused(tmp_path):
-    result = run(tree(tmp_path, PINS.replace(JAZZY, 'ros:jazzy-ros-base-noble')))
+    result = run(tree(tmp_path, PINS.replace(JAZZY, JAZZY.split('@')[0])))
     assert result.returncode == 1
     assert 'ROS_JAZZY_IMAGE' in result.stderr
     assert 'digest' in result.stderr
@@ -147,6 +155,6 @@ def images_in(node) -> list[str]:
         return [value for child in node.values() for value in images_in(child)]
     if isinstance(node, list):
         return [value for child in node for value in images_in(child)]
-    if isinstance(node, str) and node.startswith('ros:'):
+    if isinstance(node, str) and node.startswith(('ros:', 'public.ecr.aws/')):
         return [node]
     return []

@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-"""A failed master run reruns once, and only on infrastructure trouble.
+"""A failed ci run reruns once, and only on infrastructure trouble.
 
-ci.yml never cancels master runs, and master pushes run the plan-selected
-sections. When such a run still fails, ci-infra-retry.yml reruns its failed
-jobs once, and only when every failed job died of an infrastructure error:
-an HTTP 5xx in its log, before the tests ran. A real test failure never
+When a master push or a pull request from this repository fails,
+ci-infra-retry.yml reruns its failed jobs once, and only when every failed
+job died of an infrastructure error: an HTTP 5xx or a refused registry pull
+in its log, before the tests ran. A real test failure never
 retries, and neither does a log the classifier cannot read as infra.
 """
 
@@ -37,6 +37,8 @@ TEST_LOG = """FAILED tests/test_bridge.py::test_reconnect - AssertionError: no h
 
 MIXED_LOG = TEST_LOG + 'and once a proxy returned HTTP 504\n'
 
+REGISTRY = 'Error response from daemon: Get "https://registry.invalid/v2/tool/manifests/1": '
+
 BLANK_LOG = 'everything passed, then the runner lost the network\n'
 
 
@@ -44,6 +46,16 @@ def test_an_http_5xx_is_infrastructure():
     assert ci_infra_retry.classify_log(INFRA_LOG) == 'infra'
     assert ci_infra_retry.classify_log('action failed: HTTP 504 from ghcr.io\n') == 'infra'
     assert ci_infra_retry.classify_log('request failed with status code 500\n') == 'infra'
+
+
+def test_a_refused_registry_pull_is_infrastructure():
+    """The two answers Docker Hub gave in #1099, and none of a test's own."""
+    throttled = REGISTRY + 'toomanyrequests: too many failed login attempts for username\n'
+    refused = REGISTRY + 'unauthorized: incorrect username or password\n'
+    assert ci_infra_retry.classify_log(throttled) == 'infra'
+    assert ci_infra_retry.classify_log(refused) == 'infra'
+    assert ci_infra_retry.classify_log(TEST_LOG + throttled) == 'test'
+    assert ci_infra_retry.classify_log('unauthorized: bad token\n') == 'unknown'
 
 
 def test_a_test_failure_is_never_infrastructure():
@@ -116,6 +128,22 @@ def test_the_retry_runs_once_on_a_failed_master_push():
         assert clause in condition, f'retry guard lost {clause}: {condition}'
 
 
+def test_the_retry_covers_pull_requests_from_this_repository_only():
+    """A fork's run is the maintainer's to rerun (AGENTS.md, Ground rules)."""
+    condition = ' '.join(retry_job()['if'].split())
+    assert (
+        "(github.event.workflow_run.event == 'pull_request' && "
+        'github.event.workflow_run.head_repository.full_name == github.repository)'
+    ) in condition
+
+
+def test_the_retry_hands_the_driver_the_pull_request_head():
+    step = next(s for s in retry_job()['steps'] if 'ci-infra-retry.sh' in str(s.get('run')))
+    assert step['env']['HEAD_SHA'] == '${{ github.event.workflow_run.head_sha }}'
+    assert "event == 'pull_request'" in step['env']['PR_BRANCH']
+    assert 'head_branch' in step['env']['PR_BRANCH']
+
+
 def test_the_retry_job_can_rerun_failed_jobs():
     job = retry_job()
     assert job.get('timeout-minutes') is not None, 'a hung retry must fail with its logs'
@@ -140,6 +168,7 @@ def write_gh_stub(path, failed_ids, log_dir, record):
     """A gh stub serving one failed-job list, log files and a rerun record."""
     path.write_text(
         '#!/usr/bin/env bash\n'
+        'if [[ "$2" == */git/ref/heads/* ]]; then echo "$STUB_BRANCH_SHA"; exit 0; fi\n'
         'if [ "$1" = "api" ]; then printf "%s\\n" $STUB_FAILED_IDS; exit 0; fi\n'
         'if [ "$1" = "run" ] && [ "$2" = "view" ]; then\n'
         '  id=""; prev=""; for arg in "$@"; do [ "$prev" = "--job" ] && '
@@ -152,7 +181,7 @@ def write_gh_stub(path, failed_ids, log_dir, record):
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
-def run_driver(tmp_path, failed_ids, logs):
+def run_driver(tmp_path, failed_ids, logs, **extra):
     log_dir = tmp_path / 'logs'
     log_dir.mkdir(exist_ok=True)
     for job_id, body in logs.items():
@@ -169,6 +198,7 @@ def run_driver(tmp_path, failed_ids, logs):
         STUB_FAILED_IDS=failed_ids,
         STUB_LOG_DIR=str(log_dir),
         STUB_RECORD=str(record),
+        **extra,
     )
     proc = subprocess.run(
         ['bash', str(DRIVER), '123'], capture_output=True, text=True, env=env, timeout=60
@@ -192,3 +222,15 @@ def test_the_driver_reruns_nothing_without_failed_jobs(tmp_path):
     proc, record = run_driver(tmp_path, '', {})
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert record.read_text() == ''
+
+
+def test_the_driver_reruns_a_pull_request_only_at_its_current_head(tmp_path):
+    """A stale rerun shares the newer run's concurrency group and cancels it."""
+    logs = {'11': INFRA_LOG}
+    pull = {'PR_BRANCH': 'fix/1-x', 'HEAD_SHA': 'aaa'}
+    proc, record = run_driver(tmp_path, '11', logs, STUB_BRANCH_SHA='bbb', **pull)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert record.read_text() == ''
+    proc, record = run_driver(tmp_path, '11', logs, STUB_BRANCH_SHA='aaa', **pull)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert record.read_text().strip() == 'run rerun 123 --failed'

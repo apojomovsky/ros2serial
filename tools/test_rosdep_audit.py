@@ -90,8 +90,8 @@ ARDUINO_PKG = """<?xml version="1.0"?>
 
 DIGEST = '0' * 64
 VERSIONS = f"""PYTHON_VERSION=3.12
-ROS_JAZZY_IMAGE=ros:jazzy-ros-base-noble@sha256:{DIGEST}
-ROS_LYRICAL_IMAGE=ros:lyrical-ros-base-resolute@sha256:{DIGEST}
+ROS_JAZZY_IMAGE=public.ecr.aws/docker/library/ros:jazzy-ros-base-noble@sha256:{DIGEST}
+ROS_LYRICAL_IMAGE=public.ecr.aws/docker/library/ros:lyrical-ros-base-resolute@sha256:{DIGEST}
 """
 
 
