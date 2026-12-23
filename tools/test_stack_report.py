@@ -232,7 +232,24 @@ def test_call_graph_ignores_jumps_inside_the_same_function():
     assert stack_report.parse_calls(text) == {}
 
 
-def test_tail_jump_adds_the_callee_frame_to_the_worst_path():
+def test_tail_jump_reaches_the_callee_without_the_callers_frame():
     sizes = {'main': (2, 'static'), 'publish': (4, 'static'), 'r2s_publish_msg': (100, 'static')}
     calls = {'main': ['publish'], 'publish': ['r2s_publish_msg']}
+    tails = {'publish': {'r2s_publish_msg'}}
+    assert stack_report.worst_stack(sizes, calls, ['main'], tails)['total'] == 102
     assert stack_report.worst_stack(sizes, calls, ['main'])['total'] == 106
+
+
+def test_parse_calls_reports_tail_only_edges():
+    text = (
+        '00000100 <publish>:\n'
+        ' 100:\t0c 94 90 01 \tjmp\t0x190\t; 0x190 <r2s_publish_msg>\n'
+        '00000110 <both>:\n'
+        ' 110:\t0e 94 90 01 \tcall\t0x190\t; 0x190 <r2s_publish_msg>\n'
+        ' 114:\t0c 94 90 01 \tjmp\t0x190\t; 0x190 <r2s_publish_msg>\n'
+        '00000190 <r2s_publish_msg>:\n'
+        ' 190:\t08 95 \tret\n'
+    )
+    tails: dict = {}
+    stack_report.parse_calls(text, tails)
+    assert tails == {'publish': {'r2s_publish_msg'}}

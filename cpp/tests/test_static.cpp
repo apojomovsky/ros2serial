@@ -259,6 +259,19 @@ void test_static_publish_on_an_unregistered_topic_fails_and_sends_nothing(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
+/* The connection check comes before the registry lookup, so an unknown topic
+ * while the link is down reports not-connected. */
+void test_static_publish_on_an_unregistered_topic_before_the_handshake_reports_not_connected(void)
+{
+  std_msgs::msg::Float32 battery = {1.5f};
+
+  begin("base_controller");
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, r2s_publish_msg(99u,
+      r2s::msg_traits<std_msgs::msg::Float32>::table(),
+      r2s::msg_traits<std_msgs::msg::Float32>::type_index(), &battery));
+}
+
 void test_static_publish_without_space_in_the_port_sends_nothing(void)
 {
   std_msgs::msg::Float32 battery = {1.5f};
@@ -484,6 +497,17 @@ void test_static_c_publish_on_an_unregistered_index_fails_and_sends_nothing(void
       &r2s_bundled_table_std_msgs_msg_Float32,
     (uint16_t)R2S_BUNDLED_INDEX_std_msgs_msg_Float32, &battery));
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+void test_static_c_publish_on_an_unregistered_index_before_the_handshake_reports_not_connected(void)
+{
+  std_msgs::msg::Float32 battery = {1.5f};
+
+  begin("base_controller");
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, r2s_publish_msg(99u,
+      &r2s_bundled_table_std_msgs_msg_Float32,
+    (uint16_t)R2S_BUNDLED_INDEX_std_msgs_msg_Float32, &battery));
 }
 
 /* covers: ERR-2 */

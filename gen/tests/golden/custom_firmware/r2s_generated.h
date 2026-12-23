@@ -72,9 +72,11 @@ typedef struct r2s_examples__srv__Calibrate_Response
 #define R2S_TOPIC_READING_TYPE 0u
 
 /* Publishes on reading. Fails with the not-connected error while
- * announcing, with the rejected error when the host did not accept
- * the topic, and with the bounds error when the message does not
- * fit, sending nothing in each case. */
+ * announcing, with the not-registered error when the topic was never
+ * registered, with the rejected error when the host did not accept
+ * it, and with the bounds error when the message does not fit.
+ * Each failure sends nothing unless the message changed during the
+ * call, which no caller may do. */
 r2s_status_t r2s_publish_reading(const r2s_examples__msg__SensorReading *msg);
 
 /* The announced topics and the descriptor table the wrappers encode

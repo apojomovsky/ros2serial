@@ -597,7 +597,8 @@ public:
    * with the not-registered error when the sketch never registered the
    * topic, with the rejected error when the host did not accept it,
    * and with the bounds error when the message does not fit; each
-   * failure sends nothing.
+   * failure sends nothing unless the message changed during the call,
+   * which no caller may do.
    *
    * \param[in] msg the message to send.
    * \return R2S_OK when the frame left, or the refusal that sent

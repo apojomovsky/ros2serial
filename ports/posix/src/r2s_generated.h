@@ -236,27 +236,35 @@ typedef struct tf2_msgs__action__LookupTransform_Result
 #define R2S_TOPIC_JOINTS_TYPE 6u
 
 /* Publishes on battery. Fails with the not-connected error while
- * announcing, with the rejected error when the host did not accept
- * the topic, and with the bounds error when the message does not
- * fit, sending nothing in each case. */
+ * announcing, with the not-registered error when the topic was never
+ * registered, with the rejected error when the host did not accept
+ * it, and with the bounds error when the message does not fit.
+ * Each failure sends nothing unless the message changed during the
+ * call, which no caller may do. */
 r2s_status_t r2s_publish_battery(const std_msgs__msg__Float32 *msg);
 
 /* Publishes on echo_vel. Fails with the not-connected error while
- * announcing, with the rejected error when the host did not accept
- * the topic, and with the bounds error when the message does not
- * fit, sending nothing in each case. */
+ * announcing, with the not-registered error when the topic was never
+ * registered, with the rejected error when the host did not accept
+ * it, and with the bounds error when the message does not fit.
+ * Each failure sends nothing unless the message changed during the
+ * call, which no caller may do. */
 r2s_status_t r2s_publish_echo_vel(const geometry_msgs__msg__Twist *msg);
 
 /* Publishes on log_text. Fails with the not-connected error while
- * announcing, with the rejected error when the host did not accept
- * the topic, and with the bounds error when the message does not
- * fit, sending nothing in each case. */
+ * announcing, with the not-registered error when the topic was never
+ * registered, with the rejected error when the host did not accept
+ * it, and with the bounds error when the message does not fit.
+ * Each failure sends nothing unless the message changed during the
+ * call, which no caller may do. */
 r2s_status_t r2s_publish_log_text(const std_msgs__msg__String *msg);
 
 /* Publishes on time_now. Fails with the not-connected error while
- * announcing, with the rejected error when the host did not accept
- * the topic, and with the bounds error when the message does not
- * fit, sending nothing in each case. */
+ * announcing, with the not-registered error when the topic was never
+ * registered, with the rejected error when the host did not accept
+ * it, and with the bounds error when the message does not fit.
+ * Each failure sends nothing unless the message changed during the
+ * call, which no caller may do. */
 r2s_status_t r2s_publish_time_now(const builtin_interfaces__msg__Time *msg);
 
 /* Handles cmd_vel; the application implements it. Dispatch calls

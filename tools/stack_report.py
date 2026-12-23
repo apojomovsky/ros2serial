@@ -99,8 +99,13 @@ def _demangle(names: set) -> dict:
     return dict(pairs)
 
 
-def parse_calls(text: str) -> dict:  # noqa: C901
-    """Map callers to callees from avr-objdump -d output."""
+def parse_calls(text: str, tails: dict | None = None) -> dict:  # noqa: C901
+    """Map callers to callees from avr-objdump -d output.
+
+    When tails is given, it receives the callees a caller reaches only by a
+    tail jump: the caller's frame is already popped there, so the path
+    through that edge does not add the caller's frame.
+    """
     addresses = {}
     for line in text.splitlines():
         match = LABEL.match(line)
@@ -119,6 +124,8 @@ def parse_calls(text: str) -> dict:  # noqa: C901
         starts.setdefault(resolve(raw), address)
 
     calls: dict[str, list[str]] = {}
+    jumped: dict[str, set[str]] = {}
+    called: dict[str, set[str]] = {}
     caller = None
     at = 0
     for line in text.splitlines():
@@ -154,13 +161,27 @@ def parse_calls(text: str) -> dict:  # noqa: C901
                 continue
             if callee == caller and address != starts.get(callee, address):
                 continue
+            if op in ('jmp', 'rjmp'):
+                jumped.setdefault(caller, set()).add(callee)
+            else:
+                called.setdefault(caller, set()).add(callee)
             if callee not in calls.setdefault(caller, []):
                 calls[caller].append(callee)
+    if tails is not None:
+        for name, targets in jumped.items():
+            only = targets - called.get(name, set())
+            if only:
+                tails[name] = only
     return calls
 
 
-def worst_stack(sizes: dict, calls: dict, entries: list) -> dict:
-    """The deepest static path from the entries, with gaps listed."""
+def worst_stack(sizes: dict, calls: dict, entries: list, tails: dict | None = None) -> dict:
+    """The deepest static path from the entries, with gaps listed.
+
+    A callee in tails[name] is reached by a tail jump, after the caller popped
+    its frame, so that edge adds only the callee's own depth.
+    """
+    tails = tails or {}
     best: dict = {'total': 0, 'path': [], 'unknown': [], 'dynamic': [], 'cycles': []}
     unknown: set[str] = set()
     dynamic: set[str] = set()
@@ -178,8 +199,9 @@ def worst_stack(sizes: dict, calls: dict, entries: list) -> dict:
         depth, path = size, [name]
         for callee in calls.get(name, []):
             child_depth, child_path = visit(callee, stack + [name])
-            if size + child_depth > depth:
-                depth, path = size + child_depth, [name] + child_path
+            held = 0 if callee in tails.get(name, ()) else size
+            if held + child_depth > depth:
+                depth, path = held + child_depth, [name] + child_path
         return depth, path
 
     for entry in entries:
@@ -208,7 +230,9 @@ def static_worst(elf: str, su_root: Path) -> dict:
         sizes.update(parse_su(path.read_text(encoding='utf-8')))
     if not sizes:
         raise StackError(f'no .su files under {su_root}')
-    return worst_stack(sizes, parse_calls(_run(OBJDUMP, '-d', elf)), ['main'])
+    tails: dict = {}
+    calls = parse_calls(_run(OBJDUMP, '-d', elf), tails)
+    return worst_stack(sizes, calls, ['main'], tails)
 
 
 def _stack_source(build_dir: Path, key: str) -> Path:
@@ -259,7 +283,9 @@ def collect(build_dir: Path) -> dict:
             sizes.update(parse_su(path.read_text(encoding='utf-8')))
         if not sizes:
             raise StackError(f'no .su files beside {source}')
-        stacks[name] = worst_stack(sizes, parse_calls(_run(OBJDUMP, '-d', str(source))), ['main'])
+        tails: dict = {}
+        calls = parse_calls(_run(OBJDUMP, '-d', str(source)), tails)
+        stacks[name] = worst_stack(sizes, calls, ['main'], tails)
     return stacks
 
 

@@ -239,14 +239,18 @@ def _header_pub(table: TopicTable) -> list[str]:
                 *formatting.doc_lines(
                     [
                         f'/* Publishes on {name}. Fails with the not-connected error while',
-                        ' * announcing, with the rejected error when the host did not accept',
-                        ' * the topic, and with the bounds error when the message does not',
-                        ' * fit, sending nothing in each case. */',
+                        ' * announcing, with the not-registered error when the topic was never',
+                        ' * registered, with the rejected error when the host did not accept',
+                        ' * it, and with the bounds error when the message does not fit.',
+                        ' * Each failure sends nothing unless the message changed during the',
+                        ' * call, which no caller may do. */',
                     ],
                     f'Publishes on {name}. Fails with the not-connected error while '
-                    'announcing, with the rejected error when the host did not accept '
-                    'the topic, and with the bounds error when the message does not '
-                    'fit, sending nothing in each case.',
+                    'announcing, with the not-registered error when the topic was never '
+                    'registered, with the rejected error when the host did not accept '
+                    'it, and with the bounds error when the message does not fit. '
+                    'Each failure sends nothing unless the message changed during the '
+                    'call, which no caller may do.',
                 ),
                 *formatting.decl_lines(
                     'r2s_status_t',

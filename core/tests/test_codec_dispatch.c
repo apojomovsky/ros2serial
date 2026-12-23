@@ -186,6 +186,18 @@ void test_codec_publish_rejected_topic_sends_nothing(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
+/* A topic nobody registered while the link is down reports not-connected:
+ * the connection check comes before the registry lookup. */
+void test_codec_publish_unknown_topic_before_the_handshake_reports_not_connected(void)
+{
+  std_msgs__msg__Float32 battery = {1.5f};
+
+  configure();
+  TEST_ASSERT_EQUAL_INT8(
+    R2S_ERR_NOT_CONNECTED,
+    r2s_publish_msg(99u, &R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32, &battery));
+}
+
 void test_codec_publish_unconfigured_topic_sends_nothing(void)
 {
   static const r2s_topic_t sub_only[] = {
