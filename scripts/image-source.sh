@@ -11,10 +11,15 @@
 #
 # The probe reads one manifest and pulls no layer. When nothing answers, the
 # image is printed as given, so the pull itself reports the error.
-# Usage: image-source.sh IMAGE, a Docker Hub name such as ros:TAG@sha256:...
+# Every reference printed carries the digest given, so a mirror can only serve
+# the same bytes; an image without one is refused.
+# Usage: image-source.sh IMAGE@sha256:DIGEST, a Docker Hub name.
 set -uo pipefail
 
-[ $# -eq 1 ] && [ -n "$1" ] || { echo "usage: image-source.sh IMAGE" >&2; exit 2; }
+[ $# -eq 1 ] && [[ $1 =~ ^[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]] || {
+  echo "usage: image-source.sh IMAGE@sha256:DIGEST" >&2
+  exit 2
+}
 image=$1
 if docker image inspect "$image" >/dev/null 2>&1; then
   echo "$image"
@@ -27,8 +32,10 @@ case $image in
 esac
 
 # One request. docker manifest inspect would fetch every platform's manifest.
+# The prefix tells scripts/ci_infra_retry.py a refused probe from a failed pull.
 serves() {
-  timeout 10 docker buildx imagetools inspect --raw "$1" 2>&1 >/dev/null | tail -n 1 >&2
+  timeout 10 docker buildx imagetools inspect --raw "$1" 2>&1 >/dev/null |
+    sed 's/^/image-source.sh: /' >&2
   return "${PIPESTATUS[0]}"
 }
 

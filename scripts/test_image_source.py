@@ -10,6 +10,7 @@ image a job needs goes through scripts/image-source.sh before the pull.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -81,13 +82,15 @@ def test_a_throttled_mirror_falls_back_to_the_next(tmp_path):
 def test_an_image_nobody_serves_is_retried_then_left_to_the_pull(tmp_path):
     proc, probes = run(tmp_path, SCRIPT, ROS, refused='ros mirror.gcr.io public.ecr.aws')
     assert proc.returncode == 0
-    assert proc.stdout == ROS + '\n'
+    assert proc.stdout == ROS + '\n', 'the pinned reference, never a bare tag'
     assert len(probes) == 6
+    assert all(probe.endswith(DIGEST) for probe in probes), probes
 
 
 def test_an_unofficial_image_has_no_library_mirror(tmp_path):
-    proc, _ = run(tmp_path, SCRIPT, 'moby/buildkit:tag', refused='moby')
-    assert proc.stdout == 'mirror.gcr.io/moby/buildkit:tag\n', proc.stderr
+    image = 'moby/buildkit:tag' + DIGEST
+    proc, _ = run(tmp_path, SCRIPT, image, refused='moby')
+    assert proc.stdout == f'mirror.gcr.io/{image}\n', proc.stderr
 
 
 def test_a_local_image_needs_no_registry(tmp_path):
@@ -96,10 +99,19 @@ def test_a_local_image_needs_no_registry(tmp_path):
     assert probes == []
 
 
-@pytest.mark.parametrize('argv', [(), ('',), ('a', 'b')])
-def test_anything_but_one_image_is_a_usage_error(tmp_path, argv):
-    proc, _ = run(tmp_path, SCRIPT, *argv)
+@pytest.mark.parametrize('argv', [(), ('',), (ROS, ROS), ('ros:jazzy',), ('ros@sha256:12',)])
+def test_anything_but_one_pinned_image_is_a_usage_error(tmp_path, argv):
+    proc, probes = run(tmp_path, SCRIPT, *argv)
     assert proc.returncode == 2
+    assert proc.stdout == '' and probes == []
+
+
+def test_every_line_the_script_logs_carries_its_name(tmp_path):
+    """scripts/ci_infra_retry.py skips these lines by that prefix."""
+    proc, _ = run(tmp_path, SCRIPT, ROS, refused='ros mirror.gcr.io public.ecr.aws')
+    lines = proc.stderr.splitlines()
+    assert any('unauthorized: refused' in line for line in lines)
+    assert all(line.startswith('image-source.sh: ') for line in lines), lines
 
 
 def test_the_job_containers_take_the_reachable_source(tmp_path):
@@ -150,6 +162,21 @@ def test_every_builder_boots_and_builds_from_the_reachable_source():
         source = next((step for step in steps[:at] if step.get('id') == 'source'), None)
         assert source and source['run'].count('scripts/image-source.sh') == 2, where
         assert 'steps.source.outputs.base' in json.dumps(steps[at + 1 :]), where
+
+
+def test_every_image_the_workflows_look_up_is_a_digest_pin():
+    versions = (ROOT / 'ci' / 'versions.env').read_text(encoding='utf-8')
+    pins = dict(re.findall(r'^(\w+)=(.*)$', versions, re.MULTILINE))
+    names = []
+    for where, steps in steps_by_job().items():
+        for step in steps:
+            for call in re.findall(r'scripts/image-source\.sh ([^\n]*)', str(step.get('run', ''))):
+                pin = re.match(r'"\$\(sed -n \'s/\^(\w+)=//p\' ci/versions\.env\)"\)', call)
+                assert pin, f'{where} names an image outside ci/versions.env: {call}'
+                names.append(pin.group(1))
+    assert sorted(names) == ['BUILDKIT_IMAGE', 'BUILDKIT_IMAGE', 'ROS_IMAGE', 'UBUNTU_IMAGE']
+    for name in names:
+        assert re.search(r'@sha256:[0-9a-f]{64}$', pins[name]), f'{name}={pins[name]}'
 
 
 def test_the_mermaid_check_asks_for_the_reachable_source():
