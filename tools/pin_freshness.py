@@ -392,7 +392,7 @@ def render_body(findings, advisories, unknown, run_ref, alerts=None):
         lines += [
             '## Dependabot alerts',
             '',
-            'The alerts API did not answer; the repository setting may be off.',
+            'The Dependabot alerts API could not be reached, so open alerts are unknown.',
             '',
         ]
     elif alerts:

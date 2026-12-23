@@ -249,6 +249,21 @@ def test_fetch_alerts_rejects_a_non_list_answer():
     assert pin_freshness.fetch_alerts('owner/repo', lambda argv: '{"message": "no"}') is None
 
 
+UNREACHABLE_NOTE = 'The Dependabot alerts API could not be reached, so open alerts are unknown.'
+
+
+def test_unreachable_alerts_api_says_so_in_one_line():
+    body = pin_freshness.render_body([], [], [], 'run-1', None)
+    assert body.count(UNREACHABLE_NOTE) == 1
+    assert 'setting' not in body.lower()
+
+
+def test_empty_alert_list_renders_no_alerts_section_and_no_note():
+    body = pin_freshness.render_body([], [], [], 'run-1', [])
+    assert '## Dependabot alerts' not in body
+    assert UNREACHABLE_NOTE not in body
+
+
 def run_gh_factory(state):
     """A stub gh CLI: records calls, answers issue list from state."""
 
