@@ -844,33 +844,109 @@ def script_test_allow_list():
     return [part for part in re.split(r'[|\s]+', match.group(1)) if part]
 
 
-def literal_ctest_entries(path):
-    """Literal add_test NAME entries and the executables beside them."""
+# Trees that register ctest entries but that no nightly stage builds. A tree
+# missing from both the build and this list fails the tree check below.
+UNBUILT_CTEST_TREES = ('cpp/CMakeLists.txt', 'ports/posix/CMakeLists.txt')
+
+
+class UnreadableRegistration(AssertionError):
+    """An add_test form the guard cannot classify; never skip it silently."""
+
+
+def strip_cmake_comments(text):
     import re
 
-    text = path.read_text(encoding='utf-8')
-    names = re.findall(r'add_test\s*\(\s*NAME\s+([A-Za-z0-9_]+)', text)
-    executables = set(re.findall(r'add_executable\s*\(\s*([A-Za-z0-9_]+)', text))
-    return names, executables
+    return re.sub(r'(?m)^\s*#.*$', '', text)
+
+
+def call_arguments(text, command):
+    """The argument text of every `command(...)` call, balancing parens."""
+    import re
+
+    calls = []
+    for match in re.finditer(r'(?<![A-Za-z0-9_])' + command + r'\s*\(', text):
+        depth, i = 1, match.end()
+        while i < len(text) and depth:
+            depth += {'(': 1, ')': -1}.get(text[i], 0)
+            i += 1
+        if depth:
+            raise UnreadableRegistration(f'unbalanced {command}( call')
+        calls.append(text[match.end() : i - 1])
+    return calls
+
+
+def ctest_registrations(text):
+    """(name, has_binary) for each add_test in one CMake file.
+
+    The name keeps its template text (`${name}.${fn}`). A command that is a
+    target of an add_executable in the same file, compared as written, has a
+    binary, so a templated entry is judged against the templated target.
+    Anything else is binary-less when the command is a literal (an
+    interpreter) and unreadable when it is a variable no add_executable
+    names, or when the call is not the NAME .. COMMAND form."""
+    import re
+
+    text = strip_cmake_comments(text)
+    targets = {call.split()[0].strip('"') for call in call_arguments(text, 'add_executable')}
+    found = []
+    for call in call_arguments(text, 'add_test'):
+        words = call.split()
+        if len(words) < 4 or words[0] != 'NAME' or words[2] != 'COMMAND':
+            shown = ' '.join(words)[:80]
+            raise UnreadableRegistration(f'add_test form not readable: add_test({shown})')
+        name, head = words[1].strip('"'), words[3].strip('"')
+        if head in targets:
+            found.append((name, True))
+        elif '$' in head and not re.fullmatch(r'\$\{CMAKE_[A-Z_]+\}', head):
+            raise UnreadableRegistration(
+                f'add_test({name}) runs {head}, which no add_executable names'
+            )
+        else:
+            found.append((name, False))
+    return found
+
+
+def nightly_cmake_trees():
+    """Every CMake file the nightly builds: the `cmake -S <dir>` roots of the
+    two nightly drivers, followed through literal add_subdirectory calls."""
+    import re
+
+    roots = set()
+    for script in ('run-mutation.sh', 'bigendian-suite.sh'):
+        text = (ROOT / 'scripts' / script).read_text(encoding='utf-8')
+        roots.update(re.findall(r'cmake\s+-S\s+([A-Za-z0-9_./-]+)', text))
+    assert roots, 'the nightly drivers name no cmake -S root'
+    files, seen, queue = [], set(), sorted(roots)
+    while queue:
+        rel = queue.pop()
+        if rel in seen:
+            continue
+        seen.add(rel)
+        path = ROOT / rel / 'CMakeLists.txt'
+        assert path.is_file(), f'nightly builds {rel}, which has no CMakeLists.txt'
+        files.append(path)
+        body = strip_cmake_comments(path.read_text(encoding='utf-8'))
+        for sub in call_arguments(body, 'add_subdirectory'):
+            word = sub.split()[0].strip('"')
+            assert re.fullmatch(r'[A-Za-z0-9_./-]+', word), (
+                f'add_subdirectory({word}) in {rel} is not literal'
+            )
+            queue.append((Path(rel) / word).as_posix())
+    return files
 
 
 def test_every_binary_less_ctest_sits_on_the_allow_list():
     """A script-based ctest with no binary cannot reach master without a
-    nightly decision: every literal entry with no executable beside it
-    must sit on the runner's declared allow list, and every allow list
-    entry must name such an entry, so a new script test fails here until
-    the big-endian and mutation paths account for it."""
+    nightly decision: every entry the nightly trees register with no
+    binary, templated names and helper functions included, must sit on the
+    runner's declared allow list, and every allow list entry must name such
+    an entry, so a new script test fails here until the big-endian and
+    mutation paths account for it."""
     allow = script_test_allow_list()
-    cmake_files = [
-        ROOT / 'core' / 'tests' / 'CMakeLists.txt',
-        ROOT / 'mutation' / 'bridge' / 'CMakeLists.txt',
-        ROOT / 'mutation' / 'cpp' / 'CMakeLists.txt',
-    ]
     binary_less = []
-    for path in cmake_files:
-        names, executables = literal_ctest_entries(path)
-        for name in names:
-            if name not in executables:
+    for path in nightly_cmake_trees():
+        for name, has_binary in ctest_registrations(path.read_text(encoding='utf-8')):
+            if not has_binary:
                 binary_less.append((path, name))
     assert binary_less, 'no binary-less ctest entry found to guard'
     for path, name in binary_less:
@@ -879,6 +955,56 @@ def test_every_binary_less_ctest_sits_on_the_allow_list():
         assert any(name == entry for _, name in binary_less), (
             f'allow list entry {entry} names no binary-less test'
         )
+
+
+def test_the_guard_flags_a_templated_test_with_no_binary_only():
+    text = """
+function(helper name source)
+  add_executable(${name} "${source}")
+  add_test(NAME ${name}.${fn} COMMAND ${name} ${fn})
+endfunction()
+function(script_helper name)
+  add_test(NAME ${name}_script COMMAND Python3::Interpreter "${name}.py")
+endfunction()
+# add_test(NAME commented COMMAND Python3::Interpreter x)
+add_test(NAME plain COMMAND ${CMAKE_COMMAND} -E true)
+"""
+    assert ctest_registrations(text) == [
+        ('${name}.${fn}', True),
+        ('${name}_script', False),
+        ('plain', False),
+    ]
+
+
+def test_the_guard_fails_loudly_on_a_registration_it_cannot_read():
+    import pytest
+
+    for text in (
+        'add_test(oldform exe)',
+        'add_test(NAME x COMMAND ${tool} arg)',
+        'add_test(NAME x COMMAND exe',
+    ):
+        with pytest.raises(UnreadableRegistration):
+            ctest_registrations(text)
+
+
+def test_every_tree_registering_ctest_entries_is_built_or_declared_unbuilt():
+    """A new CMake tree with add_test cannot be missed silently: it is read
+    by the nightly guard or listed once in UNBUILT_CTEST_TREES."""
+    built = {p.relative_to(ROOT).as_posix() for p in nightly_cmake_trees()}
+    registering = set()
+    for pattern in ('CMakeLists.txt', '*.cmake'):
+        for path in ROOT.rglob(pattern):
+            rel = path.relative_to(ROOT)
+            if any(part.startswith('.') or part.startswith('build') for part in rel.parts):
+                continue
+            if call_arguments(strip_cmake_comments(path.read_text(encoding='utf-8')), 'add_test'):
+                registering.add(rel.as_posix())
+    for rel in sorted(registering - built):
+        assert rel in UNBUILT_CTEST_TREES, f'{rel} registers ctest entries no nightly stage builds'
+    for rel in UNBUILT_CTEST_TREES:
+        assert rel in registering, f'{rel} is listed as unbuilt but registers no ctest entry'
+        assert rel not in built, f'{rel} is listed as unbuilt but the nightly builds it'
 
 
 def test_every_allow_listed_probe_runs_outside_qemu():
