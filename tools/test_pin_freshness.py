@@ -272,6 +272,30 @@ def test_empty_alert_list_renders_no_alerts_section_and_no_note():
     assert UNREACHABLE_NOTE not in body
 
 
+def test_alerts_section_is_empty_for_an_empty_alert_list():
+    assert pin_freshness.alerts_section([]) == []
+
+
+def test_alerts_section_carries_the_note_when_the_api_was_unreachable():
+    assert pin_freshness.alerts_section(None) == [
+        '## Dependabot alerts',
+        '',
+        UNREACHABLE_NOTE,
+        '',
+    ]
+
+
+def test_alerts_section_lists_each_alert_under_its_heading():
+    alert = {
+        'package': {'name': 'requests'},
+        'security_advisory': {'severity': 'high', 'summary': 'a summary'},
+    }
+    section = pin_freshness.alerts_section([alert])
+    assert section[:2] == ['## Dependabot alerts', '']
+    assert section[2:-1] == pin_freshness.alert_lines([alert])
+    assert section[-1] == ''
+
+
 def run_gh_factory(state):
     """A stub gh CLI: records calls, answers issue list from state."""
 
