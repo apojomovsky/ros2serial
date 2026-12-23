@@ -21,7 +21,7 @@ case "$common" in /*) ;; *) common="$root/$common" ;; esac
 mount=$(cd "$common/.." && pwd) || fail "cannot locate the repository root"
 
 image=$(sed -n 's/^NODE_IMAGE=//p' "$root/ci/versions.env")
-[[ "$image" =~ ^node:22-slim@sha256:[0-9a-f]{64}$ ]] || fail "ci/versions.env does not pin NODE_IMAGE"
+[[ "$image" =~ ^public\.ecr\.aws/docker/library/node:22-slim@sha256:[0-9a-f]{64}$ ]] || fail "ci/versions.env does not pin NODE_IMAGE"
 
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/ros2serial/npm
 mkdir -p "$cache" || fail "cannot create $cache"
@@ -34,6 +34,7 @@ mapfile -t files < <(git -C "$root" ls-files '*.md') || fail "cannot list tracke
   exit 0
 }
 
+bash "$root/scripts/pull-image.sh" "$image" >/dev/null || fail "cannot pull $image"
 docker run --rm --user "$(id -u):$(id -g)" \
   -v "$mount:$mount" -w "$root/tools/mermaid-check" \
   -v "$cache:/npm-cache" -e npm_config_cache=/npm-cache \

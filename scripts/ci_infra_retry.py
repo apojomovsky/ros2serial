@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-"""Decide whether a failed master run died of infrastructure trouble.
+"""Decide whether a failed ci run died of infrastructure trouble.
 
 The retry workflow downloads each failed job's log and asks this script
-whether the whole set reads as infrastructure: an HTTP 5xx with no sign
-that the tests ran. A test failure, a mixed log or an unreadable log
+whether the whole set reads as infrastructure: an HTTP 5xx or a refused
+registry pull, with no sign that the tests ran. A test failure, a mixed log or an unreadable log
 refuses the retry, so real failures always keep their conclusion.
 """
 
@@ -22,6 +22,9 @@ INFRA_PATTERNS = (
     r'Bad Gateway',
     r'Gateway Timeout',
     r'Internal Server Error',
+    # A registry throttling the runner or rejecting the login it ships with.
+    r'\btoomanyrequests:',
+    r'unauthorized: incorrect username or password',
 )
 
 # Markers only a running suite prints: seeing one means tests reported,

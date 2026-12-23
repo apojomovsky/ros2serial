@@ -879,6 +879,7 @@ tasks:
       - .gitignore
       - ci/versions.env
       - scripts/lint-docs.sh
+      - scripts/pull-image.sh
       - tools/mermaid-check/**
       - "**/*.md"
     cmds:

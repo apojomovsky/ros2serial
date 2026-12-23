@@ -27,8 +27,8 @@ while IFS= read -r line || [ -n "$line" ]; do
   key=${BASH_REMATCH[1]}
   distro=$(printf '%s' "$key" | tr '[:upper:]' '[:lower:]')
   image=${BASH_REMATCH[2]}
-  [[ $image =~ ^ros:$distro-[a-z0-9-]+@sha256:[0-9a-f]{64}$ ]] ||
-    fail "$file: ROS_${key}_IMAGE is not a digest-pinned image for $distro: '${image}'"
+  [[ $image =~ ^public\.ecr\.aws/docker/library/ros:$distro-[a-z0-9-]+@sha256:[0-9a-f]{64}$ ]] ||
+    fail "$file: ROS_${key}_IMAGE is not a digest-pinned ECR Public image for $distro: '${image}'"
   for other in "${!distros[@]}"; do
     if [ "${distros[other]}" = "$distro" ]; then
       fail "$file: ROS_${key}_IMAGE is pinned more than once"

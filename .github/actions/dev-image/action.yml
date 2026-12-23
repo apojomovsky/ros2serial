@@ -6,7 +6,17 @@ description: Build the dev image from ci/versions.env, cached in the GitHub Acti
 runs:
   using: composite
   steps:
+    # Left alone, setup-buildx pulls BuildKit from Docker Hub once, with the
+    # runner's own login: a throttled or rejected login fails the job (#1099).
+    - id: buildkit
+      shell: bash
+      run: |
+        ref=$(sed -n 's/^BUILDKIT_IMAGE=//p' ci/versions.env)
+        image=$(bash scripts/pull-image.sh "mirror.gcr.io/$ref" "docker.io/$ref")
+        echo "image=$image" >> "$GITHUB_OUTPUT"
     - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      with:
+        driver-opts: image=${{ steps.buildkit.outputs.image }}
     - id: meta
       shell: bash
       run: |
