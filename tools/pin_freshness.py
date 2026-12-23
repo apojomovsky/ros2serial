@@ -363,7 +363,7 @@ def alert_lines(alerts):
     return lines
 
 
-def render_body(findings, advisories, unknown, run_ref, alerts=None):  # noqa: C901
+def render_body(findings, advisories, unknown, run_ref, alerts=None):
     """The issue body: stale pins, advisory hits, unchecked sources, the run link."""
     lines = [
         'The monthly pin review compared ci/versions.env against upstream.',
