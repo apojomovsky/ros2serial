@@ -34,6 +34,7 @@ mapfile -t files < <(git -C "$root" ls-files '*.md') || fail "cannot list tracke
   exit 0
 }
 
+image=$(bash "$root/scripts/image-source.sh" "$image")
 docker run --rm --user "$(id -u):$(id -g)" \
   -v "$mount:$mount" -w "$root/tools/mermaid-check" \
   -v "$cache:/npm-cache" -e npm_config_cache=/npm-cache \

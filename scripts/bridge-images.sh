@@ -4,7 +4,8 @@
 
 # Print the bridge job's matrix and images as GITHUB_OUTPUT lines, read from
 # ci/versions.env. The job's container image is fixed before any step runs, so
-# a job of its own resolves the pins first.
+# a job of its own resolves the pins first. With --reachable each image names
+# the registry that serves it now (scripts/image-source.sh); the digest stays.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 file=$root/ci/versions.env
@@ -13,6 +14,13 @@ fail() {
   echo "$*" >&2
   exit 1
 }
+
+reachable=
+case ${1:-} in
+'') ;;
+--reachable) reachable=1 ;;
+*) fail "usage: bridge-images.sh [--reachable]" ;;
+esac
 
 distros=()
 images=()
@@ -35,6 +43,7 @@ while IFS= read -r line || [ -n "$line" ]; do
     fi
   done
   distros+=("$distro")
+  [ -z "$reachable" ] || image=$(bash "$root/scripts/image-source.sh" "$image" </dev/null)
   images+=("$image")
 done <<<"$content"
 

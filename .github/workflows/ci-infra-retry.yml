@@ -3,15 +3,15 @@
 
 name: ci-infra-retry
 
-# One rerun for a failed master run that died of infrastructure trouble.
-# Master runs never cancel each other, so a red master commit is either a
-# real failure or a proxy that answered 5xx: this flow reruns the failed
-# jobs once when every failed log reads as an HTTP 5xx with no test
-# failure, and keeps the conclusion otherwise. The run_attempt guard means
-# the rerun itself never reruns.
+# One rerun for a failed ci run that died of infrastructure trouble, on
+# master pushes and on pull requests from this repository: this flow reruns
+# the failed jobs once when every failed log reads as an HTTP 5xx or a
+# refused registry pull with no test failure, and keeps the conclusion
+# otherwise. The run_attempt guard means the rerun itself never reruns. A
+# fork's run is left to the maintainer.
 
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] this retries master-only CI infra failures from the default branch, never PR code
+  workflow_run: # zizmor: ignore[dangerous-triggers] this runs the default branch's script, never PR code, and skips fork runs
     workflows: [ci]
     types: [completed]
 
@@ -23,9 +23,11 @@ jobs:
   retry:
     if: >-
       github.event.workflow_run.conclusion == 'failure' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'master' &&
-      github.event.workflow_run.run_attempt == 1
+      github.event.workflow_run.run_attempt == 1 &&
+      ((github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'master') ||
+      (github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -36,4 +38,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          PR_BRANCH: ${{ github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_branch || '' }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: bash scripts/ci-infra-retry.sh "$RUN_ID"

@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Alexis Pojomovsky and ros2serial contributors
 
-"""Decide whether a failed master run died of infrastructure trouble.
+"""Decide whether a failed ci run died of infrastructure trouble.
 
 The retry workflow downloads each failed job's log and asks this script
-whether the whole set reads as infrastructure: an HTTP 5xx with no sign
-that the tests ran. A test failure, a mixed log or an unreadable log
-refuses the retry, so real failures always keep their conclusion.
+whether the whole set reads as infrastructure: an HTTP 5xx or a refused
+registry pull, with no sign that the tests ran. A log with a test failure
+or with no infrastructure error refuses the retry. A refused probe that
+scripts/image-source.sh recovered from is not an error. A build or lint
+error prints no test marker, so beside a real infrastructure error it is
+rerun once, and the rerun reports it again.
 """
 
 import re
@@ -22,6 +25,10 @@ INFRA_PATTERNS = (
     r'Bad Gateway',
     r'Gateway Timeout',
     r'Internal Server Error',
+    # A registry throttling the runner or rejecting the login it ships with.
+    r'\btoomanyrequests:',
+    r'failed to fetch oauth token',
+    r'unauthorized: incorrect username or password',
 )
 
 # Markers only a running suite prints: seeing one means tests reported,
@@ -38,6 +45,10 @@ TEST_PATTERNS = (
     r'Failed tests:',
 )
 
+# What scripts/image-source.sh says while it looks for a registry: the pull
+# that follows reports its own error when none of them serves the image.
+PROBE = re.compile(r'^.*\bimage-source\.sh: .*$', re.MULTILINE)
+
 INFRA = [re.compile(pattern, re.IGNORECASE) for pattern in INFRA_PATTERNS]
 TESTS = [re.compile(pattern, re.MULTILINE) for pattern in TEST_PATTERNS]
 
@@ -46,7 +57,8 @@ def classify_log(text):
     """Read one failed job log as infra, test or unknown."""
     if any(pattern.search(text) for pattern in TESTS):
         return 'test'
-    if any(pattern.search(text) for pattern in INFRA):
+    pulls = PROBE.sub('', text)
+    if any(pattern.search(pulls) for pattern in INFRA):
         return 'infra'
     return 'unknown'
 
