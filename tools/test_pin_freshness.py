@@ -225,12 +225,6 @@ def test_the_body_names_every_finding_and_the_unknown():
         assert token in body, f'the body misses {token}'
 
 
-def test_no_dependabot_section_when_alerts_are_unreachable():
-    body = pin_freshness.render_body([], [], [], 'run-1', None)
-    assert 'Dependabot alerts' not in body
-    assert 'setting may be off' not in body
-
-
 def test_alert_lines_name_package_severity_and_summary():
     alerts = [
         {
@@ -253,6 +247,29 @@ def test_fetch_alerts_returns_none_when_the_api_refuses():
 
 def test_fetch_alerts_rejects_a_non_list_answer():
     assert pin_freshness.fetch_alerts('owner/repo', lambda argv: '{"message": "no"}') is None
+
+
+UNREACHABLE_NOTE = 'The Dependabot alerts API could not be reached, so open alerts are unknown.'
+
+
+def test_unreachable_alerts_api_says_so_in_one_line():
+    body = pin_freshness.render_body([], [], [], 'run-1', None)
+    assert body.count(UNREACHABLE_NOTE) == 1
+    note_line = next(line for line in body.splitlines() if 'alerts API' in line)
+    assert 'setting' not in note_line.lower()
+
+
+def test_unreachable_note_renders_once_between_the_other_sections():
+    findings = [pin_freshness.Finding('SHELLCHECK_VERSION', '0.9.0', '0.10.0', 'github')]
+    body = pin_freshness.render_body(findings, [], ['OTHER_PIN'], 'run-1', None)
+    assert body.count(UNREACHABLE_NOTE) == 1
+    assert body.index('## Stale pins') < body.index(UNREACHABLE_NOTE) < body.index('## Unchecked')
+
+
+def test_empty_alert_list_renders_no_alerts_section_and_no_note():
+    body = pin_freshness.render_body([], [], [], 'run-1', [])
+    assert '## Dependabot alerts' not in body
+    assert UNREACHABLE_NOTE not in body
 
 
 def run_gh_factory(state):
