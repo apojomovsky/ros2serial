@@ -52,19 +52,19 @@ base in the job summary.
 | arduino_blink/esp32/arduino_blink.ino.elf | 279160 | 333400 | 23460 | 28200 | n/a | n/a |
 | arduino_blink/mega/arduino_blink.ino.elf | 10094 | 10800 | 1123 | 1300 | 16 | 32 |
 | arduino_blink/uno/arduino_blink.ino.elf | 9362 | 9900 | 1123 | 1300 | 13 | 32 |
-| arduino_button/esp32/arduino_button.ino.elf | 278956 | 333600 | 23444 | 28100 | n/a | n/a |
+| arduino_button/esp32/arduino_button.ino.elf | 278952 | 333600 | 23444 | 28100 | n/a | n/a |
 | arduino_button/mega/arduino_button.ino.elf | 9902 | 11200 | 1114 | 1300 | 38 | 216 |
 | arduino_button/uno/arduino_button.ino.elf | 9154 | 10300 | 1114 | 1300 | 32 | 208 |
-| arduino_button_led/esp32/arduino_button_led.ino.elf | 281576 | n/a | 23476 | n/a | n/a | n/a |
+| arduino_button_led/esp32/arduino_button_led.ino.elf | 281572 | n/a | 23476 | n/a | n/a | n/a |
 | arduino_button_led/mega/arduino_button_led.ino.elf | 13052 | n/a | 1220 | n/a | 39 | n/a |
 | arduino_button_led/uno/arduino_button_led.ino.elf | 12306 | n/a | 1220 | n/a | 33 | n/a |
-| arduino_hello/esp32/arduino_hello.ino.elf | 276360 | 330500 | 23452 | 28100 | n/a | n/a |
+| arduino_hello/esp32/arduino_hello.ino.elf | 276356 | 330500 | 23452 | 28100 | n/a | n/a |
 | arduino_hello/mega/arduino_hello.ino.elf | 10750 | 12200 | 1136 | 1320 | 27 | 208 |
 | arduino_hello/uno/arduino_hello.ino.elf | 10404 | 11800 | 1136 | 1320 | 22 | 192 |
-| arduino_minimal/esp32/arduino_minimal.ino.elf | 278668 | 332500 | 23516 | 28200 | n/a | n/a |
+| arduino_minimal/esp32/arduino_minimal.ino.elf | 278664 | 332500 | 23516 | 28200 | n/a | n/a |
 | arduino_minimal/mega/arduino_minimal.ino.elf | 12192 | 12600 | 1299 | 1400 | 32 | 200 |
 | arduino_minimal/uno/arduino_minimal.ino.elf | 11836 | 12250 | 1299 | 1400 | 26 | 200 |
-| arduino_range/esp32/arduino_range.ino.elf | 276312 | 330400 | 23444 | 28100 | n/a | n/a |
+| arduino_range/esp32/arduino_range.ino.elf | 276308 | 330400 | 23444 | 28100 | n/a | n/a |
 | arduino_range/mega/arduino_range.ino.elf | 9402 | 10400 | 1116 | 1290 | 82 | 264 |
 | arduino_range/uno/arduino_range.ino.elf | 9052 | 9950 | 1116 | 1290 | 76 | 256 |
 | arduino_service/mega/arduino_service.ino.elf | 14374 | 16500 | 1287 | 1500 | 193 | 210 |
@@ -72,15 +72,15 @@ base in the job summary.
 | arduino_servo/esp32/arduino_servo.ino.elf | 287443 | 343300 | 23648 | 28400 | n/a | n/a |
 | arduino_servo/mega/arduino_servo.ino.elf | 10632 | 11400 | 1124 | 1320 | 16 | 32 |
 | arduino_servo/uno/arduino_servo.ino.elf | 10144 | 10900 | 1124 | 1320 | 13 | 32 |
-| arduino_static/esp32/arduino_static.ino.elf | 277280 | 331500 | 22844 | 27400 | n/a | n/a |
+| arduino_static/esp32/arduino_static.ino.elf | 277276 | 331500 | 22844 | 27400 | n/a | n/a |
 | arduino_static/mega/arduino_static.ino.elf | 11156 | 11600 | 881 | 950 | 219 | 250 |
 | arduino_static/uno/arduino_static.ino.elf | 10822 | 11200 | 881 | 950 | 212 | 240 |
 | arduino_tutorial/mega/arduino_tutorial.ino.elf | 12860 | 15100 | 1256 | 1460 | 38 | 216 |
 | arduino_tutorial/uno/arduino_tutorial.ino.elf | 12128 | 14200 | 1256 | 1460 | 32 | 208 |
-| arduino_xmacro/esp32/arduino_xmacro.ino.elf | 277692 | 332200 | 23100 | 27700 | n/a | n/a |
+| arduino_xmacro/esp32/arduino_xmacro.ino.elf | 277688 | 332200 | 23100 | 27700 | n/a | n/a |
 | arduino_xmacro/mega/arduino_xmacro.ino.elf | 11968 | 12500 | 1137 | 1250 | 245 | 256 |
 | arduino_xmacro/uno/arduino_xmacro.ino.elf | 11638 | 12100 | 1137 | 1250 | 238 | 256 |
-| arduino_xmacro_c/esp32/arduino_xmacro_c.ino.elf | 277620 | 332100 | 23092 | 27700 | n/a | n/a |
+| arduino_xmacro_c/esp32/arduino_xmacro_c.ino.elf | 277616 | 332100 | 23092 | 27700 | n/a | n/a |
 | arduino_xmacro_c/mega/arduino_xmacro_c.ino.elf | 11970 | 12500 | 1139 | 1250 | 16 | 32 |
 | arduino_xmacro_c/uno/arduino_xmacro_c.ino.elf | 11640 | 12100 | 1139 | 1250 | 13 | 32 |
 | arduino_xmacro_custom/mega/arduino_xmacro_custom.ino.elf | 8578 | 9800 | 560 | 650 | 137 | 180 |
@@ -89,8 +89,8 @@ base in the job summary.
 | ch32v_minimal/ch32v003/ch32v_minimal.elf | 10220 | 12000 | 456 | 480 | n/a | n/a |
 | cmake_minimal/hello_cmake | 11248 | 11450 | 669 | 760 | 195 | 224 |
 | r2s_examples/custom_firmware.elf | 18008 | 20200 | 1066 | 1320 | 314 | 350 |
-| rp2040/firmware.elf | 8279 | 9200 | 373 | 410 | n/a | n/a |
-| stm32/firmware.elf | 8003 | 8700 | 445 | 470 | n/a | n/a |
+| rp2040/firmware.elf | 8283 | 9200 | 373 | 410 | n/a | n/a |
+| stm32/firmware.elf | 8011 | 8700 | 445 | 470 | n/a | n/a |
 
 Rows with `n/a` budgets name firmware the budgets file does not
 constrain yet; the gate reports such rows and never judges them.

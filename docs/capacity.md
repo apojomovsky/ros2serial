@@ -48,11 +48,11 @@ the refresh can only correct the stamp's own banners.
 | --- | --- | --- | --- | --- |
 | 128 | xmacro | publisher | 12.4 | 58.4 |
 | 128 | xmacro | subscription | 12.4 | 42.3 |
-| 128 | runtime | publisher | 32.4 | 67.9 |
+| 128 | runtime | publisher | 32.4 | 67.8 |
 | 128 | runtime | subscription | 44.4 | 45.0 |
 | 325 | xmacro | publisher | 12.4 | 58.4 |
 | 325 | xmacro | subscription | 12.4 | 42.1 |
-| 325 | runtime | publisher | 32.4 | 67.7 |
+| 325 | runtime | publisher | 32.4 | 67.6 |
 | 325 | runtime | subscription | 44.4 | 44.9 |
 
 ### Marginal cost, Mega
@@ -61,11 +61,11 @@ the refresh can only correct the stamp's own banners.
 | --- | --- | --- | --- | --- |
 | 128 | xmacro | publisher | 12.4 | 58.5 |
 | 128 | xmacro | subscription | 12.4 | 47.3 |
-| 128 | runtime | publisher | 32.4 | 67.6 |
+| 128 | runtime | publisher | 32.4 | 67.5 |
 | 128 | runtime | subscription | 44.4 | 49.1 |
 | 325 | xmacro | publisher | 12.4 | 58.5 |
 | 325 | xmacro | subscription | 12.4 | 47.1 |
-| 325 | runtime | publisher | 32.4 | 67.5 |
+| 325 | runtime | publisher | 32.4 | 67.4 |
 | 325 | runtime | subscription | 44.4 | 48.9 |
 
 ### Services
