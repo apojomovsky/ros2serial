@@ -10,6 +10,7 @@ violates fails here, so the baseline can only shrink.
 """
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,7 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
 RULES = ('C901', 'PLR0915')
+NOQA = re.compile(r'#\s*noqa:\s*([A-Z0-9, ]+)')
 
 
 def _ruff(*args: str) -> list[dict]:
@@ -34,7 +36,9 @@ def _ruff(*args: str) -> list[dict]:
     ):
         cmd = [sys.executable, '-m', 'ruff']
     else:
-        pytest.skip('ruff is not installed')
+        pytest.fail(
+            'ruff is missing: the complexity gate needs the ruff pinned in ci/versions.env'
+        )
     out = subprocess.run(
         [*cmd, 'check', '--no-cache', '--output-format', 'json', *args],
         cwd=ROOT,
@@ -43,6 +47,23 @@ def _ruff(*args: str) -> list[dict]:
         check=False,
     )
     return json.loads(out.stdout)
+
+
+def _baseline() -> set[tuple[str, int, str]]:
+    """Return every (file, line, code) a def-line noqa suppresses for the two rules."""
+    tracked = subprocess.run(
+        ['git', 'ls-files', '*.py'], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.split()
+    entries = set()
+    for name in tracked:
+        lines = (ROOT / name).read_text(encoding='utf-8').splitlines()
+        for row, line in enumerate(lines, start=1):
+            match = NOQA.search(line)
+            if match:
+                for code in re.findall(r'[A-Z]+[0-9]+', match.group(1)):
+                    if code in RULES:
+                        entries.add((name, row, code))
+    return entries
 
 
 def test_root_config_selects_the_complexity_rules():
@@ -62,9 +83,11 @@ def test_no_unbaselined_violation_anywhere():
 
 def test_every_baseline_entry_still_violates():
     """A noqa for C901 or PLR0915 that no longer suppresses anything is deleted."""
-    stale = [
-        f'{Path(f["filename"]).relative_to(ROOT)}:{f["location"]["row"]} {f["message"]}'
-        for f in _ruff('--select', 'RUF100,' + ','.join(RULES), '.')
-        if f['code'] == 'RUF100' and any(rule in f['message'] for rule in RULES)
-    ]
-    assert not stale, 'stale baseline entries:\n' + '\n'.join(stale)
+    live = {
+        (str(Path(f['filename']).relative_to(ROOT)), f['location']['row'], f['code'])
+        for f in _ruff('--ignore-noqa', '--select', ','.join(RULES), '.')
+    }
+    stale = sorted(_baseline() - live)
+    assert not stale, 'stale baseline entries:\n' + '\n'.join(
+        f'{name}:{row} {code}' for name, row, code in stale
+    )
