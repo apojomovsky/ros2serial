@@ -24,6 +24,7 @@ INFRA_PATTERNS = (
     r'Internal Server Error',
     # A registry throttling the runner or rejecting the login it ships with.
     r'\btoomanyrequests:',
+    r'failed to fetch oauth token',
     r'unauthorized: incorrect username or password',
 )
 

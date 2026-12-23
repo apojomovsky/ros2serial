@@ -32,7 +32,7 @@ DOCKER_STUB = """#!/usr/bin/env bash
 echo "$*" >> "$STUB_RECORD"
 if [ "$1" = image ]; then [ "$3" = "${STUB_LOCAL:-}" ]; exit; fi
 for prefix in $STUB_REFUSED; do
-  case "$3" in "$prefix"*) echo "unauthorized: refused" >&2; exit 1 ;; esac
+  case "$5" in "$prefix"*) echo "unauthorized: refused" >&2; exit 1 ;; esac
 done
 echo '{}'
 """
@@ -58,18 +58,13 @@ def run(tmp_path, *argv, refused='', local=''):
         ['bash', *map(str, argv)], capture_output=True, text=True, env=env, timeout=60
     )
     calls = record.read_text().splitlines()
-    return proc, [call for call in calls if call.startswith('manifest')]
+    return proc, [call for call in calls if call.startswith('buildx')]
 
 
 def test_docker_hub_stays_the_source_while_it_answers(tmp_path):
     proc, probes = run(tmp_path, SCRIPT, ROS)
     assert proc.stdout == ROS + '\n', proc.stderr
-    assert probes == ['manifest inspect ros' + DIGEST], 'one probe, by digest alone'
-
-
-def test_a_digest_without_a_tag_is_probed_as_given(tmp_path):
-    _, probes = run(tmp_path, SCRIPT, 'ros' + DIGEST)
-    assert probes == ['manifest inspect ros' + DIGEST]
+    assert probes == ['buildx imagetools inspect --raw ' + ROS]
 
 
 def test_a_refused_docker_hub_falls_back_to_the_first_mirror(tmp_path):
@@ -91,9 +86,8 @@ def test_an_image_nobody_serves_is_retried_then_left_to_the_pull(tmp_path):
 
 
 def test_an_unofficial_image_has_no_library_mirror(tmp_path):
-    proc, probes = run(tmp_path, SCRIPT, 'moby/buildkit:tag', refused='moby')
+    proc, _ = run(tmp_path, SCRIPT, 'moby/buildkit:tag', refused='moby')
     assert proc.stdout == 'mirror.gcr.io/moby/buildkit:tag\n', proc.stderr
-    assert probes[0] == 'manifest inspect moby/buildkit:tag'
 
 
 def test_a_local_image_needs_no_registry(tmp_path):

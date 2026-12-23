@@ -26,14 +26,9 @@ case $image in
 *) sources=("$image" "mirror.gcr.io/library/$image" "public.ecr.aws/docker/library/$image") ;;
 esac
 
+# One request. docker manifest inspect would fetch every platform's manifest.
 serves() {
-  local ref=$1 name=${1%%@*}
-  # Given both, docker manifest looks up the tag and refuses a moved one.
-  if [[ $ref == *@* ]]; then
-    [[ ${name##*/} == *:* ]] && name=${name%:*}
-    ref=$name@${ref#*@}
-  fi
-  timeout 10 docker manifest inspect "$ref" 2>&1 >/dev/null | head -n 1 >&2
+  timeout 10 docker buildx imagetools inspect --raw "$1" 2>&1 >/dev/null | tail -n 1 >&2
   return "${PIPESTATUS[0]}"
 }
 

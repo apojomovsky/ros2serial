@@ -54,6 +54,9 @@ def test_a_refused_registry_pull_is_infrastructure():
     refused = REGISTRY + 'unauthorized: incorrect username or password\n'
     assert ci_infra_retry.classify_log(throttled) == 'infra'
     assert ci_infra_retry.classify_log(refused) == 'infra'
+    # BuildKit words the same refusal its own way.
+    token = 'failed to fetch oauth token: 401 Unauthorized\n'
+    assert ci_infra_retry.classify_log(token) == 'infra'
     assert ci_infra_retry.classify_log(TEST_LOG + throttled) == 'test'
     assert ci_infra_retry.classify_log('unauthorized: bad token\n') == 'unknown'
 
