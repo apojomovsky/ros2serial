@@ -845,12 +845,8 @@ r2s_status_t r2s_publish_msg(
 {
   r2s_codec_out_t out = {NULL, 0u, 0u, 0u};
   uint8_t index;
-  uint8_t narrow;
   uint8_t field = 0xFFu;
-  uint8_t seq;
-  uint16_t expect;
   int8_t rc;
-  int8_t stream_rc;
   r2s_status_t end_rc;
 
   if (r2s_connected() == 0u) {
@@ -864,14 +860,16 @@ r2s_status_t r2s_publish_msg(
   if (r2s_session_topic_status(index) != 0u) {
     return R2S_ERR_TOPIC_REJECTED;
   }
-  narrow = (uint8_t)(r2s_session_topic_flags(index) & R2S_TOPIC_FLAG_NARROW);
-  rc = r2s_codec_encode(table, type, msg, narrow, &out, &field);
+  rc = r2s_codec_encode(
+    table, type, msg, (uint8_t)(r2s_session_topic_flags(index) & R2S_TOPIC_FLAG_NARROW), &out,
+    &field);
   if (rc != R2S_OK) {
     return rc;
   }
-  expect = out.len;
-  seq = r2s_session_tx_seq(index);
-  rc = r2s_tx_begin(topic_id, seq, out.len);
+  /* Neither measure nor transmit mode reads cap, so it keeps the measured
+   * length for the check after the stream pass. */
+  out.cap = out.len;
+  rc = r2s_tx_begin(topic_id, r2s_session_tx_seq(index), out.cap);
   if (rc != R2S_OK) {
     if (rc == R2S_ERR_TX_BUSY) {
       r2s_error_note(R2S_ERROR_TX_BUSY, topic_id, 0xFFu, 1u);
@@ -883,15 +881,17 @@ r2s_status_t r2s_publish_msg(
    * the seq advances only below, on a full success. */
   out.to_tx = 1u;
   out.len = 0u;
-  stream_rc = r2s_codec_encode(table, type, msg, narrow, &out, &field);
+  rc = r2s_codec_encode(
+    table, type, msg, (uint8_t)(r2s_session_topic_flags(index) & R2S_TOPIC_FLAG_NARROW), &out,
+    &field);
   end_rc = r2s_tx_end();
-  if (stream_rc != R2S_OK) {
-    return stream_rc;
+  if (rc != R2S_OK) {
+    return rc;
   }
   if (end_rc != R2S_OK) {
     return end_rc;
   }
-  if (out.len != expect) {
+  if (out.len != out.cap) {
     return R2S_ERR_BOUNDS;
   }
   r2s_session_advance_tx_seq(index);
