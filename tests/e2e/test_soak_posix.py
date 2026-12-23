@@ -176,7 +176,7 @@ class TestSoak(unittest.TestCase):
     def tearDownClass(cls):
         teardown.shutdown()
 
-    def test_seeded_faults_cost_exactly_the_touched_frames_then_recover(self):
+    def test_seeded_faults_cost_exactly_the_touched_frames_then_recover(self):  # noqa: C901, PLR0915
         global _SPAWNED
         node = rclpy.create_node('e2e_soak_probe')
         try:

@@ -267,7 +267,7 @@ def split_image(value):
     return tag, pinned
 
 
-def scan(pins, get_json, run_git):
+def scan(pins, get_json, run_git):  # noqa: C901
     """Compare each sourced pin; returns (findings, unknown)."""
     findings = []
     unknown = []
@@ -363,6 +363,20 @@ def alert_lines(alerts):
     return lines
 
 
+def alerts_section(alerts):
+    """The Dependabot alerts section: a note when unreachable, nothing when empty."""
+    if alerts is None:
+        return [
+            '## Dependabot alerts',
+            '',
+            'The Dependabot alerts API could not be reached, so open alerts are unknown.',
+            '',
+        ]
+    if not alerts:
+        return []
+    return ['## Dependabot alerts', '', *alert_lines(alerts), '']
+
+
 def render_body(findings, advisories, unknown, run_ref, alerts=None):
     """The issue body: stale pins, advisory hits, unchecked sources, the run link."""
     lines = [
@@ -388,18 +402,7 @@ def render_body(findings, advisories, unknown, run_ref, alerts=None):
         for hit in advisories:
             lines.append(f'- {hit.pin} {hit.current}: {hit.advisory} {hit.summary}'.rstrip())
         lines.append('')
-    if alerts is None:
-        lines += [
-            '## Dependabot alerts',
-            '',
-            'The alerts API did not answer; the repository setting may be off.',
-            '',
-        ]
-    elif alerts:
-        lines.append('## Dependabot alerts')
-        lines.append('')
-        lines += alert_lines(alerts)
-        lines.append('')
+    lines += alerts_section(alerts)
     if unknown:
         lines.append('## Unchecked')
         lines.append('')

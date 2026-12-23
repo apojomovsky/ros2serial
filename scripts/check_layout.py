@@ -216,7 +216,7 @@ def self_contained_problems(root: Path) -> list[str]:
     return problems
 
 
-def check(root: Path) -> list[str]:
+def check(root: Path) -> list[str]:  # noqa: C901
     problems = []
     for d in REQUIRED_DIRS:
         if not (root / d).is_dir():

@@ -215,7 +215,7 @@ def _reasoned_for(component: str, source: list) -> set:
     return gcovr_reasoned(source)
 
 
-def check_patch(component, detail, changed, measured, load_source) -> tuple:
+def check_patch(component, detail, changed, measured, load_source) -> tuple:  # noqa: C901
     errors = []
     figure = PatchFigure()
     skipped = sorted(path for path in changed if path not in measured or path not in detail)

@@ -131,7 +131,7 @@ class TestScenario6(unittest.TestCase):
     def tearDownClass(cls):
         teardown.shutdown()
 
-    def test_unplug_and_replug_reconnects_without_restarting_the_bridge(self):
+    def test_unplug_and_replug_reconnects_without_restarting_the_bridge(self):  # noqa: PLR0915
         global _SPAWNED, _RELAY
         node = rclpy.create_node('e2e_s6_probe')
         try:

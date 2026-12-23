@@ -673,7 +673,7 @@ def packed_size(type_name, message, narrow=False):
     return sum(len(_pack(node, message[name], narrow)) for name, node in LAYOUTS[type_name])
 
 
-def _cdr(node, value, parts, offset):
+def _cdr(node, value, parts, offset):  # noqa: C901
     kind = node[0]
     if kind in _STRUCT:
         size = _SIZE[kind]
@@ -793,7 +793,7 @@ def _mavlink_node_width(type_name, name, node, narrow):
     raise ValueError(f'unknown layout node {node!r}')
 
 
-def _mavlink_node(type_name, name, node, value, narrow):
+def _mavlink_node(type_name, name, node, value, narrow):  # noqa: C901
     kind = node[0]
     if kind == 'f32':
         if isinstance(value, dict):

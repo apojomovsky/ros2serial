@@ -113,7 +113,7 @@ class TestScenario6Avr(unittest.TestCase):
     def tearDownClass(cls):
         teardown.shutdown()
 
-    def test_unplug_and_replug_reconnects_without_restarting_the_bridge(self):
+    def test_unplug_and_replug_reconnects_without_restarting_the_bridge(self):  # noqa: PLR0915
         node = rclpy.create_node('e2e_s6_avr_probe')
         try:
             bridge_support.wait_for_bridge(node)

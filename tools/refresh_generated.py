@@ -290,7 +290,7 @@ def _refresh_limits() -> bool:
     return changed
 
 
-def _refresh_all() -> list[str]:
+def _refresh_all() -> list[str]:  # noqa: C901
     """Run every refresh group, returning the names of the groups that changed."""
     groups = []
     if _refresh_types():

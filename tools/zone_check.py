@@ -87,7 +87,7 @@ def _deps(text: str) -> list[str]:
     return [p.replace('\\ ', ' ') for p in re.split(r'(?<!\\)\s+', body.strip()) if p]
 
 
-def inspect(root: Path, name: str, unit: Path, obj: Path, extra: list[str]) -> list[str]:
+def inspect(root: Path, name: str, unit: Path, obj: Path, extra: list[str]) -> list[str]:  # noqa: C901
     include = ['-I', str(root / 'core/include')]
     problems = []
 

@@ -236,7 +236,7 @@ def _load_helper(alias, filename):
     return helper
 
 
-def install_stubs(checks_name, *, soak_name=None, wrap_checks=None, real_time_spawn=False):
+def install_stubs(checks_name, *, soak_name=None, wrap_checks=None, real_time_spawn=False):  # noqa: PLR0915
     """Recording fakes for the ROS imports the scenario modules need.
 
     Everything is installed here, at test time, so no test module depends

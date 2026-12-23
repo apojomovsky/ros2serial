@@ -144,7 +144,7 @@ class TestScenario10(unittest.TestCase):
     def tearDownClass(cls):
         teardown.shutdown()
 
-    def test_corruption_costs_exactly_the_touched_frames_then_recovers(self):
+    def test_corruption_costs_exactly_the_touched_frames_then_recovers(self):  # noqa: PLR0915
         global _SPAWNED
         node = rclpy.create_node('e2e_s10_probe')
         try:

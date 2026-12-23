@@ -127,7 +127,7 @@ def _param_name(part: str) -> str | None:
     return found[-1]
 
 
-def _parse_func(buf: str, line: int, class_name: str | None = None) -> Decl | None:
+def _parse_func(buf: str, line: int, class_name: str | None = None) -> Decl | None:  # noqa: C901
     depth = 0
     open_at = -1
     for i, ch in enumerate(buf):
@@ -257,7 +257,7 @@ def _is_function(buf: str) -> bool:
     return bool(FUNC_SIG_RE.search(text))
 
 
-def _record_statement(buf: str, start: int, stack: list[Scope], decls: list[Decl]) -> None:
+def _record_statement(buf: str, start: int, stack: list[Scope], decls: list[Decl]) -> None:  # noqa: C901
     """Classify one complete statement and record it when it is public."""
     if re.match(r'\s*typedef\b', buf):
         parsed = _parse_typedef(buf, start)
@@ -291,7 +291,7 @@ def _record_statement(buf: str, start: int, stack: list[Scope], decls: list[Decl
         decls.append(Decl(kind='var', name=match.group(1), line=start))
 
 
-def _collect(text: str) -> list[Decl]:
+def _collect(text: str) -> list[Decl]:  # noqa: C901, PLR0915
     """Every documented-or-not public declaration in one header."""
     lines = text.splitlines()
     codes = _code_lines(text)
@@ -384,7 +384,7 @@ def _skippable(line: str) -> bool:
     return stripped == '' or line.lstrip().startswith('#') or line.lstrip().startswith('// NOLINT')
 
 
-def _doc_above(lines: list[str], start: int) -> tuple[str, bool, str | None]:
+def _doc_above(lines: list[str], start: int) -> tuple[str, bool, str | None]:  # noqa: C901
     """The doc text above 1-based line start: (doc, has body, problem).
 
     The rcl form is a ``///`` summary above a ``/** */`` body, the body

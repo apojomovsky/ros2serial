@@ -91,7 +91,7 @@ class TestSoak(unittest.TestCase):
     def tearDownClass(cls):
         teardown.shutdown()
 
-    def test_clean_link_flows_without_drift_or_growth(self):
+    def test_clean_link_flows_without_drift_or_growth(self):  # noqa: PLR0915
         node = rclpy.create_node('e2e_soak_avr_probe')
         try:
             bridge_support.wait_for_bridge(node)
