@@ -4,7 +4,8 @@
 
 # Print the bridge job's matrix and images as GITHUB_OUTPUT lines, read from
 # ci/versions.env. The job's container image is fixed before any step runs, so
-# a job of its own resolves the pins first.
+# a job of its own resolves the pins first. With --reachable each image names
+# the registry that serves it now (scripts/image-source.sh); the digest stays.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 file=$root/ci/versions.env
@@ -13,6 +14,13 @@ fail() {
   echo "$*" >&2
   exit 1
 }
+
+reachable=
+case ${1:-} in
+'') ;;
+--reachable) reachable=1 ;;
+*) fail "usage: bridge-images.sh [--reachable]" ;;
+esac
 
 distros=()
 images=()
@@ -27,14 +35,15 @@ while IFS= read -r line || [ -n "$line" ]; do
   key=${BASH_REMATCH[1]}
   distro=$(printf '%s' "$key" | tr '[:upper:]' '[:lower:]')
   image=${BASH_REMATCH[2]}
-  [[ $image =~ ^public\.ecr\.aws/docker/library/ros:$distro-[a-z0-9-]+@sha256:[0-9a-f]{64}$ ]] ||
-    fail "$file: ROS_${key}_IMAGE is not a digest-pinned ECR Public image for $distro: '${image}'"
+  [[ $image =~ ^ros:$distro-[a-z0-9-]+@sha256:[0-9a-f]{64}$ ]] ||
+    fail "$file: ROS_${key}_IMAGE is not a digest-pinned image for $distro: '${image}'"
   for other in "${!distros[@]}"; do
     if [ "${distros[other]}" = "$distro" ]; then
       fail "$file: ROS_${key}_IMAGE is pinned more than once"
     fi
   done
   distros+=("$distro")
+  [ -z "$reachable" ] || image=$(bash "$root/scripts/image-source.sh" "$image" </dev/null)
   images+=("$image")
 done <<<"$content"
 

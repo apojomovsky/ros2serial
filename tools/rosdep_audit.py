@@ -40,9 +40,7 @@ RELEASED = [
 ]
 
 PIN = re.compile(r'^ROS_([A-Z0-9]+)_IMAGE=(.*)$')
-IMAGE = re.compile(
-    r'^public\.ecr\.aws/docker/library/ros:([a-z0-9]+)-[a-z0-9-]+@sha256:[0-9a-f]{64}$'
-)
+IMAGE = re.compile(r'^ros:([a-z0-9]+)-[a-z0-9-]+@sha256:[0-9a-f]{64}$')
 
 
 @dataclass
