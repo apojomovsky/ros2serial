@@ -335,18 +335,48 @@ def test_the_mutation_run_accepts_a_script_test_without_a_binary(tmp_path):
     assert 'binary not built' not in result.stderr
 
 
-def test_the_mutation_run_still_fails_on_a_missing_binary(tmp_path):
-    """A test that should have a binary and has none fails loudly: the
-    script-test list must not swallow a genuinely missing executable."""
+def test_the_mutation_run_accepts_the_max_frame_script_test(tmp_path):
+    """max_frame_warning is a script test like params_const_rejected: the
+    core enumeration must skip it instead of failing the nightly."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    write_ctest_with_extra(bindir, 'max_frame_warning')
+    pkg = tmp_path / 'pypkg'
+    pkg.mkdir()
+    write_mutmut_pkg(pkg)
+    pythonpath = str(pkg) + os.pathsep + os.environ.get('PYTHONPATH', '')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
+    assert result.returncode == 0, result.stderr + result.stdout
+
+
+def test_the_mutation_run_skips_a_missing_binary_and_names_it(tmp_path):
+    """A test with no built binary is skipped with its name instead of
+    failing the nightly: one new script test cannot turn the run red
+    again, and the name in the log says which entry was skipped."""
     bindir = tmp_path / 'bin'
     bindir.mkdir()
     write_stubs(bindir)
     write_ctest_with_extra(bindir, 'test_ghost.test_probe')
+    pkg = tmp_path / 'pypkg'
+    pkg.mkdir()
+    write_mutmut_pkg(pkg)
+    pythonpath = str(pkg) + os.pathsep + os.environ.get('PYTHONPATH', '')
     report_dir = tmp_path / 'report'
     calls = tmp_path / 'calls'
-    result = run_runner(bindir, report_dir, calls)
-    assert result.returncode != 0
-    assert 'binary not built: test_ghost' in result.stderr, result.stderr
+    result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert 'test_ghost' in result.stderr, result.stderr
+    assert 'skipping' in result.stderr, result.stderr
+    # The stub lists the ghost in the core, bridge and cpp trees: each loop
+    # names and skips it, and each still completes its report.
+    skips = [line for line in result.stderr.splitlines() if 'binary not built: test_ghost' in line]
+    assert len(skips) == 3, result.stderr
+    assert 'test_ghost' not in calls.read_text()
+    assert (report_dir / 'mull-bridge.sqlite').is_file()
+    assert (report_dir / 'mull-cpp.sqlite').is_file()
 
 
 def test_the_bridge_mutation_runs_name_an_explicit_timeout(tmp_path):
