@@ -4,8 +4,8 @@
 """Worst-case stack budgets: static analysis from .su files and the call graph.
 
 avr-gcc -fstack-usage writes one .su file per compiled unit; avr-objdump -d
-gives the call edges from rcall targets. The core allows no recursion and no
-indirect calls (the zone check enforces both), so the deepest path from an
+gives the call edges from call, rcall and tail-jump targets. The core allows
+no recursion and no indirect calls (the zone check enforces both), so the deepest path from an
 entry is the static worst case. Functions without .su data (precompiled
 Arduino core, libc) count as zero and are listed as unknown; dynamic frames
 are listed, not summed. The measured table below stands the painted simavr
@@ -27,7 +27,7 @@ CXXFILT = os.environ.get('R2S_AVR_CXXFILT', 'avr-c++filt')
 
 LABEL = re.compile(r'^([0-9a-fA-F]+)\s+<([^>]+)>:')
 INSN = re.compile(r'^\s*([0-9a-fA-F]+):')
-CALL = re.compile(r'\s(?:call|rcall)\s+[^\n;]*;\s*0x([0-9a-fA-F]+)(?:\s*<([^>]+)>)?')
+CALL = re.compile(r'\s(call|rcall|jmp|rjmp)\s+[^\n;]*;\s*0x([0-9a-fA-F]+)(?:\s*<([^>]+)>)?')
 OFFSET = re.compile(r'\+0x[0-9a-fA-F]+$')
 LOCATION = re.compile(r'^(.*?):([0-9]+):([0-9]+):(.+)$')
 
@@ -137,14 +137,19 @@ def parse_calls(text: str) -> dict:  # noqa: C901
         match = CALL.search(line)
         if not match:
             continue
-        target, annotated = match.group(1), match.group(2)
+        op, target, annotated = match.group(1), match.group(2), match.group(3)
         address = target.lower().lstrip('0') or '0'
         callee = addresses.get(address)
         if callee is None and annotated is not None:
             callee = OFFSET.sub('', annotated)
         if callee is not None:
             callee = resolve(callee)
-            instruction = 4 if '\tcall\t' in line else 2
+            # A jump to another function is a tail call: the callee runs in
+            # the caller's frame slot, so it is an edge. A jump back into
+            # the same function is control flow, never a call.
+            if op in ('jmp', 'rjmp') and callee == caller:
+                continue
+            instruction = 4 if op in ('call', 'jmp') else 2
             if int(address, 16) == at + instruction and address != starts.get(callee, None):
                 continue
             if callee == caller and address != starts.get(callee, address):
