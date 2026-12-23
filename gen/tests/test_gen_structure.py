@@ -172,14 +172,15 @@ def test_gen_ruff_gate_selects_complexity_rules():
     assert NEW_RULES <= set(select)
 
 
-def test_gen_ruff_gate_matches_root_plus_new_rules():
-    """The gen-local gate restates the root selections and adds the two complexity rules."""
+def test_gen_ruff_gate_matches_root():
+    """The gen-local gate restates the root selections, which include the complexity rules."""
     root_config = ROOT / 'pyproject.toml'
     if not root_config.is_file():
         pytest.skip('the checkout root is absent from this build layout')
     root = tomllib.loads(root_config.read_text(encoding='utf-8'))['tool']['ruff']
     local = _gen_ruff()
-    assert set(local['lint']['select']) == set(root['lint']['select']) | NEW_RULES
+    assert NEW_RULES <= set(root['lint']['select'])
+    assert set(local['lint']['select']) == set(root['lint']['select'])
     for section in (
         ('target-version',),
         ('line-length',),

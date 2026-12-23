@@ -864,7 +864,7 @@ def runbook_section(text: str) -> str:
     return '\n'.join(lines[start + 1 : end])
 
 
-def check_release_runbook() -> list[str]:
+def check_release_runbook() -> list[str]:  # noqa: C901, PLR0915
     """A runbook command naming a workflow, input, ref or path the tree lacks.
 
     The rehearsal names its ref as master: a tag runs the workflow at the

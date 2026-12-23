@@ -480,7 +480,7 @@ def parse_limits(text: str) -> dict:
     return limits
 
 
-def measure(root: Path, work: Path) -> dict:
+def measure(root: Path, work: Path) -> dict:  # noqa: C901
     """Build every ladder and the ceiling probe; the numbers the page renders."""
     library = stage(root, work / 'library')
     boards = {board: {} for board in BOARDS}

@@ -267,7 +267,7 @@ def split_image(value):
     return tag, pinned
 
 
-def scan(pins, get_json, run_git):
+def scan(pins, get_json, run_git):  # noqa: C901
     """Compare each sourced pin; returns (findings, unknown)."""
     findings = []
     unknown = []
@@ -363,7 +363,7 @@ def alert_lines(alerts):
     return lines
 
 
-def render_body(findings, advisories, unknown, run_ref, alerts=None):
+def render_body(findings, advisories, unknown, run_ref, alerts=None):  # noqa: C901
     """The issue body: stale pins, advisory hits, unchecked sources, the run link."""
     lines = [
         'The monthly pin review compared ci/versions.env against upstream.',

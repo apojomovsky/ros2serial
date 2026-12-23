@@ -76,7 +76,7 @@ def _refuse_path(path: str) -> str | None:
     return None
 
 
-def parse(text: str) -> tuple[list[Block], list[str]]:
+def parse(text: str) -> tuple[list[Block], list[str]]:  # noqa: C901, PLR0915
     """Extract the marked blocks; problems, empty when every marker has a block.
 
     A marker binds the fence on the line below it and nothing else, so a page
@@ -219,7 +219,7 @@ def emitted(blocks: list[Block], directory: Path, port: str | None) -> list[str]
     return problems
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:  # noqa: C901
     parser = argparse.ArgumentParser(
         description='Run a walkthrough page`s commands as it prints them.',
         formatter_class=argparse.RawDescriptionHelpFormatter,

@@ -103,7 +103,7 @@ def in_scope(path: Path, root: Path) -> bool:
     return exemption_reason(rel, path.name) is None
 
 
-def first_block(text: str, style: str) -> str:
+def first_block(text: str, style: str) -> str:  # noqa: C901
     """The leading comment block, past any shebang or encoding lines."""
     lines = text.splitlines()
     i = 0

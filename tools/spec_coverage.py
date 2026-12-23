@@ -218,7 +218,7 @@ def _git_show(root: Path, ref: str, path: str) -> str | None:
         return None
 
 
-def check(root: Path, base: str | None = None) -> Report:
+def check(root: Path, base: str | None = None) -> Report:  # noqa: C901, PLR0915
     report = Report()
     try:
         spec_text = (root / 'spec/protocol.md').read_text(encoding='utf-8')

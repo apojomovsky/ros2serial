@@ -52,7 +52,7 @@ def _matrix_can_be_empty(job) -> bool:
     return matrix is not None and ('fromJSON' in str(matrix) or 'needs.' in str(matrix))
 
 
-def _job_can_be_skipped(name, jobs, workflows_dir: Path, stack) -> str | None:
+def _job_can_be_skipped(name, jobs, workflows_dir: Path, stack) -> str | None:  # noqa: C901
     """The reasons one job can conclude skipped, or None when it cannot."""
     if name in stack:
         return None

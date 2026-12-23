@@ -141,7 +141,7 @@ class TestScenario8(unittest.TestCase):
     def tearDownClass(cls):
         teardown.shutdown()
 
-    def test_skewed_mcu_time_stays_within_bound_of_host_time(self):
+    def test_skewed_mcu_time_stays_within_bound_of_host_time(self):  # noqa: C901, PLR0915
         global _SPAWNED
         node = rclpy.create_node('e2e_s8_probe')
         try:

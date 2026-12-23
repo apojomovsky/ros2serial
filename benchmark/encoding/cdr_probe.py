@@ -63,7 +63,7 @@ def build_stamped(message):
     )
 
 
-def build(type_name, message):
+def build(type_name, message):  # noqa: C901
     if type_name == 'std_msgs/msg/Float32':
         from std_msgs.msg import Float32
 

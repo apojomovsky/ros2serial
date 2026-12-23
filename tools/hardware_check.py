@@ -624,7 +624,7 @@ def check_port(port):
         raise CheckError(f'{port} is not readable and writable by uid {os.getuid()}')
 
 
-def main(argv=None):
+def main(argv=None):  # noqa: C901, PLR0915
     """Run the check and print its report; 0 on PASS, 1 on FAIL, 2 on a stop."""
     parser = argparse.ArgumentParser(
         description='Check a real board against the button_led example end to end.'

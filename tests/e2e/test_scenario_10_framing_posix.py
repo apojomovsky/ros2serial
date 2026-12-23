@@ -154,7 +154,7 @@ class TestScenario10Framing(unittest.TestCase):
     def tearDownClass(cls):
         teardown.shutdown()
 
-    def test_framing_faults_cost_a_bound_then_recover(self):
+    def test_framing_faults_cost_a_bound_then_recover(self):  # noqa: PLR0915
         global _SPAWNED
         node = rclpy.create_node('e2e_s10_probe')
         try:

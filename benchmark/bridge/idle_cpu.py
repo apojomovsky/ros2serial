@@ -160,7 +160,7 @@ def open_probe():
     return node, states
 
 
-def measure(bridge_bin, firmware_bin, publish_hz, window_s, probe, flood=False):
+def measure(bridge_bin, firmware_bin, publish_hz, window_s, probe, flood=False):  # noqa: C901, PLR0915
     """One case: start both ends, settle, then read the bridge's CPU."""
     relay = PtyRelay()
     relay.start()

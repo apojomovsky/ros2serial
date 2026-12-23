@@ -353,7 +353,7 @@ def _rewrite_link(dest: str, page: str, pages: dict[str, str]) -> tuple[str, lis
     return pages[key] + anchor, []
 
 
-def _render_inline(text: str, page: str, pages: dict[str, str]) -> tuple[str, list[str]]:
+def _render_inline(text: str, page: str, pages: dict[str, str]) -> tuple[str, list[str]]:  # noqa: C901, PLR0915
     """Inline markup; problems when a repo-relative link names no page."""
     out: list[str] = []
     problems: list[str] = []
@@ -427,7 +427,7 @@ def _align(delim: str) -> str:
     return ''
 
 
-def _render_blocks(
+def _render_blocks(  # noqa: C901, PLR0915
     lines: list[str], page: str, pages: dict[str, str]
 ) -> tuple[list[str], list[str], list[str]]:
     """Block markup; returns the HTML blocks, the heading ids, the problems."""
