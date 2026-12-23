@@ -198,7 +198,7 @@ void test_codec_publish_unconfigured_topic_sends_nothing(void)
   r2s_init();
   handshake();
   fake_port_tx_clear();
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_TOPIC_REJECTED, r2s_publish_battery(&battery));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, r2s_publish_battery(&battery));
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 

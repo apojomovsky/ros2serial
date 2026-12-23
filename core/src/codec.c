@@ -858,7 +858,10 @@ r2s_status_t r2s_publish_msg(
     return R2S_ERR_NOT_CONNECTED;
   }
   index = r2s_session_find_topic(topic_id);
-  if (index == 0xFFu || r2s_session_topic_status(index) != 0u) {
+  if (index == 0xFFu) {
+    return R2S_ERR_NOT_REGISTERED;
+  }
+  if (r2s_session_topic_status(index) != 0u) {
     return R2S_ERR_TOPIC_REJECTED;
   }
   narrow = (uint8_t)(r2s_session_topic_flags(index) & R2S_TOPIC_FLAG_NARROW);

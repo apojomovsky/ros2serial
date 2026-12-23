@@ -251,8 +251,9 @@ void test_static_publish_on_an_unregistered_topic_fails_and_sends_nothing(void)
   begin("base_controller");
   handshake(2u);
   fake_port_tx_clear();
-  /* Topic 99 never announces, so the core refuses it while connected. */
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_TOPIC_REJECTED, r2s_publish_msg(99u,
+  /* Topic 99 never registers, so the core reports it unregistered while
+   * connected, not rejected. */
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, r2s_publish_msg(99u,
       r2s::msg_traits<std_msgs::msg::Float32>::table(),
       r2s::msg_traits<std_msgs::msg::Float32>::type_index(), &battery));
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
@@ -477,8 +478,9 @@ void test_static_c_publish_on_an_unregistered_index_fails_and_sends_nothing(void
   begin("base_controller");
   handshake(2u);
   fake_port_tx_clear();
-  /* Topic 99 never announces, so the core refuses it while connected. */
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_TOPIC_REJECTED, r2s_publish_msg(99u,
+  /* Topic 99 never registers, so the core reports it unregistered while
+   * connected, not rejected. */
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, r2s_publish_msg(99u,
       &r2s_bundled_table_std_msgs_msg_Float32,
     (uint16_t)R2S_BUNDLED_INDEX_std_msgs_msg_Float32, &battery));
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
