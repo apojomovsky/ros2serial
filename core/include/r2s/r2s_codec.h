@@ -170,9 +170,9 @@ void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, u
  * \param[in] type which record of the table msg has.
  * \param[in] msg the message to send.
  * \return R2S_OK with the frame sent, R2S_ERR_NOT_CONNECTED while the
- * session announces, R2S_ERR_NOT_REGISTERED for a topic the session never
- * registered, R2S_ERR_TOPIC_REJECTED for one the host refused,
- * R2S_ERR_TX_BUSY with nothing written, or the encode error.
+ * session announces, R2S_ERR_NOT_REGISTERED for a topic never registered,
+ * R2S_ERR_TOPIC_REJECTED for one the host refused, R2S_ERR_TX_BUSY with
+ * nothing written, or the encode error.
  * \pre The table is valid ([DSC-41]), type is one of its records, and msg
  * stays unchanged until the call returns.
  */
