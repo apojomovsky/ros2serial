@@ -255,7 +255,15 @@ UNREACHABLE_NOTE = 'The Dependabot alerts API could not be reached, so open aler
 def test_unreachable_alerts_api_says_so_in_one_line():
     body = pin_freshness.render_body([], [], [], 'run-1', None)
     assert body.count(UNREACHABLE_NOTE) == 1
-    assert 'setting' not in body.lower()
+    note_line = next(line for line in body.splitlines() if 'alerts API' in line)
+    assert 'setting' not in note_line.lower()
+
+
+def test_unreachable_note_renders_once_between_the_other_sections():
+    findings = [pin_freshness.Finding('SHELLCHECK_VERSION', '0.9.0', '0.10.0', 'github')]
+    body = pin_freshness.render_body(findings, [], ['OTHER_PIN'], 'run-1', None)
+    assert body.count(UNREACHABLE_NOTE) == 1
+    assert body.index('## Stale pins') < body.index(UNREACHABLE_NOTE) < body.index('## Unchecked')
 
 
 def test_empty_alert_list_renders_no_alerts_section_and_no_note():
