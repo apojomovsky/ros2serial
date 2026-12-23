@@ -164,7 +164,7 @@ def _marker_problem(kind: str) -> str:
     return 'snippet marker starts past column 3, so it is literal text'
 
 
-def extract(path: Path, rel: str) -> tuple[list[Snippet], list[str]]:
+def extract(path: Path, rel: str) -> tuple[list[Snippet], list[str]]:  # noqa: C901, PLR0915
     lines = path.read_text(encoding='utf-8').splitlines()
     snippets: list[Snippet] = []
     problems: list[str] = []

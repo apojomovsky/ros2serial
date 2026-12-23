@@ -129,7 +129,7 @@ def check_plan(task_names):
     return missing, stale
 
 
-def main(argv=None):
+def main(argv=None):  # noqa: C901
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', default=str(ROOT))
     args = parser.parse_args(argv)

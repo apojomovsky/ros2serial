@@ -384,7 +384,7 @@ class _Reader:
         return self.take(self.varint())
 
 
-def check_payload(name: str, frame_name: str, payload: bytes, topic_id: int) -> list[str]:
+def check_payload(name: str, frame_name: str, payload: bytes, topic_id: int) -> list[str]:  # noqa: C901, PLR0915
     """Parse the payload the way the spec's tables describe it.
 
     A length that does not match the name it precedes is caught here, which
@@ -694,7 +694,7 @@ def _exact_float32(value) -> bool:
         return False
 
 
-def check_float32_exact(name: str, data: dict) -> list[str]:
+def check_float32_exact(name: str, data: dict) -> list[str]:  # noqa: C901
     """Report float32 vector numbers which binary32 cannot hold exactly."""
     try:
         message = _MESSAGES.load(data['type'])
@@ -712,7 +712,7 @@ def check_float32_exact(name: str, data: dict) -> list[str]:
     problems = []
     walked: set[tuple[int, str]] = set()
 
-    def visit(message, values, trail='', seen=frozenset()) -> None:
+    def visit(message, values, trail='', seen=frozenset()) -> None:  # noqa: C901
         for field in message.fields:
             expected = values[field.name]
             where = f'{trail}{message.type_name}.{field.name}'

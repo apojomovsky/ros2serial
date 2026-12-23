@@ -73,7 +73,7 @@ def percentile(sorted_rows, pct):
     return sorted_rows[rank - 1]
 
 
-def measure(
+def measure(  # noqa: C901, PLR0915
     bridge_bin,
     firmware_bin,
     samples,

@@ -50,7 +50,7 @@ def write_lines(path: Path, lines: list[str]) -> None:
         handle.write('\n'.join(lines))
 
 
-def header_span(lines: list[str], style: str) -> tuple[int, int]:
+def header_span(lines: list[str], style: str) -> tuple[int, int]:  # noqa: C901
     """The start and end of the leading comment run, past shebang lines."""
     i = 0
     while i < len(lines):

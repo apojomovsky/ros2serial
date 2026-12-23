@@ -267,7 +267,7 @@ def split_image(value):
     return tag, pinned
 
 
-def scan(pins, get_json, run_git):
+def scan(pins, get_json, run_git):  # noqa: C901
     """Compare each sourced pin; returns (findings, unknown)."""
     findings = []
     unknown = []

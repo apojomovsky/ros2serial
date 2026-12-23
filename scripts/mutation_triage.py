@@ -119,7 +119,7 @@ def gate_failures(by_component, floors):
     return failures
 
 
-def main():
+def main():  # noqa: C901, PLR0915
     parser = argparse.ArgumentParser()
     parser.add_argument('--mull', default=None)
     parser.add_argument('--mutmut', default=None)

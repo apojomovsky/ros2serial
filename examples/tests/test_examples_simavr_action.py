@@ -279,7 +279,7 @@ def test_goal_runs_to_succeeded_result():
     assert harness.stop() == 0
 
 
-def test_disconnect_stops_feedback_and_new_goal_runs():
+def test_disconnect_stops_feedback_and_new_goal_runs():  # noqa: C901, PLR0915
     with Harness('atmega328p', *RUN_MS, image='action') as harness:
         with serial.Serial(harness.pty, 115200, timeout=2) as port:
             solicit_hello(port, 0)

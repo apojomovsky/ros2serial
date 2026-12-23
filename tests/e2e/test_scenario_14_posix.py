@@ -153,7 +153,7 @@ class TestScenario14(unittest.TestCase):
     def tearDownClass(cls):
         teardown.shutdown()
 
-    def test_service_calls_round_trip_both_directions(self):
+    def test_service_calls_round_trip_both_directions(self):  # noqa: PLR0915
         global _SPAWNED
         node = rclpy.create_node('e2e_s14_probe')
         try:

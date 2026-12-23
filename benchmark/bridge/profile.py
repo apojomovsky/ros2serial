@@ -89,7 +89,7 @@ def child_pid(pid):
     raise SystemExit(f'no child of {pid}: the traced bridge is missing')
 
 
-def main():
+def main():  # noqa: PLR0915
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bridge', required=True, help='the r2s_bridge executable')
     parser.add_argument('--firmware', required=True, help='the posix firmware executable')

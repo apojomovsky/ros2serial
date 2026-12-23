@@ -108,7 +108,7 @@ class TestScenario7(unittest.TestCase):
     def tearDownClass(cls):
         teardown.shutdown()
 
-    def test_mcu_reset_is_detected_and_rehandshakes_keeping_publishers(self):
+    def test_mcu_reset_is_detected_and_rehandshakes_keeping_publishers(self):  # noqa: PLR0915
         global _SPAWNED
         node = rclpy.create_node('e2e_s7_probe')
         try:

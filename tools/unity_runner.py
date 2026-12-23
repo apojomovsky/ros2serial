@@ -263,7 +263,7 @@ def _type_upper(
     return total + 8 * len(message.fields) + 8
 
 
-def _messages_runner(files: list[Path], check: str) -> str:
+def _messages_runner(files: list[Path], check: str) -> str:  # noqa: C901
     """One runner for every message vector file, with tables from the generator.
 
     The generated structs and descriptor tables are emitted into the runner
@@ -340,7 +340,7 @@ def _messages_runner(files: list[Path], check: str) -> str:
     return _main(names, prelude + '\n'.join(defs), check)
 
 
-def _case(kind: str, where: str, prefix: str, case: dict) -> tuple[str, str]:
+def _case(kind: str, where: str, prefix: str, case: dict) -> tuple[str, str]:  # noqa: C901
     """C definitions for one case and the initializer of its record's own fields."""
     if not isinstance(case, dict):
         raise VectorError(f'{where}: a case must be a mapping')
@@ -396,7 +396,7 @@ _SESSION_FEATURE_BITS = {
 }
 
 
-def _session_case(where: str, prefix: str, doc: dict) -> tuple[str, str]:
+def _session_case(where: str, prefix: str, doc: dict) -> tuple[str, str]:  # noqa: C901
     """A transcript vector's record: its name and its ordered steps.
 
     A step names its side, its time in milliseconds and its wire bytes with
@@ -459,7 +459,7 @@ def _session_case(where: str, prefix: str, doc: dict) -> tuple[str, str]:
     return defs, fields
 
 
-def _time_case(where: str, prefix: str, doc: dict, case: dict) -> tuple[str, str]:
+def _time_case(where: str, prefix: str, doc: dict, case: dict) -> tuple[str, str]:  # noqa: C901
     """A time vector case's record: the tick rate, the correction, the tick and the time it makes.
 
     The integers keep their own widths, so a wraparound or a negative drift is
@@ -522,7 +522,7 @@ def _time_case(where: str, prefix: str, doc: dict, case: dict) -> tuple[str, str
     return '', fields
 
 
-def vector_runner(kind: str, files: list[Path], check: str = 'vectors') -> str:
+def vector_runner(kind: str, files: list[Path], check: str = 'vectors') -> str:  # noqa: C901
     if kind not in KINDS:
         raise VectorError(f'unknown vector kind {kind!r}; the runner supports {", ".join(KINDS)}')
     if kind == 'messages':

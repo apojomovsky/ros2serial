@@ -99,7 +99,7 @@ def _demangle(names: set) -> dict:
     return dict(pairs)
 
 
-def parse_calls(text: str) -> dict:
+def parse_calls(text: str) -> dict:  # noqa: C901
     """Map callers to callees from avr-objdump -d output."""
     addresses = {}
     for line in text.splitlines():

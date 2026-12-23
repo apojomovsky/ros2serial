@@ -295,7 +295,7 @@ def disc_overlaps_rect(disc_x, disc_y, radius, rect):
 
 
 @needs_convert
-def test_callout_layout_matches_the_measured_geometry():
+def test_callout_layout_matches_the_measured_geometry():  # noqa: C901
     style = read_style()
     disc_r = int(style['DISC_R'])
     shots = parse_spec()

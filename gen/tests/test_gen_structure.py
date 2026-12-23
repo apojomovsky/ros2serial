@@ -187,13 +187,14 @@ def test_root_ruff_absent_when_the_root_config_has_no_ruff_table(tmp_path):
     assert _root_ruff(tmp_path / 'missing.toml') is None
 
 
-def test_gen_ruff_gate_matches_root_plus_new_rules():
-    """The gen-local gate restates the root selections and adds the two complexity rules."""
+def test_gen_ruff_gate_matches_root():
+    """The gen-local gate restates the root selections, which include the complexity rules."""
     root = _root_ruff(ROOT / 'pyproject.toml')
     if root is None:
         pytest.skip('the checkout root carries no ruff settings in this build layout')
     local = _gen_ruff()
-    assert set(local['lint']['select']) == set(root['lint']['select']) | NEW_RULES
+    assert NEW_RULES <= set(root['lint']['select'])
+    assert set(local['lint']['select']) == set(root['lint']['select'])
     for section in (
         ('target-version',),
         ('line-length',),
