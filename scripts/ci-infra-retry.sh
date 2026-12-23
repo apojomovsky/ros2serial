@@ -18,13 +18,6 @@ run_id=$1
     echo "ci-infra-retry.sh: GITHUB_REPOSITORY is required" >&2
     exit 2
 }
-if [ -n "${PR_BRANCH:-}" ]; then
-    head=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/${PR_BRANCH}" --jq .object.sha)
-    [ "$head" = "${HEAD_SHA:-}" ] || {
-        echo "ci-infra-retry.sh: the branch moved on from run $run_id, keeping the conclusion"
-        exit 0
-    }
-fi
 script_dir=$(dirname "$0")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -41,8 +34,16 @@ for id in $ids; do
     fi
     logs+=("$tmp/job-$id.log")
 done
-if python3 "$script_dir/ci_infra_retry.py" "${logs[@]}"; then
-    gh run rerun "$run_id" --failed
-else
+if ! python3 "$script_dir/ci_infra_retry.py" "${logs[@]}"; then
     echo "ci-infra-retry.sh: not infrastructure, keeping the conclusion"
+    exit 0
 fi
+# Last, because the logs take a while to download and a push may land meanwhile.
+if [ -n "${PR_BRANCH:-}" ]; then
+    head=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/${PR_BRANCH}" --jq .object.sha)
+    [ "$head" = "${HEAD_SHA:-}" ] || {
+        echo "ci-infra-retry.sh: the branch moved on from run $run_id, keeping the conclusion"
+        exit 0
+    }
+fi
+gh run rerun "$run_id" --failed

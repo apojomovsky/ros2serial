@@ -16,6 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -59,6 +60,42 @@ def test_a_refused_registry_pull_is_infrastructure():
     assert ci_infra_retry.classify_log(token) == 'infra'
     assert ci_infra_retry.classify_log(TEST_LOG + throttled) == 'test'
     assert ci_infra_retry.classify_log('unauthorized: bad token\n') == 'unknown'
+
+
+# A runner line carries a timestamp before what the script printed.
+FELL_BACK = (
+    '2026-12-16T20:38:28Z image-source.sh: ERROR: failed to authorize: failed to fetch oauth'
+    ' token: 401 Unauthorized\n'
+    '2026-12-16T20:38:28Z image-source.sh: toomanyrequests: Rate exceeded\n'
+    '2026-12-16T20:38:29Z image-source.sh: Docker Hub refused tool:1, using mirror.invalid/t:1\n'
+)
+
+
+@pytest.mark.parametrize(
+    'failure',
+    [
+        "core/src/framer.c:12:5: error: 'x' undeclared (first use in this function)\n",
+        'F401 [*] `os` imported but unused\nFound 1 error.\n',
+        'budgets: uno flash 14210 exceeds the budget of 14000\n',
+    ],
+    ids=['compile', 'ruff', 'budget'],
+)
+def test_a_real_failure_after_a_fallback_keeps_its_conclusion(failure):
+    assert ci_infra_retry.classify_log(failure) == 'unknown'
+    assert ci_infra_retry.classify_log(FELL_BACK + failure) == 'unknown'
+
+
+def test_a_pull_no_registry_served_is_infrastructure():
+    """The probes are ignored, so the pull's own error has to carry the verdict."""
+    probes = FELL_BACK + '2026-12-16T20:38:40Z image-source.sh: no registry serves tool:1\n'
+    pull = '2026-12-16T20:38:41Z ' + REGISTRY + 'unauthorized: incorrect username or password\n'
+    assert ci_infra_retry.classify_log(probes) == 'unknown'
+    assert ci_infra_retry.classify_log(probes + pull) == 'infra'
+
+
+def test_a_test_failure_quoting_the_probe_is_still_a_test_failure():
+    quoted = 'E   AssertionError: image-source.sh: no registry serves tool:1\n'
+    assert ci_infra_retry.classify_log(quoted) == 'test'
 
 
 def test_a_test_failure_is_never_infrastructure():
@@ -171,12 +208,16 @@ def write_gh_stub(path, failed_ids, log_dir, record):
     """A gh stub serving one failed-job list, log files and a rerun record."""
     path.write_text(
         '#!/usr/bin/env bash\n'
-        'if [[ "$2" == */git/ref/heads/* ]]; then echo "$STUB_BRANCH_SHA"; exit 0; fi\n'
+        'if [[ "$2" == */git/ref/heads/* ]]; then\n'
+        '  if [ -e "$STUB_LOG_DIR/read" ]; then echo "${STUB_SHA_AFTER_LOGS:-$STUB_BRANCH_SHA}"\n'
+        '  else echo "$STUB_BRANCH_SHA"; fi\n'
+        '  exit 0\n'
+        'fi\n'
         'if [ "$1" = "api" ]; then printf "%s\\n" $STUB_FAILED_IDS; exit 0; fi\n'
         'if [ "$1" = "run" ] && [ "$2" = "view" ]; then\n'
         '  id=""; prev=""; for arg in "$@"; do [ "$prev" = "--job" ] && '
         'id="$arg"; prev="$arg"; done\n'
-        '  cat "$STUB_LOG_DIR/job-$id.log"; exit 0\n'
+        '  touch "$STUB_LOG_DIR/read"; cat "$STUB_LOG_DIR/job-$id.log"; exit 0\n'
         'fi\n'
         'if [ "$1" = "run" ] && [ "$2" = "rerun" ]; then echo "$*" >> "$STUB_RECORD"; exit 0; fi\n'
         'exit 2\n'
@@ -237,3 +278,12 @@ def test_the_driver_reruns_a_pull_request_only_at_its_current_head(tmp_path):
     proc, record = run_driver(tmp_path, '11', logs, STUB_BRANCH_SHA='aaa', **pull)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert record.read_text().strip() == 'run rerun 123 --failed'
+
+
+def test_a_push_while_the_logs_download_stops_the_rerun(tmp_path):
+    moved = {'STUB_BRANCH_SHA': 'aaa', 'STUB_SHA_AFTER_LOGS': 'bbb'}
+    proc, record = run_driver(
+        tmp_path, '11', {'11': INFRA_LOG}, PR_BRANCH='fix/1-x', HEAD_SHA='aaa', **moved
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert record.read_text() == ''
