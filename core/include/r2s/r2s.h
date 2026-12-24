@@ -34,8 +34,9 @@ typedef int8_t r2s_status_t;
 
 /* Publish contract: a message passed to a publish call must not change
  * until the call returns. The core reads it twice, once to measure and once
- * to stream; a message that changes between the two fails the call with
- * R2S_ERR_BOUNDS and holds the topic's sequence number. */
+ * to stream. One that grows, shrinks or breaks its bound between the passes
+ * fails with R2S_ERR_BOUNDS and holds the topic's sequence number, but a cut
+ * frame may already be on the wire, where the receiver drops it. */
 
 /// Marks a result the caller must use.
 /**
