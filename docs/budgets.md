@@ -50,8 +50,8 @@ base in the job summary.
 | arduino_action/mega/arduino_action.ino.elf | 15928 | 18000 | 1579 | 1700 | 198 | 210 |
 | arduino_action/uno/arduino_action.ino.elf | 15560 | 17500 | 1579 | 1700 | 188 | 200 |
 | arduino_blink/esp32/arduino_blink.ino.elf | 279160 | 333400 | 23460 | 28200 | n/a | n/a |
-| arduino_blink/mega/arduino_blink.ino.elf | 10094 | 10800 | 1123 | 1300 | 130 | 32 |
-| arduino_blink/uno/arduino_blink.ino.elf | 9362 | 9900 | 1123 | 1300 | 119 | 32 |
+| arduino_blink/mega/arduino_blink.ino.elf | 10094 | 10800 | 1123 | 1300 | 130 | 160 |
+| arduino_blink/uno/arduino_blink.ino.elf | 9362 | 9900 | 1123 | 1300 | 119 | 144 |
 | arduino_button/esp32/arduino_button.ino.elf | 278972 | 333600 | 23444 | 28100 | n/a | n/a |
 | arduino_button/mega/arduino_button.ino.elf | 9942 | 11200 | 1114 | 1300 | 215 | 216 |
 | arduino_button/uno/arduino_button.ino.elf | 9194 | 10300 | 1114 | 1300 | 204 | 208 |
@@ -60,9 +60,9 @@ base in the job summary.
 | arduino_button_led/uno/arduino_button_led.ino.elf | 12304 | n/a | 1220 | n/a | 205 | n/a |
 | arduino_hello/esp32/arduino_hello.ino.elf | 276376 | 330500 | 23452 | 28100 | n/a | n/a |
 | arduino_hello/mega/arduino_hello.ino.elf | 10802 | 12200 | 1136 | 1320 | 204 | 208 |
-| arduino_hello/uno/arduino_hello.ino.elf | 10456 | 11800 | 1136 | 1320 | 194 | 192 |
+| arduino_hello/uno/arduino_hello.ino.elf | 10456 | 11800 | 1136 | 1320 | 194 | 240 |
 | arduino_minimal/esp32/arduino_minimal.ino.elf | 278684 | 332500 | 23516 | 28200 | n/a | n/a |
-| arduino_minimal/mega/arduino_minimal.ino.elf | 12204 | 12600 | 1299 | 1400 | 209 | 200 |
+| arduino_minimal/mega/arduino_minimal.ino.elf | 12204 | 12600 | 1299 | 1400 | 209 | 256 |
 | arduino_minimal/uno/arduino_minimal.ino.elf | 11848 | 12250 | 1299 | 1400 | 198 | 200 |
 | arduino_range/esp32/arduino_range.ino.elf | 276328 | 330400 | 23444 | 28100 | n/a | n/a |
 | arduino_range/mega/arduino_range.ino.elf | 9398 | 10400 | 1116 | 1290 | 259 | 264 |
@@ -70,8 +70,8 @@ base in the job summary.
 | arduino_service/mega/arduino_service.ino.elf | 14374 | 16500 | 1287 | 1500 | 203 | 210 |
 | arduino_service/uno/arduino_service.ino.elf | 14018 | 16000 | 1287 | 1500 | 193 | 200 |
 | arduino_servo/esp32/arduino_servo.ino.elf | 287443 | 343300 | 23648 | 28400 | n/a | n/a |
-| arduino_servo/mega/arduino_servo.ino.elf | 10632 | 11400 | 1124 | 1320 | 130 | 32 |
-| arduino_servo/uno/arduino_servo.ino.elf | 10144 | 10900 | 1124 | 1320 | 119 | 32 |
+| arduino_servo/mega/arduino_servo.ino.elf | 10632 | 11400 | 1124 | 1320 | 130 | 160 |
+| arduino_servo/uno/arduino_servo.ino.elf | 10144 | 10900 | 1124 | 1320 | 119 | 144 |
 | arduino_static/esp32/arduino_static.ino.elf | 277296 | 331500 | 22844 | 27400 | n/a | n/a |
 | arduino_static/mega/arduino_static.ino.elf | 11164 | 11600 | 881 | 950 | 219 | 250 |
 | arduino_static/uno/arduino_static.ino.elf | 10830 | 11200 | 881 | 950 | 212 | 240 |
@@ -81,8 +81,8 @@ base in the job summary.
 | arduino_xmacro/mega/arduino_xmacro.ino.elf | 11968 | 12500 | 1137 | 1250 | 245 | 256 |
 | arduino_xmacro/uno/arduino_xmacro.ino.elf | 11638 | 12100 | 1137 | 1250 | 238 | 256 |
 | arduino_xmacro_c/esp32/arduino_xmacro_c.ino.elf | 277636 | 332100 | 23092 | 27700 | n/a | n/a |
-| arduino_xmacro_c/mega/arduino_xmacro_c.ino.elf | 11970 | 12500 | 1139 | 1250 | 245 | 32 |
-| arduino_xmacro_c/uno/arduino_xmacro_c.ino.elf | 11640 | 12100 | 1139 | 1250 | 238 | 32 |
+| arduino_xmacro_c/mega/arduino_xmacro_c.ino.elf | 11970 | 12500 | 1139 | 1250 | 245 | 296 |
+| arduino_xmacro_c/uno/arduino_xmacro_c.ino.elf | 11640 | 12100 | 1139 | 1250 | 238 | 288 |
 | arduino_xmacro_custom/mega/arduino_xmacro_custom.ino.elf | 8618 | 9800 | 560 | 650 | 176 | 180 |
 | arduino_xmacro_custom/uno/arduino_xmacro_custom.ino.elf | 8272 | 9400 | 560 | 650 | 165 | 170 |
 | ch32v_minimal/ch32v002/ch32v_minimal.elf | 10180 | 12000 | 456 | 480 | n/a | n/a |
