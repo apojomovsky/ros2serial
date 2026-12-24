@@ -274,3 +274,14 @@ def test_vector_table_jumps_are_not_call_edges():
     assert worst['cycles'] == []
     assert worst['total'] == 2
     assert '__vectors' in worst['unknown']
+
+
+def test_a_jump_into_a_function_body_ignores_a_foreign_symbol_name():
+    text = (
+        '00000100 <setup>:\n'
+        ' 100:\t00 c0 \trjmp\t.+30\t; 0x120 <__stack+0x20>\n'
+        ' 120:\t08 95 \tret\n'
+        '00000200 <loop>:\n'
+        ' 200:\t00 c0 \trjmp\t.+30\t; 0x120 <__stack+0x20>\n'
+    )
+    assert stack_report.parse_calls(text) == {'loop': ['setup']}
