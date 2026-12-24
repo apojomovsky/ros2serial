@@ -253,3 +253,24 @@ def test_parse_calls_reports_tail_only_edges():
     tails: dict = {}
     stack_report.parse_calls(text, tails)
     assert tails == {'publish': {'r2s_publish_msg'}}
+
+
+def test_vector_table_jumps_are_not_call_edges():
+    text = (
+        '00000000 <__vectors>:\n'
+        '   0:\t0c 94 66 00 \tjmp\t0xcc\t; 0xcc <__dtors_end>\n'
+        '   4:\t0c 94 8e 00 \tjmp\t0x11c\t; 0x11c <__bad_interrupt>\n'
+        '0000011c <__bad_interrupt>:\n'
+        ' 11c:\t0c 94 00 00 \tjmp\t0\t; 0x0 <__vectors>\n'
+        '00000120 <serialEventRun>:\n'
+        ' 120:\t0c 94 00 00 \tjmp\t0\t; 0x0 <__vectors>\n'
+        '00000200 <main>:\n'
+        ' 200:\t0e 94 90 00 \tcall\t0x120\t; 0x120 <serialEventRun>\n'
+    )
+    tails: dict = {}
+    calls = stack_report.parse_calls(text, tails)
+    assert '__vectors' not in calls
+    worst = stack_report.worst_stack({'main': (2, 'static')}, calls, ['main'], tails)
+    assert worst['cycles'] == []
+    assert worst['total'] == 2
+    assert '__vectors' in worst['unknown']
