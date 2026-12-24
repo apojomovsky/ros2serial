@@ -13,6 +13,7 @@ peak next to this figure; it is report-only and never judged.
 """
 
 import argparse
+import bisect
 import json
 import os
 import re
@@ -123,6 +124,8 @@ def parse_calls(text: str, tails: dict | None = None) -> dict:  # noqa: C901
     for address, raw in addresses.items():
         starts.setdefault(resolve(raw), address)
 
+    entries = sorted(int(address, 16) for address in addresses)
+
     calls: dict[str, list[str]] = {}
     jumped: dict[str, set[str]] = {}
     called: dict[str, set[str]] = {}
@@ -150,7 +153,13 @@ def parse_calls(text: str, tails: dict | None = None) -> dict:  # noqa: C901
         op, target, annotated = match.group(1), match.group(2), match.group(3)
         address = target.lower().lstrip('0') or '0'
         callee = addresses.get(address)
-        if callee is None and annotated is not None:
+        if callee is None and op in ('jmp', 'rjmp'):
+            # objdump names a target inside a function after the nearest
+            # symbol, which can be an absolute one such as __stack, so the
+            # function that holds the address gives the name.
+            held = bisect.bisect_right(entries, int(address, 16))
+            callee = addresses[f'{entries[held - 1]:x}'] if held else None
+        elif callee is None and annotated is not None:
             callee = OFFSET.sub('', annotated)
         if callee is not None:
             callee = resolve(callee)
