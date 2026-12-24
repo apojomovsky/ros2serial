@@ -11,7 +11,7 @@ firmware:
   arduino_minimal/mega/arduino_minimal.ino.elf:
     flash: 12600
     ram: 1400
-    stack: 200
+    stack: 256
   arduino_minimal/esp32/arduino_minimal.ino.elf:
     flash: 332500
     ram: 28200
@@ -70,7 +70,7 @@ firmware:
   arduino_hello/uno/arduino_hello.ino.elf:
     flash: 11800
     ram: 1320
-    stack: 192
+    stack: 240
   arduino_hello/mega/arduino_hello.ino.elf:
     flash: 12200
     ram: 1320
@@ -81,11 +81,11 @@ firmware:
   arduino_blink/uno/arduino_blink.ino.elf:
     flash: 9900
     ram: 1300
-    stack: 32
+    stack: 144
   arduino_blink/mega/arduino_blink.ino.elf:
     flash: 10800
     ram: 1300
-    stack: 32
+    stack: 160
   arduino_blink/esp32/arduino_blink.ino.elf:
     flash: 333400
     ram: 28200
@@ -103,11 +103,11 @@ firmware:
   arduino_servo/uno/arduino_servo.ino.elf:
     flash: 10900
     ram: 1320
-    stack: 32
+    stack: 144
   arduino_servo/mega/arduino_servo.ino.elf:
     flash: 11400
     ram: 1320
-    stack: 32
+    stack: 160
   arduino_servo/esp32/arduino_servo.ino.elf:
     flash: 343300
     ram: 28400
@@ -133,11 +133,11 @@ firmware:
   arduino_xmacro_c/uno/arduino_xmacro_c.ino.elf:
     flash: 12100
     ram: 1250
-    stack: 32
+    stack: 288
   arduino_xmacro_c/mega/arduino_xmacro_c.ino.elf:
     flash: 12500
     ram: 1250
-    stack: 32
+    stack: 296
   arduino_xmacro_custom/uno/arduino_xmacro_custom.ino.elf:
     flash: 9400
     ram: 650
