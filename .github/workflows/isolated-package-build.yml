@@ -54,7 +54,7 @@ jobs:
         env:
           ONLY_DISTRO: ${{ inputs.only_distro }}
         run: |
-          bash scripts/bridge-images.sh > pins.out
+          bash scripts/bridge-images.sh --reachable > pins.out
           if [ -n "$ONLY_DISTRO" ]; then
             python3 - "$ONLY_DISTRO" pins.out <<'EOF'
           import json

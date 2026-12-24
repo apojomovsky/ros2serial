@@ -69,6 +69,7 @@ SOURCES = {
     'JSONSCHEMA_VERSION': ('pypi', 'jsonschema'),
     'HYPOTHESIS_VERSION': ('pypi', 'hypothesis'),
     'ROS_IMAGE': ('dockerhub', 'library/ros'),
+    'BUILDKIT_IMAGE': ('dockerhub', 'moby/buildkit'),
     'UBUNTU_IMAGE': ('dockerhub', 'library/ubuntu'),
     'ROS_JAZZY_IMAGE': ('dockerhub', 'library/ros'),
     'ROS_LYRICAL_IMAGE': ('dockerhub', 'library/ros'),

@@ -348,7 +348,7 @@ jobs:
         with:
           persist-credentials: false
       - id: pins
-        run: bash scripts/bridge-images.sh >> "$GITHUB_OUTPUT"
+        run: bash scripts/bridge-images.sh --reachable >> "$GITHUB_OUTPUT"
 
   # The bridge is built and tested on every supported distro, in that distro's
   # own pinned image. The dev image is the jazzy one, so the local run and the

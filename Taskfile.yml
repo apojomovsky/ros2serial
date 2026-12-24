@@ -694,6 +694,7 @@ tasks:
       - .github/workflows/isolated-package-build.yml
       - scripts/isolated-package-build.sh
       - scripts/bridge-images.sh
+      - scripts/image-source.sh
       - scripts/apt-install.sh
       # Every released package bloom builds alone. Shared trees select
       # the full matrix before these, so they only document the watch.
@@ -879,6 +880,7 @@ tasks:
       - .gitignore
       - ci/versions.env
       - scripts/lint-docs.sh
+      - scripts/image-source.sh
       - tools/mermaid-check/**
       - "**/*.md"
     cmds:

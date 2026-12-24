@@ -43,7 +43,7 @@ jobs:
         with:
           persist-credentials: false
       - id: pins
-        run: bash scripts/bridge-images.sh >> "$GITHUB_OUTPUT"
+        run: bash scripts/bridge-images.sh --reachable >> "$GITHUB_OUTPUT"
 
   rosdoc2:
     needs: pins
