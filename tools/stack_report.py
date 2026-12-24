@@ -100,6 +100,21 @@ def _demangle(names: set) -> dict:
     return dict(pairs)
 
 
+def _target_label(
+    op: str, address: str, annotated: str | None, addresses: dict, entries: list
+) -> str | None:
+    """The label of the function a call or jump targets, or None."""
+    if address in addresses:
+        return addresses[address]
+    if op in ('jmp', 'rjmp'):
+        # objdump names a target inside a function after the nearest symbol,
+        # which can be an absolute one such as __stack, so the function that
+        # holds the address gives the name.
+        held = bisect.bisect_right(entries, int(address, 16))
+        return addresses[f'{entries[held - 1]:x}'] if held else None
+    return OFFSET.sub('', annotated) if annotated is not None else None
+
+
 def parse_calls(text: str, tails: dict | None = None) -> dict:  # noqa: C901
     """Map callers to callees from avr-objdump -d output.
 
@@ -152,15 +167,7 @@ def parse_calls(text: str, tails: dict | None = None) -> dict:  # noqa: C901
             continue
         op, target, annotated = match.group(1), match.group(2), match.group(3)
         address = target.lower().lstrip('0') or '0'
-        callee = addresses.get(address)
-        if callee is None and op in ('jmp', 'rjmp'):
-            # objdump names a target inside a function after the nearest
-            # symbol, which can be an absolute one such as __stack, so the
-            # function that holds the address gives the name.
-            held = bisect.bisect_right(entries, int(address, 16))
-            callee = addresses[f'{entries[held - 1]:x}'] if held else None
-        elif callee is None and annotated is not None:
-            callee = OFFSET.sub('', annotated)
+        callee = _target_label(op, address, annotated, addresses, entries)
         if callee is not None:
             callee = resolve(callee)
             # A jump to another function is a tail call: the callee runs in
