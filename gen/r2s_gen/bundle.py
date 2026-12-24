@@ -1071,12 +1071,11 @@ class _RowSpelling:
     hash_lines: tuple[str, ...]
     publish_decl: tuple[str, ...]
     handler_tail: tuple[str, ...]
-    decode_tail: tuple[str, ...]
+    dispatch_head: tuple[str, ...]
     checks: tuple[str, ...]
-    publish_ref: str
+    publish_lines: tuple[str, ...]
     handler_sub: str
     zero_init: str
-    decode_head: str
     callback_call: str
 
 
@@ -1110,22 +1109,22 @@ def _cxx_spelling(library: Library) -> _RowSpelling:
             ' * defines it with no extern "C" block of its own, and the dispatch below',
             ' * calls it directly instead of through a stored pointer. */',
         ),
-        decode_tail=(
-            '      narrow, \\',
-            '                                 &r2s_rx_buf.ONAME, &field)) { \\',
+        dispatch_head=(
+            '        if (r2s_dispatch_msg(topic_id, seq, payload, len, \\',
+            '          R2S_TABLE_OF(CTYPE), (uint16_t)R2S_INDEX_OF(CTYPE), \\',
+            '          &r2s_rx_buf.ONAME) == R2S_OK) \\',
         ),
         checks=tuple(_checks_cxx(library) if library.frame_checks else []),
-        publish_ref='             (uint16_t)R2S_INDEX_OF(CTYPE), msg, R2S_TABLE_OF(CTYPE)); \\',
+        publish_lines=(
+            '    return r2s_publish_msg(R2S_ID(ONAME), R2S_TABLE_OF(CTYPE), \\',
+            '             (uint16_t)R2S_INDEX_OF(CTYPE), msg); \\',
+        ),
         handler_sub=(
             '#define R2S_X_HANDLER_Subscription(CTYPE, ONAME, TOPIC, CB)'
             ' void CB(const CTYPE & msg);'
         ),
         zero_init='        r2s_rx_buf.ONAME = CTYPE(); \\',
-        decode_head=(
-            '        switch (r2s_codec_decode(R2S_TABLE_OF(CTYPE), '
-            '(uint16_t)R2S_INDEX_OF(CTYPE), payload, len, \\'
-        ),
-        callback_call='        CB(r2s_rx_buf.ONAME); \\',
+        callback_call='          CB(r2s_rx_buf.ONAME); \\',
     )
 
 
@@ -1151,24 +1150,22 @@ def _c_spelling(library: Library) -> _RowSpelling:
             'R2S_TOPICS(R2S_X_PUBLISH_DECL)',
         ),
         handler_tail=(' * defines it with no extra declaration of its own. */',),
-        decode_tail=(
-            '      payload, len, \\',
-            '                                 narrow, &r2s_rx_buf.ONAME, &field)) { \\',
+        dispatch_head=(
+            '        if (r2s_dispatch_msg(topic_id, seq, payload, len, \\',
+            '          R2S_CTYPE_TABLE_ ## CTYPE, (uint16_t)R2S_CTYPE_INDEX_ ## CTYPE, \\',
+            '          &r2s_rx_buf.ONAME) == R2S_OK) \\',
         ),
         checks=tuple(_checks_c(library) if library.frame_checks else []),
-        publish_ref=(
-            '             (uint16_t)R2S_CTYPE_INDEX_ ## CTYPE, msg, R2S_CTYPE_TABLE_ ## CTYPE); \\'
+        publish_lines=(
+            '    return r2s_publish_msg(R2S_ID(ONAME), R2S_CTYPE_TABLE_ ## CTYPE, \\',
+            '             (uint16_t)R2S_CTYPE_INDEX_ ## CTYPE, msg); \\',
         ),
         handler_sub=(
             '#define R2S_X_HANDLER_Subscription(CTYPE, ONAME, TOPIC, CB)'
             ' void CB(const CTYPE * msg);'
         ),
         zero_init='        r2s_rx_buf.ONAME = (CTYPE) {0}; \\',
-        decode_head=(
-            '        switch (r2s_codec_decode(R2S_CTYPE_TABLE_ ## CTYPE, '
-            '(uint16_t)R2S_CTYPE_INDEX_ ## CTYPE, \\'
-        ),
-        callback_call='        CB(&r2s_rx_buf.ONAME); \\',
+        callback_call='          CB(&r2s_rx_buf.ONAME); \\',
     )
 
 
@@ -1197,13 +1194,6 @@ def _x_macro_table(spelling: _RowSpelling) -> list[str]:
         "/* The sketch's topic count, for r2s_session_configure(). */",
         '#define R2S_TOPIC_COUNT ((uint8_t)R2S_SLOT_COUNT)',
         '',
-        '/* A build whose double is 32 bits travels narrow on every topic (ENC-12). */',
-        '#if DBL_MANT_DIG == FLT_MANT_DIG',
-        '#define R2S_NARROW_FLAG 0x02u',
-        '#else',
-        '#define R2S_NARROW_FLAG 0x00u',
-        '#endif',
-        '',
         *spelling.scope_of,
         '#define R2S_ID(ONAME) ((uint8_t)(16u + R2S_SLOT_ ## ONAME))',
         '',
@@ -1211,12 +1201,12 @@ def _x_macro_table(spelling: _RowSpelling) -> list[str]:
         '#define R2S_X_TABLE(KIND, ...) R2S_X_TABLE_ ## KIND(__VA_ARGS__)',
         '#define R2S_X_TABLE_Publisher(CTYPE, ONAME, TOPIC) \\',
         '  {R2S_ID(ONAME), \\',
-        '    (uint8_t)(0x00u | R2S_NARROW_FLAG), \\',
+        '    (uint8_t)(0x00u | R2S_TOPIC_NARROW_BUILD), \\',
         *spelling.hash_lines,
         '    TOPIC},',
         '#define R2S_X_TABLE_Subscription(CTYPE, ONAME, TOPIC, CB) \\',
         '  {R2S_ID(ONAME), \\',
-        '    (uint8_t)(0x01u | R2S_NARROW_FLAG), \\',
+        '    (uint8_t)(0x01u | R2S_TOPIC_NARROW_BUILD), \\',
         *spelling.hash_lines,
         '    TOPIC},',
         '#define R2S_X_TABLE_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
@@ -1238,65 +1228,16 @@ def _x_macro_table(spelling: _RowSpelling) -> list[str]:
     ]
 
 
-def _x_macro_publish_path() -> list[str]:
-    """Emit the shared inline publish path every wrapper calls."""
-    return [
-        '/* One publish path for every wrapper: measures the payload, reserves',
-        ' * its wire form, then streams it, so a failed publish writes nothing.',
-        ' * Inline, so a subscribe-only list leaves it unused without a warning. */',
-        'static inline r2s_status_t r2s_publish_one( \\',
-        '  uint8_t topic_id, uint8_t index, uint16_t type, const void *msg, \\',
-        '  const r2s_codec_table_t *table)',
-        '{',
-        '  r2s_codec_out_t out = {NULL, 0u, 0u, 0u};',
-        '  uint8_t narrow;',
-        '  uint8_t field = 0xFFu;',
-        '  uint8_t seq;',
-        '  int8_t rc;',
-        '',
-        '  if (r2s_connected() == 0u) {',
-        '    r2s_error_note(R2S_ERROR_NOT_CONNECTED, topic_id, 0xFFu, 1u);',
-        '    return R2S_ERR_NOT_CONNECTED;',
-        '  }',
-        '  if (index == 0xFFu) {',
-        '    return R2S_ERR_NOT_REGISTERED;',
-        '  }',
-        '  if (r2s_session_topic_status(index) != 0u) {',
-        '    return R2S_ERR_TOPIC_REJECTED;',
-        '  }',
-        '  narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);',
-        '  rc = r2s_codec_encode(table, type, msg, narrow, &out, &field);',
-        '  if (rc != R2S_OK) {',
-        '    return rc;',
-        '  }',
-        '  seq = r2s_session_tx_seq(index);',
-        '  rc = r2s_tx_begin(topic_id, seq, out.len);',
-        '  if (rc != R2S_OK) {',
-        '    if (rc == R2S_ERR_TX_BUSY) {',
-        '      r2s_error_note(R2S_ERROR_TX_BUSY, topic_id, 0xFFu, 1u);',
-        '    }',
-        '    return rc;',
-        '  }',
-        '  r2s_session_advance_tx_seq(index);',
-        '  out.to_tx = 1u;',
-        '  out.len = 0u;',
-        '  (void)r2s_codec_encode(table, type, msg, narrow, &out, &field);',
-        '  (void)r2s_tx_end();',
-        '  return R2S_OK;',
-        '}',
-        '',
-    ]
-
-
 def _x_macro_publish_wrappers(spelling: _RowSpelling) -> list[str]:
     """Emit the publish wrapper macros and the declarations for one spelling."""
     return [
+        '',
+        '/* The typed wrappers call the core publish with their table and type. */',
         '#define R2S_X_PUBLISH(KIND, ...) R2S_X_PUBLISH_ ## KIND(__VA_ARGS__)',
         '#define R2S_X_PUBLISH_Publisher(CTYPE, ONAME, TOPIC) \\',
         '  r2s_status_t r2s_publish_ ## ONAME(const CTYPE * msg) \\',
         '    { \\',
-        '    return r2s_publish_one(R2S_ID(ONAME), r2s_session_find_topic(R2S_ID(ONAME)), \\',
-        spelling.publish_ref,
+        *spelling.publish_lines,
         '  }',
         '#define R2S_X_PUBLISH_Subscription(CTYPE, ONAME, TOPIC, CB)',
         '#define R2S_X_PUBLISH_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
@@ -1352,29 +1293,13 @@ def _x_macro_dispatch(spelling: _RowSpelling) -> list[str]:
         '#define R2S_X_DISPATCH_Publisher(CTYPE, ONAME, TOPIC)',
         '#define R2S_X_DISPATCH_Subscription(CTYPE, ONAME, TOPIC, CB) \\',
         '    case R2S_ID(ONAME): { \\',
-        '        index = r2s_session_find_topic(R2S_ID(ONAME)); \\',
-        '        if (index == 0xFFu || r2s_session_topic_status(index) != 0u) { \\',
-        '          r2s_framer_count_refused(); \\',
-        '          return; \\',
-        '        } \\',
-        '        narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u); \\',
-        '        (void)r2s_session_note_rx_seq(index, seq); \\',
         spelling.zero_init,
-        spelling.decode_head,
-        *spelling.decode_tail,
-        '          case R2S_OK: \\',
-        '            break; \\',
-        '          case R2S_ERR_BOUNDS: \\',
-        '            r2s_error_note(R2S_ERROR_BOUND, topic_id, field, 1u); \\',
-        '            r2s_framer_count_refused(); \\',
-        '            return; \\',
-        '          default: \\',
-        '            r2s_framer_count_refused(); \\',
-        '            return; \\',
-        '        } \\',
-        '        r2s_dispatch_enter(); \\',
+        *spelling.dispatch_head,
+        '        { \\',
+        '          r2s_dispatch_enter(); \\',
         spelling.callback_call,
-        '        r2s_dispatch_exit(); \\',
+        '          r2s_dispatch_exit(); \\',
+        '        } \\',
         '        return; \\',
         '    }',
         '#define R2S_X_DISPATCH_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription',
@@ -1385,19 +1310,12 @@ def _x_macro_dispatch(spelling: _RowSpelling) -> list[str]:
         'void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, '
         'uint16_t len)',
         '{',
-        '  uint8_t index = 0xFFu;',
-        '  uint8_t narrow = 0u;',
-        '  uint8_t field = 0xFFu;',
-        '',
-        '  /* A publish-only list expands no case below, so every name here is',
-        '   * unused there; the casts keep that list warning-free. */',
+        '  /* A publish-only list expands no case below, so the frame arguments',
+        '   * are unused there; the casts keep that list warning-free. */',
         '  /* GCOVR_EXCL_START: the casts emit no instructions. */',
         '  (void)seq;',
         '  (void)payload;',
         '  (void)len;',
-        '  (void)index;',
-        '  (void)narrow;',
-        '  (void)field;',
         '  (void)r2s_rx_buf;',
         '  /* GCOVR_EXCL_STOP */',
         '',
@@ -1428,7 +1346,6 @@ def _x_macro_rows(library: Library, *, cxx: bool) -> list[str]:
     return [
         *_x_macro_slots(),
         *_x_macro_table(spelling),
-        *_x_macro_publish_path(),
         *_x_macro_publish_wrappers(spelling),
         *_x_macro_handlers(spelling),
         *_x_macro_buffer(),
@@ -1466,7 +1383,6 @@ def _sketch_h_head(library: Library) -> list[str]:
         '#ifndef ROS2SERIAL_H',
         '#define ROS2SERIAL_H',
         '',
-        '#include <float.h>',
         '#include <stddef.h>',
         '#include <stdint.h>',
         '',
@@ -1488,7 +1404,6 @@ def _sketch_h_head(library: Library) -> list[str]:
         '#include "r2s/r2s_port.h"',
         '#include "r2s/r2s_session.h"',
         '#include "r2s/r2s_topics.h"',
-        '#include "r2s/r2s_tx.h"',
         '',
         *(
             [

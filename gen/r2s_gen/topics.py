@@ -239,14 +239,18 @@ def _header_pub(table: TopicTable) -> list[str]:
                 *formatting.doc_lines(
                     [
                         f'/* Publishes on {name}. Fails with the not-connected error while',
-                        ' * announcing, with the rejected error when the host did not accept',
-                        ' * the topic, and with the bounds error when the message does not',
-                        ' * fit, sending nothing in each case. */',
+                        ' * announcing, with the not-registered error when the topic was never',
+                        ' * registered, with the rejected error when the host did not accept',
+                        ' * it, and with the bounds error when the message does not fit.',
+                        ' * Each failure sends nothing unless the message changed during the',
+                        ' * call, which no caller may do. */',
                     ],
                     f'Publishes on {name}. Fails with the not-connected error while '
-                    'announcing, with the rejected error when the host did not accept '
-                    'the topic, and with the bounds error when the message does not '
-                    'fit, sending nothing in each case.',
+                    'announcing, with the not-registered error when the topic was never '
+                    'registered, with the rejected error when the host did not accept '
+                    'it, and with the bounds error when the message does not fit. '
+                    'Each failure sends nothing unless the message changed during the '
+                    'call, which no caller may do.',
                 ),
                 *formatting.decl_lines(
                     'r2s_status_t',
@@ -308,27 +312,18 @@ def _source_table(table: TopicTable) -> list[str]:
     """Emit the source's announced topic table and the shared codec table struct."""
     lines = [
         '',
-        '#include <float.h>',
-        '',
         '#include "r2s/r2s.h"',
         '#include "r2s/r2s_error.h"',
         '#include "r2s/r2s_framer.h"',
         '#include "r2s/r2s_session.h"',
-        '#include "r2s/r2s_tx.h"',
-        '',
-        '/* A build whose double is 32 bits travels narrow on every topic (ENC-12). */',
-        '#if DBL_MANT_DIG == FLT_MANT_DIG',
-        '#define R2S_NARROW_FLAG 0x02u',
-        '#else',
-        '#define R2S_NARROW_FLAG 0x00u',
-        '#endif',
         '',
         '/* The announced topics (CTL-4, CTL-12): the hashes are the first 8 bytes',
-        " * of each type's RIHS01 hash, and R2S_NARROW_FLAG carries ENC-12. */",
+        " * of each type's RIHS01 hash, and R2S_TOPIC_NARROW_BUILD carries ENC-12. */",
         'const r2s_topic_t R2S_FLASH r2s_topics[R2S_TOPIC_COUNT] = {',
     ]
     for entry in table.entries:
         lines.extend(_table_entry(entry))
+
     lines.extend(
         [
             '};',
@@ -349,7 +344,7 @@ def _table_entry(entry: TopicEntry) -> list[str]:
     digest = ', '.join(f'0x{byte:02x}u' for byte in entry.type_hash)
     head = f'  {{R2S_TOPIC_{entry.c_name.upper()}_ID,'
     body = [
-        f'    (uint8_t)(0x{entry.flags:02x}u | R2S_NARROW_FLAG),',
+        f'    (uint8_t)(0x{entry.flags:02x}u | R2S_TOPIC_NARROW_BUILD),',
         f'    {{{digest}}},',
         *formatting.string_row('    ', entry.type_name, ','),
     ]
@@ -362,57 +357,12 @@ def _table_entry(entry: TopicEntry) -> list[str]:
     )
 
 
-def _publish_one() -> list[str]:
-    """Emit the single publish path every wrapper shares: encode, reserve, stream."""
-    return [
-        '',
-        '/* One publish path for every wrapper: measures the payload, reserves',
-        ' * its wire form, then streams it, so a failed publish writes nothing. */',
-        'static r2s_status_t r2s_publish_one(uint8_t topic_id, uint8_t '
-        'index, uint16_t type, const void *msg)',
-        '{',
-        '  r2s_codec_out_t out = {NULL, 0u, 0u, 0u};',
-        '  uint8_t narrow;',
-        '  uint8_t field = 0xFFu;',
-        '  uint8_t seq;',
-        '  int8_t rc;',
-        '',
-        '  if (r2s_connected() == 0u) {',
-        '    r2s_error_note(R2S_ERROR_NOT_CONNECTED, topic_id, 0xFFu, 1u);',
-        '    return R2S_ERR_NOT_CONNECTED;',
-        '  }',
-        '  if (index == 0xFFu) {',
-        '    return R2S_ERR_NOT_REGISTERED;',
-        '  }',
-        '  if (r2s_session_topic_status(index) != 0u) {',
-        '    return R2S_ERR_TOPIC_REJECTED;',
-        '  }',
-        '  narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);',
-        '  rc = r2s_codec_encode(&r2s_generated_table, type, msg, narrow, &out, &field);',
-        '  if (rc != R2S_OK) {',
-        '    return rc;',
-        '  }',
-        '  seq = r2s_session_tx_seq(index);',
-        '  rc = r2s_tx_begin(topic_id, seq, out.len);',
-        '  if (rc != R2S_OK) {',
-        '    if (rc == R2S_ERR_TX_BUSY) {',
-        '      r2s_error_note(R2S_ERROR_TX_BUSY, topic_id, 0xFFu, 1u);',
-        '    }',
-        '    return rc;',
-        '  }',
-        '  r2s_session_advance_tx_seq(index);',
-        '  out.to_tx = 1u;',
-        '  out.len = 0u;',
-        '  (void)r2s_codec_encode(&r2s_generated_table, type, msg, narrow, &out, &field);',
-        '  (void)r2s_tx_end();',
-        '  return R2S_OK;',
-        '}',
-    ]
-
-
 def _publish_wrappers(table: TopicTable) -> list[str]:
-    """Emit one publish wrapper per published topic, each routing through the shared path."""
-    lines = []
+    """Emit one publish wrapper per published topic, each calling the core publish."""
+    lines = [
+        '',
+        '/* The typed wrappers call the core publish with their table and type. */',
+    ]
     for entry in table.entries:
         if entry.direction != 'pub':
             continue
@@ -428,14 +378,10 @@ def _publish_wrappers(table: TopicTable) -> list[str]:
                 ),
                 '{',
                 *formatting.call_lines(
-                    '  return r2s_publish_one(',
+                    '  return r2s_publish_msg(',
                     [
                         f'R2S_TOPIC_{macro}_ID',
-                        (
-                            'r2s_session_find_topic',
-                            [f'R2S_TOPIC_{macro}_ID'],
-                            '',
-                        ),
+                        '&r2s_generated_table',
                         f'R2S_TOPIC_{macro}_TYPE',
                         'msg',
                     ],
@@ -444,6 +390,7 @@ def _publish_wrappers(table: TopicTable) -> list[str]:
                 '}',
             ]
         )
+
     return lines
 
 
@@ -469,18 +416,36 @@ def _dispatch_head(subs: list[TopicEntry]) -> list[str]:
             'void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t '
             '*payload, uint16_t len)',
             '{',
-            '  uint8_t index;',
-            '  uint8_t narrow;',
-            '  uint8_t field = 0xFFu;',
-            '',
             '  switch (topic_id) {',
         ]
     )
     return lines
 
 
+def _dispatch_if(macro: str, c_name: str) -> list[str]:
+    """Emit the core dispatch check, breaking its comparison like uncrustify does."""
+    lines = formatting.call_lines(
+        '        if (r2s_dispatch_msg(',
+        [
+            'topic_id',
+            'seq',
+            'payload',
+            'len',
+            '&r2s_generated_table',
+            f'R2S_TOPIC_{macro}_TYPE',
+            f'&r2s_rx_buf.{c_name}',
+        ],
+        ') == R2S_OK)',
+    )
+    if len(lines[-1]) > 100 and lines[-1].endswith(' == R2S_OK)'):
+        # Uncrustify splits a comparison past the width across two
+        # continuation lines, operator first.
+        lines[-1:] = [lines[-1][: -len(' == R2S_OK)')], '          ==', '          R2S_OK)']
+    return lines
+
+
 def _dispatch_entry(entry: TopicEntry) -> list[str]:
-    """Emit one dispatch case: find the topic, decode into its slot, call its handler."""
+    """Emit one dispatch case: decode into its slot through the core, call its handler."""
     macro = entry.c_name.upper()
     case_head = f'    case R2S_TOPIC_{macro}_ID: {{'
     case_lines = (
@@ -490,49 +455,17 @@ def _dispatch_entry(entry: TopicEntry) -> list[str]:
     )
     return [
         *case_lines,
-        *formatting.assign_lines(
-            '        ',
-            'index',
-            'r2s_session_find_topic(',
-            f'R2S_TOPIC_{macro}_ID',
-            ');',
-        ),
-        '        if (index == 0xFFu || r2s_session_topic_status(index) != 0u) {',
-        '          r2s_framer_count_refused();',
-        '          return;',
-        '        }',
-        '        narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);',
-        '        (void)r2s_session_note_rx_seq(index, seq);',
         *formatting.reset_lines(entry.c_name, emit.c_name(entry.type_name)),
-        *formatting.switch_call_lines(
-            '        switch (r2s_codec_decode(',
-            [
-                '&r2s_generated_table',
-                f'R2S_TOPIC_{macro}_TYPE',
-                'payload',
-                'len',
-                'narrow',
-                f'&r2s_rx_buf.{entry.c_name}',
-                '&field',
-            ],
-        ),
-        '          case R2S_OK:',
-        '            break;',
-        '          case R2S_ERR_BOUNDS:',
-        '            r2s_error_note(R2S_ERROR_BOUND, topic_id, field, 1u);',
-        '            r2s_framer_count_refused();',
-        '            return;',
-        '          default:',
-        '            r2s_framer_count_refused();',
-        '            return;',
-        '        }',
-        '        r2s_dispatch_enter();',
+        *_dispatch_if(macro, entry.c_name),
+        '        {',
+        '          r2s_dispatch_enter();',
         *formatting.call_lines(
-            f'        r2s_on_{entry.c_name}(',
+            f'          r2s_on_{entry.c_name}(',
             [f'&r2s_rx_buf.{entry.c_name}'],
             ');',
         ),
-        '        r2s_dispatch_exit();',
+        '          r2s_dispatch_exit();',
+        '        }',
         '        return;',
         '      }',
     ]
@@ -577,14 +510,15 @@ def emit_c(table: TopicTable) -> str:
     """Emit the topic section of the generated source: the tables, the wrappers and dispatch."""
     lines = _source_table(table)
     if any(entry.direction == 'pub' for entry in table.entries):
-        lines.extend(_publish_one())
-    lines.extend(_publish_wrappers(table))
+        lines.extend(_publish_wrappers(table))
+
     subs = [entry for entry in table.entries if entry.direction == 'sub']
     if subs:
         lines.extend(_dispatch_head(subs))
         for entry in subs:
             lines.extend(_dispatch_entry(entry))
         lines.extend(_dispatch_tail())
+
     else:
         lines.extend(_dispatch_empty())
     lines.append('')

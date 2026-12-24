@@ -122,36 +122,26 @@ R2S_FIELD_CHECK(geometry_msgs__msg__Twist, linear, linear);
 R2S_FIELD_CHECK(geometry_msgs__msg__Twist, angular, angular);
 R2S_FIELD_CHECK(std_msgs__msg__String, data, data);
 
-#include <float.h>
-
 #include "r2s/r2s.h"
 #include "r2s/r2s_error.h"
 #include "r2s/r2s_framer.h"
 #include "r2s/r2s_session.h"
-#include "r2s/r2s_tx.h"
-
-/* A build whose double is 32 bits travels narrow on every topic (ENC-12). */
-#if DBL_MANT_DIG == FLT_MANT_DIG
-#define R2S_NARROW_FLAG 0x02u
-#else
-#define R2S_NARROW_FLAG 0x00u
-#endif
 
 /* The announced topics (CTL-4, CTL-12): the hashes are the first 8 bytes
- * of each type's RIHS01 hash, and R2S_NARROW_FLAG carries ENC-12. */
+ * of each type's RIHS01 hash, and R2S_TOPIC_NARROW_BUILD carries ENC-12. */
 const r2s_topic_t R2S_FLASH r2s_topics[R2S_TOPIC_COUNT] = {
   {R2S_TOPIC_BATTERY_ID,
-    (uint8_t)(0x00u | R2S_NARROW_FLAG),
+    (uint8_t)(0x00u | R2S_TOPIC_NARROW_BUILD),
     {0x71u, 0x70u, 0xd3u, 0xd8u, 0xf8u, 0x41u, 0xf7u, 0xbeu},
     "std_msgs/msg/Float32",
     "battery"},
   {R2S_TOPIC_CMD_VEL_ID,
-    (uint8_t)(0x01u | R2S_NARROW_FLAG),
+    (uint8_t)(0x01u | R2S_TOPIC_NARROW_BUILD),
     {0x9cu, 0x45u, 0xbfu, 0x16u, 0xfeu, 0x09u, 0x83u, 0xd8u},
     "geometry_msgs/msg/Twist",
     "cmd_vel"},
   {R2S_TOPIC_LOG_TEXT_ID,
-    (uint8_t)(0x00u | R2S_NARROW_FLAG),
+    (uint8_t)(0x00u | R2S_TOPIC_NARROW_BUILD),
     {0xdfu, 0x66u, 0x8cu, 0x74u, 0x04u, 0x82u, 0xbbu, 0xd4u},
     "std_msgs/msg/String",
     "log_text"},
@@ -164,59 +154,16 @@ const r2s_codec_table_t r2s_generated_table = {
   R2S_FIELD_COUNT,
 };
 
-/* One publish path for every wrapper: measures the payload, reserves
- * its wire form, then streams it, so a failed publish writes nothing. */
-static r2s_status_t r2s_publish_one(uint8_t topic_id, uint8_t index, uint16_t type, const void *msg)
-{
-  r2s_codec_out_t out = {NULL, 0u, 0u, 0u};
-  uint8_t narrow;
-  uint8_t field = 0xFFu;
-  uint8_t seq;
-  int8_t rc;
-
-  if (r2s_connected() == 0u) {
-    r2s_error_note(R2S_ERROR_NOT_CONNECTED, topic_id, 0xFFu, 1u);
-    return R2S_ERR_NOT_CONNECTED;
-  }
-  if (index == 0xFFu) {
-    return R2S_ERR_NOT_REGISTERED;
-  }
-  if (r2s_session_topic_status(index) != 0u) {
-    return R2S_ERR_TOPIC_REJECTED;
-  }
-  narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);
-  rc = r2s_codec_encode(&r2s_generated_table, type, msg, narrow, &out, &field);
-  if (rc != R2S_OK) {
-    return rc;
-  }
-  seq = r2s_session_tx_seq(index);
-  rc = r2s_tx_begin(topic_id, seq, out.len);
-  if (rc != R2S_OK) {
-    if (rc == R2S_ERR_TX_BUSY) {
-      r2s_error_note(R2S_ERROR_TX_BUSY, topic_id, 0xFFu, 1u);
-    }
-    return rc;
-  }
-  r2s_session_advance_tx_seq(index);
-  out.to_tx = 1u;
-  out.len = 0u;
-  (void)r2s_codec_encode(&r2s_generated_table, type, msg, narrow, &out, &field);
-  (void)r2s_tx_end();
-  return R2S_OK;
-}
+/* The typed wrappers call the core publish with their table and type. */
 
 r2s_status_t r2s_publish_battery(const std_msgs__msg__Float32 *msg)
 {
-  return r2s_publish_one(
-    R2S_TOPIC_BATTERY_ID, r2s_session_find_topic(R2S_TOPIC_BATTERY_ID), R2S_TOPIC_BATTERY_TYPE,
-    msg);
+  return r2s_publish_msg(R2S_TOPIC_BATTERY_ID, &r2s_generated_table, R2S_TOPIC_BATTERY_TYPE, msg);
 }
 
 r2s_status_t r2s_publish_log_text(const std_msgs__msg__String *msg)
 {
-  return r2s_publish_one(
-    R2S_TOPIC_LOG_TEXT_ID, r2s_session_find_topic(R2S_TOPIC_LOG_TEXT_ID), R2S_TOPIC_LOG_TEXT_TYPE,
-    msg);
+  return r2s_publish_msg(R2S_TOPIC_LOG_TEXT_ID, &r2s_generated_table, R2S_TOPIC_LOG_TEXT_TYPE, msg);
 }
 
 /* One receive buffer shared by every subscription: only one dispatch
@@ -232,37 +179,17 @@ static r2s_rx_buf_t r2s_rx_buf;
  * so a shorter message reads clean; anything else is refused and counted. */
 void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, uint16_t len)
 {
-  uint8_t index;
-  uint8_t narrow;
-  uint8_t field = 0xFFu;
-
   switch (topic_id) {
     case R2S_TOPIC_CMD_VEL_ID: {
-        index = r2s_session_find_topic(R2S_TOPIC_CMD_VEL_ID);
-        if (index == 0xFFu || r2s_session_topic_status(index) != 0u) {
-          r2s_framer_count_refused();
-          return;
-        }
-        narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);
-        (void)r2s_session_note_rx_seq(index, seq);
         r2s_rx_buf.cmd_vel = (geometry_msgs__msg__Twist) {0};
-        switch (r2s_codec_decode(
-          &r2s_generated_table, R2S_TOPIC_CMD_VEL_TYPE, payload, len, narrow, &r2s_rx_buf.cmd_vel,
-          &field))
+        if (r2s_dispatch_msg(
+          topic_id, seq, payload, len, &r2s_generated_table, R2S_TOPIC_CMD_VEL_TYPE,
+          &r2s_rx_buf.cmd_vel) == R2S_OK)
         {
-          case R2S_OK:
-            break;
-          case R2S_ERR_BOUNDS:
-            r2s_error_note(R2S_ERROR_BOUND, topic_id, field, 1u);
-            r2s_framer_count_refused();
-            return;
-          default:
-            r2s_framer_count_refused();
-            return;
+          r2s_dispatch_enter();
+          r2s_on_cmd_vel(&r2s_rx_buf.cmd_vel);
+          r2s_dispatch_exit();
         }
-        r2s_dispatch_enter();
-        r2s_on_cmd_vel(&r2s_rx_buf.cmd_vel);
-        r2s_dispatch_exit();
         return;
       }
     default: {

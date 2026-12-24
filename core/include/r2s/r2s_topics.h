@@ -7,10 +7,30 @@
 #ifndef R2S_TOPICS_H
 #define R2S_TOPICS_H
 
+#include <float.h>
 #include <stdint.h>
 
 #include "r2s/r2s.h"
 #include "r2s/r2s_tx.h"
+
+/// The CTL-4 flag bit for narrow float64 travel (ENC-12).
+/**
+ * The one definition every publish and dispatch path reads; the announced
+ * flags carry it where the build's double is 32 bits.
+ */
+#define R2S_TOPIC_FLAG_NARROW 0x02u
+
+/// The narrow flags a build announces.
+/**
+ * The narrow bit above where a double is 32 bits, so every topic travels
+ * narrow (ENC-12); no flags where a double is 64 bits. The topic tables
+ * announce it, and the publish and dispatch paths never compute it.
+ */
+#if DBL_MANT_DIG == FLT_MANT_DIG
+#define R2S_TOPIC_NARROW_BUILD R2S_TOPIC_FLAG_NARROW
+#else
+#define R2S_TOPIC_NARROW_BUILD 0x00u
+#endif
 
 #ifdef __cplusplus
 extern "C" {

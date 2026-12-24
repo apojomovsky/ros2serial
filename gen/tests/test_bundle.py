@@ -648,8 +648,8 @@ int main(void)
     CHECK(R2S_MAX_NEST == EXPECTED_NEST);
     CHECK(r2s_topics[0].topic_id == 16u);
     CHECK(r2s_topics[3].topic_id == 19u);
-    CHECK(r2s_topics[0].flags == (uint8_t)(0x00u | R2S_NARROW_FLAG));
-    CHECK(r2s_topics[2].flags == (uint8_t)(0x01u | R2S_NARROW_FLAG));
+    CHECK(r2s_topics[0].flags == (uint8_t)(0x00u | R2S_TOPIC_NARROW_BUILD));
+    CHECK(r2s_topics[2].flags == (uint8_t)(0x01u | R2S_TOPIC_NARROW_BUILD));
     CHECK(strcmp(r2s_topics[1].type_name, "std_msgs/msg/String") == 0);
     CHECK(strcmp(r2s_topics[3].topic_name, "joints") == 0);
     CHECK(memcmp(r2s_topics[0].type_hash, float_hash, 8) == 0);
@@ -955,8 +955,8 @@ int main(void)
     CHECK(R2S_MAX_NEST == EXPECTED_NEST);
     CHECK(r2s_topics[0].topic_id == 16u);
     CHECK(r2s_topics[3].topic_id == 19u);
-    CHECK(r2s_topics[0].flags == (uint8_t)(0x00u | R2S_NARROW_FLAG));
-    CHECK(r2s_topics[2].flags == (uint8_t)(0x01u | R2S_NARROW_FLAG));
+    CHECK(r2s_topics[0].flags == (uint8_t)(0x00u | R2S_TOPIC_NARROW_BUILD));
+    CHECK(r2s_topics[2].flags == (uint8_t)(0x01u | R2S_TOPIC_NARROW_BUILD));
     CHECK(strcmp(r2s_topics[1].type_name, "std_msgs/msg/String") == 0);
     CHECK(strcmp(r2s_topics[3].topic_name, "joints") == 0);
     CHECK(memcmp(r2s_topics[0].type_hash, float_hash, 8) == 0);
@@ -1645,16 +1645,17 @@ def test_a_bundled_header_without_the_closing_is_an_error(monkeypatch):
     )
 
 
-def test_bundled_publish_reports_an_unregistered_index_as_not_registered():
-    published = []
-    for name, text in files().items():
-        for match in re.finditer(r'static .*?r2s_publish_one\(', text):
-            end = text.find('\n}\n', match.start())
-            assert end != -1, name
-            published.append((name, text[match.start() : end]))
+def test_bundled_wrappers_route_through_the_core_publish_and_dispatch():
+    emitted = files()
+    for name, text in emitted.items():
+        assert 'r2s_publish_one' not in text, name
 
-    assert published
-    for name, body in published:
-        assert 'if (index == 0xFFu ||' not in body.replace(' \\\n', ''), name
-        assert 'return R2S_ERR_NOT_REGISTERED;' in body, name
-        assert 'return R2S_ERR_TOPIC_REJECTED;' in body, name
+    publish_calls = [
+        (name, line)
+        for name, text in emitted.items()
+        for line in text.splitlines()
+        if 'return r2s_publish_msg(' in line
+    ]
+    assert publish_calls
+    dispatch_calls = [name for name, text in emitted.items() if 'r2s_dispatch_msg(' in text]
+    assert dispatch_calls

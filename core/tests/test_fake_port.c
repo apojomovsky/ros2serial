@@ -240,3 +240,32 @@ void test_fake_port_scripts_a_full_exchange_byte_by_byte(void)
   sent = fake_port_tx_frame(0, &len);
   R2S_ASSERT_BYTES(expected, sizeof expected, sent, len, "echoed frame");
 }
+
+static uint8_t s_hook_calls;
+
+static void count_hook(void)
+{
+  s_hook_calls++;
+}
+
+void test_fake_port_a_tx_free_hook_runs_once(void)
+{
+  s_hook_calls = 0u;
+  fake_port_once_on_tx_free(count_hook);
+
+  TEST_ASSERT_EQUAL_UINT16(0xFFFFu, r2s_port_tx_free());
+  TEST_ASSERT_EQUAL_UINT8(1, s_hook_calls);
+  TEST_ASSERT_EQUAL_UINT16(0xFFFFu, r2s_port_tx_free());
+  TEST_ASSERT_EQUAL_UINT8(1, s_hook_calls);
+}
+
+void test_fake_port_reset_clears_an_unfired_tx_free_hook(void)
+{
+  s_hook_calls = 0u;
+  fake_port_once_on_tx_free(count_hook);
+
+  fake_port_reset();
+
+  TEST_ASSERT_EQUAL_UINT16(0xFFFFu, r2s_port_tx_free());
+  TEST_ASSERT_EQUAL_UINT8(0, s_hook_calls);
+}

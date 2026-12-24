@@ -67,6 +67,11 @@ void fake_port_set_tick_link(uint8_t link, uint32_t tick);
  * A write longer than the reported space is an overrun: it leaves no space, and
  * tearDown fails the test unless the test took the count itself. */
 void fake_port_set_tx_free(uint16_t free_bytes);
+/* Calls hook once from the next r2s_port_tx_free(), then forgets it. A test
+ * arms it to mutate the message between a publish's measure and stream
+ * passes, which is the only core call between the two passes. The hook never
+ * fires twice, and reset clears an unfired one. */
+void fake_port_once_on_tx_free(void (*hook)(void));
 uint16_t fake_port_take_overruns(void);
 
 /* Reports a misuse of the fake (a full queue, bad hex). The Unity build fails

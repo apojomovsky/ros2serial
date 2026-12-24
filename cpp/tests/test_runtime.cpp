@@ -115,11 +115,7 @@ struct msg_traits<String>
 
 /* The narrow flag a build with 32-bit doubles carries on every topic
  * ([ENC-12]). */
-#if DBL_MANT_DIG == FLT_MANT_DIG
-#define NARROW_FLAG 0x02u
-#else
-#define NARROW_FLAG 0x00u
-#endif
+#define NARROW_FLAG R2S_TOPIC_NARROW_BUILD
 
 /* The id the first declared topic takes; the ids run from 16 in
  * construction order (FRM-3). */

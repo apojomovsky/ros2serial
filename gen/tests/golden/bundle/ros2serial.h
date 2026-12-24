@@ -2,7 +2,6 @@
 #ifndef ROS2SERIAL_H
 #define ROS2SERIAL_H
 
-#include <float.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -24,7 +23,6 @@
 #include "r2s/r2s_port.h"
 #include "r2s/r2s_session.h"
 #include "r2s/r2s_topics.h"
-#include "r2s/r2s_tx.h"
 
 /* Every header the library ships, so a topic row names its message
  * with no include of its own. They come after the limits above, so
@@ -437,26 +435,19 @@ typedef char r2s_slot_fit_check[(unsigned)R2S_SLOT_COUNT <= R2S_TOPIC_MAX_COUNT 
 /* The sketch's topic count, for r2s_session_configure(). */
 #define R2S_TOPIC_COUNT ((uint8_t)R2S_SLOT_COUNT)
 
-/* A build whose double is 32 bits travels narrow on every topic (ENC-12). */
-#if DBL_MANT_DIG == FLT_MANT_DIG
-#define R2S_NARROW_FLAG 0x02u
-#else
-#define R2S_NARROW_FLAG 0x00u
-#endif
-
 #define R2S_ID(ONAME) ((uint8_t)(16u + R2S_SLOT_ ## ONAME))
 
 /* The announced topics (CTL-4, CTL-12), in configuration order. */
 #define R2S_X_TABLE(KIND, ...) R2S_X_TABLE_ ## KIND(__VA_ARGS__)
 #define R2S_X_TABLE_Publisher(CTYPE, ONAME, TOPIC) \
   {R2S_ID(ONAME), \
-    (uint8_t)(0x00u | R2S_NARROW_FLAG), \
+    (uint8_t)(0x00u | R2S_TOPIC_NARROW_BUILD), \
     {R2S_CTYPE_HASH_ ## CTYPE}, \
     R2S_CTYPE_NAME_ ## CTYPE, \
     TOPIC},
 #define R2S_X_TABLE_Subscription(CTYPE, ONAME, TOPIC, CB) \
   {R2S_ID(ONAME), \
-    (uint8_t)(0x01u | R2S_NARROW_FLAG), \
+    (uint8_t)(0x01u | R2S_TOPIC_NARROW_BUILD), \
     {R2S_CTYPE_HASH_ ## CTYPE}, \
     R2S_CTYPE_NAME_ ## CTYPE, \
     TOPIC},
@@ -476,56 +467,14 @@ typedef char r2s_slot_fit_check[(unsigned)R2S_SLOT_COUNT <= R2S_TOPIC_MAX_COUNT 
 
 const r2s_topic_t R2S_FLASH r2s_topics[] = {R2S_TOPICS(R2S_X_TABLE)};
 
-/* One publish path for every wrapper: measures the payload, reserves
- * its wire form, then streams it, so a failed publish writes nothing.
- * Inline, so a subscribe-only list leaves it unused without a warning. */
-static inline r2s_status_t r2s_publish_one( \
-  uint8_t topic_id, uint8_t index, uint16_t type, const void *msg, \
-  const r2s_codec_table_t *table)
-{
-  r2s_codec_out_t out = {NULL, 0u, 0u, 0u};
-  uint8_t narrow;
-  uint8_t field = 0xFFu;
-  uint8_t seq;
-  int8_t rc;
 
-  if (r2s_connected() == 0u) {
-    r2s_error_note(R2S_ERROR_NOT_CONNECTED, topic_id, 0xFFu, 1u);
-    return R2S_ERR_NOT_CONNECTED;
-  }
-  if (index == 0xFFu) {
-    return R2S_ERR_NOT_REGISTERED;
-  }
-  if (r2s_session_topic_status(index) != 0u) {
-    return R2S_ERR_TOPIC_REJECTED;
-  }
-  narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);
-  rc = r2s_codec_encode(table, type, msg, narrow, &out, &field);
-  if (rc != R2S_OK) {
-    return rc;
-  }
-  seq = r2s_session_tx_seq(index);
-  rc = r2s_tx_begin(topic_id, seq, out.len);
-  if (rc != R2S_OK) {
-    if (rc == R2S_ERR_TX_BUSY) {
-      r2s_error_note(R2S_ERROR_TX_BUSY, topic_id, 0xFFu, 1u);
-    }
-    return rc;
-  }
-  r2s_session_advance_tx_seq(index);
-  out.to_tx = 1u;
-  out.len = 0u;
-  (void)r2s_codec_encode(table, type, msg, narrow, &out, &field);
-  (void)r2s_tx_end();
-  return R2S_OK;
-}
-
+/* The typed wrappers call the core publish with their table and type. */
 #define R2S_X_PUBLISH(KIND, ...) R2S_X_PUBLISH_ ## KIND(__VA_ARGS__)
 #define R2S_X_PUBLISH_Publisher(CTYPE, ONAME, TOPIC) \
   r2s_status_t r2s_publish_ ## ONAME(const CTYPE * msg) \
     { \
-    return r2s_publish_one(R2S_ID(ONAME), r2s_session_find_topic(R2S_ID(ONAME)), \
-             (uint16_t)R2S_CTYPE_INDEX_ ## CTYPE, msg, R2S_CTYPE_TABLE_ ## CTYPE); \
+    return r2s_publish_msg(R2S_ID(ONAME), R2S_CTYPE_TABLE_ ## CTYPE, \
+             (uint16_t)R2S_CTYPE_INDEX_ ## CTYPE, msg); \
   }
 #define R2S_X_PUBLISH_Subscription(CTYPE, ONAME, TOPIC, CB)
 #define R2S_X_PUBLISH_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription
@@ -570,30 +519,15 @@ static r2s_rx_buf_t r2s_rx_buf;
 #define R2S_X_DISPATCH_Publisher(CTYPE, ONAME, TOPIC)
 #define R2S_X_DISPATCH_Subscription(CTYPE, ONAME, TOPIC, CB) \
     case R2S_ID(ONAME): { \
-        index = r2s_session_find_topic(R2S_ID(ONAME)); \
-        if (index == 0xFFu || r2s_session_topic_status(index) != 0u) { \
-          r2s_framer_count_refused(); \
-          return; \
-        } \
-        narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u); \
-        (void)r2s_session_note_rx_seq(index, seq); \
         r2s_rx_buf.ONAME = (CTYPE) {0}; \
-        switch (r2s_codec_decode(R2S_CTYPE_TABLE_ ## CTYPE, (uint16_t)R2S_CTYPE_INDEX_ ## CTYPE, \
-      payload, len, \
-                                 narrow, &r2s_rx_buf.ONAME, &field)) { \
-          case R2S_OK: \
-            break; \
-          case R2S_ERR_BOUNDS: \
-            r2s_error_note(R2S_ERROR_BOUND, topic_id, field, 1u); \
-            r2s_framer_count_refused(); \
-            return; \
-          default: \
-            r2s_framer_count_refused(); \
-            return; \
+        if (r2s_dispatch_msg(topic_id, seq, payload, len, \
+          R2S_CTYPE_TABLE_ ## CTYPE, (uint16_t)R2S_CTYPE_INDEX_ ## CTYPE, \
+          &r2s_rx_buf.ONAME) == R2S_OK) \
+        { \
+          r2s_dispatch_enter(); \
+          CB(&r2s_rx_buf.ONAME); \
+          r2s_dispatch_exit(); \
         } \
-        r2s_dispatch_enter(); \
-        CB(&r2s_rx_buf.ONAME); \
-        r2s_dispatch_exit(); \
         return; \
     }
 #define R2S_X_DISPATCH_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription
@@ -603,19 +537,12 @@ static r2s_rx_buf_t r2s_rx_buf;
  * callback the row names; anything else is refused and counted. */
 void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, uint16_t len)
 {
-  uint8_t index = 0xFFu;
-  uint8_t narrow = 0u;
-  uint8_t field = 0xFFu;
-
-  /* A publish-only list expands no case below, so every name here is
-   * unused there; the casts keep that list warning-free. */
+  /* A publish-only list expands no case below, so the frame arguments
+   * are unused there; the casts keep that list warning-free. */
   /* GCOVR_EXCL_START: the casts emit no instructions. */
   (void)seq;
   (void)payload;
   (void)len;
-  (void)index;
-  (void)narrow;
-  (void)field;
   (void)r2s_rx_buf;
   /* GCOVR_EXCL_STOP */
 
@@ -1852,13 +1779,6 @@ typedef char r2s_slot_fit_check[(unsigned)R2S_SLOT_COUNT <= R2S_TOPIC_MAX_COUNT 
 /* The sketch's topic count, for r2s_session_configure(). */
 #define R2S_TOPIC_COUNT ((uint8_t)R2S_SLOT_COUNT)
 
-/* A build whose double is 32 bits travels narrow on every topic (ENC-12). */
-#if DBL_MANT_DIG == FLT_MANT_DIG
-#define R2S_NARROW_FLAG 0x02u
-#else
-#define R2S_NARROW_FLAG 0x00u
-#endif
-
 /* One fact per paste: the row's type resolves its entity through the
  * package scope above, since the preprocessor cannot split pkg::msg::Type. */
 #define R2S_HASH_0_OF(CTYPE) R2S_MAP_ ## CTYPE ## _hash_0
@@ -1878,14 +1798,14 @@ typedef char r2s_slot_fit_check[(unsigned)R2S_SLOT_COUNT <= R2S_TOPIC_MAX_COUNT 
 #define R2S_X_TABLE(KIND, ...) R2S_X_TABLE_ ## KIND(__VA_ARGS__)
 #define R2S_X_TABLE_Publisher(CTYPE, ONAME, TOPIC) \
   {R2S_ID(ONAME), \
-    (uint8_t)(0x00u | R2S_NARROW_FLAG), \
+    (uint8_t)(0x00u | R2S_TOPIC_NARROW_BUILD), \
     {R2S_HASH_0_OF(CTYPE), R2S_HASH_1_OF(CTYPE), R2S_HASH_2_OF(CTYPE), R2S_HASH_3_OF(CTYPE), \
       R2S_HASH_4_OF(CTYPE), R2S_HASH_5_OF(CTYPE), R2S_HASH_6_OF(CTYPE), R2S_HASH_7_OF(CTYPE)}, \
     R2S_NAME_OF(CTYPE), \
     TOPIC},
 #define R2S_X_TABLE_Subscription(CTYPE, ONAME, TOPIC, CB) \
   {R2S_ID(ONAME), \
-    (uint8_t)(0x01u | R2S_NARROW_FLAG), \
+    (uint8_t)(0x01u | R2S_TOPIC_NARROW_BUILD), \
     {R2S_HASH_0_OF(CTYPE), R2S_HASH_1_OF(CTYPE), R2S_HASH_2_OF(CTYPE), R2S_HASH_3_OF(CTYPE), \
       R2S_HASH_4_OF(CTYPE), R2S_HASH_5_OF(CTYPE), R2S_HASH_6_OF(CTYPE), R2S_HASH_7_OF(CTYPE)}, \
     R2S_NAME_OF(CTYPE), \
@@ -1906,56 +1826,14 @@ typedef char r2s_slot_fit_check[(unsigned)R2S_SLOT_COUNT <= R2S_TOPIC_MAX_COUNT 
 
 const r2s_topic_t R2S_FLASH r2s_topics[] = {R2S_TOPICS(R2S_X_TABLE)};
 
-/* One publish path for every wrapper: measures the payload, reserves
- * its wire form, then streams it, so a failed publish writes nothing.
- * Inline, so a subscribe-only list leaves it unused without a warning. */
-static inline r2s_status_t r2s_publish_one( \
-  uint8_t topic_id, uint8_t index, uint16_t type, const void *msg, \
-  const r2s_codec_table_t *table)
-{
-  r2s_codec_out_t out = {NULL, 0u, 0u, 0u};
-  uint8_t narrow;
-  uint8_t field = 0xFFu;
-  uint8_t seq;
-  int8_t rc;
 
-  if (r2s_connected() == 0u) {
-    r2s_error_note(R2S_ERROR_NOT_CONNECTED, topic_id, 0xFFu, 1u);
-    return R2S_ERR_NOT_CONNECTED;
-  }
-  if (index == 0xFFu) {
-    return R2S_ERR_NOT_REGISTERED;
-  }
-  if (r2s_session_topic_status(index) != 0u) {
-    return R2S_ERR_TOPIC_REJECTED;
-  }
-  narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u);
-  rc = r2s_codec_encode(table, type, msg, narrow, &out, &field);
-  if (rc != R2S_OK) {
-    return rc;
-  }
-  seq = r2s_session_tx_seq(index);
-  rc = r2s_tx_begin(topic_id, seq, out.len);
-  if (rc != R2S_OK) {
-    if (rc == R2S_ERR_TX_BUSY) {
-      r2s_error_note(R2S_ERROR_TX_BUSY, topic_id, 0xFFu, 1u);
-    }
-    return rc;
-  }
-  r2s_session_advance_tx_seq(index);
-  out.to_tx = 1u;
-  out.len = 0u;
-  (void)r2s_codec_encode(table, type, msg, narrow, &out, &field);
-  (void)r2s_tx_end();
-  return R2S_OK;
-}
-
+/* The typed wrappers call the core publish with their table and type. */
 #define R2S_X_PUBLISH(KIND, ...) R2S_X_PUBLISH_ ## KIND(__VA_ARGS__)
 #define R2S_X_PUBLISH_Publisher(CTYPE, ONAME, TOPIC) \
   r2s_status_t r2s_publish_ ## ONAME(const CTYPE * msg) \
     { \
-    return r2s_publish_one(R2S_ID(ONAME), r2s_session_find_topic(R2S_ID(ONAME)), \
-             (uint16_t)R2S_INDEX_OF(CTYPE), msg, R2S_TABLE_OF(CTYPE)); \
+    return r2s_publish_msg(R2S_ID(ONAME), R2S_TABLE_OF(CTYPE), \
+             (uint16_t)R2S_INDEX_OF(CTYPE), msg); \
   }
 #define R2S_X_PUBLISH_Subscription(CTYPE, ONAME, TOPIC, CB)
 #define R2S_X_PUBLISH_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription
@@ -1992,30 +1870,15 @@ static r2s_rx_buf_t r2s_rx_buf;
 #define R2S_X_DISPATCH_Publisher(CTYPE, ONAME, TOPIC)
 #define R2S_X_DISPATCH_Subscription(CTYPE, ONAME, TOPIC, CB) \
     case R2S_ID(ONAME): { \
-        index = r2s_session_find_topic(R2S_ID(ONAME)); \
-        if (index == 0xFFu || r2s_session_topic_status(index) != 0u) { \
-          r2s_framer_count_refused(); \
-          return; \
-        } \
-        narrow = (uint8_t)(r2s_session_topic_flags(index) & 0x02u); \
-        (void)r2s_session_note_rx_seq(index, seq); \
         r2s_rx_buf.ONAME = CTYPE(); \
-        switch (r2s_codec_decode(R2S_TABLE_OF(CTYPE), (uint16_t)R2S_INDEX_OF(CTYPE), payload, len, \
-      narrow, \
-                                 &r2s_rx_buf.ONAME, &field)) { \
-          case R2S_OK: \
-            break; \
-          case R2S_ERR_BOUNDS: \
-            r2s_error_note(R2S_ERROR_BOUND, topic_id, field, 1u); \
-            r2s_framer_count_refused(); \
-            return; \
-          default: \
-            r2s_framer_count_refused(); \
-            return; \
+        if (r2s_dispatch_msg(topic_id, seq, payload, len, \
+          R2S_TABLE_OF(CTYPE), (uint16_t)R2S_INDEX_OF(CTYPE), \
+          &r2s_rx_buf.ONAME) == R2S_OK) \
+        { \
+          r2s_dispatch_enter(); \
+          CB(r2s_rx_buf.ONAME); \
+          r2s_dispatch_exit(); \
         } \
-        r2s_dispatch_enter(); \
-        CB(r2s_rx_buf.ONAME); \
-        r2s_dispatch_exit(); \
         return; \
     }
 #define R2S_X_DISPATCH_PUB(...) R2S_error_rows_must_read_X_Publisher_or_X_Subscription
@@ -2025,19 +1888,12 @@ static r2s_rx_buf_t r2s_rx_buf;
  * callback the row names; anything else is refused and counted. */
 void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, uint16_t len)
 {
-  uint8_t index = 0xFFu;
-  uint8_t narrow = 0u;
-  uint8_t field = 0xFFu;
-
-  /* A publish-only list expands no case below, so every name here is
-   * unused there; the casts keep that list warning-free. */
+  /* A publish-only list expands no case below, so the frame arguments
+   * are unused there; the casts keep that list warning-free. */
   /* GCOVR_EXCL_START: the casts emit no instructions. */
   (void)seq;
   (void)payload;
   (void)len;
-  (void)index;
-  (void)narrow;
-  (void)field;
   (void)r2s_rx_buf;
   /* GCOVR_EXCL_STOP */
 

@@ -39,6 +39,61 @@ void r2s_port_write(const uint8_t *buf, uint16_t len)
 
 uint16_t r2s_port_tx_free(void) {return 0xFFFFu;}
 
+/* The publish and dispatch paths this harness never calls still link, so
+ * the session seam they read has stubs here. */
+uint8_t r2s_connected(void)
+{
+  return 0;
+}
+
+void r2s_error_note(uint8_t code, uint8_t topic_id, uint8_t field, uint16_t count)
+{
+  (void)code;
+  (void)topic_id;
+  (void)field;
+  (void)count;
+}
+
+void r2s_framer_count_refused(void)
+{
+}
+
+uint8_t r2s_session_find_topic(uint8_t topic_id)
+{
+  (void)topic_id;
+  return 0xFFu;
+}
+
+uint8_t r2s_session_topic_flags(uint8_t index)
+{
+  (void)index;
+  return 0;
+}
+
+uint8_t r2s_session_topic_status(uint8_t index)
+{
+  (void)index;
+  return 0;
+}
+
+uint8_t r2s_session_tx_seq(uint8_t index)
+{
+  (void)index;
+  return 0;
+}
+
+void r2s_session_advance_tx_seq(uint8_t index)
+{
+  (void)index;
+}
+
+uint16_t r2s_session_note_rx_seq(uint8_t index, uint8_t seq)
+{
+  (void)index;
+  (void)seq;
+  return 0;
+}
+
 static uint16_t read_file(const char *path, uint8_t *buf, uint16_t cap)
 {
   FILE *file = fopen(path, "rb");

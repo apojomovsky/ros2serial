@@ -40,16 +40,6 @@
 #ifdef ARDUINO
 #include "r2s_arduino_port.h"
 #endif
-/// Set when the build's double is 32 bits, so every topic travels narrow.
-/**
- * The announced flags carry it (ENC-12, CTL-4).
- */
-#if DBL_MANT_DIG == FLT_MANT_DIG
-#define R2S_RUNTIME_NARROW_FLAG 0x02u
-#else
-/// Clear when the build's double is 64 bits; topics travel full width.
-#define R2S_RUNTIME_NARROW_FLAG 0x00u
-#endif
 
 namespace builtin_interfaces
 {
@@ -135,47 +125,31 @@ struct subscriber
   void (*callback)(const T &);
 };
 
-/// Decodes a payload into the subscriber's storage and calls its callback.
+/// Decodes a frame into the subscriber's storage and calls its callback.
 /**
  * The registry stores this per subscriber, so the dispatch stays typed
- * while the core sees only a plain function.
+ * while the core sees only a plain function. The core runs the session
+ * checks and the decode; the callback runs only on success.
  *
  * \tparam T the message type this dispatch decodes.
  * \param[in,out] record the subscriber record to fill and read back.
+ * \param[in] topic which topic the frame arrived on.
+ * \param[in] seq the frame's sequence number.
  * \param[in] payload the frame bytes to decode.
  * \param[in] len how many bytes payload holds.
- * \param[in] narrow whether doubles travel 32-bit.
- * \param[in] topic which topic the frame arrived on.
  */
 template<typename T>
 void dispatch_subscriber(
-  void *record, const uint8_t *payload, uint16_t len, uint8_t narrow,
-  uint8_t topic)
+  void *record, uint8_t topic, uint8_t seq, const uint8_t *payload, uint16_t len)
 {
   subscriber<T> *sub = static_cast<subscriber<T> *>(record);
-  uint8_t field = 0xFFu;
 
   /* Each dispatch starts from a value-initialized slot: the same storage
    * serves every callback, so bytes a shorter message leaves alone would
    * otherwise carry the previous one. */
   *sub->storage = T();
-  switch (r2s_codec_decode(sub->table, sub->type_index, payload, len, narrow, sub->storage,
-        &field))
-  {
-    case R2S_OK:
-      break;
-      /* GCOVR_EXCL_START: fixed-size messages fail decode only as DECODE;
-       * only a counted overflow is BOUNDS, impossible without a counted
-       * field. The String arm stays tested by the bound-violation test. */
-    case R2S_ERR_BOUNDS:
-      r2s_error_note(R2S_ERROR_BOUND, topic, field, 1u);
-      r2s_framer_count_refused();
-      return;
-      /* GCOVR_EXCL_STOP */
-    default:
-      r2s_framer_count_refused();
-      return;
-  }
+  if (r2s_dispatch_msg(topic, seq, payload, len, sub->table, sub->type_index, sub->storage) ==
+    R2S_OK)
   /* The flag covers the handler alone: the decode above reaches no user
    * code, so a spin or a blocking call it makes refuses. */
   {
@@ -229,7 +203,7 @@ r2s_status_t register_publisher(
 r2s_status_t register_subscriber(
   const void *owner, const char *topic, const char *type_name,
   const uint8_t *type_hash, void *record,
-  void (*dispatch)(void *, const uint8_t *, uint16_t, uint8_t, uint8_t),
+  void (*dispatch)(void *, uint8_t, uint8_t, const uint8_t *, uint16_t),
   uint8_t *topic_id, QoS qos = QoS::BEST_EFFORT);
 /// Sends one encoded message on an announced topic.
 /**
@@ -482,7 +456,7 @@ public:
   r2s_status_t register_subscriber(
     const char *topic, const char *type_name, const uint8_t *type_hash,
     void *record,
-    void (*dispatch)(void *, const uint8_t *, uint16_t, uint8_t, uint8_t),
+    void (*dispatch)(void *, uint8_t, uint8_t, const uint8_t *, uint16_t),
     uint8_t *topic_id, QoS qos = QoS::BEST_EFFORT);
 
   /// No copies: one node owns the session.
@@ -623,7 +597,8 @@ public:
    * with the not-registered error when the sketch never registered the
    * topic, with the rejected error when the host did not accept it,
    * and with the bounds error when the message does not fit; each
-   * failure sends nothing.
+   * failure sends nothing unless the message changed during the call,
+   * which no caller may do.
    *
    * \param[in] msg the message to send.
    * \return R2S_OK when the frame left, or the refusal that sent

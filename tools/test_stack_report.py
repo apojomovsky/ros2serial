@@ -198,3 +198,90 @@ def test_collect_skips_cmake_compiler_id_frames(tmp_path, monkeypatch):
     (probe / 'probe.su').write_text('CMakeCCompilerId.c:853:5:main\t10\tstatic\n')
     monkeypatch.setattr(stack_report, '_run', lambda *args: OBJDUMP)
     assert stack_report.collect(tmp_path)['fw/firmware.elf']['total'] == 48
+
+
+def test_call_graph_follows_a_tail_jump_to_another_function():
+    text = (
+        '00000100 <publish>:\n'
+        ' 100:\t0c 94 90 01 \tjmp\t0x190\t; 0x190 <r2s_publish_msg>\n'
+        '00000190 <r2s_publish_msg>:\n'
+        ' 190:\t08 95 \tret\n'
+    )
+    assert stack_report.parse_calls(text) == {'publish': ['r2s_publish_msg']}
+
+
+def test_call_graph_follows_an_rjmp_tail_jump():
+    text = (
+        '00000100 <publish>:\n'
+        ' 100:\t00 c0 \trjmp\t.+120\t; 0x17a <r2s_publish_msg>\n'
+        '00000170 <other>:\n'
+        ' 170:\t08 95 \tret\n'
+        '0000017a <r2s_publish_msg>:\n'
+        ' 17a:\t08 95 \tret\n'
+    )
+    assert stack_report.parse_calls(text) == {'publish': ['r2s_publish_msg']}
+
+
+def test_call_graph_ignores_jumps_inside_the_same_function():
+    text = (
+        '00000100 <loop>:\n'
+        ' 100:\t00 00 \tnop\n'
+        ' 102:\t0c 94 80 00 \tjmp\t0x100\t; 0x100 <loop>\n'
+        ' 106:\t00 c0 \trjmp\t.+4\t; 0x10c <loop+0xc>\n'
+    )
+    assert stack_report.parse_calls(text) == {}
+
+
+def test_tail_jump_reaches_the_callee_without_the_callers_frame():
+    sizes = {'main': (2, 'static'), 'publish': (4, 'static'), 'r2s_publish_msg': (100, 'static')}
+    calls = {'main': ['publish'], 'publish': ['r2s_publish_msg']}
+    tails = {'publish': {'r2s_publish_msg'}}
+    assert stack_report.worst_stack(sizes, calls, ['main'], tails)['total'] == 102
+    assert stack_report.worst_stack(sizes, calls, ['main'])['total'] == 106
+
+
+def test_parse_calls_reports_tail_only_edges():
+    text = (
+        '00000100 <publish>:\n'
+        ' 100:\t0c 94 90 01 \tjmp\t0x190\t; 0x190 <r2s_publish_msg>\n'
+        '00000110 <both>:\n'
+        ' 110:\t0e 94 90 01 \tcall\t0x190\t; 0x190 <r2s_publish_msg>\n'
+        ' 114:\t0c 94 90 01 \tjmp\t0x190\t; 0x190 <r2s_publish_msg>\n'
+        '00000190 <r2s_publish_msg>:\n'
+        ' 190:\t08 95 \tret\n'
+    )
+    tails: dict = {}
+    stack_report.parse_calls(text, tails)
+    assert tails == {'publish': {'r2s_publish_msg'}}
+
+
+def test_vector_table_jumps_are_not_call_edges():
+    text = (
+        '00000000 <__vectors>:\n'
+        '   0:\t0c 94 66 00 \tjmp\t0xcc\t; 0xcc <__dtors_end>\n'
+        '   4:\t0c 94 8e 00 \tjmp\t0x11c\t; 0x11c <__bad_interrupt>\n'
+        '0000011c <__bad_interrupt>:\n'
+        ' 11c:\t0c 94 00 00 \tjmp\t0\t; 0x0 <__vectors>\n'
+        '00000120 <serialEventRun>:\n'
+        ' 120:\t0c 94 00 00 \tjmp\t0\t; 0x0 <__vectors>\n'
+        '00000200 <main>:\n'
+        ' 200:\t0e 94 90 00 \tcall\t0x120\t; 0x120 <serialEventRun>\n'
+    )
+    tails: dict = {}
+    calls = stack_report.parse_calls(text, tails)
+    assert '__vectors' not in calls
+    worst = stack_report.worst_stack({'main': (2, 'static')}, calls, ['main'], tails)
+    assert worst['cycles'] == []
+    assert worst['total'] == 2
+    assert '__vectors' in worst['unknown']
+
+
+def test_a_jump_into_a_function_body_ignores_a_foreign_symbol_name():
+    text = (
+        '00000100 <setup>:\n'
+        ' 100:\t00 c0 \trjmp\t.+30\t; 0x120 <__stack+0x20>\n'
+        ' 120:\t08 95 \tret\n'
+        '00000200 <loop>:\n'
+        ' 200:\t00 c0 \trjmp\t.+30\t; 0x120 <__stack+0x20>\n'
+    )
+    assert stack_report.parse_calls(text) == {'loop': ['setup']}

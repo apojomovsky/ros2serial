@@ -155,11 +155,7 @@ typedef struct
 
 /* The narrow flag every topic carries on a build whose double is 32 bits,
  * where the flag is the truth for the wire ([ENC-12], [CTL-5]). */
-#if DBL_MANT_DIG == FLT_MANT_DIG
-#define R2S_HANDWRITTEN_NARROW 0x02u
-#else
-#define R2S_HANDWRITTEN_NARROW 0x00u
-#endif
+#define R2S_HANDWRITTEN_NARROW R2S_TOPIC_NARROW_BUILD
 
 /* The handwritten descriptor tables, as [DSC-2] and [DSC-3] lay them out. */
 extern const r2s_codec_table_t R2S_HANDWRITTEN_TABLE;
@@ -170,8 +166,10 @@ r2s_status_t r2s_handwritten_configure(void);
 
 /* Publishes on battery; the generated file will own this shape. Fails with
  * the not-connected error while announcing ([SES-4]), with the rejected
- * error when the host did not accept the topic, and with the bounds error
- * when the message does not fit, sending nothing in each case. */
+ * error when the host did not accept the topic, with the not-registered
+ * error when the topic was never registered, and with the bounds error
+ * when the message does not fit. Each failure sends nothing unless the
+ * message changed during the call. */
 r2s_status_t r2s_publish_battery(const std_msgs__msg__Float32 *msg);
 
 /* Publishes on log_text; fails like the battery wrapper. Over-long strings

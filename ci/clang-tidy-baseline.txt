@@ -126,5 +126,3 @@ cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51
 cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'tf2_msgs__action__LookupTransform_Result', which is a reserved identifier
 cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'tf2_msgs__msg__TF2Error', which is a reserved identifier
 cpp/include/r2s_bundled.h | bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp | declaration uses identifier 'tf2_msgs__msg__TFMessage', which is a reserved identifier
-cpp/include/r2s/runtime.hpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'dispatch_subscriber' of similar type ('uint8_t') are easily swapped by mistake
-cpp/src/runtime.cpp | bugprone-easily-swappable-parameters | 2 adjacent parameters of 'r2s_codec_dispatch' of similar type ('uint8_t') are easily swapped by mistake

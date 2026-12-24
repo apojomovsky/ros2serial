@@ -4,8 +4,8 @@
 """Worst-case stack budgets: static analysis from .su files and the call graph.
 
 avr-gcc -fstack-usage writes one .su file per compiled unit; avr-objdump -d
-gives the call edges from rcall targets. The core allows no recursion and no
-indirect calls (the zone check enforces both), so the deepest path from an
+gives the call edges from call, rcall and tail-jump targets. The core allows
+no recursion and no indirect calls (the zone check enforces both), so the deepest path from an
 entry is the static worst case. Functions without .su data (precompiled
 Arduino core, libc) count as zero and are listed as unknown; dynamic frames
 are listed, not summed. The measured table below stands the painted simavr
@@ -13,6 +13,7 @@ peak next to this figure; it is report-only and never judged.
 """
 
 import argparse
+import bisect
 import json
 import os
 import re
@@ -27,7 +28,7 @@ CXXFILT = os.environ.get('R2S_AVR_CXXFILT', 'avr-c++filt')
 
 LABEL = re.compile(r'^([0-9a-fA-F]+)\s+<([^>]+)>:')
 INSN = re.compile(r'^\s*([0-9a-fA-F]+):')
-CALL = re.compile(r'\s(?:call|rcall)\s+[^\n;]*;\s*0x([0-9a-fA-F]+)(?:\s*<([^>]+)>)?')
+CALL = re.compile(r'\s(call|rcall|jmp|rjmp)\s+[^\n;]*;\s*0x([0-9a-fA-F]+)(?:\s*<([^>]+)>)?')
 OFFSET = re.compile(r'\+0x[0-9a-fA-F]+$')
 LOCATION = re.compile(r'^(.*?):([0-9]+):([0-9]+):(.+)$')
 
@@ -99,8 +100,28 @@ def _demangle(names: set) -> dict:
     return dict(pairs)
 
 
-def parse_calls(text: str) -> dict:  # noqa: C901
-    """Map callers to callees from avr-objdump -d output."""
+def _target_label(
+    op: str, address: str, annotated: str | None, addresses: dict, entries: list
+) -> str | None:
+    """The label of the function a call or jump targets, or None."""
+    if address in addresses:
+        return addresses[address]
+    if op in ('jmp', 'rjmp'):
+        # objdump names a target inside a function after the nearest symbol,
+        # which can be an absolute one such as __stack, so the function that
+        # holds the address gives the name.
+        held = bisect.bisect_right(entries, int(address, 16))
+        return addresses[f'{entries[held - 1]:x}'] if held else None
+    return OFFSET.sub('', annotated) if annotated is not None else None
+
+
+def parse_calls(text: str, tails: dict | None = None) -> dict:  # noqa: C901
+    """Map callers to callees from avr-objdump -d output.
+
+    When tails is given, it receives the callees a caller reaches only by a
+    tail jump: the caller's frame is already popped there, so the path
+    through that edge does not add the caller's frame.
+    """
     addresses = {}
     for line in text.splitlines():
         match = LABEL.match(line)
@@ -118,13 +139,20 @@ def parse_calls(text: str) -> dict:  # noqa: C901
     for address, raw in addresses.items():
         starts.setdefault(resolve(raw), address)
 
+    entries = sorted(int(address, 16) for address in addresses)
+
     calls: dict[str, list[str]] = {}
+    jumped: dict[str, set[str]] = {}
+    called: dict[str, set[str]] = {}
     caller = None
     at = 0
     for line in text.splitlines():
         label = LABEL.match(line)
         if label:
-            caller = resolve(label.group(2))
+            # The vector table's jumps are interrupt entries, not calls. A
+            # guarded call to an absent weak function compiles to a jump to
+            # address 0, so following them would report a false cycle.
+            caller = None if label.group(2) == '__vectors' else resolve(label.group(2))
             continue
         insn = INSN.match(line)
         if insn is not None:
@@ -137,25 +165,42 @@ def parse_calls(text: str) -> dict:  # noqa: C901
         match = CALL.search(line)
         if not match:
             continue
-        target, annotated = match.group(1), match.group(2)
+        op, target, annotated = match.group(1), match.group(2), match.group(3)
         address = target.lower().lstrip('0') or '0'
-        callee = addresses.get(address)
-        if callee is None and annotated is not None:
-            callee = OFFSET.sub('', annotated)
+        callee = _target_label(op, address, annotated, addresses, entries)
         if callee is not None:
             callee = resolve(callee)
-            instruction = 4 if '\tcall\t' in line else 2
+            # A jump to another function is a tail call: the callee runs in
+            # the caller's frame slot, so it is an edge. A jump back into
+            # the same function is control flow, never a call.
+            if op in ('jmp', 'rjmp') and callee == caller:
+                continue
+            instruction = 4 if op in ('call', 'jmp') else 2
             if int(address, 16) == at + instruction and address != starts.get(callee, None):
                 continue
             if callee == caller and address != starts.get(callee, address):
                 continue
+            if op in ('jmp', 'rjmp'):
+                jumped.setdefault(caller, set()).add(callee)
+            else:
+                called.setdefault(caller, set()).add(callee)
             if callee not in calls.setdefault(caller, []):
                 calls[caller].append(callee)
+    if tails is not None:
+        for name, targets in jumped.items():
+            only = targets - called.get(name, set())
+            if only:
+                tails[name] = only
     return calls
 
 
-def worst_stack(sizes: dict, calls: dict, entries: list) -> dict:
-    """The deepest static path from the entries, with gaps listed."""
+def worst_stack(sizes: dict, calls: dict, entries: list, tails: dict | None = None) -> dict:
+    """The deepest static path from the entries, with gaps listed.
+
+    A callee in tails[name] is reached by a tail jump, after the caller popped
+    its frame, so that edge adds only the callee's own depth.
+    """
+    tails = tails or {}
     best: dict = {'total': 0, 'path': [], 'unknown': [], 'dynamic': [], 'cycles': []}
     unknown: set[str] = set()
     dynamic: set[str] = set()
@@ -173,8 +218,9 @@ def worst_stack(sizes: dict, calls: dict, entries: list) -> dict:
         depth, path = size, [name]
         for callee in calls.get(name, []):
             child_depth, child_path = visit(callee, stack + [name])
-            if size + child_depth > depth:
-                depth, path = size + child_depth, [name] + child_path
+            held = 0 if callee in tails.get(name, ()) else size
+            if held + child_depth > depth:
+                depth, path = held + child_depth, [name] + child_path
         return depth, path
 
     for entry in entries:
@@ -203,7 +249,9 @@ def static_worst(elf: str, su_root: Path) -> dict:
         sizes.update(parse_su(path.read_text(encoding='utf-8')))
     if not sizes:
         raise StackError(f'no .su files under {su_root}')
-    return worst_stack(sizes, parse_calls(_run(OBJDUMP, '-d', elf)), ['main'])
+    tails: dict = {}
+    calls = parse_calls(_run(OBJDUMP, '-d', elf), tails)
+    return worst_stack(sizes, calls, ['main'], tails)
 
 
 def _stack_source(build_dir: Path, key: str) -> Path:
@@ -254,7 +302,9 @@ def collect(build_dir: Path) -> dict:
             sizes.update(parse_su(path.read_text(encoding='utf-8')))
         if not sizes:
             raise StackError(f'no .su files beside {source}')
-        stacks[name] = worst_stack(sizes, parse_calls(_run(OBJDUMP, '-d', str(source))), ['main'])
+        tails: dict = {}
+        calls = parse_calls(_run(OBJDUMP, '-d', str(source)), tails)
+        stacks[name] = worst_stack(sizes, calls, ['main'], tails)
     return stacks
 
 

@@ -59,9 +59,11 @@ typedef struct std_msgs__msg__Float32
 #define R2S_TOPIC_CMD_VEL_TYPE 2u
 
 /* Publishes on battery. Fails with the not-connected error while
- * announcing, with the rejected error when the host did not accept
- * the topic, and with the bounds error when the message does not
- * fit, sending nothing in each case. */
+ * announcing, with the not-registered error when the topic was never
+ * registered, with the rejected error when the host did not accept
+ * it, and with the bounds error when the message does not fit.
+ * Each failure sends nothing unless the message changed during the
+ * call, which no caller may do. */
 r2s_status_t r2s_publish_battery(const std_msgs__msg__Float32 *msg);
 
 /* Handles cmd_vel; the application implements it. Dispatch calls

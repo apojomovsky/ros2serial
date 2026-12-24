@@ -11,7 +11,12 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "r2s/r2s_error.h"
 #include "r2s/r2s_float.h"
+#include "r2s/r2s_framer.h"
+#include "r2s/r2s_session.h"
+#include "r2s/r2s_topics.h"
+
 #include "r2s/r2s_tx.h"
 #include "r2s/r2s_varint.h"
 
@@ -833,4 +838,91 @@ int8_t r2s_codec_decode(
       }
     }
   }
+}
+
+r2s_status_t r2s_publish_msg(
+  uint8_t topic_id, const r2s_codec_table_t *table, uint16_t type, const void *msg)
+{
+  r2s_codec_out_t out = {NULL, 0u, 0u, 0u};
+  uint8_t index;
+  uint8_t field = 0xFFu;
+  int8_t rc;
+  r2s_status_t end_rc;
+
+  if (r2s_connected() == 0u) {
+    r2s_error_note(R2S_ERROR_NOT_CONNECTED, topic_id, 0xFFu, 1u);
+    return R2S_ERR_NOT_CONNECTED;
+  }
+  index = r2s_session_find_topic(topic_id);
+  if (index == 0xFFu) {
+    return R2S_ERR_NOT_REGISTERED;
+  }
+  if (r2s_session_topic_status(index) != 0u) {
+    return R2S_ERR_TOPIC_REJECTED;
+  }
+  rc = r2s_codec_encode(
+    table, type, msg, (uint8_t)(r2s_session_topic_flags(index) & R2S_TOPIC_FLAG_NARROW), &out,
+    &field);
+  if (rc != R2S_OK) {
+    return rc;
+  }
+  /* Neither measure nor transmit mode reads cap, so it keeps the measured
+   * length for the check after the stream pass. */
+  out.cap = out.len;
+  rc = r2s_tx_begin(topic_id, r2s_session_tx_seq(index), out.cap);
+  if (rc != R2S_OK) {
+    if (rc == R2S_ERR_TX_BUSY) {
+      r2s_error_note(R2S_ERROR_TX_BUSY, topic_id, 0xFFu, 1u);
+    }
+    return rc;
+  }
+  /* The message is read again for the stream pass, so a message that changed
+   * since the measure pass fails here instead of sending a cut frame as OK:
+   * the seq advances only below, on a full success. */
+  out.to_tx = 1u;
+  out.len = 0u;
+  rc = r2s_codec_encode(
+    table, type, msg, (uint8_t)(r2s_session_topic_flags(index) & R2S_TOPIC_FLAG_NARROW), &out,
+    &field);
+  end_rc = r2s_tx_end();
+  if (rc != R2S_OK) {
+    return rc;
+  }
+  if (end_rc != R2S_OK) {
+    return end_rc;
+  }
+  if (out.len != out.cap) {
+    return R2S_ERR_BOUNDS;
+  }
+  r2s_session_advance_tx_seq(index);
+  return R2S_OK;
+}
+
+r2s_status_t r2s_dispatch_msg(
+  uint8_t topic_id, uint8_t seq, const uint8_t *payload, uint16_t len,
+  const r2s_codec_table_t *table, uint16_t type, void *msg)
+{
+  uint8_t index;
+  uint8_t narrow;
+  uint8_t field = 0xFFu;
+  int8_t rc;
+
+  index = r2s_session_find_topic(topic_id);
+  if (index == 0xFFu || r2s_session_topic_status(index) != 0u) {
+    r2s_framer_count_refused();
+    return R2S_ERR_TOPIC_REJECTED;
+  }
+  narrow = (uint8_t)(r2s_session_topic_flags(index) & R2S_TOPIC_FLAG_NARROW);
+  (void)r2s_session_note_rx_seq(index, seq);
+  rc = r2s_codec_decode(table, type, payload, len, narrow, msg, &field);
+  if (rc == R2S_ERR_BOUNDS) {
+    r2s_error_note(R2S_ERROR_BOUND, topic_id, field, 1u);
+    r2s_framer_count_refused();
+    return R2S_ERR_BOUNDS;
+  }
+  if (rc != R2S_OK) {
+    r2s_framer_count_refused();
+    return rc;
+  }
+  return R2S_OK;
 }

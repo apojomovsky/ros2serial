@@ -94,7 +94,7 @@ target_compile_options(r2s_bridge_component PRIVATE ${R2S_BRIDGE_WARNINGS})
 # serves up to 16 serial links, each with its own framer instance (#122);
 # the MCU keeps the default of one link. Both values ride in as usage
 # requirements of the framing library.
-target_link_libraries(r2s_bridge_component PRIVATE r2s_core::r2s_core_framing)
+target_link_libraries(r2s_bridge_component PUBLIC r2s_core::r2s_core_framing)
 rclcpp_components_register_nodes(r2s_bridge_component "r2s_bridge::Bridge")
 
 add_executable(bridge src/main.cpp)

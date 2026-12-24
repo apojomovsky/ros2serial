@@ -547,7 +547,7 @@ def test_a_subscribe_only_config_compiles_without_a_publish_path(tmp_path):
     repository, resolved = resolve_for(loaded)
     header, source = topics.generate(loaded, resolved, repository)
 
-    assert 'r2s_publish_one' not in source
+    assert 'r2s_publish_msg' not in source
     assert 'r2s_on_cmd_vel' in header
     compile_pair(tmp_path, header, source)
 
@@ -779,7 +779,7 @@ def test_a_pair_without_the_stdint_anchor_is_an_error(tmp_path, monkeypatch):
     )
 
 
-def test_publish_one_reports_an_unregistered_index_as_not_registered(tmp_path):
+def test_publish_wrappers_route_through_the_core_publish(tmp_path):
     loaded = load(
         'node: base_controller\ntopics:\n  - name: battery\n'
         '    type: std_msgs/msg/Float32\n    direction: pub\n',
@@ -788,6 +788,5 @@ def test_publish_one_reports_an_unregistered_index_as_not_registered(tmp_path):
     repository, resolved = resolve_for(loaded)
     _, source = topics.generate(loaded, resolved, repository)
 
-    assert 'if (index == 0xFFu ||' not in source
-    assert 'return R2S_ERR_NOT_REGISTERED;' in source
-    assert 'return R2S_ERR_TOPIC_REJECTED;' in source
+    assert 'r2s_publish_one' not in source
+    assert 'return r2s_publish_msg(' in source

@@ -186,6 +186,18 @@ void test_codec_publish_rejected_topic_sends_nothing(void)
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
+/* A topic nobody registered while the link is down reports not-connected:
+ * the connection check comes before the registry lookup. */
+void test_codec_publish_unknown_topic_before_the_handshake_reports_not_connected(void)
+{
+  std_msgs__msg__Float32 battery = {1.5f};
+
+  configure();
+  TEST_ASSERT_EQUAL_INT8(
+    R2S_ERR_NOT_CONNECTED,
+    r2s_publish_msg(99u, &R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_FLOAT32, &battery));
+}
+
 void test_codec_publish_unconfigured_topic_sends_nothing(void)
 {
   static const r2s_topic_t sub_only[] = {
@@ -198,7 +210,7 @@ void test_codec_publish_unconfigured_topic_sends_nothing(void)
   r2s_init();
   handshake();
   fake_port_tx_clear();
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_TOPIC_REJECTED, r2s_publish_battery(&battery));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, r2s_publish_battery(&battery));
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
@@ -257,6 +269,213 @@ void test_codec_publish_without_space_sends_nothing(void)
   assert_tx(0, R2S_HANDWRITTEN_BATTERY_ID, 0, payload, len);
 }
 
+/* A message the tx_free hook mutates between a publish's measure and stream
+ * passes: the hook runs in the only core call between the two passes. */
+static std_msgs__msg__String s_mutable_text;
+static uint8_t s_mutate_mode;
+
+static void mutate_text(void)
+{
+  switch (s_mutate_mode) {
+    case 1u:
+      /* Grows within the bound: the stream pass feeds more than measured. */
+      memcpy(s_mutable_text.data, "hixxxxx", 8u);
+      break;
+    case 2u:
+      /* Shrinks: the stream pass feeds fewer bytes than declared. */
+      s_mutable_text.data[1] = 0;
+      break;
+    default:
+      /* Breaks the bound the measure pass accepted. */
+      memset(s_mutable_text.data, 'x', sizeof s_mutable_text.data);
+      break;
+  }
+}
+
+/* covers: FRM-4, FRM-5 */
+void test_codec_publish_grown_message_fails_without_advancing_seq(void)
+{
+  const uint8_t status_log_text[] = {0x05u, R2S_HANDWRITTEN_LOG_TEXT_ID, 0x00u};
+  uint8_t index;
+  uint8_t before;
+
+  configure();
+  handshake();
+  feed_host(0, 6, status_log_text, sizeof status_log_text);
+  fake_port_tx_clear();
+  memset(&s_mutable_text, 0, sizeof s_mutable_text);
+  memcpy(s_mutable_text.data, "hi", 3u);
+  index = r2s_session_find_topic(R2S_HANDWRITTEN_LOG_TEXT_ID);
+  before = r2s_session_tx_seq(index);
+  s_mutate_mode = 1u;
+  fake_port_once_on_tx_free(mutate_text);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_publish_log_text(&s_mutable_text));
+  TEST_ASSERT_EQUAL_UINT16(0, r2s_tx_test_take_end_failures());
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
+}
+
+/* covers: FRM-4, FRM-5 */
+void test_codec_publish_shrunk_message_fails_without_advancing_seq(void)
+{
+  const uint8_t status_log_text[] = {0x05u, R2S_HANDWRITTEN_LOG_TEXT_ID, 0x00u};
+  uint8_t index;
+  uint8_t before;
+
+  configure();
+  handshake();
+  feed_host(0, 6, status_log_text, sizeof status_log_text);
+  fake_port_tx_clear();
+  memset(&s_mutable_text, 0, sizeof s_mutable_text);
+  memcpy(s_mutable_text.data, "hixxxxx", 8u);
+  index = r2s_session_find_topic(R2S_HANDWRITTEN_LOG_TEXT_ID);
+  before = r2s_session_tx_seq(index);
+  s_mutate_mode = 2u;
+  fake_port_once_on_tx_free(mutate_text);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_publish_log_text(&s_mutable_text));
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
+  TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
+}
+
+/* covers: FRM-4, FRM-5, DSC-35 */
+void test_codec_publish_message_over_bound_on_second_pass_fails_without_advancing_seq(void)
+{
+  const uint8_t status_log_text[] = {0x05u, R2S_HANDWRITTEN_LOG_TEXT_ID, 0x00u};
+  uint8_t index;
+  uint8_t before;
+
+  configure();
+  handshake();
+  feed_host(0, 6, status_log_text, sizeof status_log_text);
+  fake_port_tx_clear();
+  memset(&s_mutable_text, 0, sizeof s_mutable_text);
+  memcpy(s_mutable_text.data, "hi", 3u);
+  index = r2s_session_find_topic(R2S_HANDWRITTEN_LOG_TEXT_ID);
+  before = r2s_session_tx_seq(index);
+  s_mutate_mode = 3u;
+  fake_port_once_on_tx_free(mutate_text);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_publish_log_text(&s_mutable_text));
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
+  TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
+}
+
+/* Sequence numbers are per topic: a narrow and a wide topic count apart, and
+ * a failed publish on one leaves the other's count where it was. */
+/* covers: FRM-4, FRM-5, CTL-5 */
+void test_codec_publish_seq_is_independent_per_topic_across_narrow_flags(void)
+{
+  static r2s_topic_t mixed[3];
+  const uint8_t status_log_text[] = {0x05u, R2S_HANDWRITTEN_LOG_TEXT_ID, 0x00u};
+  std_msgs__msg__Float32 battery = {1.5f};
+  uint8_t battery_index;
+  uint8_t text_index;
+
+  memcpy(mixed, narrow_topics, sizeof mixed);
+  mixed[2].flags = 0x00u;
+  got_calls = 0u;
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_session_configure("node", mixed, 3u));
+  r2s_init();
+  handshake();
+  feed_host(0, 6, status_log_text, sizeof status_log_text);
+  fake_port_tx_clear();
+  battery_index = r2s_session_find_topic(R2S_HANDWRITTEN_BATTERY_ID);
+  text_index = r2s_session_find_topic(R2S_HANDWRITTEN_LOG_TEXT_ID);
+  TEST_ASSERT_NOT_EQUAL_UINT8(0u, r2s_session_topic_flags(battery_index) & R2S_TOPIC_FLAG_NARROW);
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_session_topic_flags(text_index) & R2S_TOPIC_FLAG_NARROW);
+
+  memset(&s_mutable_text, 0, sizeof s_mutable_text);
+  memcpy(s_mutable_text.data, "hi", 3u);
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_publish_battery(&battery));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_publish_battery(&battery));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_publish_log_text(&s_mutable_text));
+  TEST_ASSERT_EQUAL_UINT8(2u, r2s_session_tx_seq(battery_index));
+  TEST_ASSERT_EQUAL_UINT8(1u, r2s_session_tx_seq(text_index));
+
+  s_mutate_mode = 3u;
+  fake_port_once_on_tx_free(mutate_text);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_publish_log_text(&s_mutable_text));
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
+  TEST_ASSERT_EQUAL_UINT8(2u, r2s_session_tx_seq(battery_index));
+  TEST_ASSERT_EQUAL_UINT8(1u, r2s_session_tx_seq(text_index));
+
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_publish_battery(&battery));
+  TEST_ASSERT_EQUAL_UINT8(3u, r2s_session_tx_seq(battery_index));
+  TEST_ASSERT_EQUAL_UINT8(1u, r2s_session_tx_seq(text_index));
+}
+
+/* A bounded byte run past the largest frame: the measure pass accepts it, so
+ * only the frame bound in r2s_tx_begin refuses it, and that refusal is not a
+ * busy link. */
+typedef struct
+{
+  uint8_t data[600];
+  uint16_t size;
+} oversize_t;
+
+static const uint8_t oversize_types[] = {0x5Au, 0x02u, 0x00u, 0x00u, 0x01u};
+static const uint8_t oversize_fields[] = {
+  0x01u, 0x82u, 0x00u, 0x00u, 0x58u, 0x02u, 0x00u, 0x00u,   /* u8[<=600] at 0 */
+};
+static const r2s_codec_table_t oversize_table = {oversize_types, 1u, oversize_fields, 1u};
+
+/* covers: FRM-4, FRM-5 */
+void test_codec_publish_message_over_the_frame_bound_fails_without_advancing_seq(void)
+{
+  const uint8_t status_log_text[] = {0x05u, R2S_HANDWRITTEN_LOG_TEXT_ID, 0x00u};
+  static oversize_t big;
+  uint8_t index;
+  uint8_t before;
+
+  configure();
+  handshake();
+  feed_host(0, 6, status_log_text, sizeof status_log_text);
+  fake_port_tx_clear();
+  memset(big.data, 0x5Au, sizeof big.data);
+  big.size = 600u;
+  index = r2s_session_find_topic(R2S_HANDWRITTEN_LOG_TEXT_ID);
+  before = r2s_session_tx_seq(index);
+  TEST_ASSERT_EQUAL_INT8(
+    R2S_ERR_BOUNDS, r2s_publish_msg(R2S_HANDWRITTEN_LOG_TEXT_ID, &oversize_table, 0u, &big));
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+  TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
+}
+
+/* covers: FRM-4, CTL-5 */
+void test_codec_dispatch_msg_refuses_an_unknown_topic(void)
+{
+  static const uint8_t payload[] = {0u};
+  std_msgs__msg__String text;
+  const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
+
+  configure();
+  handshake();
+  TEST_ASSERT_EQUAL_INT8(
+    R2S_ERR_TOPIC_REJECTED,
+    r2s_dispatch_msg(
+      99u, 0u, payload, sizeof payload, &R2S_HANDWRITTEN_TABLE, R2S_HANDWRITTEN_STRING, &text));
+  TEST_ASSERT_EQUAL_UINT16((uint16_t)(drops_before + 1u), r2s_framer_counters()->dropped_frames);
+}
+
+/* covers: FRM-4, CTL-5 */
+void test_codec_dispatch_msg_refuses_a_topic_the_host_rejected(void)
+{
+  const uint8_t status_rejected[] = {0x05u, R2S_HANDWRITTEN_CMD_STR_ID, 0x02u};
+  static const uint8_t payload[] = {0u};
+  std_msgs__msg__String text;
+  uint16_t drops_before;
+
+  configure();
+  handshake();
+  feed_host(0, 6, status_rejected, sizeof status_rejected);
+  drops_before = r2s_framer_counters()->dropped_frames;
+  TEST_ASSERT_EQUAL_INT8(
+    R2S_ERR_TOPIC_REJECTED,
+    r2s_dispatch_msg(
+      R2S_HANDWRITTEN_CMD_STR_ID, 0u, payload, sizeof payload, &R2S_HANDWRITTEN_TABLE,
+      R2S_HANDWRITTEN_STRING, &text));
+  TEST_ASSERT_EQUAL_UINT16((uint16_t)(drops_before + 1u), r2s_framer_counters()->dropped_frames);
+}
+
 /* The session returns the flags it was configured with, which publish and
  * dispatch read for the narrow decision. */
 void test_codec_announced_flags_carry_narrow_on_32_bit_doubles(void)
@@ -267,10 +486,12 @@ void test_codec_announced_flags_carry_narrow_on_32_bit_doubles(void)
   TEST_ASSERT_EQUAL_UINT8((uint8_t)(DBL_MANT_DIG == FLT_MANT_DIG), R2S_HANDWRITTEN_NARROW != 0u);
   index = r2s_session_find_topic(R2S_HANDWRITTEN_BATTERY_ID);
   TEST_ASSERT_NOT_EQUAL_UINT8(0xFFu, index);
-  TEST_ASSERT_EQUAL_UINT8(R2S_HANDWRITTEN_NARROW, r2s_session_topic_flags(index) & 0x02u);
+  TEST_ASSERT_EQUAL_UINT8(
+    R2S_HANDWRITTEN_NARROW, r2s_session_topic_flags(index) & R2S_TOPIC_FLAG_NARROW);
   index = r2s_session_find_topic(R2S_HANDWRITTEN_CMD_VEL_ID);
   TEST_ASSERT_NOT_EQUAL_UINT8(0xFFu, index);
-  TEST_ASSERT_EQUAL_UINT8(R2S_HANDWRITTEN_NARROW, r2s_session_topic_flags(index) & 0x02u);
+  TEST_ASSERT_EQUAL_UINT8(
+    R2S_HANDWRITTEN_NARROW, r2s_session_topic_flags(index) & R2S_TOPIC_FLAG_NARROW);
 }
 
 void test_codec_subscribe_dispatches_to_the_handler(void)

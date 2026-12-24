@@ -251,11 +251,25 @@ void test_static_publish_on_an_unregistered_topic_fails_and_sends_nothing(void)
   begin("base_controller");
   handshake(2u);
   fake_port_tx_clear();
-  /* Topic 99 never announces, so the lookup misses while connected. */
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, r2s::detail::publish_one(99u, &battery,
+  /* Topic 99 never registers, so the core reports it unregistered while
+   * connected, not rejected. */
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, r2s_publish_msg(99u,
       r2s::msg_traits<std_msgs::msg::Float32>::table(),
-      r2s::msg_traits<std_msgs::msg::Float32>::type_index()));
+      r2s::msg_traits<std_msgs::msg::Float32>::type_index(), &battery));
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+/* The connection check comes before the registry lookup, so an unknown topic
+ * while the link is down reports not-connected. */
+void test_static_publish_on_an_unregistered_topic_before_the_handshake_reports_not_connected(void)
+{
+  std_msgs::msg::Float32 battery = {1.5f};
+
+  begin("base_controller");
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, r2s_publish_msg(99u,
+      r2s::msg_traits<std_msgs::msg::Float32>::table(),
+      r2s::msg_traits<std_msgs::msg::Float32>::type_index(), &battery));
 }
 
 void test_static_publish_without_space_in_the_port_sends_nothing(void)
@@ -477,11 +491,23 @@ void test_static_c_publish_on_an_unregistered_index_fails_and_sends_nothing(void
   begin("base_controller");
   handshake(2u);
   fake_port_tx_clear();
-  /* Topic 99 never announces, so the lookup hands the helper 0xFF. */
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, r2s_publish_one(99u,
-      r2s_session_find_topic(99u), (uint16_t)R2S_BUNDLED_INDEX_std_msgs_msg_Float32, &battery,
-      &r2s_bundled_table_std_msgs_msg_Float32));
+  /* Topic 99 never registers, so the core reports it unregistered while
+   * connected, not rejected. */
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, r2s_publish_msg(99u,
+      &r2s_bundled_table_std_msgs_msg_Float32,
+    (uint16_t)R2S_BUNDLED_INDEX_std_msgs_msg_Float32, &battery));
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
+}
+
+void test_static_c_publish_on_an_unregistered_index_before_the_handshake_reports_not_connected(void)
+{
+  std_msgs::msg::Float32 battery = {1.5f};
+
+  begin("base_controller");
+  fake_port_tx_clear();
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, r2s_publish_msg(99u,
+      &r2s_bundled_table_std_msgs_msg_Float32,
+    (uint16_t)R2S_BUNDLED_INDEX_std_msgs_msg_Float32, &battery));
 }
 
 /* covers: ERR-2 */
@@ -625,9 +651,9 @@ void test_static_c_publish_twist_uses_the_host_declared_width(void)
    * narrow encode would shrink every field and misalign the frame. */
   len = twist_payload(payload, sent, 0u);
   fake_port_tx_clear();
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_publish_one(17u, r2s_session_find_topic(17u),
-    (uint16_t)R2S_BUNDLED_INDEX_geometry_msgs_msg_Twist, &sent,
-      &r2s_bundled_table_geometry_msgs_msg_Twist));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_publish_msg(17u,
+    &r2s_bundled_table_geometry_msgs_msg_Twist,
+    (uint16_t)R2S_BUNDLED_INDEX_geometry_msgs_msg_Twist, &sent));
   assert_tx(0, 17u, 0u, payload, len);
 }
 
@@ -643,9 +669,9 @@ void test_static_publish_twist_uses_the_host_declared_width(void)
   len = twist_payload(payload, sent, 0u);
   fake_port_tx_clear();
   TEST_ASSERT_EQUAL_INT8(R2S_OK,
-    r2s::detail::publish_one(
-      17u, &sent, &r2s_bundled_table_geometry_msgs_msg_Twist,
-      (uint16_t)R2S_BUNDLED_INDEX_geometry_msgs_msg_Twist));
+    r2s_publish_msg(
+      17u, &r2s_bundled_table_geometry_msgs_msg_Twist,
+      (uint16_t)R2S_BUNDLED_INDEX_geometry_msgs_msg_Twist, &sent));
   assert_tx(0, 17u, 0u, payload, len);
 }
 
