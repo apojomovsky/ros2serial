@@ -131,7 +131,10 @@ def parse_calls(text: str, tails: dict | None = None) -> dict:  # noqa: C901
     for line in text.splitlines():
         label = LABEL.match(line)
         if label:
-            caller = resolve(label.group(2))
+            # The vector table's jumps are interrupt entries, not calls. A
+            # guarded call to an absent weak function compiles to a jump to
+            # address 0, so following them would report a false cycle.
+            caller = None if label.group(2) == '__vectors' else resolve(label.group(2))
             continue
         insn = INSN.match(line)
         if insn is not None:
