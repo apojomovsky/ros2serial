@@ -10,11 +10,11 @@
 # installed from their own isolated builds, into a fresh workspace, builds
 # there, runs the package's tests and installed entry points, and fails on
 # any path outside the copy. A consumer project then links the installed
-# bridge the way a downstream package does. Vector conformance stays a checkout-CI job:
-# the staged copy carries no spec/vectors, so the vector-driven tests skip
-# here by design and run where the checkout exists. CI runs it in a clean
-# ROS base image on version tags; locally the dev image also serves, since
-# it is a superset.
+# bridge the way a downstream package does. Vector conformance stays a
+# checkout-CI job: the staged copy carries no spec/vectors, so the
+# vector-driven tests skip here by design and run where the checkout exists.
+# CI runs it in a clean ROS base image on version tags; locally the dev
+# image also serves, since it is a superset.
 # Usage: scripts/isolated-package-build.sh
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
