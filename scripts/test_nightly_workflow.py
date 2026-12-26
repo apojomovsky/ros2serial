@@ -11,6 +11,7 @@ anything is published. These tests pin that contract from the files.
 """
 
 import re
+import subprocess
 from collections import defaultdict
 from pathlib import Path
 
@@ -665,6 +666,44 @@ def test_the_mutation_report_merge_passes_only_the_results_it_has():
         assert flag in runs, f'the merge never passes {flag}'
         guards = [line for line in runs.splitlines() if name in line and '-f ' in line]
         assert guards, f'the merge passes {name} without checking it exists'
+
+
+def restore_layout_run():
+    """The one step that restores the per-suite directory after the download."""
+    steps = report_job()['steps']
+    (download,) = [
+        at for at, step in enumerate(steps) if 'download-artifact' in str(step.get('uses', ''))
+    ]
+    step = steps[download + 1]
+    assert step.get('name') == 'Restore the suite directory of a lone leg'
+    return step['run']
+
+
+def test_a_lone_mutation_artifact_gets_its_suite_directory_back(tmp_path):
+    """download-artifact drops the per-artifact directory when the pattern
+    matches one artifact, so a night with one surviving leg would leave the
+    merge no mutation-suite directory to read."""
+    parts = tmp_path / 'mutation-parts'
+    parts.mkdir()
+    (parts / 'timings.json').write_text('{"gen": 5100}', encoding='utf-8')
+    (parts / 'mutmut.json').write_text('{}', encoding='utf-8')
+    subprocess.run(['bash', '-e', '-c', restore_layout_run()], cwd=tmp_path, check=True)
+    assert [path.name for path in parts.iterdir()] == ['mutation-suite-gen']
+    assert {path.name for path in (parts / 'mutation-suite-gen').iterdir()} == {
+        'timings.json',
+        'mutmut.json',
+    }
+
+
+def test_several_mutation_artifacts_keep_their_directories(tmp_path):
+    """The usual night: every leg already sits in its own directory."""
+    parts = tmp_path / 'mutation-parts'
+    for suite in ('core', 'gen'):
+        (parts / f'mutation-suite-{suite}').mkdir(parents=True)
+        (parts / f'mutation-suite-{suite}' / 'timings.json').write_text('{}', encoding='utf-8')
+    before = sorted(parts.rglob('*'))
+    subprocess.run(['bash', '-e', '-c', restore_layout_run()], cwd=tmp_path, check=True)
+    assert sorted(parts.rglob('*')) == before
 
 
 def test_the_mutation_report_job_publishes_the_merged_report():
