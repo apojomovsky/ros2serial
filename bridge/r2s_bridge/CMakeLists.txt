@@ -465,5 +465,18 @@ if(BUILD_TESTING)
 endif()
 
 ament_export_targets(export_r2s_bridge HAS_LIBRARY_TARGET)
-ament_export_dependencies(rclcpp rclcpp_components rcpputils diagnostic_msgs)
+# Every package the exported target names, or a consumer's configure fails.
+# r2s_core is one of them although it links privately: CMake keeps a static
+# library in a shared library's link interface.
+ament_export_dependencies(
+  action_msgs
+  diagnostic_msgs
+  r2s_core
+  rcl_action
+  rclcpp
+  rclcpp_components
+  rcpputils
+  rmw
+  rosidl_runtime_cpp
+  rosidl_typesupport_introspection_cpp)
 ament_package()
