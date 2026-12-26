@@ -56,14 +56,14 @@ jobs:
     # 300 keeps 30 minutes of margin past the budgeted 270.
     timeout-minutes: 300
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/dev-image
       # The per-target corpus cache: each night folds the last one's
       # findings back in with -merge=1 and keeps its own, so discoveries
       # persist instead of restarting from the committed seeds.
-      - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: fuzz-nightly-corpus
           key: fuzz-corpus-${{ github.run_id }}
@@ -115,25 +115,25 @@ jobs:
             cat fuzz-artifacts/fuzz-timings.md >> "$GITHUB_STEP_SUMMARY"
           fi
       - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-timings
           path: fuzz-artifacts/fuzz-timings.md
           if-no-files-found: warn
       - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-coverage
           path: fuzz-artifacts/coverage/
           if-no-files-found: error
       - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-crashers
           path: fuzz-artifacts/crashers/
           if-no-files-found: warn
       - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-new-inputs
           path: fuzz-artifacts/new-inputs/
@@ -151,7 +151,7 @@ jobs:
     # One R2S_SOAK_SECONDS window per backend in run-soak.sh, plus the floor.
     timeout-minutes: 270
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/dev-image
@@ -194,7 +194,7 @@ jobs:
     # failure reporter files the hang instead of holding a runner.
     timeout-minutes: ${{ matrix.timeout }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Both pulls name a mirror when Docker Hub refuses this runner (#1099).
@@ -245,7 +245,7 @@ jobs:
       # so a failure still leaves whatever the tools produced before it
       # stopped, including the wall time of the suites it measured.
       - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-suite-${{ matrix.suite }}
           path: mutation-report/
@@ -263,14 +263,25 @@ jobs:
     # plus the image floor.
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/dev-image
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: mutation-suite-*
           path: mutation-parts/
+      # A pattern that matches one artifact extracts straight into the path,
+      # without the per-artifact directory the merge reads: a night with one
+      # surviving leg gets it back, named by the suite its timings record.
+      - name: Restore the suite directory of a lone leg
+        run: |
+          if [ -f mutation-parts/timings.json ]; then
+            suite=$(python3 -c 'import json; print(*json.load(open("mutation-parts/timings.json")))')
+            mv mutation-parts lone-leg
+            mkdir mutation-parts
+            mv lone-leg "mutation-parts/mutation-suite-$suite"
+          fi
       # A leg that times out mid-suite uploads no result file: only the
       # files on disk reach the triage, so the surviving legs still score
       # and the missing suite reads no data instead of failing the merge.
@@ -294,7 +305,7 @@ jobs:
       # The report is the deliverable: best effort on a broken merge, so a
       # failure still leaves whatever the legs produced before it stopped.
       - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-report
           path: mutation-report/
@@ -321,7 +332,7 @@ jobs:
       contents: read
       packages: read
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # The generator half runs in the dev image, which the host target
@@ -332,7 +343,7 @@ jobs:
       # The cache holds only the mounted toolchain directory: the run
       # re-verifies the bundle against the pinned hash before using it,
       # and the key is exact, so a stale entry never restores.
-      - uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ros2serial/epic-cc-sim
           key: epic-cc-sim-${{ hashFiles('ci/versions.env') }}
@@ -360,7 +371,7 @@ jobs:
     # The image build plus the core suite under emulation and the gen suite.
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # The task builds its own image and runs the suite in it, as the
@@ -380,7 +391,7 @@ jobs:
     # differential's per-example host compile, plus the image floor.
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/dev-image
