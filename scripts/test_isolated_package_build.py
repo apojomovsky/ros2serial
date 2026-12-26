@@ -154,6 +154,19 @@ def test_the_script_smokes_the_installed_bridge():
     )
 
 
+def test_the_script_builds_a_consumer_of_the_installed_bridge():
+    text = script_text()
+    assert 'cmake -S "$workspace/r2s_bridge/src/r2s_bridge/test/consumer"' in text, (
+        'the script configures the consumer from the staged copy, against the installs'
+    )
+    assert 'cmake --build "$consumer"' in text, 'the script links the consumer'
+    lists = ROOT / 'bridge' / 'r2s_bridge' / 'test' / 'consumer' / 'CMakeLists.txt'
+    found = re.findall(r'^find_package\((\w+)', lists.read_text(encoding='utf-8'), re.M)
+    assert found == ['r2s_bridge'], (
+        f'any other find_package hides a dependency the bridge forgets to export: {found}'
+    )
+
+
 def test_the_script_fails_on_any_path_outside_the_copy():
     text = script_text()
     assert '-type l' in text, 'a symlink in the staged copy fails the build'
