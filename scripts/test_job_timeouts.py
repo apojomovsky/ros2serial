@@ -185,8 +185,8 @@ def test_the_release_isolation_job_matches_the_ci_one():
 
 def test_isolation_outlasts_its_sections_with_headroom():
     job = jobs_of(ROOT / '.github' / 'workflows' / 'ci.yml')['e2e-isolation']
-    # Two full e2e sections side by side measured about 28 minutes
-    # including setup (#577), so the bound keeps roughly double headroom.
+    # The two pairs measured 32 minutes including setup (#1217), so the
+    # bound leaves about 28 minutes for a slow runner.
     assert job['timeout-minutes'] >= 60, (
         f'isolation needs 60 minutes, has {job["timeout-minutes"]}'
     )

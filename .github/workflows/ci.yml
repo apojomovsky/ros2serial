@@ -473,9 +473,11 @@ jobs:
           path: fuzz-crashers/crashers/
           if-no-files-found: warn
 
-  # Two full e2e sections side by side on one host, measured about 28
-  # minutes including setup (#577): the bound keeps roughly double
-  # headroom. The load-sensitive scenario is skipped and the sync bound
+  # Two pairs of full e2e sections, each pair side by side on one host. The
+  # job measured 32 minutes including setup on 2026-12-27 (#1217), so the
+  # 60 minute bound leaves about 28. release.yml runs the same job, and
+  # scripts/test_job_timeouts.py keeps the two bounds and step lists
+  # equal. The load-sensitive scenario is skipped and the sync bound
   # keeps headroom for the shared host, as the CI e2e jobs do. A direct
   # job, not a reusable-workflow call, so the pull request shows
   # e2e-isolation instead of a nightly caller (#586). The pairs stay off
