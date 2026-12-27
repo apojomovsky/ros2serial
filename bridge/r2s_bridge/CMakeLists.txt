@@ -466,8 +466,8 @@ endif()
 
 ament_export_targets(export_r2s_bridge HAS_LIBRARY_TARGET)
 # Every package the exported target names, or a consumer's configure fails.
-# r2s_core is one of them although it links privately: CMake keeps a static
-# library in a shared library's link interface.
+# r2s_core is one of them: session.hpp includes its headers, so the component
+# links the framing library publicly.
 ament_export_dependencies(
   action_msgs
   diagnostic_msgs
