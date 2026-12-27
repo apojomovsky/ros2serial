@@ -696,6 +696,7 @@ tasks:
       - scripts/bridge-images.sh
       - scripts/image-source.sh
       - scripts/apt-install.sh
+      - scripts/rosdep-update.sh
       # Every released package bloom builds alone. Shared trees select
       # the full matrix before these, so they only document the watch.
       - core/**

@@ -107,7 +107,7 @@ jobs:
         if: env.R2S_SELECTED == '1'
         run: |
           bash scripts/apt-install.sh update
-          rosdep update
+          bash scripts/rosdep-update.sh
           rosdep install --from-paths core cpp ports/arduino gen rosidl bridge --ignore-src -r -y --rosdistro "$ROS_DISTRO"
         env:
           ROS_DISTRO: ${{ matrix.distro }}

@@ -29,6 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ROSDEP = os.environ.get('R2S_ROSDEP', 'rosdep')
+REFRESH = ROOT / 'scripts' / 'rosdep-update.sh'
 
 RELEASED = [
     Path('core/package.xml'),
@@ -174,9 +175,10 @@ def main() -> int:
     if shutil.which(ROSDEP) is None:
         print(f'rosdep-audit: {ROSDEP} not found: install rosdep to run the audit')
         return 1
-    update = subprocess.run([ROSDEP, 'update'], capture_output=True, text=True)
-    if update.returncode != 0:
-        print(f'rosdep-audit: rosdep update failed: {update.stderr.strip().splitlines()[:1]}')
+    # stdout only lists the sources; stderr carries the attempts and any error.
+    refresh = subprocess.run(['bash', str(REFRESH)], stdout=subprocess.DEVNULL)
+    if refresh.returncode != 0:
+        print(f'rosdep-audit: {REFRESH.name} failed with exit code {refresh.returncode}')
         return 1
     try:
         rows, gaps = audit(ROOT)

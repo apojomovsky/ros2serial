@@ -56,7 +56,7 @@ jobs:
       - name: Install dependencies through rosdep
         run: |
           bash scripts/apt-install.sh update
-          rosdep update
+          bash scripts/rosdep-update.sh
           rosdep install --from-paths core cpp ports/arduino gen rosidl bridge ros2serial --ignore-src -r -y --rosdistro "$ROS_DISTRO"
         env:
           ROS_DISTRO: ${{ matrix.distro }}
