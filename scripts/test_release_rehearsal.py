@@ -11,12 +11,11 @@ pull request: it only dispatches rehearsals and dry runs. This pins that
 contract from the workflow file, the reporter script and the release page.
 """
 
-import os
 import re
-import stat
 import subprocess
 from pathlib import Path
 
+import fake_gh
 from repo_fixtures import load_workflow
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -230,49 +229,11 @@ def test_the_runbook_names_the_weekly_rehearsal_and_gates_the_release():
     ), 'the release floats free of the rehearsal'
 
 
-STUB = """\
-#!/usr/bin/env bash
-set -uo pipefail
-log="${GH_STUB_LOG:?}"
-printf 'gh %s\\n' "$*" >>"$log"
-if [ "$1 $2" = "run view" ] && [ "$3" != "--job" ]; then
-  # The real --jq projection prints one "<id> <name> <conclusion>" row per
-  # failed or cancelled job: emulate that result directly.
-  printf '%s\\n' "$GH_STUB_FAILED_JOBS"
-elif [ "$1 $2" = "run view" ]; then
-  printf '%s\\n' "$GH_STUB_JOB_LOG"
-elif [ "$1 $2" = "issue list" ]; then
-  # The real --jq filter prints the number of the open issue matching the
-  # fixed title, or nothing: emulate that result directly.
-  printf '%s\\n' "$GH_STUB_OPEN_ISSUE"
-else
-  for arg in "$@"; do
-    case "$arg" in
-      --body-file) cat_next=1 ;;
-      *) if [ "${cat_next:-0}" = 1 ]; then cat "$arg" >>"$log"; cat_next=0; fi ;;
-    esac
-  done
-fi
-"""
-
-
-def run_script(tmp, *args, failed_jobs='', job_log='', open_issue=''):
-    """Run the reporter against a stubbed gh and return the stub log."""
-    bindir = tmp / 'bin'
-    bindir.mkdir()
-    gh = bindir / 'gh'
-    gh.write_text(STUB, encoding='utf-8')
-    gh.chmod(gh.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    env = dict(
-        os.environ,
-        PATH=f'{bindir}{os.pathsep}{os.environ["PATH"]}',
-        GH_REPO='owner/repo',
-        GITHUB_SERVER_URL='https://github.com',
-        GH_STUB_LOG=str(tmp / 'stub.log'),
-        GH_STUB_FAILED_JOBS=failed_jobs,
-        GH_STUB_JOB_LOG=job_log,
-        GH_STUB_OPEN_ISSUE=open_issue,
-    )
+def run_script(tmp, *args, failed_jobs=(), job_log='', open_issue=None):
+    """Run the reporter against the fake gh and return the log of its calls."""
+    issues = [(open_issue, ISSUE_TITLE)] if open_issue else []
+    env, log = fake_gh.install(tmp, issues=issues, jobs=failed_jobs, job_log=job_log)
+    env.update(GH_REPO='owner/repo', GITHUB_SERVER_URL='https://github.com')
     proc = subprocess.run(
         ['bash', str(SCRIPT), *args, '424242'],
         capture_output=True,
@@ -281,10 +242,10 @@ def run_script(tmp, *args, failed_jobs='', job_log='', open_issue=''):
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
-    return (tmp / 'stub.log').read_text(encoding='utf-8')
+    return log.read_text(encoding='utf-8')
 
 
-FAILED_JOBS = '7 rehearsal failure\n9 cut-dry-run cancelled'
+FAILED_JOBS = [(7, 'rehearsal', 'failure'), (9, 'cut-dry-run', 'cancelled')]
 
 
 def test_a_red_week_files_one_labelled_issue_naming_the_jobs(tmp_path):
@@ -301,13 +262,13 @@ def test_a_red_week_files_one_labelled_issue_naming_the_jobs(tmp_path):
 
 
 def test_a_red_week_comments_when_the_issue_is_already_open(tmp_path):
-    log = run_script(tmp_path, failed_jobs=FAILED_JOBS, open_issue='12')
+    log = run_script(tmp_path, failed_jobs=FAILED_JOBS, open_issue=12)
     assert 'gh issue comment 12' in log
     assert 'gh issue create' not in log
 
 
 def test_a_green_week_closes_the_open_issue(tmp_path):
-    log = run_script(tmp_path, '--close', open_issue='12')
+    log = run_script(tmp_path, '--close', open_issue=12)
     assert 'gh issue close 12' in log
     assert 'actions/runs/424242' in log
 
