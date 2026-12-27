@@ -161,9 +161,11 @@ jobs:
 
   # Nightly-only mutation testing in its own image: Mull over the core,
   # the ROS-free bridge harness and the C++ layer harness, mutmut over
-  # the generator. One leg per suite: the four suites together outgrew a
-  # single two hour budget (#1125), so each leg measures its own suite and
-  # the mutation-report job merges the four into the triage report. A
+  # the generator. One leg per suite, and three for the generator: the
+  # suites together outgrew a single two hour budget (#1125), and the
+  # generator then outgrew a leg of its own (#1234), so each leg measures
+  # its own suite or part of one and the mutation-report job merges them
+  # into the triage report. A
   # measured score below its floor in tools/robustness.yaml fails the merge
   # once the report is written, so the scheduled failure reporter files
   # the regression. Pull requests and the pre-PR ritual never run it: the
@@ -176,16 +178,23 @@ jobs:
       matrix:
         include:
           # Each leg measures one suite, so each carries its own ceiling
-          # sized from its measured seconds (#1129): gen is the long pole
-          # near 85 minutes, bridge near 25, core near 3 and cpp near zero,
-          # and every ceiling keeps at least 30 minutes of margin.
+          # sized from its measured seconds (#1129): bridge is near 25
+          # minutes, core near 3 and cpp near zero, and every ceiling keeps
+          # at least 30 minutes of margin. The generator took between 88
+          # and more than 120 minutes in one leg, depending on the runner:
+          # a third of it is expected near 30, and near 55 on the slowest,
+          # so each part stays under half of its ceiling.
           - suite: core
             timeout: 45
           - suite: bridge
             timeout: 60
           - suite: cpp
             timeout: 40
-          - suite: gen
+          - suite: gen-1
+            timeout: 120
+          - suite: gen-2
+            timeout: 120
+          - suite: gen-3
             timeout: 120
     # Mull runs every unit binary once per mutant and mutmut runs the
     # covering gen tests per mutant; each leg's own ceiling above replaces
@@ -236,7 +245,7 @@ jobs:
             JSONSCHEMA_VERSION=${{ env.JSONSCHEMA_VERSION }}
       # The suite travels on the run line and nowhere else: step env never
       # crosses the docker boundary on its own, so a suite left in step env
-      # would silently measure all four suites in every leg (#1129).
+      # would silently measure every suite in every leg (#1129).
       - run: |
           mkdir -p mutation-report
           docker run --rm -e R2S_MUTATION_SUITE=${{ matrix.suite }} -v "$PWD:/src" -w /src ros2serial-mutation:local \
@@ -250,7 +259,7 @@ jobs:
           name: mutation-suite-${{ matrix.suite }}
           path: mutation-report/
 
-  # The triage report over the four suite legs: merges their normalized
+  # The triage report over the suite legs: merges their normalized
   # results and wall times, publishes the report to the run summary and
   # the mutation-report artifact, and fails on a measured score below its
   # floor once the report is written. Runs even when a leg failed, so the
@@ -285,6 +294,7 @@ jobs:
       # A leg that times out mid-suite uploads no result file: only the
       # files on disk reach the triage, so the surviving legs still score
       # and the missing suite reads no data instead of failing the merge.
+      # A generator with a leg missing reads incomplete, not a whole score.
       - run: |
           mkdir -p mutation-report
           jq -s 'add' mutation-parts/*/timings.json > mutation-report/timings.json
@@ -292,9 +302,11 @@ jobs:
           if [ -f mutation-parts/mutation-suite-core/mull.json ]; then
             triage="$triage --mull mutation-parts/mutation-suite-core/mull.json"
           fi
-          if [ -f mutation-parts/mutation-suite-gen/mutmut.json ]; then
-            triage="$triage --mutmut mutation-parts/mutation-suite-gen/mutmut.json"
-          fi
+          for leg in mutation-parts/mutation-suite-gen-*; do
+            if [ -f "$leg/mutmut.json" ]; then
+              triage="$triage --mutmut $leg/mutmut.json"
+            fi
+          done
           if [ -f mutation-parts/mutation-suite-bridge/bridge.json ]; then
             triage="$triage --bridge mutation-parts/mutation-suite-bridge/bridge.json"
           fi
