@@ -1825,11 +1825,12 @@ struct srv_traits<std_msgs::msg::String>
 };
 } // namespace r2s
 
+static std_msgs::msg::String s_say_seen;
 static uint8_t s_say_calls;
 
 static void on_say(const std_msgs::msg::String & req, std_srvs::srv::Trigger::Response & res)
 {
-  (void)req;
+  s_say_seen = req;
   s_say_calls++;
   res.success = 1u;
 }
@@ -1864,4 +1865,52 @@ void test_service_request_over_its_bound_is_refused_and_reported(void)
   assert_tx(0, 6u, 0u, ack, sizeof ack);
   assert_tx(1, 5u, 0u, report, sizeof report);
   assert_tx(2, 7u, 0u, bad_payload, sizeof bad_payload);
+}
+
+/* covers: SVR-6 */
+void test_service_request_at_its_bound_is_answered(void)
+{
+  r2s::Node node("svc");
+  r2s::Service<Say> say(node, "say", &on_say);
+  /* REQUEST rel 0, req 9, index 0: exactly the 16 characters allowed. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u, 0x10u,
+    'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p'};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  /* RESPONSE rel 0, req 9, ok, success true and an empty message. */
+  const uint8_t response[] = {0x05u, 0x00u, 0x09u, 0x00u, 0x01u, 0x00u};
+
+  s_say_calls = 0u;
+  node.spin_some();
+  handshake(0u);
+  fake_port_tx_clear();
+  feed_host(7u, 0u, request, sizeof request);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_say_calls);
+  TEST_ASSERT_EQUAL_STRING("abcdefghijklmnop", s_say_seen.data);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 6u, 0u, ack, sizeof ack);
+  assert_tx(1, 7u, 0u, response, sizeof response);
+}
+
+/* covers: SVR-6 */
+void test_service_string_request_with_trailing_bytes_reports_no_bound(void)
+{
+  r2s::Node node("svc");
+  r2s::Service<Say> say(node, "say", &on_say);
+  /* REQUEST rel 0, req 9, index 0: "hi" and one byte past its end. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u, 0x02u, 'h', 'i', 0xFFu};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  const uint8_t bad_payload[] = {0x05u, 0x00u, 0x09u, 0x02u};
+
+  s_say_calls = 0u;
+  node.spin_some();
+  handshake(0u);
+  fake_port_tx_clear();
+  feed_host(7u, 0u, request, sizeof request);
+  node.spin_some();
+  /* A broken encoding is no bound violation: it is refused unreported. */
+  TEST_ASSERT_EQUAL_UINT8(0, s_say_calls);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 6u, 0u, ack, sizeof ack);
+  assert_tx(1, 7u, 0u, bad_payload, sizeof bad_payload);
 }

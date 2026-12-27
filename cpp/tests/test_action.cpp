@@ -201,12 +201,15 @@ static void on_lost_spinning(r2s::action::ServerGoalHandle<Spin> & handle)
   s_lost_node->spin_some();
 }
 
+static String s_say_goal_seen;
 static uint8_t s_say_goal_calls;
 static uint8_t s_say_accepted_calls;
+static uint8_t s_say_lost_calls;
+static r2s::action::ServerGoalHandle<Say> *s_say_handle;
 
 static r2s::action::GoalResponse on_say_goal(const String & goal)
 {
-  (void)goal;
+  s_say_goal_seen = goal;
   s_say_goal_calls++;
   return r2s::action::GoalResponse::ACCEPT_AND_EXECUTE;
 }
@@ -219,8 +222,14 @@ static r2s::action::CancelResponse on_say_cancel(const String & goal)
 
 static void on_say_accepted(r2s::action::ServerGoalHandle<Say> & handle)
 {
-  (void)handle;
+  s_say_handle = &handle;
   s_say_accepted_calls++;
+}
+
+static void on_say_lost(r2s::action::ServerGoalHandle<Say> & handle)
+{
+  (void)handle;
+  s_say_lost_calls++;
 }
 
 /* Null dispatch ends for the seam refusal tests: they never run. */
@@ -1992,6 +2001,65 @@ void test_action_goal_over_its_bound_is_rejected_and_reported(void)
   assert_tx(0, 6, 0, goal_ack, sizeof goal_ack);
   assert_tx(1, 5, 0, report, sizeof report);
   assert_tx(2, 8, 1, rejected, sizeof rejected);
+}
+
+/* covers: ACT-3, ACT-5 */
+void test_action_goal_at_its_bound_runs_cancels_and_reports_lost(void)
+{
+  /* GOAL rel 0, goal 0, index 0: exactly the eight characters allowed. */
+  const uint8_t goal[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x08u,
+    '1', '2', '3', '4', '5', '6', '7', '8'};
+  const uint8_t goal_ack[] = {0x08u, 0x00u};
+  const uint8_t cancel[] = {0x06u, 0x01u, 0x00u};
+  const uint16_t drops_before = r2s_framer_counters()->dropped_frames;
+  r2s::Node node("base_controller");
+  r2s::action::Server<Say> say(node, "say", on_say_goal, on_say_cancel, on_say_accepted,
+    on_say_lost);
+
+  s_say_goal_calls = 0u;
+  s_say_accepted_calls = 0u;
+  s_say_lost_calls = 0u;
+  s_say_handle = NULL;
+  connect_resolved(node);
+  feed_host(8, 0, goal, sizeof goal);
+  TEST_ASSERT_EQUAL_UINT8(1, s_say_goal_calls);
+  TEST_ASSERT_EQUAL_STRING("12345678", s_say_goal_seen.data);
+  TEST_ASSERT_EQUAL_UINT8(1, s_say_accepted_calls);
+  TEST_ASSERT_NOT_NULL(s_say_handle);
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
+  TEST_ASSERT_EQUAL_UINT16(drops_before, r2s_framer_counters()->dropped_frames);
+  feed_host(6, 0, goal_ack, sizeof goal_ack);
+  TEST_ASSERT_FALSE(s_say_handle->is_canceling());
+  feed_host(8, 1, cancel, sizeof cancel);
+  TEST_ASSERT_TRUE(s_say_handle->is_canceling());
+  /* The reset drops the goal, so the pump reports it lost, once. */
+  r2s_test_reset();
+  node.spin_some();
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_say_lost_calls);
+  TEST_ASSERT_FALSE(s_say_handle->is_canceling());
+}
+
+/* covers: ACT-4 */
+void test_action_string_goal_with_trailing_bytes_reports_no_bound(void)
+{
+  /* GOAL rel 0, goal 0, index 0: "hi" and one byte past its end. */
+  const uint8_t trailing[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x02u, 'h', 'i', 0xFFu};
+  const uint8_t goal_ack[] = {0x08u, 0x00u};
+  const uint8_t rejected[] = {0x05u, 0x00u, 0x00u, 0x01u};
+  r2s::Node node("base_controller");
+  r2s::action::Server<Say> say(node, "say", on_say_goal, on_say_cancel, on_say_accepted);
+
+  s_say_goal_calls = 0u;
+  connect_resolved(node);
+  fake_port_tx_clear();
+  feed_host(8, 0, trailing, sizeof trailing);
+  node.spin_some();
+  /* A broken encoding is no bound violation: it is rejected unreported. */
+  TEST_ASSERT_EQUAL_UINT8(0, s_say_goal_calls);
+  TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
+  assert_tx(0, 6, 0, goal_ack, sizeof goal_ack);
+  assert_tx(1, 8, 1, rejected, sizeof rejected);
 }
 
 /* Feeds one accepted goal with the given sequence and leaves it running. */
