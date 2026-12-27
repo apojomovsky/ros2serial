@@ -56,6 +56,7 @@ jobs:
       - name: Watch the rehearsal to completion
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: gh run watch ${{ steps.dispatch.outputs.run-id }} --exit-status --interval 120
 
   # The bloom-shaped isolated package build on every pinned distro, the
@@ -99,6 +100,7 @@ jobs:
       - name: Watch the dry run to completion
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: gh run watch ${{ steps.dispatch.outputs.run-id }} --exit-status --interval 120
 
   # One issue for the whole rehearsal: a red scheduled run opens it or
@@ -118,14 +120,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # In a step, failure() and success() see only this job's earlier
+      # steps, so both conditions also name the results of the legs.
       - name: File the rehearsal issue when a leg failed
-        if: failure() || cancelled()
+        if: failure() || cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: bash scripts/report-release-rehearsal.sh "$GITHUB_RUN_ID"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
       - name: Close the rehearsal issue when every leg passed
-        if: success()
+        if: success() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
         run: bash scripts/report-release-rehearsal.sh --close "$GITHUB_RUN_ID"
         env:
           GH_TOKEN: ${{ github.token }}

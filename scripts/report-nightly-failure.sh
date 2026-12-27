@@ -43,7 +43,9 @@ while IFS= read -r row; do
       echo "No failure lines matched in the failed log."
     fi
   } >"$tmp"
-  existing=$(gh issue list --state open --json number,title --jq --arg title "$title" '.[] | select(.title == $title) | .number') || { rm -f "$tmp"; exit 1; }
+  # gh takes no --arg: the filter reads the title from the environment, so
+  # no character in it can change the filter.
+  existing=$(title="$title" gh issue list --state open --limit 1000 --json number,title --jq 'env.title as $title | .[] | select(.title == $title) | .number') || { rm -f "$tmp"; exit 1; }
   if [ -n "$existing" ]; then
     gh issue comment "$existing" --body-file "$tmp" || { rm -f "$tmp"; exit 1; }
   else

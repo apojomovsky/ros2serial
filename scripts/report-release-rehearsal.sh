@@ -17,7 +17,9 @@ if [ "${1:-}" = --close ]; then close=1; shift; fi
 run=$1
 server=${GITHUB_SERVER_URL:-https://github.com}
 title="Release rehearsal failed"
-open=$(gh issue list --state open --json number,title --jq --arg title "$title" '.[] | select(.title == $title) | .number') || exit 1
+# gh takes no --arg: the filter reads the title from the environment, so
+# no character in it can change the filter.
+open=$(title="$title" gh issue list --state open --limit 1000 --json number,title --jq 'env.title as $title | .[] | select(.title == $title) | .number') || exit 1
 if [ "$close" = 1 ]; then
   if [ -n "$open" ]; then
     tmp=$(mktemp) || exit 1
