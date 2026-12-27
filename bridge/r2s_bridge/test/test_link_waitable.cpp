@@ -131,6 +131,16 @@ rcl_ret_t wait_once(
   return rcl_wait(&wait_set, how.count());
 }
 
+// The guard condition fires before the ready callback counts the wakeup, so a
+// wait that returned still has to wait for the count.
+void await_wakeup(const std::atomic<int> & wakeups)
+{
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (wakeups.load() == 0 && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+}
+
 // One hangup wakeup parks the helper: the pending latch holds the next poll
 // until the executor runs, so the poll count stops growing instead of
 // spinning on the dead link.
@@ -139,10 +149,7 @@ void expect_one_wakeup_then_park(
 {
   ASSERT_EQ(wait_once(wait_set, waitable, std::chrono::seconds(5)), RCL_RET_OK);
   EXPECT_TRUE(waitable.is_ready(wait_set));
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-  while (wakeups.load() == 0 && std::chrono::steady_clock::now() < deadline) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-  }
+  await_wakeup(wakeups);
   EXPECT_EQ(wakeups.load(), 1) << "a hangup wakes the receive path exactly once";
   waitable.execute(waitable.take_data());
   const std::uint64_t polls = waitable.poll_count();
@@ -301,8 +308,11 @@ TEST_F(LinkWaitableTest, WakesOnErrorWithNothingToRead)
   ::close(pipe_fds[1]);
 }
 
-// A descriptor closed behind the helper still wakes: poll reports POLLNVAL,
-// as when the device node a USB adapter owned goes away with the adapter.
+// A descriptor closed behind the helper still wakes: its next poll reports
+// POLLNVAL. Linux does not wake a poll() that already sleeps on a descriptor
+// another thread closes, so the close has to land while the helper is out of
+// poll(): an unacknowledged byte parks it there. The bridge never depends on
+// this path, since an unplug raises a hangup and a close follows unwatch().
 TEST_F(LinkWaitableTest, WakesOnceWhenTheWatchedDescriptorCloses)
 {
   Pty pty;
@@ -311,15 +321,27 @@ TEST_F(LinkWaitableTest, WakesOnceWhenTheWatchedDescriptorCloses)
   waitable.set_on_ready_callback(
     [&wakeups](std::size_t, int) {++wakeups;});
   waitable.watch(pty.slave());
-  // Deliberately closed behind the helper without unwatch(): the close is the
-  // fault this test injects, standing in for a device node going away.
-  pty.close_slave();
 
   rcl_wait_set_t wait_set = rcl_get_zero_initialized_wait_set();
   ASSERT_EQ(
     rcl_wait_set_init(&wait_set, 0, 1, 0, 0, 0, 0,
     rclcpp::contexts::get_global_default_context()->get_rcl_context().get(),
     rcl_get_default_allocator()), RCL_RET_OK);
+
+  // A newline, because the pty is still in canonical mode, where a lone byte
+  // is not readable.
+  ASSERT_EQ(::write(pty.master(), "\n", 1), 1);
+  ASSERT_EQ(wait_once(wait_set, waitable, std::chrono::seconds(5)), RCL_RET_OK);
+  await_wakeup(wakeups);
+  ASSERT_EQ(wakeups.load(), 1) << "the byte parks the helper outside poll()";
+
+  // Deliberately closed behind the helper without unwatch(): the close is the
+  // fault this test injects. The byte goes with the descriptor, so only the
+  // close can raise the wakeup that follows the acknowledge.
+  pty.close_slave();
+  wakeups = 0;
+  waitable.execute(waitable.take_data());
+
   expect_one_wakeup_then_park(waitable, wait_set, wakeups);
   EXPECT_EQ(rcl_wait_set_fini(&wait_set), RCL_RET_OK);
 }
