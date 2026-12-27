@@ -488,3 +488,90 @@ def test_a_file_below_its_floor_reads_below_floor(tmp_path):
     per_file = report.lower().split('scores per file', 1)[1]
     cpp_row = next(line for line in per_file.splitlines() if 'cpp/src/runtime.cpp' in line)
     assert 'below floor' in cpp_row
+
+
+def gen_part(part, killed, total, parts=3):
+    """One generator leg's result: its own mutants, named after the part."""
+    mutants = [
+        {
+            'id': f'gen:gen/r2s_gen/wire.py:0:r2s_gen.wire.x_part{part}__mutmut_{i}',
+            'file': 'gen/r2s_gen/wire.py',
+            'line': 0,
+            'mutator': f'r2s_gen.wire.x_part{part}__mutmut_{i}',
+            'outcome': 'killed' if i <= killed else 'survived',
+        }
+        for i in range(1, total + 1)
+    ]
+    return {'component': 'gen', 'part': part, 'parts': parts, 'mutants': mutants}
+
+
+def run_parts(directory, results, timings=None, extra=('--gate',)):
+    """The triage over generator legs only: (result, the gen row)."""
+    args = [sys.executable, str(TRIAGE), *extra]
+    for number, body in enumerate(results):
+        path = directory / f'part-{number}.json'
+        path.write_text(json.dumps(body), encoding='utf-8')
+        args += ['--mutmut', str(path)]
+    (directory / 'equivalent.yaml').write_text('', encoding='utf-8')
+    args += ['--equivalent', str(directory / 'equivalent.yaml')]
+    if timings is not None:
+        (directory / 'timings.json').write_text(json.dumps(timings), encoding='utf-8')
+        args += ['--timings', str(directory / 'timings.json')]
+    out = directory / 'report.md'
+    result = subprocess.run(
+        [*args, '--out', str(out)], capture_output=True, text=True, check=False
+    )
+    report = out.read_text(encoding='utf-8') if out.is_file() else ''
+    rows = [line for line in report.splitlines() if line.startswith('| gen |')]
+    return result, rows[0] if rows else ''
+
+
+def test_the_generator_parts_score_as_one_component(tmp_path):
+    parts = [gen_part(1, 9, 10), gen_part(2, 8, 10), gen_part(3, 10, 10)]
+    timings = {'gen-1': 1500, 'gen-2': 1600, 'gen-3': 1700}
+    result, row = run_parts(tmp_path, parts, timings)
+    assert result.returncode == 0, result.stderr
+    assert row == '| gen | 27 | 30 | 90% | 80% | ok | 1500 + 1600 + 1700 |'
+
+
+def test_the_gate_judges_the_sum_of_the_parts(tmp_path):
+    """One part under the floor passes when the whole is over it, and three
+    parts under it fail as one component."""
+    result, _ = run_parts(tmp_path, [gen_part(1, 7, 10), gen_part(2, 9, 10), gen_part(3, 9, 10)])
+    assert result.returncode == 0, result.stderr
+    result, row = run_parts(tmp_path, [gen_part(n, 7, 10) for n in (1, 2, 3)])
+    assert result.returncode != 0
+    assert result.stderr.strip() == 'mutation: gen 70% is below the floor 80%'
+    assert 'below floor' in row
+
+
+def test_a_missing_part_reads_incomplete_and_never_gates(tmp_path):
+    """The cancelled leg already turns the night red: the parts that are
+    left are no score of the generator, neither good nor bad."""
+    for killed in (10, 1):
+        result, row = run_parts(tmp_path, [gen_part(1, killed, 10), gen_part(3, killed, 10)])
+        assert result.returncode == 0, result.stderr
+        assert '| incomplete: 2 of 3 parts |' in row
+
+
+def test_parts_that_do_not_fit_together_fail_loudly(tmp_path):
+    whole = {'component': 'gen', 'mutants': []}
+    overlap = {**gen_part(1, 1, 1), 'part': 2}
+    for results, message in (
+        ([gen_part(1, 1, 1), gen_part(1, 1, 1)], 'part 1 of gen twice'),
+        ([gen_part(1, 1, 1), gen_part(2, 1, 1, parts=2)], 'disagree'),
+        ([gen_part(1, 1, 1), whole], 'disagree'),
+        ([whole, whole], 'gen twice'),
+        ([gen_part(4, 1, 1)], 'no part 4 of 3'),
+        ([gen_part(1, 1, 1), overlap], 'in two parts'),
+    ):
+        result, _ = run_parts(tmp_path, results)
+        assert result.returncode != 0, message
+        assert message in result.stderr, result.stderr
+
+
+def test_timings_name_a_component_or_one_of_its_parts(tmp_path):
+    for key in ('gen-', 'gen-x', 'gen-0', 'rust-1'):
+        result, _ = run_parts(tmp_path, [gen_part(1, 1, 1)], {key: 5})
+        assert result.returncode != 0, key
+        assert key in result.stderr

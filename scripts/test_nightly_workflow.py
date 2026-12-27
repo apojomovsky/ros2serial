@@ -10,6 +10,8 @@ issue when the scheduled run fails; release.yml calls it on a tag before
 anything is published. These tests pin that contract from the files.
 """
 
+import json
+import os
 import re
 import subprocess
 from collections import defaultdict
@@ -558,20 +560,23 @@ def test_the_mutation_job_runs_unless_the_caller_turns_it_off():
 
 
 def test_the_mutation_job_runs_one_leg_per_suite():
-    """The four suites together outgrew one two hour budget (#1125), so the
-    job is a matrix with one leg per mutation suite instead of a longer
-    timeout."""
+    """The four suites together outgrew one two hour budget (#1125), and
+    the generator then outgrew its own leg (#1234), so the job is a matrix
+    with one leg per suite, and three for the generator, instead of a
+    longer timeout."""
     matrix = mutation_job().get('strategy', {}).get('matrix', {})
     assert {entry['suite'] for entry in matrix.get('include', [])} == {
         'core',
         'bridge',
         'cpp',
-        'gen',
+        'gen-1',
+        'gen-2',
+        'gen-3',
     }
 
 
 def test_the_mutation_legs_do_not_fail_fast():
-    """One suite failing must not cancel the other three legs: every score
+    """One suite failing must not cancel the other legs: every score
     and wall time still lands in the merged report beside the failure."""
     assert mutation_job().get('strategy', {}).get('fail-fast') is False
 
@@ -607,8 +612,8 @@ def test_the_mutation_docker_run_forwards_the_suite_into_the_container():
 
 
 def test_each_mutation_leg_has_its_own_ceiling():
-    """One shared ceiling cannot fit an 85 minute gen suite beside a 7
-    second cpp suite (#1129): the matrix carries each leg its own limit,
+    """One shared ceiling cannot fit a long gen leg beside a 7 second cpp
+    suite (#1129): the matrix carries each leg its own limit,
     sized from the measured suite seconds with room to spare."""
     job = mutation_job()
     assert str(job.get('timeout-minutes', '')) == '${{ matrix.timeout }}'
@@ -616,7 +621,14 @@ def test_each_mutation_leg_has_its_own_ceiling():
         entry['suite']: entry['timeout']
         for entry in job.get('strategy', {}).get('matrix', {}).get('include', [])
     }
-    assert included == {'core': 45, 'bridge': 60, 'cpp': 40, 'gen': 120}
+    assert included == {
+        'core': 45,
+        'bridge': 60,
+        'cpp': 40,
+        'gen-1': 120,
+        'gen-2': 120,
+        'gen-3': 120,
+    }
 
 
 def test_each_mutation_leg_uploads_its_suite_artifact():
@@ -704,6 +716,97 @@ def test_several_mutation_artifacts_keep_their_directories(tmp_path):
     before = sorted(parts.rglob('*'))
     subprocess.run(['bash', '-e', '-c', restore_layout_run()], cwd=tmp_path, check=True)
     assert sorted(parts.rglob('*')) == before
+
+
+def test_a_lone_generator_leg_keeps_its_part_in_its_directory(tmp_path):
+    """The generator runs as several legs, so the restored directory names
+    the leg that survived, the way its artifact does."""
+    parts = tmp_path / 'mutation-parts'
+    parts.mkdir()
+    (parts / 'timings.json').write_text('{"gen-2": 1700}', encoding='utf-8')
+    subprocess.run(['bash', '-e', '-c', restore_layout_run()], cwd=tmp_path, check=True)
+    assert [path.name for path in parts.iterdir()] == ['mutation-suite-gen-2']
+
+
+def merge_run():
+    """The report job's merge step, the one that runs the triage script."""
+    (run,) = [
+        str(step['run'])
+        for step in report_job()['steps']
+        if 'mutation_triage.py' in str(step.get('run', ''))
+    ]
+    return run
+
+
+JQ_SLURP_ADD = """#!/usr/bin/env python3
+import json
+import sys
+
+assert sys.argv[1:3] == ['-s', 'add'], sys.argv
+merged = {}
+for path in sys.argv[3:]:
+    merged.update(json.load(open(path)))
+print(json.dumps(merged))
+"""
+
+MAKE_EXEC = """#!/bin/bash
+[ "$1" = exec ] || exit 9
+exec bash -c "${2#CMD=}"
+"""
+
+
+def merge_generator_legs(tmp_path, monkeypatch, legs):
+    """Run the merge step itself over the artifacts of the given gen legs."""
+    for name in ('scripts', 'tools', 'mutation'):
+        (tmp_path / name).symlink_to(ROOT / name)
+    # The runner carries jq and make reaches the dev image from there; this
+    # test may run inside that image, which has no jq and no docker.
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    for name, body in (('jq', JQ_SLURP_ADD), ('make', MAKE_EXEC)):
+        (bindir / name).write_text(body, encoding='utf-8')
+        (bindir / name).chmod(0o755)
+    monkeypatch.setenv('PATH', str(bindir), prepend=os.pathsep)
+    for part in legs:
+        leg = tmp_path / 'mutation-parts' / f'mutation-suite-gen-{part}'
+        leg.mkdir(parents=True)
+        (leg / 'timings.json').write_text(json.dumps({f'gen-{part}': 1000 + part}))
+        mutant = f'r2s_gen.wire.x_width__mutmut_{part}'
+        (leg / 'mutmut.json').write_text(
+            json.dumps(
+                {
+                    'component': 'gen',
+                    'part': part,
+                    'parts': 3,
+                    'mutants': [
+                        {
+                            'id': f'gen:gen/r2s_gen/wire.py:0:{mutant}',
+                            'file': 'gen/r2s_gen/wire.py',
+                            'line': 0,
+                            'mutator': mutant,
+                            'outcome': 'killed',
+                        }
+                    ],
+                }
+            )
+        )
+    result = subprocess.run(
+        ['bash', '-e', '-c', merge_run()], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    report = (tmp_path / 'mutation-report' / 'report.md').read_text(encoding='utf-8')
+    return next(line for line in report.splitlines() if line.startswith('| gen |'))
+
+
+def test_the_merge_scores_the_generator_over_all_its_legs(tmp_path, monkeypatch):
+    row = merge_generator_legs(tmp_path, monkeypatch, (1, 2, 3))
+    assert row == '| gen | 3 | 3 | 100% | 80% | ok | 1001 + 1002 + 1003 |'
+
+
+def test_the_merge_names_a_generator_leg_that_left_no_result(tmp_path, monkeypatch):
+    """A leg past its timeout uploads neither a result nor its seconds."""
+    row = merge_generator_legs(tmp_path, monkeypatch, (1, 3))
+    assert row == '| gen | 2 | 2 | 100% | 80% | incomplete: 2 of 3 parts | 1001 + 1003 |'
 
 
 def test_the_mutation_report_job_publishes_the_merged_report():

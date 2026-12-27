@@ -11,6 +11,8 @@ run-mutation.sh with stubs that model all four facts, and fail when any of
 them drifts.
 """
 
+import fnmatch
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -118,6 +120,7 @@ MUTMUT_PKG = {
         '    def load(self):\n'
         '        pass\n'
     ),
+    'mutmut/mutation/diff_apply.py': 'get_diff_for_mutant = None\n',
     'mutmut/utils/__init__.py': '',
     'mutmut/utils/file_utils.py': 'def walk_mutatable_files():\n    return []\n',
 }
@@ -467,8 +470,6 @@ def test_a_single_suite_records_its_wall_time(tmp_path):
     calls = tmp_path / 'calls'
     result = run_runner(bindir, report_dir, calls, extra_env={'R2S_MUTATION_SUITE': 'bridge'})
     assert result.returncode == 0, result.stderr + result.stdout
-    import json
-
     timings = json.loads((report_dir / 'timings.json').read_text())
     assert set(timings) == {'bridge'}, timings
     assert isinstance(timings['bridge'], int) and timings['bridge'] >= 0
@@ -488,8 +489,6 @@ def test_the_full_run_records_every_suite_time_and_gates(tmp_path):
     report_dir = tmp_path / 'report'
     calls = tmp_path / 'calls'
     result = run_runner(bindir, report_dir, calls, extra_env={'PYTHONPATH': pythonpath})
-    import json
-
     timings = json.loads((report_dir / 'timings.json').read_text())
     assert set(timings) == {'core', 'bridge', 'cpp', 'gen'}, timings
     assert result.returncode != 0, result.stdout
@@ -509,6 +508,108 @@ def test_an_unknown_suite_fails_before_any_tool_runs(tmp_path):
     assert 'bogus' in result.stderr, result.stderr
     assert 'core' in result.stderr and 'gen' in result.stderr, result.stderr
     assert not calls.exists(), calls.read_text() if calls.exists() else ''
+
+
+# A mutmut package that holds one function with twelve mutants, the first of
+# them surviving, and answers for its diff in the calling process.
+GEN_MUTANTS_PKG = {
+    'mutmut/__init__.py': '',
+    'mutmut/stats.py': "status_by_exit_code = {0: 'survived', 1: 'killed', None: 'not checked'}\n",
+    'mutmut/mutation/__init__.py': '',
+    'mutmut/mutation/data.py': (
+        'class SourceFileMutationData:\n'
+        '    def __init__(self, path=None):\n'
+        '        self.exit_code_by_key = {\n'
+        "            f'r2s_gen.wire.x_width__mutmut_{n}': int(n != 1) for n in range(1, 13)\n"
+        '        }\n'
+        '\n'
+        '    def load(self):\n'
+        '        pass\n'
+    ),
+    'mutmut/mutation/diff_apply.py': (
+        'def get_diff_for_mutant(name, source=None, path=None):\n'
+        "    return '--- a\\n+++ b\\n@@ -7,2 +7,2 @@\\n-x\\n+y'\n"
+    ),
+    'mutmut/utils/__init__.py': '',
+    'mutmut/utils/file_utils.py': (
+        "def walk_mutatable_files():\n    return ['r2s_gen/wire.py']\n"
+    ),
+}
+
+
+def run_gen_suite(tmp_path, suite):
+    """One generator leg over the stub package: its result, calls and report."""
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    write_stubs(bindir)
+    pkg = tmp_path / 'pypkg'
+    for name, body in GEN_MUTANTS_PKG.items():
+        path = pkg / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body)
+    pythonpath = str(pkg) + os.pathsep + os.environ.get('PYTHONPATH', '')
+    report_dir = tmp_path / 'report'
+    calls = tmp_path / 'calls'
+    result = run_runner(
+        bindir,
+        report_dir,
+        calls,
+        extra_env={'PYTHONPATH': pythonpath, 'R2S_MUTATION_SUITE': suite},
+    )
+    assert result.returncode == 0, result.stderr + result.stdout
+    return suite_calls(calls, 'mutmut '), report_dir
+
+
+GEN_LEGS = ('gen-1', 'gen-2', 'gen-3')
+
+
+def test_the_generator_legs_cover_every_mutant_exactly_once(tmp_path):
+    """mutmut numbers the mutants of a function from 1 and takes fnmatch
+    patterns: whatever the function, one leg and no other runs each."""
+    patterns = {}
+    for suite in GEN_LEGS:
+        (tmp_path / suite).mkdir()
+        calls, _ = run_gen_suite(tmp_path / suite, suite)
+        (run,) = [fields for fields in calls if fields[1] == 'run']
+        patterns[suite] = run[2:]
+        assert patterns[suite], f'{suite} names no mutants, so it runs them all'
+    for number in range(1, 1200):
+        for function in ('r2s_gen.wire.x_width', 'r2s_gen.typehash.x_sha256'):
+            key = f'{function}__mutmut_{number}'
+            owners = [
+                suite
+                for suite in GEN_LEGS
+                if any(fnmatch.fnmatch(key, pattern) for pattern in patterns[suite])
+            ]
+            assert len(owners) == 1, f'{key} runs in {owners}'
+
+
+def test_a_generator_leg_names_its_part(tmp_path):
+    """The merge needs the part to tell a whole score from a partial one,
+    and the seconds of the leg stay beside the leg's own ceiling."""
+    _, report_dir = run_gen_suite(tmp_path, 'gen-2')
+    result = json.loads((report_dir / 'mutmut.json').read_text())
+    assert (result['component'], result['part'], result['parts']) == ('gen', 2, 3)
+    assert set(json.loads((report_dir / 'timings.json').read_text())) == {'gen-2'}
+
+
+def test_the_whole_generator_suite_names_no_part(tmp_path):
+    calls, report_dir = run_gen_suite(tmp_path, 'gen')
+    assert ['mutmut', 'run'] in calls, calls
+    result = json.loads((report_dir / 'mutmut.json').read_text())
+    assert 'part' not in result and 'parts' not in result
+    assert set(json.loads((report_dir / 'timings.json').read_text())) == {'gen'}
+
+
+def test_the_generator_locates_survivors_without_a_process_each(tmp_path):
+    """A `mutmut show` process per survivor took minutes of the leg: the
+    line comes from the same diff, read in the reporting process."""
+    calls, report_dir = run_gen_suite(tmp_path, 'gen')
+    assert not [fields for fields in calls if fields[1] == 'show'], calls
+    mutants = json.loads((report_dir / 'mutmut.json').read_text())['mutants']
+    assert len(mutants) == 12
+    (survivor,) = [mutant for mutant in mutants if mutant['outcome'] == 'survived']
+    assert survivor['id'] == 'gen:gen/r2s_gen/wire.py:7:r2s_gen.wire.x_width__mutmut_1'
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason='root ignores directory write permissions')

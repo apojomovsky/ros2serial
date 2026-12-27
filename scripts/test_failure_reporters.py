@@ -23,7 +23,7 @@ REHEARSAL = WORKFLOWS / 'release-rehearsal.yml'
 NIGHTLY_SCRIPT = ROOT / 'scripts' / 'report-nightly-failure.sh'
 REHEARSAL_SCRIPT = ROOT / 'scripts' / 'report-release-rehearsal.sh'
 REHEARSAL_TITLE = 'Release rehearsal failed'
-MUTATION = 'nightly / mutation (gen, 120)'
+MUTATION = 'nightly / mutation (gen-1, 120)'
 JOBS = [(7, MUTATION, 'cancelled'), (8, 'soak "x" $(id)', 'failure'), (9, 'fine', 'success')]
 # More newer issues than one default page of gh issue list holds.
 NEWER = [(number, f'Other {number}') for number in range(100, 140)]
