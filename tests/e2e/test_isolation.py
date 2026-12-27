@@ -19,6 +19,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -206,30 +207,27 @@ class TestWriteSectionLog(unittest.TestCase):
                 self.assertEqual(handle.read(), 'new\n')
 
 
+def run_section(section):
+    """Run one (name, command, env) section to its end and save its output."""
+    name, command, env = section
+    started = time.monotonic()
+    result = subprocess.run(
+        command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env
+    )
+    log_section_wall_time(name, started)
+    write_section_log(name, result.stdout)
+    return result.returncode, result.stdout
+
+
 def run_side_by_side(sections):
-    """Run every (name, command, env) section, returning (returncode, output) in order."""
-    running = [
-        (
-            name,
-            time.monotonic(),
-            subprocess.Popen(
-                command,
-                cwd=ROOT,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                env=env,
-            ),
-        )
-        for name, command, env in sections
-    ]
-    results = []
-    for name, started, proc in running:
-        output, _ = proc.communicate()
-        log_section_wall_time(name, started)
-        write_section_log(name, output)
-        results.append((proc.returncode, output))
-    return results
+    """Run every section at once, returning (returncode, output) in order.
+
+    One thread drains each section. A pipe holds 64 KB, so a section nobody
+    reads stops there until the one read before it ends, and the pair then
+    runs one after the other.
+    """
+    with ThreadPoolExecutor(max_workers=len(sections)) as pool:
+        return list(pool.map(run_section, sections))
 
 
 @pytest.mark.skipif(shutil.which('colcon') is None, reason='colcon is not installed')
