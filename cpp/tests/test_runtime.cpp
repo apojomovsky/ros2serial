@@ -237,6 +237,17 @@ static void assert_tx(
   TEST_ASSERT_EQUAL_MEMORY(expected, encoded, expected_len - 1u);
 }
 
+/* The bound table's index-th entry. A session that never bound the table
+ * fails the test here, instead of crashing the binary and hiding every
+ * other result. */
+static const r2s_topic_t & bound_topic(uint8_t index)
+{
+  const r2s_topic_t *entry = r2s_topic_get(index);
+
+  TEST_ASSERT_NOT_NULL_MESSAGE(entry, "the session bound no such topic");
+  return *entry;
+}
+
 /* covers: FRM-3 */
 void test_runtime_topics_take_the_ids_from_16_in_construction_order(void)
 {
@@ -246,8 +257,8 @@ void test_runtime_topics_take_the_ids_from_16_in_construction_order(void)
 
   node.spin_some();
   TEST_ASSERT_EQUAL_UINT8(2, r2s_topic_count());
-  TEST_ASSERT_EQUAL_UINT8(FIRST_TOPIC_ID, r2s_topic_get(0)->topic_id);
-  TEST_ASSERT_EQUAL_UINT8(FIRST_TOPIC_ID + 1u, r2s_topic_get(1)->topic_id);
+  TEST_ASSERT_EQUAL_UINT8(FIRST_TOPIC_ID, bound_topic(0).topic_id);
+  TEST_ASSERT_EQUAL_UINT8(FIRST_TOPIC_ID + 1u, bound_topic(1).topic_id);
 }
 
 /* covers: CTL-4 */
@@ -258,9 +269,9 @@ void test_runtime_publisher_and_subscriber_carry_their_direction_flags(void)
   r2s::Subscription<Twist> cmd_vel_sub(node, "cmd_vel", on_twist);
 
   node.spin_some();
-  TEST_ASSERT_EQUAL_UINT8(NARROW_FLAG, r2s_topic_get(0)->flags & 0xFEu);
-  TEST_ASSERT_EQUAL_UINT8(0x00u, r2s_topic_get(0)->flags & 0x01u);
-  TEST_ASSERT_EQUAL_UINT8(0x01u, r2s_topic_get(1)->flags & 0x01u);
+  TEST_ASSERT_EQUAL_UINT8(NARROW_FLAG, bound_topic(0).flags & 0xFEu);
+  TEST_ASSERT_EQUAL_UINT8(0x00u, bound_topic(0).flags & 0x01u);
+  TEST_ASSERT_EQUAL_UINT8(0x01u, bound_topic(1).flags & 0x01u);
 }
 
 /* covers: CTL-4 */
@@ -271,8 +282,8 @@ void test_runtime_default_registration_announces_best_effort(void)
   r2s::Subscription<Twist> cmd_vel_sub(node, "cmd_vel", on_twist);
 
   node.spin_some();
-  TEST_ASSERT_EQUAL_UINT8(0x00u, r2s_topic_get(0)->flags & 0x0Cu);
-  TEST_ASSERT_EQUAL_UINT8(0x00u, r2s_topic_get(1)->flags & 0x0Cu);
+  TEST_ASSERT_EQUAL_UINT8(0x00u, bound_topic(0).flags & 0x0Cu);
+  TEST_ASSERT_EQUAL_UINT8(0x00u, bound_topic(1).flags & 0x0Cu);
 }
 
 /* covers: CTL-4 */
@@ -282,8 +293,8 @@ void test_runtime_publisher_with_keep_latest_announces_the_flag(void)
   r2s::Publisher<Float32> battery_pub(node, "battery", r2s::QoS::KEEP_LATEST);
 
   node.spin_some();
-  TEST_ASSERT_EQUAL_UINT8(0x04u, r2s_topic_get(0)->flags & 0x0Cu);
-  TEST_ASSERT_EQUAL_UINT8(0x00u, r2s_topic_get(0)->flags & 0x01u);
+  TEST_ASSERT_EQUAL_UINT8(0x04u, bound_topic(0).flags & 0x0Cu);
+  TEST_ASSERT_EQUAL_UINT8(0x00u, bound_topic(0).flags & 0x01u);
 }
 
 /* covers: CTL-4 */
@@ -293,8 +304,8 @@ void test_runtime_subscription_with_reliable_announces_the_flag(void)
   r2s::Subscription<Twist> cmd_vel_sub(node, "cmd_vel", on_twist, r2s::QoS::RELIABLE);
 
   node.spin_some();
-  TEST_ASSERT_EQUAL_UINT8(0x08u, r2s_topic_get(0)->flags & 0x0Cu);
-  TEST_ASSERT_EQUAL_UINT8(0x01u, r2s_topic_get(0)->flags & 0x01u);
+  TEST_ASSERT_EQUAL_UINT8(0x08u, bound_topic(0).flags & 0x0Cu);
+  TEST_ASSERT_EQUAL_UINT8(0x01u, bound_topic(0).flags & 0x01u);
 }
 
 /* covers: CTL-12 */
@@ -304,9 +315,9 @@ void test_runtime_table_announces_the_type_name_and_hash(void)
   r2s::Publisher<Float32> battery_pub(node, "battery");
 
   node.spin_some();
-  TEST_ASSERT_EQUAL_STRING("std_msgs/msg/Float32", r2s_topic_get(0)->type_name);
-  TEST_ASSERT_EQUAL_STRING("battery", r2s_topic_get(0)->topic_name);
-  TEST_ASSERT_EQUAL_MEMORY(s_float32_hash, r2s_topic_get(0)->type_hash, 8u);
+  TEST_ASSERT_EQUAL_STRING("std_msgs/msg/Float32", bound_topic(0).type_name);
+  TEST_ASSERT_EQUAL_STRING("battery", bound_topic(0).topic_name);
+  TEST_ASSERT_EQUAL_MEMORY(s_float32_hash, bound_topic(0).type_hash, 8u);
 }
 
 /* covers: CTL-4 */
@@ -324,9 +335,9 @@ void test_runtime_static_arrays_and_names_announce(void)
   node.spin_some();
   TEST_ASSERT_FALSE(node.registration_error());
   TEST_ASSERT_EQUAL_UINT8(3, r2s_topic_count());
-  TEST_ASSERT_EQUAL_STRING("battery", r2s_topic_get(0)->topic_name);
-  TEST_ASSERT_EQUAL_STRING("cmd_vel", r2s_topic_get(1)->topic_name);
-  TEST_ASSERT_EQUAL_STRING("log_text", r2s_topic_get(2)->topic_name);
+  TEST_ASSERT_EQUAL_STRING("battery", bound_topic(0).topic_name);
+  TEST_ASSERT_EQUAL_STRING("cmd_vel", bound_topic(1).topic_name);
+  TEST_ASSERT_EQUAL_STRING("log_text", bound_topic(2).topic_name);
 }
 
 /* covers: SES-4, ERR-1, ERR-2, ERR-3, ERR-6 */
@@ -574,8 +585,8 @@ void test_runtime_the_sketch_spelling_works(void)
   s_got_calls = 0u;
   node.spin_some();
   TEST_ASSERT_EQUAL_UINT8(2, r2s_topic_count());
-  TEST_ASSERT_EQUAL_UINT8(FIRST_TOPIC_ID, r2s_topic_get(0)->topic_id);
-  TEST_ASSERT_EQUAL_UINT8(FIRST_TOPIC_ID + 1u, r2s_topic_get(1)->topic_id);
+  TEST_ASSERT_EQUAL_UINT8(FIRST_TOPIC_ID, bound_topic(0).topic_id);
+  TEST_ASSERT_EQUAL_UINT8(FIRST_TOPIC_ID + 1u, bound_topic(1).topic_id);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, battery_pub.publish(battery));
 }
 
@@ -641,7 +652,7 @@ void test_runtime_a_reset_empties_the_registry(void)
     node.spin_some();
     TEST_ASSERT_FALSE(node.registration_error());
     TEST_ASSERT_EQUAL_UINT8(1, r2s_topic_count());
-    TEST_ASSERT_EQUAL_UINT8(FIRST_TOPIC_ID, r2s_topic_get(0)->topic_id);
+    TEST_ASSERT_EQUAL_UINT8(FIRST_TOPIC_ID, bound_topic(0).topic_id);
   }
 }
 
@@ -1298,4 +1309,91 @@ void test_runtime_publish_twist_uses_the_host_declared_width(void)
   fake_port_tx_clear();
   TEST_ASSERT_EQUAL_INT8(R2S_OK, twist_pub.publish(sent));
   assert_tx(0, FIRST_TOPIC_ID, 0u, payload, len);
+}
+
+/* The node's own spin takes the bytes off the port: the helpers above feed
+ * through the core, so only this frame waits for the call a sketch makes. */
+void test_runtime_node_spin_delivers_a_waiting_frame(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Subscription<Float32> level_sub(node, "level", on_float);
+  const Float32 sent = {1.5f};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+
+  s_float_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  len = float_payload(payload, sent, 0u);
+  len = r2s_test_frame(s_wire, FIRST_TOPIC_ID, 0u, payload, len);
+  fake_port_queue_rx(s_wire, len);
+  TEST_ASSERT_EQUAL_UINT8(0, s_float_calls);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(1, s_float_calls);
+}
+
+static bool s_core_saw_dispatch;
+static uint8_t s_core_spin_calls;
+
+static void on_float_core_spinning(const Float32 & msg)
+{
+  (void)msg;
+  s_core_spin_calls++;
+  s_core_saw_dispatch = r2s_in_dispatch() != 0u;
+  /* One nested spin is enough to see a redelivery; more would recurse. */
+  if (s_core_spin_calls == 1u) {
+    r2s_spin_some();
+  }
+}
+
+/* A handler may reach the core's C spin instead of the node's: the core
+ * must know a callback runs, or it redelivers the frame being dispatched. */
+void test_runtime_core_spin_from_a_callback_dispatches_the_frame_once(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Subscription<Float32> level_sub(node, "level", on_float_core_spinning);
+  const Float32 sent = {1.5f};
+  static uint8_t payload[R2S_MAX_FRAME];
+  uint16_t len;
+
+  s_core_spin_calls = 0u;
+  s_core_saw_dispatch = false;
+  node.spin_some();
+  handshake(1u);
+  len = float_payload(payload, sent, 0u);
+  feed_host(FIRST_TOPIC_ID, 0u, payload, len);
+  TEST_ASSERT_EQUAL_UINT8(1, s_core_spin_calls);
+  TEST_ASSERT_TRUE(s_core_saw_dispatch);
+  TEST_ASSERT_EQUAL_UINT8(0u, r2s_in_dispatch());
+}
+
+/* An unused record carries id 0, the control channel's: a publish on that
+ * id is no registered topic, not a match on the empty slot. */
+void test_runtime_publish_on_the_control_id_is_not_registered(void)
+{
+  Float32 battery = {1.5f};
+
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_REGISTERED, r2s::detail::publish(0u, &battery));
+}
+
+/* covers: ERR-2 */
+void test_runtime_dispatch_on_the_control_id_reports_an_unknown_topic(void)
+{
+  r2s::Node node("base_controller");
+  r2s::Subscription<Float32> level_sub(node, "level", on_float);
+  const uint8_t payload[] = {0x00u, 0x00u, 0xC0u, 0x3Fu};
+  /* code 2, id 0, one occurrence, no field. */
+  const uint8_t report[] = {0x02u, 0u, 0x01u, 0x00u, 0xFFu};
+
+  s_float_calls = 0u;
+  node.spin_some();
+  handshake(1u);
+  fake_port_tx_clear();
+  /* The empty record after the last subscription holds id 0 as well, so the
+   * lookup must stop at the registered ones and report the id. */
+  r2s_codec_dispatch(0u, 0u, payload, sizeof payload);
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(0, s_float_calls);
+  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  assert_tx(0, 5u, 0u, report, sizeof report);
 }

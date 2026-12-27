@@ -23,6 +23,7 @@ extern "C" {
 #include "r2s/runtime.hpp"
 #include "r2s/service.hpp"
 #include "std_msgs/msg/float32.hpp"
+#include "std_msgs/msg/string.hpp"
 #include "std_srvs/srv/set_bool.hpp"
 #include "std_srvs/srv/trigger.hpp"
 #include "unity.h"
@@ -1793,4 +1794,74 @@ void test_service_decode_error_counts_the_refused_frame(void)
     TEST_ASSERT_EQUAL_UINT8(0, s_reset_calls);
     TEST_ASSERT_EQUAL_UINT16(fed_drops + 1u, r2s_framer_counters()->dropped_frames);
   }
+}
+
+/* A service whose request carries a bounded string, the shape the bundled
+ * fixed-size requests cannot reach. */
+struct Say
+{
+  using Request = std_msgs::msg::String;
+  using Response = std_srvs::srv::Trigger::Response;
+
+  static const char * service_name()
+  {
+    return "test_msgs/srv/Say";
+  }
+  static const uint8_t * type_hash()
+  {
+    return s_trigger_hash;
+  }
+};
+
+namespace r2s
+{
+template<>
+struct srv_traits<std_msgs::msg::String>
+{
+  static constexpr uint16_t max_payload()
+  {
+    return msg_traits<std_msgs::msg::String>::max_payload();
+  }
+};
+} // namespace r2s
+
+static uint8_t s_say_calls;
+
+static void on_say(const std_msgs::msg::String & req, std_srvs::srv::Trigger::Response & res)
+{
+  (void)req;
+  s_say_calls++;
+  res.success = 1u;
+}
+
+/* covers: SVR-6, ERR-2 */
+void test_service_request_over_its_bound_is_refused_and_reported(void)
+{
+  r2s::Node node("svc");
+  r2s::Service<Say> say(node, "say", &on_say);
+  /* REQUEST rel 0, req 9, index 0: 17 characters against a bound of 16. */
+  const uint8_t request[] = {0x04u, 0x00u, 0x09u, 0x00u, 0x11u,
+    'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q'};
+  const uint8_t ack[] = {0x07u, 0x00u};
+  /* RESPONSE rel 0, req 9, bad payload: the callback never runs. */
+  const uint8_t bad_payload[] = {0x05u, 0x00u, 0x09u, 0x02u};
+  /* Bound error on the services channel, one occurrence, service index 0. */
+  const uint8_t report[] = {0x01u, 7u, 0x01u, 0x00u, 0x00u};
+  uint16_t drops_before;
+
+  TEST_ASSERT_TRUE(say.ok());
+  s_say_calls = 0u;
+  node.spin_some();
+  handshake(0u);
+  fake_port_tx_clear();
+  feed_host(7u, 0u, request, sizeof request);
+  drops_before = r2s_framer_counters()->dropped_frames;
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT8(0, s_say_calls);
+  TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
+  /* The report leaves at once, ahead of the staged answer. */
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(0, 6u, 0u, ack, sizeof ack);
+  assert_tx(1, 5u, 0u, report, sizeof report);
+  assert_tx(2, 7u, 0u, bad_payload, sizeof bad_payload);
 }

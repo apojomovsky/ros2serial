@@ -26,6 +26,7 @@ extern "C" {
 #include "unity.h"
 
 typedef std_msgs__msg__Float32 Float32;
+typedef std_msgs__msg__String String;
 
 struct Spin
 {
@@ -34,7 +35,17 @@ struct Spin
   using Feedback = Float32;
 };
 
+/* An action whose goal carries a bounded string, the shape the fixed-size
+ * Spin goal cannot reach. */
+struct Say
+{
+  using Goal = String;
+  using Result = Float32;
+  using Feedback = Float32;
+};
+
 static const uint8_t s_float_hash[8] = {0x00u, 0x01u, 0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u};
+static const uint8_t s_string_hash[8] = {0x20u, 0x21u, 0x22u, 0x23u, 0x24u, 0x25u, 0x26u, 0x27u};
 static const uint8_t s_action_hash[8] = {0x11u, 0x12u, 0x13u, 0x14u, 0x15u, 0x16u, 0x17u, 0x18u};
 
 namespace r2s
@@ -64,6 +75,31 @@ struct msg_traits<Float32>
   }
 };
 
+template<>
+struct msg_traits<String>
+{
+  static const r2s_codec_table_t * table()
+  {
+    return &R2S_HANDWRITTEN_TABLE;
+  }
+  static uint16_t type_index()
+  {
+    return R2S_HANDWRITTEN_STRING;
+  }
+  static const char * type_name()
+  {
+    return "std_msgs/msg/String";
+  }
+  static const uint8_t * type_hash()
+  {
+    return s_string_hash;
+  }
+  static constexpr uint16_t max_payload()
+  {
+    return 9u;
+  }
+};
+
 namespace action
 {
 template<>
@@ -86,6 +122,27 @@ struct traits<Spin>
     return 4u;
   }
 };
+
+template<>
+struct traits<Say>
+{
+  static const char * action_name()
+  {
+    return "say";
+  }
+  static const char * type_name()
+  {
+    return "test_msgs/action/Say";
+  }
+  static const uint8_t * type_hash()
+  {
+    return s_action_hash;
+  }
+  static constexpr uint16_t max_payload()
+  {
+    return 9u;
+  }
+};
 } // namespace action
 } // namespace r2s
 
@@ -101,6 +158,14 @@ static uint8_t s_lost_calls;
 static uint8_t s_lost_spinning_calls;
 static bool s_lost_saw_dispatch;
 static r2s::Node *s_lost_node;
+
+/* The accepted goal's handle. A goal the layer never accepted fails the
+ * test here, instead of crashing the binary and hiding every other result. */
+static r2s::action::ServerGoalHandle<Spin> & live_handle(void)
+{
+  TEST_ASSERT_NOT_NULL_MESSAGE(s_handle, "no goal was accepted");
+  return *s_handle;
+}
 
 static r2s::action::GoalResponse on_goal(const Float32 & goal)
 {
@@ -134,6 +199,28 @@ static void on_lost_spinning(r2s::action::ServerGoalHandle<Spin> & handle)
   s_lost_spinning_calls++;
   s_lost_saw_dispatch = r2s::detail::in_dispatch() != 0u;
   s_lost_node->spin_some();
+}
+
+static uint8_t s_say_goal_calls;
+static uint8_t s_say_accepted_calls;
+
+static r2s::action::GoalResponse on_say_goal(const String & goal)
+{
+  (void)goal;
+  s_say_goal_calls++;
+  return r2s::action::GoalResponse::ACCEPT_AND_EXECUTE;
+}
+
+static r2s::action::CancelResponse on_say_cancel(const String & goal)
+{
+  (void)goal;
+  return r2s::action::CancelResponse::ACCEPT;
+}
+
+static void on_say_accepted(r2s::action::ServerGoalHandle<Say> & handle)
+{
+  (void)handle;
+  s_say_accepted_calls++;
 }
 
 /* Null dispatch ends for the seam refusal tests: they never run. */
@@ -310,7 +397,7 @@ void test_action_goal_accepted_runs_the_callbacks(void)
   TEST_ASSERT_TRUE(s_goal_seen.data == 5.0f);
   TEST_ASSERT_EQUAL_UINT8(1, s_accepted_calls);
   TEST_ASSERT_NOT_NULL(s_handle);
-  TEST_ASSERT_TRUE(s_handle->get_goal().data == 5.0f);
+  TEST_ASSERT_TRUE(live_handle().get_goal().data == 5.0f);
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
 }
 
@@ -379,7 +466,7 @@ void test_action_second_goal_is_busy(void)
   TEST_ASSERT_EQUAL_UINT8(1, s_goal_calls);
   TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
   assert_tx(3, 8, 2, busy, sizeof busy);
-  TEST_ASSERT_TRUE(s_handle->get_goal().data == 5.0f);
+  TEST_ASSERT_TRUE(live_handle().get_goal().data == 5.0f);
 }
 
 /* covers: ACT-5, ACT-8 */
@@ -416,7 +503,7 @@ void test_action_cancel_accepted_then_canceled(void)
   TEST_ASSERT_EQUAL_UINT8(1, s_cancel_calls);
   TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
   assert_tx(3, 8, 2, cancel_accepted, sizeof cancel_accepted);
-  TEST_ASSERT_TRUE(s_handle->is_canceling());
+  TEST_ASSERT_TRUE(live_handle().is_canceling());
   feed_host(6, 1, cancel_ack, sizeof cancel_ack);
   fake_port_tx_clear();
   result.data = 3.0f;
@@ -428,7 +515,7 @@ void test_action_cancel_accepted_then_canceled(void)
   for (i = 0u; i < len; i++) {
     want[4u + i] = result_payload[i];
   }
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->canceled(result));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, live_handle().canceled(result));
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_CANCELING, r2s_actions_state(0));
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   assert_tx(0, 8, 3, want, (uint16_t)(4u + len));
@@ -473,7 +560,7 @@ void test_action_feedback_and_succeed(void)
   for (i = 0u; i < len; i++) {
     feedback_want[3u + i] = feedback_payload[i];
   }
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->publish_feedback(feedback));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, live_handle().publish_feedback(feedback));
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   assert_tx(0, 8, 2, feedback_want, (uint16_t)(3u + len));
   result.data = 15.0f;
@@ -485,7 +572,7 @@ void test_action_feedback_and_succeed(void)
   for (i = 0u; i < len; i++) {
     result_want[4u + i] = result_payload[i];
   }
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->succeed(result));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, live_handle().succeed(result));
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
   TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
   assert_tx(1, 8, 3, result_want, (uint16_t)(4u + len));
@@ -670,7 +757,7 @@ void test_action_abort_reports_aborted(void)
   for (i = 0u; i < len; i++) {
     want[4u + i] = result_payload[i];
   }
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->abort(result));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, live_handle().abort(result));
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   assert_tx(0, 8, 2, want, (uint16_t)(4u + len));
@@ -703,11 +790,11 @@ void test_action_handle_calls_fail_without_a_running_goal(void)
   feed_host(8, 0, frame, (uint16_t)(4u + len));
   feed_host(6, 0, goal_ack, sizeof goal_ack);
   message.data = 1.0f;
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->succeed(message));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, live_handle().succeed(message));
   feed_host(6, 1, result_ack, sizeof result_ack);
   fake_port_tx_clear();
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, s_handle->publish_feedback(message));
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, s_handle->succeed(message));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, live_handle().publish_feedback(message));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, live_handle().succeed(message));
   TEST_ASSERT_EQUAL_UINT16(0, fake_port_tx_frame_count());
 }
 
@@ -898,12 +985,12 @@ void test_action_handle_is_active_only_while_the_goal_runs(void)
   feed_host(8, 0, frame, (uint16_t)(4u + len));
   feed_host(6, 0, goal_ack, sizeof goal_ack);
   TEST_ASSERT_NOT_NULL(s_handle);
-  TEST_ASSERT_TRUE(s_handle->is_active());
+  TEST_ASSERT_TRUE(live_handle().is_active());
   message.data = 1.0f;
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->succeed(message));
-  TEST_ASSERT_FALSE(s_handle->is_active());
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, live_handle().succeed(message));
+  TEST_ASSERT_FALSE(live_handle().is_active());
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, s_handle->publish_feedback(message));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, live_handle().publish_feedback(message));
   node.spin_some();
   TEST_ASSERT_EQUAL_UINT8(0, s_lost_calls);
 }
@@ -934,10 +1021,10 @@ void test_action_abort_never_fires_lost(void)
   }
   feed_host(8, 0, frame, (uint16_t)(4u + len));
   feed_host(6, 0, goal_ack, sizeof goal_ack);
-  TEST_ASSERT_TRUE(s_handle->is_active());
+  TEST_ASSERT_TRUE(live_handle().is_active());
   message.data = 1.0f;
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->abort(message));
-  TEST_ASSERT_FALSE(s_handle->is_active());
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, live_handle().abort(message));
+  TEST_ASSERT_FALSE(live_handle().is_active());
   node.spin_some();
   TEST_ASSERT_EQUAL_UINT8(0, s_lost_calls);
 }
@@ -969,12 +1056,12 @@ void test_action_canceled_goal_never_fires_lost(void)
   }
   feed_host(8, 0, frame, (uint16_t)(4u + len));
   feed_host(6, 0, goal_ack, sizeof goal_ack);
-  TEST_ASSERT_TRUE(s_handle->is_active());
+  TEST_ASSERT_TRUE(live_handle().is_active());
   feed_host(8, 1, cancel, sizeof cancel);
-  TEST_ASSERT_TRUE(s_handle->is_canceling());
+  TEST_ASSERT_TRUE(live_handle().is_canceling());
   message.data = 1.0f;
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->canceled(message));
-  TEST_ASSERT_FALSE(s_handle->is_active());
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, live_handle().canceled(message));
+  TEST_ASSERT_FALSE(live_handle().is_active());
   node.spin_some();
   TEST_ASSERT_EQUAL_UINT8(0, s_lost_calls);
 }
@@ -1003,11 +1090,11 @@ void test_action_reset_drops_the_goal_and_fires_lost_once(void)
   }
   feed_host(8, 0, frame, (uint16_t)(4u + len));
   feed_host(6, 0, goal_ack, sizeof goal_ack);
-  TEST_ASSERT_TRUE(s_handle->is_active());
+  TEST_ASSERT_TRUE(live_handle().is_active());
   r2s_test_reset();
   node.spin_some();
   TEST_ASSERT_FALSE(node.connected());
-  TEST_ASSERT_FALSE(s_handle->is_active());
+  TEST_ASSERT_FALSE(live_handle().is_active());
   TEST_ASSERT_EQUAL_UINT8(1, s_lost_calls);
   node.spin_some();
   TEST_ASSERT_EQUAL_UINT8(1, s_lost_calls);
@@ -1039,17 +1126,17 @@ void test_action_link_loss_drops_the_goal_and_fires_lost_once(void)
   feed_host(8, 0, frame, (uint16_t)(4u + len));
   feed_host(6, 0, goal_ack, sizeof goal_ack);
   TEST_ASSERT_NOT_NULL(s_handle);
-  TEST_ASSERT_TRUE(s_handle->is_active());
+  TEST_ASSERT_TRUE(live_handle().is_active());
   r2s_session_test_link_timeout();
   node.spin_some();
   TEST_ASSERT_FALSE(node.connected());
-  TEST_ASSERT_FALSE(s_handle->is_active());
+  TEST_ASSERT_FALSE(live_handle().is_active());
   TEST_ASSERT_EQUAL_UINT8(1, s_lost_calls);
   node.spin_some();
   TEST_ASSERT_EQUAL_UINT8(1, s_lost_calls);
   message.data = 1.0f;
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, s_handle->publish_feedback(message));
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, s_handle->succeed(message));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, live_handle().publish_feedback(message));
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_NOT_CONNECTED, live_handle().succeed(message));
 }
 
 /* covers: ACT-8, ACT-9 */
@@ -1077,10 +1164,10 @@ void test_action_new_goal_after_reconnect_runs_alone(void)
   }
   feed_host(8, 0, frame, (uint16_t)(4u + len));
   feed_host(6, 0, goal_ack, sizeof goal_ack);
-  TEST_ASSERT_TRUE(s_handle->is_active());
+  TEST_ASSERT_TRUE(live_handle().is_active());
   r2s_session_test_link_timeout();
   node.spin_some();
-  TEST_ASSERT_FALSE(s_handle->is_active());
+  TEST_ASSERT_FALSE(live_handle().is_active());
   TEST_ASSERT_EQUAL_UINT8(1, s_lost_calls);
   connect_resolved(node);
   fake_port_tx_clear();
@@ -1096,10 +1183,10 @@ void test_action_new_goal_after_reconnect_runs_alone(void)
   feed_host(6, 0, goal_ack, sizeof goal_ack);
   TEST_ASSERT_EQUAL_UINT8(2, s_accepted_calls);
   TEST_ASSERT_NOT_NULL(s_handle);
-  TEST_ASSERT_TRUE(s_handle->is_active());
-  TEST_ASSERT_TRUE(s_handle->get_goal().data == 7.0f);
+  TEST_ASSERT_TRUE(live_handle().is_active());
+  TEST_ASSERT_TRUE(live_handle().get_goal().data == 7.0f);
   feedback.data = 2.0f;
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->publish_feedback(feedback));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, live_handle().publish_feedback(feedback));
   node.spin_some();
   TEST_ASSERT_EQUAL_UINT8(1, s_lost_calls);
 }
@@ -1133,11 +1220,11 @@ void test_action_spin_from_a_lost_callback_dispatches_nothing_twice(void)
   }
   feed_host(8, 0, frame, (uint16_t)(4u + len));
   feed_host(6, 0, goal_ack, sizeof goal_ack);
-  TEST_ASSERT_TRUE(s_handle->is_active());
+  TEST_ASSERT_TRUE(live_handle().is_active());
   r2s_test_reset();
   node.spin_some();
   TEST_ASSERT_FALSE(node.connected());
-  TEST_ASSERT_FALSE(s_handle->is_active());
+  TEST_ASSERT_FALSE(live_handle().is_active());
   TEST_ASSERT_EQUAL_UINT8(1, s_lost_spinning_calls);
   TEST_ASSERT_TRUE(s_lost_saw_dispatch);
   node.spin_some();
@@ -1275,8 +1362,8 @@ void test_action_cancel_rejected_leaves_the_goal_running(void)
   feed_host(8, 1, cancel, sizeof cancel);
   feed_host(6, 1, cancel_ack, sizeof cancel_ack);
   TEST_ASSERT_EQUAL_UINT8(1, s_cancel_calls);
-  TEST_ASSERT_TRUE(s_handle->is_active());
-  TEST_ASSERT_FALSE(s_handle->is_canceling());
+  TEST_ASSERT_TRUE(live_handle().is_active());
+  TEST_ASSERT_FALSE(live_handle().is_canceling());
   TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
   assert_tx(0, 6, 0, goal_ack, sizeof goal_ack);
   assert_tx(1, 8, 1, accepted, sizeof accepted);
@@ -1292,7 +1379,7 @@ void test_action_cancel_rejected_leaves_the_goal_running(void)
   for (i = 0u; i < len; i++) {
     want[4u + i] = result_payload[i];
   }
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->succeed(result));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, live_handle().succeed(result));
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_EXECUTING, r2s_actions_state(0));
   TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
   assert_tx(0, 8, 3, want, (uint16_t)(4u + len));
@@ -1333,8 +1420,8 @@ void test_action_cancel_answer_fails_silently_when_wedged(void)
   feed_host(8, 1, cancel, sizeof cancel);
   feed_host(6, 0, goal_ack, sizeof goal_ack);
   TEST_ASSERT_EQUAL_UINT8(1, s_cancel_calls);
-  TEST_ASSERT_TRUE(s_handle->is_active());
-  TEST_ASSERT_TRUE(s_handle->is_canceling());
+  TEST_ASSERT_TRUE(live_handle().is_active());
+  TEST_ASSERT_TRUE(live_handle().is_canceling());
   TEST_ASSERT_EQUAL_UINT8(R2S_ACT_CANCELING, r2s_actions_state(0));
   TEST_ASSERT_EQUAL_UINT16(4, fake_port_tx_frame_count());
   assert_tx(0, 6, 0, goal_ack, sizeof goal_ack);
@@ -1367,14 +1454,14 @@ void test_action_dropped_goal_without_a_lost_callback_clears_silently(void)
   }
   feed_host(8, 0, frame, (uint16_t)(4u + len));
   feed_host(6, 0, goal_ack, sizeof goal_ack);
-  TEST_ASSERT_TRUE(s_handle->is_active());
+  TEST_ASSERT_TRUE(live_handle().is_active());
   /* The link drops with no lost callback installed: the pump clears the
    * watch without firing one. */
   r2s_test_reset();
   node.spin_some();
-  TEST_ASSERT_FALSE(s_handle->is_active());
+  TEST_ASSERT_FALSE(live_handle().is_active());
   node.spin_some();
-  TEST_ASSERT_FALSE(s_handle->is_active());
+  TEST_ASSERT_FALSE(live_handle().is_active());
 }
 
 /* covers: ACT-3, ACT-8 */
@@ -1483,11 +1570,11 @@ void test_action_destroyed_server_with_a_running_goal_clears_the_watch(void)
     }
     feed_host(8, 0, frame, (uint16_t)(4u + len));
     feed_host(6, 0, goal_ack, sizeof goal_ack);
-    TEST_ASSERT_TRUE(s_handle->is_active());
+    TEST_ASSERT_TRUE(live_handle().is_active());
     /* A spin with the goal still running reaches the already-watched goal
      * and leaves it alone. */
     node.spin_some();
-    TEST_ASSERT_TRUE(s_handle->is_active());
+    TEST_ASSERT_TRUE(live_handle().is_active());
     TEST_ASSERT_EQUAL_UINT8(0, s_lost_calls);
     TEST_ASSERT_EQUAL_UINT16(2, fake_port_tx_frame_count());
     assert_tx(0, 6, 0, goal_ack, sizeof goal_ack);
@@ -1524,7 +1611,7 @@ void test_action_mismatched_watch_fires_lost(void)
   }
   feed_host(8, 0, frame, (uint16_t)(4u + len));
   feed_host(6, 0, goal_ack, sizeof goal_ack);
-  TEST_ASSERT_TRUE(s_handle->is_active());
+  TEST_ASSERT_TRUE(live_handle().is_active());
   /* A watch for a seq the core never ran cannot match the running goal:
    * the pump drops it and fires lost. */
   r2s::action::detail::note_accepted(0u, 9u);
@@ -1806,7 +1893,7 @@ void test_action_succeeded_goal_never_fires_lost(void)
   feed_host(6, 0, goal_ack, sizeof goal_ack);
   TEST_ASSERT_NOT_NULL(s_handle);
   message.data = 1.0f;
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, s_handle->succeed(message));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, live_handle().succeed(message));
   /* The terminal call unwatches the goal, so dropping the link after the
    * answer leaves no lost callback to fire. */
   r2s_test_reset();
@@ -1874,6 +1961,39 @@ void test_action_decode_error_counts_the_refused_frame(void)
   }
 }
 
+/* covers: ACT-4, ERR-2 */
+void test_action_goal_over_its_bound_is_rejected_and_reported(void)
+{
+  /* GOAL rel 0, goal 0, index 0: nine characters against a bound of eight. */
+  const uint8_t overlong[] = {0x04u, 0x00u, 0x00u, 0x00u, 0x09u,
+    '1', '2', '3', '4', '5', '6', '7', '8', '9'};
+  const uint8_t goal_ack[] = {0x08u, 0x00u};
+  const uint8_t rejected[] = {0x05u, 0x00u, 0x00u, 0x01u};
+  /* Bound error on the actions channel, one occurrence, action index 0. */
+  const uint8_t report[] = {0x01u, 8u, 0x01u, 0x00u, 0x00u};
+  uint16_t drops_before;
+  r2s::Node node("base_controller");
+  r2s::action::Server<Say> say(node, "say", on_say_goal, on_say_cancel, on_say_accepted);
+
+  s_say_goal_calls = 0u;
+  s_say_accepted_calls = 0u;
+  connect_resolved(node);
+  fake_port_tx_clear();
+  drops_before = r2s_framer_counters()->dropped_frames;
+  feed_host(8, 0, overlong, sizeof overlong);
+  TEST_ASSERT_EQUAL_UINT8(0, s_say_goal_calls);
+  TEST_ASSERT_EQUAL_UINT8(0, s_say_accepted_calls);
+  TEST_ASSERT_EQUAL_UINT8(R2S_ACT_IDLE, r2s_actions_state(0));
+  TEST_ASSERT_EQUAL_UINT16(drops_before + 1u, r2s_framer_counters()->dropped_frames);
+  /* The report leaves at once, ahead of the queued rejection, which the
+   * next spin sends once the transmit budget is fresh. */
+  node.spin_some();
+  TEST_ASSERT_EQUAL_UINT16(3, fake_port_tx_frame_count());
+  assert_tx(0, 6, 0, goal_ack, sizeof goal_ack);
+  assert_tx(1, 5, 0, report, sizeof report);
+  assert_tx(2, 8, 1, rejected, sizeof rejected);
+}
+
 /* Feeds one accepted goal with the given sequence and leaves it running. */
 static void feed_running_goal(uint8_t goal_seq)
 {
@@ -1894,7 +2014,7 @@ static void feed_running_goal(uint8_t goal_seq)
   feed_host(8, 0, frame, (uint16_t)(4u + len));
   feed_host(6, 0, goal_ack, sizeof goal_ack);
   TEST_ASSERT_NOT_NULL(s_handle);
-  TEST_ASSERT_TRUE(s_handle->is_active());
+  TEST_ASSERT_TRUE(live_handle().is_active());
 }
 
 /* covers: ACT-9 */
