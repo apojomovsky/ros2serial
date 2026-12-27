@@ -9,11 +9,12 @@
 # released package's directory alone, plus its declared dependencies
 # installed from their own isolated builds, into a fresh workspace, builds
 # there, runs the package's tests and installed entry points, and fails on
-# any path outside the copy. Vector conformance stays a checkout-CI job:
-# the staged copy carries no spec/vectors, so the vector-driven tests skip
-# here by design and run where the checkout exists. CI runs it in a clean
-# ROS base image on version tags; locally the dev image also serves, since
-# it is a superset.
+# any path outside the copy. A consumer project then links the installed
+# bridge the way a downstream package does. Vector conformance stays a
+# checkout-CI job: the staged copy carries no spec/vectors, so the
+# vector-driven tests skip here by design and run where the checkout exists.
+# CI runs it in a clean ROS base image on version tags; locally the dev
+# image also serves, since it is a superset.
 # Usage: scripts/isolated-package-build.sh
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -172,4 +173,13 @@ rm -rf "$library"
 [ -x "$prefix/r2s_bridge/lib/r2s_bridge/bridge" ] || { echo "isolated: no installed bridge executable"; exit 1; }
 [ -f "$prefix/r2s_bridge/lib/libr2s_bridge_component.so" ] \
   || { echo "isolated: no installed bridge component"; exit 1; }
+# A downstream project finds the installed bridge and links it: the exported
+# target must bring every package its link interface names (#1218). It builds
+# from the staged copy, so the checkout stays out of this check too.
+consumer=$workspace/consumer
+rm -rf "$consumer"
+cmake -S "$workspace/r2s_bridge/src/r2s_bridge/test/consumer" -B "$consumer" \
+  || { echo "isolated: a consumer of the installed r2s_bridge does not configure"; exit 1; }
+cmake --build "$consumer" \
+  || { echo "isolated: a consumer of the installed r2s_bridge does not build"; exit 1; }
 echo "== isolated: ok"
