@@ -19,6 +19,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -206,6 +207,29 @@ class TestWriteSectionLog(unittest.TestCase):
                 self.assertEqual(handle.read(), 'new\n')
 
 
+def run_section(section):
+    """Run one (name, command, env) section to its end and save its output."""
+    name, command, env = section
+    started = time.monotonic()
+    result = subprocess.run(
+        command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env
+    )
+    log_section_wall_time(name, started)
+    write_section_log(name, result.stdout)
+    return result.returncode, result.stdout
+
+
+def run_side_by_side(sections):
+    """Run every section at once, returning (returncode, output) in order.
+
+    One thread drains each section. A pipe holds 64 KB, so a section nobody
+    reads stops there until the one read before it ends, and the pair then
+    runs one after the other.
+    """
+    with ThreadPoolExecutor(max_workers=len(sections)) as pool:
+        return list(pool.map(run_section, sections))
+
+
 @pytest.mark.skipif(shutil.which('colcon') is None, reason='colcon is not installed')
 def test_two_concurrent_e2e_sections_pass_without_crosstalk():
     env_a = dict(
@@ -220,32 +244,12 @@ def test_two_concurrent_e2e_sections_pass_without_crosstalk():
         R2S_E2E_SKIP='test_scenario_8_posix',
         R2S_BUILD_DIR=pair_build_dir('b'),
     )
-    started_a = time.monotonic()
-    first = subprocess.Popen(
-        ['bash', 'tests/e2e/run.sh'],
-        cwd=ROOT,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        env=env_a,
+    command = ['bash', 'tests/e2e/run.sh']
+    (code1, out1), (code2, out2) = run_side_by_side(
+        [('posix-pair-a', command, env_a), ('posix-pair-b', command, env_b)]
     )
-    started_b = time.monotonic()
-    second = subprocess.Popen(
-        ['bash', 'tests/e2e/run.sh'],
-        cwd=ROOT,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        env=env_b,
-    )
-    out1, _ = first.communicate()
-    log_section_wall_time('posix-pair-a', started_a)
-    out2, _ = second.communicate()
-    log_section_wall_time('posix-pair-b', started_b)
-    write_section_log('posix-pair-a', out1)
-    write_section_log('posix-pair-b', out2)
-    assert first.returncode == 0, 'first section failed:\n' + section_report(out1)
-    assert second.returncode == 0, 'second section failed:\n' + section_report(out2)
+    assert code1 == 0, 'first section failed:\n' + section_report(out1)
+    assert code2 == 0, 'second section failed:\n' + section_report(out2)
     assert domain_of(out1) != domain_of(out2), 'both sections ran on one domain'
 
 
@@ -257,31 +261,13 @@ def test_avr_and_posix_sections_pass_side_by_side():
         R2S_E2E_BOARDS='uno',
         R2S_E2E_SKIP='test_scenario_8_posix',
     )
-    started_avr = time.monotonic()
-    avr = subprocess.Popen(
-        ['bash', 'tests/e2e/run-avr.sh'],
-        cwd=ROOT,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        env=env,
+    (avr_code, out_avr), (posix_code, out_posix) = run_side_by_side(
+        [
+            ('avr-side', ['bash', 'tests/e2e/run-avr.sh'], env),
+            ('posix-side', ['bash', 'tests/e2e/run.sh'], env),
+        ]
     )
-    started_posix = time.monotonic()
-    posix = subprocess.Popen(
-        ['bash', 'tests/e2e/run.sh'],
-        cwd=ROOT,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        env=env,
-    )
-    out_avr, _ = avr.communicate()
-    log_section_wall_time('avr-side', started_avr)
-    out_posix, _ = posix.communicate()
-    log_section_wall_time('posix-side', started_posix)
-    write_section_log('avr-side', out_avr)
-    write_section_log('posix-side', out_posix)
-    assert avr.returncode == 0, 'avr section failed:\n' + section_report(out_avr)
-    assert posix.returncode == 0, 'posix section failed:\n' + section_report(out_posix)
+    assert avr_code == 0, 'avr section failed:\n' + section_report(out_avr)
+    assert posix_code == 0, 'posix section failed:\n' + section_report(out_posix)
     assert domain_of(out_avr) != domain_of(out_posix), 'both sections ran on one domain'
     assert port_of(out_avr) != port_of(out_posix), 'both sections share a zenoh port'
