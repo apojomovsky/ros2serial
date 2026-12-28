@@ -14,6 +14,7 @@
 # repository root:
 #   R2S_MUTATION_OUT=mutation-report bash scripts/run-mutation.sh
 #   R2S_MUTATION_SUITE=core R2S_MUTATION_OUT=mutation-report bash scripts/run-mutation.sh
+#   R2S_MUTATION_SUITE=gen-1 R2S_MUTATION_OUT=mutation-report bash scripts/run-mutation.sh
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root" || exit 2
@@ -47,13 +48,27 @@ need mull-runner && need mull-reporter && need mutmut && need cmake && need ninj
 # misspelled one fails here instead of measuring nothing.
 suite=${R2S_MUTATION_SUITE:-all}
 case "$suite" in
-  all|core|bridge|cpp|gen) ;;
+  all|core|bridge|cpp|gen|gen-[123]) ;;
   *)
-    echo "run-mutation.sh: unknown suite: $suite (want all, core, bridge, cpp or gen)" >&2
+    echo "run-mutation.sh: unknown suite: $suite (want all, core, bridge, cpp, gen or gen-1 to gen-3)" >&2
     exit 2
     ;;
 esac
-wants() { [ "$suite" = all ] || [ "$suite" = "$1" ]; }
+# The generator outgrew one leg, so gen-1 to gen-3 each measure a part of it
+# and the merge scores the parts as one. mutmut numbers the mutants of every
+# function from 1, so the last digit of that number deals each mutant to
+# exactly one part, a new source file included, and spreads the mutants of a
+# slow function over all three. Low digits are more common, hence the four
+# digits of the first part: the largest part holds 36% of the mutants.
+gen_parts=3
+gen_part=
+gen_mutants=()
+case "$suite" in
+  gen-1) gen_part=1 gen_mutants=('*__mutmut_*[0789]') ;;
+  gen-2) gen_part=2 gen_mutants=('*__mutmut_*[123]') ;;
+  gen-3) gen_part=3 gen_mutants=('*__mutmut_*[456]') ;;
+esac
+wants() { [ "$suite" = all ] || [ "${suite%-[123]}" = "$1" ]; }
 
 # Shared by every Mull stage: mutants are injected at IR level, so the
 # object files must carry the frontend's instrumentation.
@@ -316,8 +331,9 @@ fi
 if wants gen; then
 # The generator: mutmut runs the gen suite once per mutant, from a workspace
 # shaped the way its path-to-key mapping needs. Only the surviving and
-# otherwise undecided mutants need locating: mutmut show prints the diff,
-# whose first hunk names the line.
+# otherwise undecided mutants need locating: the first hunk of the diff that
+# mutmut show prints names the line. The report asks mutmut for that diff in
+# its own process, because one process per survivor took minutes of the leg.
 gen_start=$SECONDS
 host_dir="$out/host-lib"
 bash scripts/build-host-lib.sh "$host_dir" >"$out/host-build.log" 2>&1 || { tail -20 "$out/host-build.log"; exit 1; }
@@ -335,23 +351,23 @@ bash scripts/stage-mutmut-workspace.sh "$root" "$work" >"$out/mutmut-stage.log" 
 }
 (
   cd "$work" || exit 2
-  mutmut run >"$out/mutmut-run.log" 2>&1 || { tail -20 "$out/mutmut-run.log"; exit 1; }
+  mutmut run "${gen_mutants[@]}" >"$out/mutmut-run.log" 2>&1 || { tail -20 "$out/mutmut-run.log"; exit 1; }
   mutmut export-cicd-stats >"$out/mutmut-stats.log" 2>&1 || { tail -5 "$out/mutmut-stats.log"; exit 1; }
   cp mutants/mutmut-cicd-stats.json "$out/mutmut-cicd-stats.json" || exit 1
   # --all takes a value in mutmut 3.8.1, so a bare --all exits 2.
   mutmut results --all true >"$out/mutmut-results.log" 2>&1 || { tail -5 "$out/mutmut-results.log"; exit 1; }
-  python3 - "$out" <<'EOF'
+  python3 - "$out" "$gen_part" "$gen_parts" <<'EOF'
 import json
 import os
 import re
-import subprocess
 import sys
 
 from mutmut.stats import status_by_exit_code
 from mutmut.mutation.data import SourceFileMutationData
+from mutmut.mutation.diff_apply import get_diff_for_mutant
 from mutmut.utils.file_utils import walk_mutatable_files
 
-out = sys.argv[1]
+out, part, parts = sys.argv[1:4]
 mutants = []
 for path in walk_mutatable_files():
     data = SourceFileMutationData(path=path)
@@ -370,10 +386,11 @@ for path in walk_mutatable_files():
             line, mutator = 0, key
         elif status in ("survived", "timeout", "no tests", "suspicious", "segfault"):
             outcome = "survived"
-            shown = subprocess.run(["mutmut", "show", key], capture_output=True, text=True, check=False)
-            if shown.returncode != 0:
-                sys.exit(f"run-mutation.sh: mutmut show failed for {key}: {shown.stderr.strip()}")
-            hunks = re.findall(r"^@@ -\d+(?:,\d+)? \+(\d+)", shown.stdout, re.M)
+            try:
+                shown = get_diff_for_mutant(key, path=path)
+            except Exception as error:
+                sys.exit(f"run-mutation.sh: mutmut has no diff for {key}: {error!r}")
+            hunks = re.findall(r"^@@ -\d+(?:,\d+)? \+(\d+)", shown, re.M)
             line = int(hunks[0]) if hunks else 0
             mutator = key
         else:
@@ -387,11 +404,14 @@ for path in walk_mutatable_files():
                 "outcome": outcome,
             }
         )
-json.dump({"component": "gen", "mutants": mutants}, open(os.path.join(out, "mutmut.json"), "w"), indent=2)
+result = {"component": "gen", "mutants": mutants}
+if part:
+    result.update(part=int(part), parts=int(parts))
+json.dump(result, open(os.path.join(out, "mutmut.json"), "w"), indent=2)
 print(f"mutmut: {len(mutants)} mutants")
 EOF
 ) || exit 1
-record_timing gen $((SECONDS - gen_start))
+record_timing "gen${gen_part:+-$gen_part}" $((SECONDS - gen_start))
 fi
 
 # A single suite leaves its normalized result and wall time behind for the
@@ -401,7 +421,7 @@ if [ "$suite" != all ]; then
     core) result="$out/mull.json" ;;
     bridge) result="$out/bridge.json" ;;
     cpp) result="$out/cpp.json" ;;
-    gen) result="$out/mutmut.json" ;;
+    gen|gen-[123]) result="$out/mutmut.json" ;;
   esac
   [ -f "$result" ] || { echo "run-mutation.sh: result missing: $result" >&2; exit 1; }
   seconds=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], "?"))' \

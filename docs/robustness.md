@@ -38,13 +38,25 @@ needs them stays in the bridge suite. The C++ layer harness compiles the runtime
 action and service sources over the core with their Unity binaries, and
 the core sources and the test support stay out of its score the same way.
 
-The four suites run as one matrix leg each, because together they
-outgrew a single two hour budget. Each leg measures its own suite under
-its own ceiling, sized from its measured seconds with at least 30
-minutes of margin, and uploads its normalized result with the wall
-seconds it took; the merge job combines the four into one triage
-report, and the score table shows each suite's seconds beside its score,
-so the margin inside each ceiling stays visible.
+The suites run as matrix legs, because together they outgrew a single two
+hour budget: core, bridge and cpp take one leg each, and the generator
+takes three. Each leg measures its own suite, or its part of the
+generator, under its own ceiling, sized from its measured seconds with at
+least 30 minutes of margin, and uploads its normalized result with the
+wall seconds it took. A generator leg is meant to stay under half of its
+ceiling, because the time of the same work varies widely between runners.
+The merge job combines the legs into one triage report, and the score
+table shows the seconds of each leg beside its suite's score, so the
+margin inside each ceiling stays visible.
+
+The generator legs deal the mutants by the last digit of the number
+mutmut gives each one, so every mutant runs in exactly one leg and a new
+source file needs no list to join. Every leg still runs the whole
+generator suite once, to learn which tests cover which function. The
+merge scores the parts as one component against the one floor. When a leg
+left no result, the generator reads `incomplete` with the number of parts
+measured, and the gate does not judge it: the leg that failed or ran out
+of time already turned the run red.
 
 A measured score below its floor fails the merge job after the report
 is written, and the scheduled failure reporter files the regression.
@@ -136,9 +148,10 @@ then on.
 Run the nightly jobs on demand with `workflow_dispatch` on the nightly
 workflow, or locally in the dev image. The mutation run needs its own
 image (`docker/mutation/Dockerfile`); the fuzz side runs in the dev image
-itself. `R2S_MUTATION_SUITE` with one of `core`, `bridge`, `cpp` or `gen`
-measures a single suite the way one matrix leg does; the default measures
-all four and gates:
+itself. `R2S_MUTATION_SUITE` with one of `core`, `bridge` or `cpp`
+measures a single suite the way its matrix leg does, `gen` measures the
+whole generator, and `gen-1` to `gen-3` measure the part of it one leg
+does; the default measures all four suites and gates:
 
 ```sh
 R2S_FUZZ_SECONDS=0 R2S_FUZZ_COVERAGE=1 R2S_FUZZ_ARTIFACTS_DIR=fuzz-artifacts bash scripts/fuzz.sh
