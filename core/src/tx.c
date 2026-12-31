@@ -112,15 +112,21 @@ r2s_status_t r2s_tx_begin(uint8_t topic_id, uint8_t seq, uint16_t payload_len)
   return R2S_OK;
 }
 
+void r2s_tx_spoil(void)
+{
+  /* A count past the declared length never matches it again, however many
+   * bytes follow, and r2s_tx_begin() resets it. */
+  tx.fed = (uint16_t)(tx.payload_len + 1u);
+}
+
 r2s_status_t r2s_tx_byte(uint8_t byte)
 {
   if (tx.active == 0u) {
     return R2S_ERR_BOUNDS;
   }
   if (tx.fed >= tx.payload_len) {
-    /* The count moves past the declared length, so the end cuts the frame
-     * off: with a CRC it would pass for a whole one. */
-    tx.fed = (uint16_t)(tx.payload_len + 1u);
+    /* With a CRC the declared bytes would pass for a whole payload. */
+    r2s_tx_spoil();
     return R2S_ERR_BOUNDS;
   }
   tx.crc = r2s_crc16_update(tx.crc, byte);
@@ -160,6 +166,9 @@ void r2s_tx_builder_bytes(r2s_tx_builder_t *b, const uint8_t *data, uint16_t len
   }
   if (data == NULL && len > 0u) {
     b->status = R2S_ERR_BOUNDS;
+    if (b->measure == 0u) {
+      r2s_tx_spoil();
+    }
     return;
   }
   if (b->measure != 0u) {
@@ -219,7 +228,7 @@ r2s_status_t r2s_tx_end(void)
   }
   tx.active = 0u;
   if (tx.fed != tx.payload_len) {
-    /* The payload is not the one declared, short of it or past it, so the
+    /* The payload is short of the one declared, past it or spoiled, so the
      * frame gets no CRC. Leaving it open would run the next frame into its
      * bytes: the delimiter cuts it off and the receiver drops it. */
     emit(0x00u);

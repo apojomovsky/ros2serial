@@ -160,7 +160,7 @@ void r2s_codec_dispatch(uint8_t topic_id, uint8_t seq, const uint8_t *payload, u
  * Measures the payload, reserves its wire form, then streams it, so a
  * publish refused before the stream writes nothing. The topic seq advances
  * only on success ([FRM-4]). The message must not change during the call:
- * one that grows, shrinks or breaks its bound between the passes fails with
+ * if the stream pass fails or gives another length, the publish fails with
  * the bounds error. The bytes already streamed stay on the wire, cut off by
  * a delimiter and without a CRC, so the receiver drops them as a damaged
  * frame. The seq holds, so the next publish on the topic carries it.

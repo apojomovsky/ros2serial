@@ -830,6 +830,10 @@ r2s_status_t r2s_tx_byte(uint8_t byte)
     return R2S_OK;
 }
 
+void r2s_tx_spoil(void)
+{
+}
+
 r2s_status_t r2s_tx_end(void)
 {
     return R2S_OK;

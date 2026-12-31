@@ -115,15 +115,25 @@ r2s_status_t r2s_tx_begin(uint8_t topic_id, uint8_t seq, uint16_t payload_len);
  */
 r2s_status_t r2s_tx_byte(uint8_t byte);
 
+/// Marks the active frame as wrong, so r2s_tx_end() cuts it off.
+/**
+ * For a sender that fails midway: the count of bytes fed cannot show the
+ * failure when it comes after exactly the declared payload. Without an
+ * active frame it does nothing.
+ */
+void r2s_tx_spoil(void);
+
 /// Ends the active frame.
 /**
  * Encodes the CRC, ends the rCOBS encoding, writes the delimiter and flushes
  * the bytes the chunk still holds. A frame fed fewer or more payload bytes
- * than declared is cut off at a delimiter without its CRC, so the receiver
- * drops it instead of gluing the next frame onto its bytes.
+ * than declared, or marked by r2s_tx_spoil(), is cut off at a delimiter
+ * without its CRC, so the receiver drops it instead of gluing the next frame
+ * onto its bytes.
  *
- * \return R2S_OK, or R2S_ERR_BOUNDS when there is no active frame or the
- * payload bytes fed were fewer or more than declared.
+ * \return R2S_OK, or R2S_ERR_BOUNDS when there is no active frame, the
+ * payload bytes fed were fewer or more than declared, or the frame was
+ * marked by r2s_tx_spoil().
  */
 r2s_status_t r2s_tx_end(void);
 

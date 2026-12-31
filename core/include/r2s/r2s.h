@@ -34,7 +34,7 @@ typedef int8_t r2s_status_t;
 
 /* Publish contract: a message passed to a publish call must not change
  * until the call returns. The core reads it twice, once to measure and once
- * to stream. One that grows, shrinks or breaks its bound between the passes
+ * to stream. If the second read fails or gives another length, the publish
  * fails with R2S_ERR_BOUNDS. The bytes already streamed stay on the wire, cut
  * off by a delimiter and without a CRC, so the receiver drops them as a
  * damaged frame. The topic's sequence number holds, so the next publish on

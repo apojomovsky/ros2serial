@@ -874,13 +874,17 @@ r2s_status_t r2s_publish_msg(
     return rc;
   }
   /* The message is read again for the stream pass, so a message that changed
-   * since the measure pass fails here: r2s_tx_end() cuts its frame off, and
-   * the seq advances only below, on a full success. */
+   * since the measure pass fails here and its frame is cut off. The encoder
+   * can fail with exactly the declared bytes fed, so its failure spoils the
+   * frame. The seq advances only below, on a full success. */
   out.to_tx = 1u;
   out.len = 0u;
   rc = r2s_codec_encode(
     table, type, msg, (uint8_t)(r2s_session_topic_flags(index) & R2S_TOPIC_FLAG_NARROW), &out,
     &field);
+  if (rc != R2S_OK) {
+    r2s_tx_spoil();
+  }
   end_rc = r2s_tx_end();
   if (rc != R2S_OK) {
     return rc;
