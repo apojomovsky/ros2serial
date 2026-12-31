@@ -17,7 +17,7 @@
 </div>
 
 **Your microcontroller's sensors and actuators as ordinary ROS 2 topics, over
-the serial cable it already has.** ros2serial brings rosserial's workflow to
+a serial cable.** ros2serial brings rosserial's workflow to
 ROS 2: declare publishers and subscriptions in the sketch, flash it, start one
 bridge node. The board needs no RTOS and no network stack, the host needs no
 topic list, and it all fits on an 8-bit Arduino Uno.
@@ -31,9 +31,9 @@ boards, button panels, or a rosserial sketch that has to move to ROS 2.
 [Is it the right tool?](#is-it-the-right-tool) ·
 [Documentation](#documentation)
 
-## See it work
+## A complete sketch
 
-This is the whole sketch, apart from your two driver functions:
+This is all of it, apart from your two driver functions:
 
 ```cpp
 #include <Arduino.h>
@@ -81,9 +81,14 @@ $ ros2 topic list -t
 /rosout [rcl_interfaces/msg/Log]
 ```
 
-From here `/cmd_vel` and `/battery` work with `ros2 topic`, rosbag2 and your own
-nodes like any other topic. On an Uno, a sketch with this interface takes about
-12 KB of the 32 KB of flash and 1.3 KB of the 2 KB of RAM.
+From here your nodes, `ros2 topic` and rosbag2 use `/battery` and `/cmd_vel` as
+they would any topic, with one thing to know: board topics are best effort by
+default, and a default `rclcpp` subscription asks for reliable, so it receives
+nothing. Subscribe with `rclcpp::SensorDataQoS()`, or set the bridge's
+[`qos.overrides`](docs/robot-integration.md#observe-the-link).
+
+On an Uno, a sketch with this interface takes about 12 KB of the 32 KB of flash
+and 1.3 KB of the 2 KB of RAM.
 
 ## What you get
 
@@ -92,12 +97,12 @@ nodes like any other topic. On an Uno, a sketch with this interface takes about
   names. If you would rather write C, or build with
   [CMake, PlatformIO or your own toolchain](docs/c-and-bare-metal.md), the same
   core has a C API.
-- **More than topics.** Parameters, services in both directions and actions run
-  on a separate acknowledged channel. The bridge presents an action on the
-  board as a standard ROS 2 action server. Logs reach `/rosout`, and messages
-  can be stamped in ROS time on the board. Each of these is a
-  [build option](docs/services-and-parameters.md#enabling-a-channel), so a
-  sketch that does not use one does not pay for it.
+- **More than topics.** Services in both directions, actions and parameters run
+  on a separate acknowledged channel, and an action on the board appears as a
+  standard ROS 2 action server. The board can also log to `/rosout` and stamp
+  messages in ROS time. All of these are compiled out until you
+  [enable them](docs/services-and-parameters.md#enabling-a-channel); logging has
+  its own flag, [`R2S_WITH_LOG`](docs/firmware.md#message-storage-and-limits).
 - **Common messages included, yours generated.** 30 message types, 3 service
   types and 1 action ship ready to use. Your own `.msg`, `.srv` and `.action`
   files [generate the code](docs/custom-interfaces.md), from colcon or from the
@@ -136,7 +141,8 @@ What the status column means:
 you have an Uno, an ESP32 or an ESP32-C3, `make hardware-check` flashes an
 example, exercises it and prints a short report, and [sending that
 report](docs/hardware-validation.md#reporting-one) is a very useful
-contribution. Other Arduino-compatible boards (Leonardo, Micro, Nano Every,
+contribution. The CH32V, STM32 and RP2040 ports have no such command yet, but if
+you flash one, a report of what happened is just as welcome. Other Arduino-compatible boards (Leonardo, Micro, Nano Every,
 SAMD, Teensy, ESP8266) are not supported yet.
 
 ## Get started
@@ -170,7 +176,8 @@ source install/setup.bash
 ```
 
 **2. Compile and flash the example** (needs Arduino CLI with the AVR core; for
-a Mega use `arduino:avr:mega`):
+a Mega use `arduino:avr:mega`). Replace `/dev/ttyACM0` with the port that
+`arduino-cli board list` reports for your board:
 
 ```sh
 ros2 run r2s_gen r2s-arduino library --out firmware/ros2serial
@@ -181,7 +188,7 @@ arduino-cli upload --port /dev/ttyACM0 --fqbn arduino:avr:uno \
   --input-dir firmware/build firmware/ros2serial/examples/button_led
 ```
 
-**3. Start the bridge** on the port `arduino-cli board list` reports:
+**3. Start the bridge** on the same port:
 
 ```sh
 ros2 launch r2s_bridge r2s_bridge.launch.py port:=/dev/ttyACM0
@@ -211,12 +218,12 @@ ros2serial does about it:
 | What happens | What ros2serial does |
 | --- | --- |
 | Noise corrupts a frame | A CRC-16 on every frame catches it. The frame is dropped and counted, and the receiver picks up again at the next delimiter |
-| A topic message is lost | The sequence gap is counted per topic and shown in `/diagnostics`. Topics are best effort, so it is not sent again |
+| A topic message from the board is lost | The bridge counts the sequence gap per topic and shows it in `/diagnostics`. Topics are best effort, so it is not sent again |
 | The board resets or the cable is pulled | Heartbeats notice within about two seconds. The bridge reconnects and repeats the handshake by itself, and keeps its publishers and subscriptions if the topics are unchanged |
 | Firmware and host disagree on a message definition | The type hashes differ, so the bridge refuses that topic with a logged reason instead of decoding it wrongly |
 | A string or array is longer than its storage | On the board, `publish()` returns an error and sends nothing. Data is never truncated silently |
 | A service call or parameter update is lost | It is retransmitted, and applied at most once. If the retries run out, the failure is counted |
-| Another program holds the port | The bridge says so in its log and connects once the port is free |
+| Another program has locked the port | The bridge says so in its log and connects once the port is free. A program that opened the port without a lock [cannot be detected](docs/troubleshooting.md#upload-or-launch-cannot-open-the-port) |
 
 The serial line itself is not authenticated. [Device and graph
 trust](docs/security.md) lists the limits the bridge enforces and what it leaves
@@ -246,10 +253,12 @@ the source tree.
 
 **On the board.** If the 1.3 KB of RAM above is too much, declaring the same two
 topics in an [X-macro list](docs/declaring-topics.md) brings it to 0.9 KB, and
-the flash to about 11 KB, without changing the sketch body. With 512 bytes of
-RAM kept free for your code, an Uno holds up to 32 `Float32` publishers declared
-as objects, or 96 declared in a list. CI rebuilds the examples and fails a pull
-request that takes one past its flash, RAM or stack budget.
+the flash to about 11 KB, without changing the sketch body. In exchange, a list
+cannot declare services or per-topic QoS, and that example uses slightly more
+stack. With 512 bytes of RAM kept free for your code, an Uno holds up to 32
+`Float32` publishers declared as objects, or 96 declared in a list. Most
+examples carry a flash, RAM and stack budget, and CI fails a pull request that
+takes one past it.
 
 **On the wire.** The packed encoding is smaller than CDR for every bundled type:
 from an Uno, a `Twist` takes 24 bytes against CDR's 52, and a `Bool` 1 byte
@@ -257,7 +266,9 @@ against 5. Encoding a message costs an Uno under a third of the time its bytes
 spend on the wire at 115200 baud.
 
 **On the host.** The bridge idles at about 0.3% of one CPU core and stays under
-1% with the board publishing at 10 Hz. Over a virtual serial link, a command
+1% with the board publishing at 10 Hz. That idle figure is about [two tenths of a
+point above an empty `rclcpp` node](docs/benchmarks/bridge-spike-719.md), on
+Fast DDS, Cyclone DDS and Zenoh alike. Over a virtual serial link, a command
 published on the host reaches the firmware and its echo returns in 2.6 ms at the
 median. A real USB adapter adds its own latency.
 
@@ -278,7 +289,8 @@ ROS 2, down to 8-bit boards with 2 KB of RAM.
 | A 32-bit board with an RTOS, where you want a fuller ROS 2 client environment on the device | micro-ROS, which provides one through its DDS-XRCE agent |
 | The robot still runs ROS 1 | rosserial, whose workflow this project follows |
 | You stream images or other bulk data | A faster link. At 115200 baud, one `Imu` message from an Uno takes about 15 ms |
-| You need full DDS QoS on the board, or a wire format frozen today | Not here yet: topics are best effort on the wire, and the protocol may change before 1.0 |
+| You need full DDS QoS on the board | micro-ROS is the place to look. Here it is a non-goal: topics stay best effort on the wire |
+| You need a frozen wire format today | Waiting for 1.0. The protocol may change until then |
 
 Moving from rosserial? The [migration guide](docs/03-port-rosserial-sketch.md)
 lists the renames, the rules that are more than a rename, and a sketch before
@@ -311,8 +323,12 @@ claim under REP-2004.
 
 ros2serial is pre-1.0 and moving fast.
 
-- **Ready to use:** topics, parameters, services and actions on the boards
-  marked Supported, with Jazzy or Lyrical. Rolling is best effort.
+- **Ready to use:** topics on the boards marked Supported, and services and
+  actions on the Uno and Mega, where CI runs them end to end in the simulator.
+  Jazzy and Lyrical are supported, and Rolling is best effort.
+- **Less proven:** parameters, which run end to end on the virtual MCU but not
+  yet on an emulated board with the bridge, and services, actions and parameters
+  on the ESP32-S3, which CI does not build.
 - **Early:** the CH32V, STM32 and RP2040 ports.
 - **May change before 1.0:** the APIs and the wire, currently protocol v5. Use
   firmware and host packages from the same release; the bridge refuses a
