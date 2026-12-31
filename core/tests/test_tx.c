@@ -208,9 +208,10 @@ void test_tx_a_byte_beyond_the_declared_payload_cuts_the_frame_off(void)
   uint16_t len;
   uint16_t extra;
   uint16_t i;
-  const uint8_t *tx;
 
   for (extra = 1u; extra <= 3u; extra++) {
+    const uint8_t *tx;
+
     fake_port_tx_clear();
     TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_begin(16, 0, 1u));
     TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_byte(payload[0]));
