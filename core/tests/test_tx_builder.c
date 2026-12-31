@@ -89,6 +89,21 @@ void test_tx_builder_bytes_reject_a_null_read_in_emit_mode(void)
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, b.status);
 }
 
+/* The refused read comes after every declared byte, so only the failure
+ * itself can cut the frame off. */
+void test_tx_builder_a_null_read_at_the_declared_length_cuts_the_frame_off(void)
+{
+  r2s_tx_builder_t e;
+
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_begin(16, 0, 1u));
+  r2s_tx_builder_begin(&e, 0u);
+  r2s_tx_builder_byte(&e, 0xAAu);
+  r2s_tx_builder_bytes(&e, NULL, 2u);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, e.status);
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_tx_end());
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
+}
+
 void test_tx_builder_varint_sizes_follow_the_value(void)
 {
   r2s_tx_builder_t b;

@@ -389,6 +389,75 @@ void test_codec_publish_message_over_bound_on_second_pass_fails_without_advancin
   TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
 }
 
+/* A bounded string, then a bool: the encoder refuses a bool above 1 without
+ * feeding a byte, so the stream pass can fail after any number of bytes. */
+typedef struct
+{
+  char name[9];
+  uint8_t flag;
+} named_flag_t;
+
+static const uint8_t named_flag_types[] = {0x0Au, 0x00u, 0x00u, 0x00u, 0x02u};
+static const uint8_t named_flag_fields[] = {
+  R2S_CODEC_STR, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x08u, 0x00u,   /* string<=8 at 0 */
+  R2S_CODEC_BOOL, 0x00u, 0x09u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,  /* bool at 9 */
+};
+static const r2s_codec_table_t named_flag_table = {
+  named_flag_types, 1u, named_flag_fields, 2u
+};
+
+static named_flag_t s_named_flag;
+static const char *s_next_name;
+
+static void mutate_named_flag(void)
+{
+  memset(s_named_flag.name, 0, sizeof s_named_flag.name);
+  memcpy(s_named_flag.name, s_next_name, strlen(s_next_name));
+  s_named_flag.flag = 2u;
+}
+
+/* The stream pass fails on the bool one byte short of the declared length,
+ * exactly at it, and one byte past it. */
+/* covers: FRM-4, FRM-5, DSC-35 */
+void test_codec_publish_failure_without_a_byte_leaves_no_valid_frame(void)
+{
+  static const char *const names[] = {"ab", "abc", "abcd"};
+  const uint8_t status_log_text[] = {0x05u, R2S_HANDWRITTEN_LOG_TEXT_ID, 0x00u};
+  uint8_t index;
+  uint8_t i;
+
+  configure();
+  handshake();
+  feed_host(0, 6, status_log_text, sizeof status_log_text);
+  index = r2s_session_find_topic(R2S_HANDWRITTEN_LOG_TEXT_ID);
+  for (i = 0u; i < 3u; i++) {
+    uint8_t before = r2s_session_tx_seq(index);
+    uint8_t seq = 0xFFu;
+
+    fake_port_tx_clear();
+    memset(&s_named_flag, 0, sizeof s_named_flag);
+    memcpy(s_named_flag.name, "ab", 3u);
+    s_named_flag.flag = 1u;
+    s_next_name = names[i];
+    fake_port_once_on_tx_free(mutate_named_flag);
+    TEST_ASSERT_EQUAL_INT8(
+      R2S_ERR_BOUNDS,
+      r2s_publish_msg(R2S_HANDWRITTEN_LOG_TEXT_ID, &named_flag_table, 0u, &s_named_flag));
+    TEST_ASSERT_EQUAL_UINT16_MESSAGE(0, accepted_frames(&seq), names[i]);
+    TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
+    TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
+
+    /* The next publish carries the held seq, and the wire carries it once. */
+    fake_port_tx_clear();
+    s_named_flag.flag = 1u;
+    TEST_ASSERT_EQUAL_INT8(
+      R2S_OK,
+      r2s_publish_msg(R2S_HANDWRITTEN_LOG_TEXT_ID, &named_flag_table, 0u, &s_named_flag));
+    TEST_ASSERT_EQUAL_UINT16(1, accepted_frames(&seq));
+    TEST_ASSERT_EQUAL_UINT8(before, seq);
+  }
+}
+
 /* Sequence numbers are per topic: a narrow and a wide topic count apart, and
  * a failed publish on one leaves the other's count where it was. */
 /* covers: FRM-4, FRM-5, CTL-5 */
