@@ -199,15 +199,38 @@ void test_tx_a_frame_at_the_limit_is_accepted(void)
   assert_sent(16, 0, payload, (uint16_t)sizeof payload);
 }
 
-void test_tx_a_byte_beyond_the_declared_payload_is_refused(void)
+/* One byte too many or several: the frame is cut off all the same, and the
+ * frame after it is whole. */
+void test_tx_a_byte_beyond_the_declared_payload_cuts_the_frame_off(void)
 {
   const uint8_t payload[] = {0x11};
+  r2s_frame_t frame;
+  uint16_t len;
+  uint16_t extra;
+  uint16_t i;
 
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_begin(16, 0, 1u));
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_byte(payload[0]));
-  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_tx_byte(0x22));
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_end());
+  for (extra = 1u; extra <= 3u; extra++) {
+    const uint8_t *tx;
 
+    fake_port_tx_clear();
+    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_begin(16, 0, 1u));
+    TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_byte(payload[0]));
+    for (i = 0u; i < extra; i++) {
+      TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_tx_byte(0x22));
+    }
+    TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_tx_end());
+    TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
+
+    tx = fake_port_tx(&len);
+    TEST_ASSERT_TRUE(len > 0u);
+    TEST_ASSERT_EQUAL_HEX8(0x00, tx[len - 1u]);
+    fake_port_queue_rx(tx, len);
+    TEST_ASSERT_EQUAL_UINT8(0, r2s_framer_poll(&frame));
+    TEST_ASSERT_EQUAL_UINT16(extra, r2s_framer_counters()->dropped_frames);
+  }
+
+  fake_port_tx_clear();
+  send(16, 0, payload, sizeof payload);
   assert_sent(16, 0, payload, sizeof payload);
 }
 

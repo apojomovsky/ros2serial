@@ -169,7 +169,8 @@ r2s_status_t r2s_handwritten_configure(void);
  * error when the host did not accept the topic, with the not-registered
  * error when the topic was never registered, and with the bounds error
  * when the message does not fit. Each failure sends nothing unless the
- * message changed during the call. */
+ * message changed during the call: that can leave a damaged frame on the
+ * wire, which the receiver drops. */
 r2s_status_t r2s_publish_battery(const std_msgs__msg__Float32 *msg);
 
 /* Publishes on log_text; fails like the battery wrapper. Over-long strings

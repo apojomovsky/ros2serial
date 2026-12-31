@@ -202,7 +202,8 @@ public:
    * bind never registered the topic, with the rejected error when the
    * host did not accept it, and with the bounds error when the
    * message does not fit; each failure sends nothing unless the message
-   * changed during the call, which no caller may do. */
+   * changed during the call, which no caller may do: that can leave a
+   * damaged frame on the wire, which the receiver drops. */
   R2S_NODISCARD r2s_status_t publish(const T & msg)
   {
     return r2s_publish_msg(m_topic_id, msg_traits<T>::table(), msg_traits<T>::type_index(),

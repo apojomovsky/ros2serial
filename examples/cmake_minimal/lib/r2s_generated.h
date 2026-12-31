@@ -63,7 +63,8 @@ typedef struct std_msgs__msg__Float32
  * registered, with the rejected error when the host did not accept
  * it, and with the bounds error when the message does not fit.
  * Each failure sends nothing unless the message changed during the
- * call, which no caller may do. */
+ * call, which no caller may do: that can leave a damaged frame on
+ * the wire, which the receiver drops. */
 r2s_status_t r2s_publish_battery(const std_msgs__msg__Float32 *msg);
 
 /* Handles cmd_vel; the application implements it. Dispatch calls
