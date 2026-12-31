@@ -274,6 +274,26 @@ void test_codec_publish_without_space_sends_nothing(void)
 static std_msgs__msg__String s_mutable_text;
 static uint8_t s_mutate_mode;
 
+/* Hands everything captured on the wire to a receiver and returns how many
+ * frames it accepts, with the seq of the last one: a cut-off frame reaches
+ * the port but never counts here. */
+static uint16_t accepted_frames(uint8_t *seq)
+{
+  r2s_frame_t frame;
+  uint16_t accepted = 0u;
+  uint16_t len;
+  const uint8_t *tx = fake_port_tx(&len);
+
+  fake_port_queue_rx(tx, len);
+  while (r2s_framer_poll(&frame) != 0u) {
+    accepted++;
+    *seq = frame.data[1];
+    r2s_framer_release();
+  }
+  TEST_ASSERT_EQUAL_UINT16(0, fake_port_rx_pending());
+  return accepted;
+}
+
 static void mutate_text(void)
 {
   switch (s_mutate_mode) {
@@ -298,6 +318,7 @@ void test_codec_publish_grown_message_fails_without_advancing_seq(void)
   const uint8_t status_log_text[] = {0x05u, R2S_HANDWRITTEN_LOG_TEXT_ID, 0x00u};
   uint8_t index;
   uint8_t before;
+  uint8_t seq = 0xFFu;
 
   configure();
   handshake();
@@ -310,9 +331,14 @@ void test_codec_publish_grown_message_fails_without_advancing_seq(void)
   s_mutate_mode = 1u;
   fake_port_once_on_tx_free(mutate_text);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_publish_log_text(&s_mutable_text));
-  TEST_ASSERT_EQUAL_UINT16(0, r2s_tx_test_take_end_failures());
-  TEST_ASSERT_EQUAL_UINT16(1, fake_port_tx_frame_count());
+  TEST_ASSERT_EQUAL_UINT16(0, accepted_frames(&seq));
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
   TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
+
+  /* The next publish carries the held seq, and the wire carries it once. */
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_publish_log_text(&s_mutable_text));
+  TEST_ASSERT_EQUAL_UINT16(1, accepted_frames(&seq));
+  TEST_ASSERT_EQUAL_UINT8(before, seq);
 }
 
 /* covers: FRM-4, FRM-5 */
@@ -321,6 +347,7 @@ void test_codec_publish_shrunk_message_fails_without_advancing_seq(void)
   const uint8_t status_log_text[] = {0x05u, R2S_HANDWRITTEN_LOG_TEXT_ID, 0x00u};
   uint8_t index;
   uint8_t before;
+  uint8_t seq = 0xFFu;
 
   configure();
   handshake();
@@ -333,6 +360,7 @@ void test_codec_publish_shrunk_message_fails_without_advancing_seq(void)
   s_mutate_mode = 2u;
   fake_port_once_on_tx_free(mutate_text);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_publish_log_text(&s_mutable_text));
+  TEST_ASSERT_EQUAL_UINT16(0, accepted_frames(&seq));
   TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
   TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
 }
@@ -343,6 +371,7 @@ void test_codec_publish_message_over_bound_on_second_pass_fails_without_advancin
   const uint8_t status_log_text[] = {0x05u, R2S_HANDWRITTEN_LOG_TEXT_ID, 0x00u};
   uint8_t index;
   uint8_t before;
+  uint8_t seq = 0xFFu;
 
   configure();
   handshake();
@@ -355,6 +384,7 @@ void test_codec_publish_message_over_bound_on_second_pass_fails_without_advancin
   s_mutate_mode = 3u;
   fake_port_once_on_tx_free(mutate_text);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_publish_log_text(&s_mutable_text));
+  TEST_ASSERT_EQUAL_UINT16(0, accepted_frames(&seq));
   TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
   TEST_ASSERT_EQUAL_UINT8(before, r2s_session_tx_seq(index));
 }

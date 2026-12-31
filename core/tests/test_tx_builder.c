@@ -75,9 +75,9 @@ void test_tx_builder_emit_past_the_reserved_length_reports_bounds(void)
   r2s_tx_builder_begin(&e, 0u);
   write_fields(&e);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, e.status);
-  /* The twelfth byte never reaches the wire; the frame ends over its eleven. */
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_end());
-  TEST_ASSERT_EQUAL_UINT16(0, r2s_tx_test_take_end_failures());
+  /* The twelfth byte never reaches the wire, and the end cuts the frame off. */
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_tx_end());
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
 }
 
 void test_tx_builder_bytes_reject_a_null_read_in_emit_mode(void)
@@ -126,7 +126,8 @@ void test_tx_builder_emit_failure_stops_later_fields(void)
   r2s_tx_builder_byte(&e, 0xCCu);
   r2s_tx_builder_bytes(&e, tail, sizeof tail);
   TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, e.status);
-  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_end());
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_tx_end());
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
 }
 
 void test_tx_builder_zero_length_read_counts_nothing(void)
