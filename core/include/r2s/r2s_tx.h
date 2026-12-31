@@ -110,18 +110,20 @@ r2s_status_t r2s_tx_begin(uint8_t topic_id, uint8_t seq, uint16_t payload_len);
  * \param[in] byte the next payload byte.
  * \return R2S_OK, or R2S_ERR_BOUNDS, writing nothing, when there is no active
  * frame or its payload already holds the payload_len bytes r2s_tx_begin()
- * declared.
+ * declared. A byte refused past that length also makes r2s_tx_end() cut the
+ * frame off.
  */
 r2s_status_t r2s_tx_byte(uint8_t byte);
 
 /// Ends the active frame.
 /**
  * Encodes the CRC, ends the rCOBS encoding, writes the delimiter and flushes
- * the bytes the chunk still holds. A short frame is cut off at a delimiter,
- * so the receiver drops it instead of gluing the next frame onto its bytes.
+ * the bytes the chunk still holds. A frame fed fewer or more payload bytes
+ * than declared is cut off at a delimiter without its CRC, so the receiver
+ * drops it instead of gluing the next frame onto its bytes.
  *
- * \return R2S_OK, or R2S_ERR_BOUNDS when there is no active frame or fewer
- * payload bytes were fed than declared.
+ * \return R2S_OK, or R2S_ERR_BOUNDS when there is no active frame or the
+ * payload bytes fed were fewer or more than declared.
  */
 r2s_status_t r2s_tx_end(void);
 
@@ -130,8 +132,8 @@ r2s_status_t r2s_tx_end(void);
  * The system senders run their field code twice over the same calls: once
  * counting, once writing, so the length r2s_tx_begin() reserves always
  * matches the bytes the emit pass feeds. A failed write keeps the first
- * error in status and skips the rest, so a short emit still ends the frame
- * it began and the caller holds its seq.
+ * error in status and skips the rest; r2s_tx_end() then cuts the frame off
+ * and fails, so the caller holds its seq.
  */
 typedef struct
 {
