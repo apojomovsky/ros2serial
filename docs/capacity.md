@@ -48,11 +48,11 @@ the refresh can only correct the stamp's own banners.
 | --- | --- | --- | --- | --- |
 | 128 | xmacro | publisher | 12.4 | 58.7 |
 | 128 | xmacro | subscription | 12.4 | 42.3 |
-| 128 | runtime | publisher | 32.4 | 68.8 |
+| 128 | runtime | publisher | 32.4 | 68.7 |
 | 128 | runtime | subscription | 44.4 | 45.0 |
 | 325 | xmacro | publisher | 12.4 | 58.7 |
 | 325 | xmacro | subscription | 12.4 | 42.1 |
-| 325 | runtime | publisher | 32.4 | 68.6 |
+| 325 | runtime | publisher | 32.4 | 68.5 |
 | 325 | runtime | subscription | 44.4 | 44.9 |
 
 ### Marginal cost, Mega
@@ -65,7 +65,7 @@ the refresh can only correct the stamp's own banners.
 | 128 | runtime | subscription | 44.4 | 49.1 |
 | 325 | xmacro | publisher | 12.4 | 58.6 |
 | 325 | xmacro | subscription | 12.4 | 47.1 |
-| 325 | runtime | publisher | 32.4 | 68.3 |
+| 325 | runtime | publisher | 32.4 | 68.2 |
 | 325 | runtime | subscription | 44.4 | 48.9 |
 
 ### Services
@@ -74,14 +74,14 @@ The runtime route serving `std_srvs/srv/Trigger` at 64-byte frames, the cap the 
 
 | board | services | flash | RAM |
 | --- | --- | --- | --- |
-| Uno | 0 | 7164 | 730 |
-| Uno | 1 | 12982 | 840 |
-| Uno | 2 | 13192 | 893 |
-| Uno | 4 | 13188 | 997 |
-| Mega | 0 | 7504 | 730 |
-| Mega | 1 | 13340 | 840 |
-| Mega | 2 | 13554 | 893 |
-| Mega | 4 | 13558 | 997 |
+| Uno | 0 | 7176 | 730 |
+| Uno | 1 | 12994 | 840 |
+| Uno | 2 | 13204 | 893 |
+| Uno | 4 | 13200 | 997 |
+| Mega | 0 | 7516 | 730 |
+| Mega | 1 | 13352 | 840 |
+| Mega | 2 | 13566 | 893 |
+| Mega | 4 | 13570 | 997 |
 
 Uno: 52.3 bytes of RAM per service, and 15 fit the RAM left by the allowance (fitted, not built).
 Mega: 52.3 bytes of RAM per service, and 132 fit the RAM left by the allowance (fitted, not built).
