@@ -289,7 +289,7 @@ ROS 2, down to 8-bit boards with 2 KB of RAM.
 | A 32-bit board with an RTOS, where you want a fuller ROS 2 client environment on the device | micro-ROS, which provides one through its DDS-XRCE agent |
 | The robot still runs ROS 1 | rosserial, whose workflow this project follows |
 | You stream images or other bulk data | A faster link. At 115200 baud, one `Imu` message from an Uno takes about 15 ms |
-| You need full DDS QoS on the board | micro-ROS is the place to look. Here it is a non-goal: topics stay best effort on the wire |
+| You need full DDS QoS on the board | A client that runs closer to DDS; check what each one supports. Here it is a non-goal: topics stay best effort on the wire |
 | You need a frozen wire format today | Waiting for 1.0. The protocol may change until then |
 
 Moving from rosserial? The [migration guide](docs/03-port-rosserial-sketch.md)
@@ -328,7 +328,7 @@ ros2serial is pre-1.0 and moving fast.
   Jazzy and Lyrical are supported, and Rolling is best effort.
 - **Less proven:** parameters, which run end to end on the virtual MCU but not
   yet on an emulated board with the bridge, and services, actions and parameters
-  on the ESP32-S3, which CI does not build.
+  on the ESP32-S3, where CI builds only topic sketches.
 - **Early:** the CH32V, STM32 and RP2040 ports.
 - **May change before 1.0:** the APIs and the wire, currently protocol v5. Use
   firmware and host packages from the same release; the bridge refuses a
