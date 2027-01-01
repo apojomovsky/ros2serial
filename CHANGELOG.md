@@ -1,5 +1,82 @@
 # Changelog
 
+## 0.8.0 (2027-01-01)
+
+### Features
+
+- **ci:** A preflight that says go or no-go, and a cut that refuses an unrehearsed commit (#1150)
+- **ci:** Rehearse the whole release path weekly (#1153)
+- **ci:** Alert on outdated and vulnerable pins (#1168)
+- **ci:** Shuffle bridge gtests and Python tests with a printed seed (#1174)
+- **ci:** Add mypy on the generator and an advisory clang-tidy baseline (#1177)
+- **gen:** Record where each type definition was resolved from (#1182)
+- **ci:** Require a reason in the PR body for golden and vector changes (#1183)
+
+### Fixes
+
+- **ci:** Run the cut docs gate on the sign-off push from the signed tree (#1148)
+- **ci:** Run the isolated package build on pull requests and in the nightly (#1149)
+- **ports:** Hardware-check ram line overcounts static RAM on the ESP32-S3 (#1157)
+- **ci:** Verify cached toolchains before running them (#1165)
+- **gen:** Refuse bounds that name no carried field (#1156)
+- **bridge:** Share the service and action walk and reliable-send code (#1161)
+- **core:** Bounds-check session topic accessors and validate topic ids at bind (#1154)
+- **core:** Run the core suite with the fake clock near the tick wrap (#1175)
+- **core:** Factor sequence count handling out of the interpreters (#1164)
+- **ci:** Make the manual publish and pre-release paths work and isolate release concurrency (#1176)
+- **ci:** Grant write and OIDC scopes only where used (#1179)
+- **gen:** Share golden case tables between tests and regen (#1181)
+- **gen:** Split naming, formatting and descriptor emission out of topics (#1185)
+- **examples:** Rate-limit, gate on the link and check results in every sketch (#1180)
+- **ci:** Run max_frame_warning outside qemu and skip missing mutation binaries (#1187)
+- **ci:** Drop the alerts setting note now that alerts read (#1188)
+- **ci:** Say in the freshness issue when the alerts API is unreachable (#1194)
+- **ci:** Extract alerts_section to bring render_body under the complexity limit (#1197)
+- **ci:** Fall back to a public mirror when Docker Hub refuses a pull (#1208)
+- **core:** One publish and one dispatch function for every API (#1189)
+- **bridge:** Export the r2s_core dependency so a package that finds r2s_bridge configures (#1219)
+- **ci:** Make the release rehearsal watch and both failure reporters work (#1229)
+- **ci:** Retry rosdep update when the raw content host answers 503 (#1237)
+- **ci:** Run the e2e isolation pairs side by side instead of in turn (#1239)
+- **ci:** Split the generator mutation leg in three so each stays under half its limit (#1242)
+- **core:** Cut the frame off whenever a publish fails on its second pass (#1250)
+- **ci:** Keep the release cut's log outside the checkout (#1254)
+
+### Refactoring
+
+- **gen:** One macro-row builder for the C and C++ sketch header branches (#1163)
+- **core:** Share one binary32/binary64 conversion unit (#1162)
+- **gen:** Derive every primitive mapping from one table (#1159)
+- **bridge:** Share one wire reader between the session and the converter (#1158)
+
+### Documentation
+
+- Audit the 0.7.0 release commit and sign it off (#1147)
+- **release:** A runbook with the exact commands and the expected result of each step (#1151)
+- **spec:** State the CRC-16 detection envelope and warn past it (#1178)
+- **readme:** Make the README a front door for new users (#1245)
+
+### Tests
+
+- **bridge:** Use the shared frame helpers in test_session.cpp (#1166)
+- **ci:** Share one ROS stub world across the four scenario wait test files (#1169)
+- **ports:** One shared option helper for the three posix fixtures (#1167)
+- **ci:** Shared git and workflow helpers for the script tests (#1171)
+- **ci:** Read templated and helper-registered tests in the binary-less guard (#1195)
+- **cpp:** Raise the C++ mutation score back above its floor (#1226)
+- **bridge:** Close the watched descriptor while the link helper is parked (#1240)
+
+### Build
+
+- **gen:** Declare runtime dependencies for pip installs (#1155)
+- Make -Werror an option, off by default, on in our CI (#1160)
+
+### CI
+
+- **budgets:** Raise flash floors for ticket 861 guards (#1170)
+- **lint:** Gate C901 and PLR0915 across the whole tree (#1193)
+- **budgets:** Raise eight stack budgets hidden behind tail jumps (#1211)
+- Move the seven first-party actions to their Node 24 releases (#1216)
 ## 0.7.0 (2026-12-20)
 
 ### Breaking
