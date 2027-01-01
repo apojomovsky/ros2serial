@@ -268,7 +268,7 @@ jobs:
       - name: Mint the release installation token
         if: github.event.inputs.rehearsal != true && github.event.inputs.rehearsal != 'true'
         id: release-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.R2S_RELEASE_APP_ID }}
           private-key: ${{ secrets.R2S_RELEASE_APP_PRIVATE_KEY }}
