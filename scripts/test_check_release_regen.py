@@ -68,6 +68,15 @@ def test_an_unexpected_dirty_file_fails(tmp_path: Path):
     assert 'unrelated.txt' in found[0]
 
 
+def test_an_untracked_cut_log_fails(tmp_path: Path):
+    """A log written into the checkout is dirt too, so the cut keeps its log elsewhere."""
+    repo = repo_with(tmp_path)
+    stamp_only(repo)
+    (repo / 'release.log').write_text('next version: 0.7.0\n', encoding='utf-8')
+    found = check_release_regen.evaluate(repo, allowed(repo))
+    assert found == ['release: release.log is dirty but the release does not stage it']
+
+
 def test_a_clean_tree_passes(tmp_path: Path):
     repo = repo_with(tmp_path)
     assert check_release_regen.evaluate(repo, allowed(repo)) == []

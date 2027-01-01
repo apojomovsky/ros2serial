@@ -8,12 +8,19 @@ not green on the commit it would cut, with the preflight's one-line
 reason, unless the explicit force input is set and the run summary
 records it. This test pins that contract on the workflow file: the
 force input, the gate step on the real-cut path, and the summary entry
-on the forced path.
+on the forced path. It also runs the release step against stubs, because
+neither the dry run nor the rehearsal reaches that step: the tree must be
+clean while release.sh runs, or its regeneration check refuses the cut.
 """
 
+import os
+import re
 from pathlib import Path
 
+from repo_fixtures import fixture
+from repo_fixtures import git
 from repo_fixtures import load_workflow
+from repo_fixtures import run
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / '.github' / 'workflows' / 'cut-release.yml'
@@ -95,3 +102,87 @@ def test_the_dry_run_still_prints_the_version_without_a_gate():
         or 'dry run' in str(step.get('name', '')).lower()
     ]
     assert dry, 'the dry-run path is missing'
+
+
+# A file a shell line writes: the target of a redirect or of tee. A file
+# descriptor target (2>&1) is no file.
+WRITTEN = re.compile(r'(?:(?<![<>])>>?(?!&)|\btee\b(?:\s+-a)?)\s*(["\']?[^\s"\'|;&]+)')
+OUTSIDE = ('/', '$RUNNER_TEMP/', '${RUNNER_TEMP}/', '$GITHUB_')
+
+
+def written_files(script):
+    """Every path a step's shell writes through a redirect or tee."""
+    return [found.lstrip('"\'') for found in WRITTEN.findall(script)]
+
+
+def test_the_scan_sees_each_way_a_step_writes_a_file():
+    script = 'a | tee x.log\nb >y.log\nc >> "$GITHUB_OUTPUT"\nd 2>&1 | tee -a "z.log"\n'
+    assert written_files(script) == ['x.log', 'y.log', '$GITHUB_OUTPUT', 'z.log']
+
+
+def test_no_cut_step_writes_a_file_into_the_checkout():
+    inside = [
+        (step.get('name'), path)
+        for step in prepare_of(workflow())['steps']
+        for path in written_files(str(step.get('run', '')))
+        if not path.startswith(OUTSIDE)
+    ]
+    assert inside == [], f'a cut step dirties the tree release.sh checks: {inside}'
+
+
+def stub(directory, name, body):
+    path = directory / name
+    path.write_text('#!/usr/bin/env bash\n' + body, encoding='utf-8')
+    path.chmod(0o755)
+
+
+def test_the_release_step_keeps_the_tree_clean_and_reads_the_version(tmp_path):
+    """The real step, with make and gh stubbed and a local origin.
+
+    The make stub prints more than a pipe holds before it reads the tree, so
+    tee has opened its log by then and the verdict does not depend on timing.
+    """
+    (step,) = [
+        step
+        for step in prepare_of(workflow())['steps']
+        if step.get('name') == 'Release commit and PR'
+    ]
+    _, checkout = fixture(tmp_path)
+    bin_dir = tmp_path / 'bin'
+    runner_temp = tmp_path / 'runner-temp'
+    bin_dir.mkdir()
+    runner_temp.mkdir()
+    status = tmp_path / 'status'
+    calls = tmp_path / 'gh-calls'
+    stub(
+        bin_dir,
+        'make',
+        'echo "next version: 1.2.3"\n'
+        "head -c 1000000 /dev/zero | tr '\\0' '\\n'\n"
+        f'git status --porcelain >"{status}"\n',
+    )
+    stub(
+        bin_dir,
+        'gh',
+        f'echo "$1 $2" >>"{calls}"\ncase "$*" in *.login) echo owner ;; *.id) echo 1 ;; esac\n',
+    )
+    result = run(
+        ['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', step['run']],
+        cwd=checkout,
+        env_extra={
+            'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}',
+            'RUNNER_TEMP': str(runner_temp),
+            'BUMP': 'auto',
+        },
+    )
+    assert result.returncode == 0, result.stdout[-2000:] + result.stderr
+    assert status.read_text(encoding='utf-8') == ''
+    assert list(runner_temp.iterdir()) == [], 'the step leaves its log behind'
+    heads = git(checkout, 'ls-remote', '--heads', 'origin').stdout
+    assert 'refs/heads/release/v1.2.3' in heads
+    assert calls.read_text(encoding='utf-8').splitlines() == [
+        'api user',
+        'api user',
+        'pr create',
+        'pr merge',
+    ]

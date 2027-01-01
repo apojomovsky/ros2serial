@@ -108,9 +108,11 @@ jobs:
           git config user.email "${release_id}+${release_owner}@users.noreply.github.com"
           set -o pipefail
           git switch -c release-cut
-          make exec CMD="bash scripts/release.sh --bump $BUMP" | tee release.log
-          version=$(sed -n 's/^next version: //p' release.log)
-          rm release.log
+          # The log stays outside the checkout: release.sh refuses a tree
+          # holding a file the release does not stage.
+          make exec CMD="bash scripts/release.sh --bump $BUMP" | tee "$RUNNER_TEMP/release.log"
+          version=$(sed -n 's/^next version: //p' "$RUNNER_TEMP/release.log")
+          rm "$RUNNER_TEMP/release.log"
           test -n "$version" || { echo "release.sh printed no version"; exit 1; }
           git branch -m "release/v${version}"
           git push -u origin "release/v${version}"
