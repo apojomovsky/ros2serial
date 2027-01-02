@@ -139,17 +139,9 @@ echo "check-readme: firmware on $pty"
 export ROS_DOMAIN_ID=${R2S_E2E_DOMAIN_ID:?e2e-lease.sh provides it}
 ros2 launch r2s_bridge r2s_bridge.launch.py port:="$pty" >"$work/bridge.log" 2>&1 &
 bridge_pid=$!
-seen=""
-for _ in $(seq 1 60); do
-  seen=$(ros2 topic list 2>/dev/null || true)
-  case "$seen" in *"/battery"*) break ;; *) seen="" ;; esac
-  sleep 1
-done
-[ -n "$seen" ] || { echo "check-readme: /battery never appeared" >&2; exit 1; }
 # The topics the walkthrough shows: the firmware pair plus the node's own.
-for topic in /battery /cmd_vel /diagnostics /parameter_events /rosout; do
-  grep -qx "$topic" <<<"$seen" || { echo "check-readme: $topic never appeared" >&2; exit 1; }
-done
+topics=(/battery /cmd_vel /diagnostics /parameter_events /rosout)
+seen=$(bash scripts/wait-topics.sh --label check-readme --log "$work/bridge.log" -- "${topics[@]}") || exit 1
 echo "check-readme: topics announced"
 echo "$seen"
 
@@ -167,6 +159,11 @@ echo "check-readme: Uno walkthrough is green"
 [ -z "${sim_pid:-}" ] || killtree "$sim_pid"
 bridge_pid=""
 sim_pid=""
+# Both parts announce the same topics on one domain, and a dead bridge can
+# linger in the graph, so the posix part starts only once the Uno's are gone.
+# /parameter_events and /rosout belong to any node, so they may stay.
+bash scripts/wait-topics.sh --gone --label "check-readme: the stopped Uno bridge" --log "$work/bridge.log" -- \
+  /battery /cmd_vel /diagnostics >/dev/null || exit 1
 
 # The virtual serial line the walkthrough ties second: the relay prints the
 # MCU and host ends, and the firmware and bridge each open one of them.
@@ -196,16 +193,7 @@ grep -q "r2s_posix: ready" "$build/posix/firmware.log" || { echo "check-readme: 
 export ROS_DOMAIN_ID=${R2S_E2E_DOMAIN_ID:?e2e-lease.sh provides it}
 ros2 launch r2s_bridge r2s_bridge.launch.py port:="$HOST_PORT" >"$build/posix/bridge.log" 2>&1 &
 posix_pids="$posix_pids $!"
-seen=""
-for _ in $(seq 1 60); do
-  seen=$(ros2 topic list 2>/dev/null || true)
-  case "$seen" in *"/battery"*) break ;; *) seen="" ;; esac
-  sleep 1
-done
-[ -n "$seen" ] || { echo "check-readme: posix /battery never appeared" >&2; exit 1; }
-for topic in /battery /cmd_vel /diagnostics /parameter_events /rosout; do
-  grep -qx "$topic" <<<"$seen" || { echo "check-readme: posix $topic never appeared" >&2; exit 1; }
-done
+bash scripts/wait-topics.sh --label "check-readme: posix" --log "$build/posix/bridge.log" -- "${topics[@]}" >/dev/null || exit 1
 echo "check-readme: posix topics announced"
 # The same bounded retry as the Uno leg: one reading, three attempts.
 bash scripts/with-retry.sh --tries 3 --timeout 20 --out "$build/posix/echo.txt" -- \
