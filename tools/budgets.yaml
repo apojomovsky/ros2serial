@@ -7,7 +7,7 @@ firmware:
   arduino_minimal/uno/arduino_minimal.ino.elf:
     flash: 12250
     ram: 1400
-    stack: 200
+    stack: 238
   arduino_minimal/mega/arduino_minimal.ino.elf:
     flash: 12600
     ram: 1400
@@ -34,11 +34,11 @@ firmware:
   arduino_xmacro/uno/arduino_xmacro.ino.elf:
     flash: 12100
     ram: 1250
-    stack: 256
+    stack: 286
   arduino_xmacro/mega/arduino_xmacro.ino.elf:
     flash: 12500
     ram: 1250
-    stack: 256
+    stack: 294
   arduino_xmacro/esp32/arduino_xmacro.ino.elf:
     flash: 332200
     ram: 27700
@@ -74,7 +74,7 @@ firmware:
   arduino_hello/mega/arduino_hello.ino.elf:
     flash: 12200
     ram: 1320
-    stack: 208
+    stack: 245
   arduino_hello/esp32/arduino_hello.ino.elf:
     flash: 330500
     ram: 28100
@@ -92,11 +92,11 @@ firmware:
   arduino_button/uno/arduino_button.ino.elf:
     flash: 10300
     ram: 1300
-    stack: 208
+    stack: 245
   arduino_button/mega/arduino_button.ino.elf:
     flash: 11200
     ram: 1300
-    stack: 216
+    stack: 258
   arduino_button/esp32/arduino_button.ino.elf:
     flash: 333600
     ram: 28100
@@ -114,22 +114,22 @@ firmware:
   arduino_range/uno/arduino_range.ino.elf:
     flash: 9950
     ram: 1290
-    stack: 256
+    stack: 298
   arduino_range/mega/arduino_range.ino.elf:
     flash: 10400
     ram: 1290
-    stack: 264
+    stack: 311
   arduino_range/esp32/arduino_range.ino.elf:
     flash: 330400
     ram: 28100
   arduino_tutorial/uno/arduino_tutorial.ino.elf:
     flash: 14200
     ram: 1460
-    stack: 208
+    stack: 245
   arduino_tutorial/mega/arduino_tutorial.ino.elf:
     flash: 15100
     ram: 1460
-    stack: 216
+    stack: 258
   arduino_xmacro_c/uno/arduino_xmacro_c.ino.elf:
     flash: 12100
     ram: 1250
@@ -141,11 +141,11 @@ firmware:
   arduino_xmacro_custom/uno/arduino_xmacro_custom.ino.elf:
     flash: 9400
     ram: 650
-    stack: 170
+    stack: 198
   arduino_xmacro_custom/mega/arduino_xmacro_custom.ino.elf:
     flash: 9800
     ram: 650
-    stack: 180
+    stack: 212
   arduino_xmacro_c/esp32/arduino_xmacro_c.ino.elf:
     flash: 332100
     ram: 27700
