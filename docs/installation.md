@@ -33,16 +33,6 @@ ros2 run r2s_gen r2s-gen version
 The generator supplies `r2s-gen` and `r2s-arduino`. The bridge executable is
 `ros2 run r2s_bridge bridge`. No separate pip installation is needed.
 
-### Compiler warnings
-
-CMake builds warn with `-Wall -Wextra -Wpedantic` on, but warnings are not
-errors by default, so a newer compiler or ROS release cannot fail a source
-or farm build on a new warning. Pass `-DR2S_WERROR=ON` for the strict build
-our CI uses:
-
-```sh
-colcon build --cmake-args -DR2S_WERROR=ON
-```
 The bridge also needs the ROS message packages your firmware uses, including
 C++ introspection type support. For the first example this is `std_msgs`.
 
@@ -71,6 +61,17 @@ Arduino library itself: the library reaches the IDE through the release ZIP
 (*Sketch > Include Library > Add .ZIP Library*), not through apt. There is no
 pip route for the generator alone: it ships no PyPI package, and only a
 workspace or apt install gives `r2s-arduino` the firmware shares it stages.
+
+### Compiler warnings
+
+CMake builds warn with `-Wall -Wextra -Wpedantic` on, but warnings are not
+errors by default, so a newer compiler or ROS release cannot fail a source
+or farm build on a new warning. Pass `-DR2S_WERROR=ON` for the strict build
+our CI uses:
+
+```sh
+colcon build --cmake-args -DR2S_WERROR=ON
+```
 
 ## Arduino CLI
 
