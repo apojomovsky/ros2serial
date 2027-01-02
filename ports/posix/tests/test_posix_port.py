@@ -297,6 +297,72 @@ def ping_due(host, last_ping, ping_id):
     return last_ping, ping_id
 
 
+def drain_as_live_host(master, host, duration):
+    """Read and drop the firmware's bytes for duration seconds, pinging so the
+    link stays up."""
+    ping_id = 0
+    last_ping = time.monotonic()
+    stop = time.monotonic() + duration
+    while True:
+        last_ping, ping_id = ping_due(host, last_ping, ping_id)
+        remaining = stop - time.monotonic()
+        if remaining <= 0:
+            break
+        ready, _, _ = select.select([master], [], [], min(KEEPALIVE_INTERVAL, remaining))
+        if ready:
+            os.read(master, 65536)
+
+
+def collect_host_frames(read_fd, count):
+    """The (topic, seq) pairs of the first count frames, or the fewer that
+    arrived by the deadline."""
+    frames = []
+    deadline = time.monotonic() + FRAME_TIMEOUT
+    unit = bytearray()
+    while len(frames) < count:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        ready, _, _ = select.select([read_fd], [], [], remaining)
+        assert ready, 'timed out waiting for the harness frames'
+        for byte in os.read(read_fd, 4096):
+            unit.append(byte)
+            if byte == 0x00:
+                frame = wire.decode(bytes(unit))
+                unit = bytearray()
+                if frame is not None:
+                    frames.append((frame[0], frame[1]))
+    return frames
+
+
+class JumpingClock:
+    """A stand-in for the time module whose clock leaps past every deadline at
+    one chosen read, the way a loaded host deschedules a test."""
+
+    def __init__(self, jump_at):
+        self._jump_at = jump_at
+        self._reads = 0
+        self._now = 0.0
+
+    def monotonic(self):
+        self._reads += 1
+        self._now += 100.0 if self._reads == self._jump_at else 0.1
+        return self._now
+
+
+# /dev/null is always ready and reads empty, so only the clock ends a loop.
+@pytest.mark.parametrize('jump_at', range(1, 13))
+def test_deadline_loops_survive_a_clock_jump_at_any_read(monkeypatch, jump_at):
+    fd = os.open(os.devnull, os.O_RDWR)
+    try:
+        monkeypatch.setitem(globals(), 'time', JumpingClock(jump_at))
+        drain_as_live_host(fd, Host(fd), 3.0)
+        monkeypatch.setitem(globals(), 'time', JumpingClock(jump_at))
+        assert collect_host_frames(fd, 5) == []
+    finally:
+        os.close(fd)
+
+
 # covers: SES-1, SES-10
 def test_hello_announces_firmware(tmp_path):
     with Firmware() as fw:
@@ -768,20 +834,7 @@ def test_host_seq_is_per_topic():
         host.send(17, struct.pack('<6d', 1.0, 0.0, 0.0, 0.0, 0.0, 0.0))
     finally:
         os.close(write_fd)
-    frames = []
-    deadline = time.monotonic() + FRAME_TIMEOUT
-    unit = bytearray()
-    while len(frames) < 5 and time.monotonic() < deadline:
-        remaining = deadline - time.monotonic()
-        ready, _, _ = select.select([read_fd], [], [], remaining)
-        assert ready, 'timed out waiting for the harness frames'
-        for byte in os.read(read_fd, 4096):
-            unit.append(byte)
-            if byte == 0x00:
-                frame = wire.decode(bytes(unit))
-                unit = bytearray()
-                if frame is not None:
-                    frames.append((frame[0], frame[1]))
+    frames = collect_host_frames(read_fd, 5)
     os.close(read_fd)
     assert frames == [(0, 0), (0, 1), (17, 0), (0, 2), (17, 1)]
 
@@ -943,15 +996,6 @@ def test_flood_slow_host_keeps_battery(tmp_path):
     )
     with Firmware(*args) as fw:
         _hello, _topics, host = do_handshake(fw)
-        ping_id = 0
-        last_ping = time.monotonic()
-        stop = time.monotonic() + 3.0
-        while time.monotonic() < stop:
-            last_ping, ping_id = ping_due(host, last_ping, ping_id)
-            ready, _, _ = select.select(
-                [fw.master], [], [], min(KEEPALIVE_INTERVAL, stop - time.monotonic())
-            )
-            if ready:
-                os.read(fw.master, 65536)
+        drain_as_live_host(fw.master, host, 3.0)
         _topic, _seq, payload = read_frame(fw.master, want=16, timeout=2.0)
         assert len(payload) == 4
