@@ -285,3 +285,58 @@ def test_a_jump_into_a_function_body_ignores_a_foreign_symbol_name():
         ' 200:\t00 c0 \trjmp\t.+30\t; 0x120 <__stack+0x20>\n'
     )
     assert stack_report.parse_calls(text) == {'loop': ['setup']}
+
+
+def test_anonymous_namespace_functions_count_as_separate_nodes(monkeypatch):
+    names = {
+        '_Zf': '(anonymous namespace)::find_publisher(unsigned char)',
+        '_Za': '(anonymous namespace)::admit(void const*)',
+    }
+    monkeypatch.setattr(stack_report, '_demangle', lambda raw: names)
+    text = (
+        '00000100 <_Zf>:\n 100:\t08 95 \tret\n'
+        '00000110 <_Za>:\n'
+        ' 110:\t0e 94 80 00 \tcall\t0x100\t; 0x100 <_Zf>\n'
+        '00000200 <main>:\n'
+        ' 200:\t0e 94 88 00 \tcall\t0x110\t; 0x110 <_Za>\n'
+    )
+    sizes = stack_report.parse_su(
+        'runtime.cpp:73:9:uint8_t {anonymous}::find_publisher(uint8_t)\t8\tstatic\n'
+        'runtime.cpp:132:6:bool {anonymous}::admit(const void*)\t3\tstatic\n'
+        'main.cpp:1:5:int main()\t2\tstatic\n'
+    )
+    worst = stack_report.worst_stack(sizes, stack_report.parse_calls(text), ['main'])
+    assert worst['path'] == ['main', '{anonymous}::admit', '{anonymous}::find_publisher']
+    assert worst['total'] == 13
+    assert worst['unknown'] == []
+
+
+def test_a_tail_jump_between_functions_of_one_name_is_kept():
+    # Two C files may each hold a static function called bind.
+    text = (
+        '00000100 <bind>:\n'
+        ' 100:\t0c 94 90 00 \tjmp\t0x120\t; 0x120 <bind>\n'
+        '00000120 <bind>:\n'
+        ' 120:\t0e 94 a0 00 \tcall\t0x140\t; 0x140 <emit>\n'
+        '00000140 <emit>:\n'
+        ' 140:\t08 95 \tret\n'
+        '00000200 <main>:\n'
+        ' 200:\t0e 94 80 00 \tcall\t0x100\t; 0x100 <bind>\n'
+    )
+    sizes = {'main': (2, 'static'), 'bind': (10, 'static'), 'emit': (30, 'static')}
+    tails: dict = {}
+    calls = stack_report.parse_calls(text, tails)
+    worst = stack_report.worst_stack(sizes, calls, ['main'], tails)
+    assert worst['path'] == ['main', 'bind@100', 'bind@120', 'emit']
+    assert worst['total'] == 42
+    assert (worst['unknown'], worst['cycles']) == ([], [])
+
+
+def test_a_call_into_the_body_of_a_shared_name_reaches_the_right_function():
+    text = (
+        '00000100 <bind>:\n 100:\t08 95 \tret\n'
+        '00000120 <bind>:\n 120:\t08 95 \tret\n'
+        '00000200 <main>:\n'
+        ' 200:\t0e 94 92 00 \tcall\t0x124\t; 0x124 <bind+0x4>\n'
+    )
+    assert stack_report.parse_calls(text) == {'main': ['bind@120']}
