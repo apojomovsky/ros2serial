@@ -32,6 +32,45 @@ INSN = re.compile(r'^\s*([0-9a-fA-F]+):')
 CALL = re.compile(r'\s(call|rcall|jmp|rjmp)\s+[^\n;]*;\s*0x([0-9a-fA-F]+)(?:\s*<([^>]+)>)?')
 OFFSET = re.compile(r'\+0x[0-9a-fA-F]+$')
 LOCATION = re.compile(r'^(.*?):([0-9]+):([0-9]+):(.+)$')
+OPERATOR = re.compile(r'\boperator(?:\(\)|(?: (?:new|delete))? ?\[\]|[^\w\s(]+| [^(]+)')
+INTEGER = re.compile(r'\b(long long|long|short) (unsigned )?int\b')
+CONSTANT = re.compile(r'(?:\([\w ]+\))?(?<![\w.])(-?\d+)[ul]*\b')
+CLONE = re.compile(r'(?<=\w)\.(?:constprop|isra|part)\..*$')
+CLONE_NUMBER = re.compile(r'(?<=\.constprop)\.\d+$')
+
+
+def _spell(text: str) -> str:
+    """One spelling for what avr-gcc and avr-c++filt write differently.
+
+    Integer types read long unsigned int against unsigned long, constants 5
+    against 5u or (unsigned char)5, pointers const char* against char const*.
+    """
+    text = INTEGER.sub(lambda m: (m.group(2) or '') + m.group(1), text)
+    text = CONSTANT.sub(r'\1', text)
+    text = re.sub(r'\bconst ((?:unsigned )?(?:long long|[\w:]+))', r'\1 const', text)
+    return re.sub(r'(?<=>) (?=>)|(?<=\w) (?=\[)', '', text)
+
+
+def _qualified(signature: str) -> str:
+    """The qualified name in a signature, without return type and parameters.
+
+    Spaces and parentheses inside template arguments belong to the name, and
+    so do the brackets of an operator.
+    """
+    depth = start = at = 0
+    while at < len(signature):
+        operator = OPERATOR.match(signature, at)
+        if operator:
+            at = operator.end()
+            continue
+        char = signature[at]
+        if char == '(' and depth == 0:
+            break
+        if char == ' ' and depth == 0:
+            start = at + 1
+        depth += {'<': 1, '>': -1}.get(char, 0)
+        at += 1
+    return signature[start:at]
 
 
 def _canon(name: str) -> str:
@@ -39,15 +78,58 @@ def _canon(name: str) -> str:
 
     avr-gcc records C++ frames with their full signature, while objdump
     labels the same function demangled; both reduce to the qualified name.
+    avr-gcc also names a template by its parameters and lists the arguments
+    in a trailing [with T = ...] note, where the demangled name carries the
+    arguments in place. A parameter the qualified name does not mention is
+    the function's own, so its argument goes at the end.
     An anonymous namespace takes the .su spelling, which holds no bracket
     that would end the name.
     """
     name = name.replace('(anonymous namespace)', '{anonymous}')
-    return name.split('(')[0].rsplit(' ', 1)[-1]
+    signature, _, note = name.partition(' [with ')
+    qualified = _qualified(signature)
+    values = {}
+    for binding in note.removesuffix(']').split('; ') if note else []:
+        parameter, _, value = binding.partition(' = ')
+        values[parameter.rsplit(' ', 1)[-1]] = value
+    own = dict(values)
+
+    def argument(match: re.Match) -> str:
+        own.pop(match.group(), None)
+        return values.get(match.group(), match.group())
+
+    qualified = re.sub(r'(?<![\w:])\w+(?![\w:])', argument, qualified)
+    if own:
+        qualified += f'<{", ".join(own.values())}>'
+    return _spell(qualified)
 
 
 class StackError(Exception):
     """The stack inputs cannot be used as given."""
+
+
+def _keep_larger(sizes: dict, found: dict) -> None:
+    """Add frames to sizes; a name recorded twice keeps its larger frame.
+
+    The .su files cannot tell two clones of one function apart, nor two
+    static functions of one name, so only the larger frame is safe for both.
+    """
+    for name, frame in found.items():
+        if name not in sizes or frame[0] > sizes[name][0]:
+            sizes[name] = frame
+
+
+def _frame(sizes: dict, name: str) -> tuple | None:
+    """The frame recorded for a linked function, or None.
+
+    avr-gcc drops the number of a constant-propagation clone: the linked
+    send_ack.constprop.2 is send_ack.constprop in the .su file of a C unit.
+    A C++ unit records any clone under the plain function name.
+    """
+    for known in (name, CLONE_NUMBER.sub('', name), CLONE.sub('', name)):
+        if known in sizes:
+            return sizes[known]
+    return None
 
 
 def parse_su(text: str) -> dict:
@@ -57,7 +139,7 @@ def parse_su(text: str) -> dict:
     the newer location lines, where tabs separate file:line:col:name from the
     size and the kind.
     """
-    sizes = {}
+    sizes: dict = {}
     for line in text.splitlines():
         if not line.strip():
             continue
@@ -76,9 +158,9 @@ def parse_su(text: str) -> dict:
         if not number.isdigit():
             raise StackError(f'not a .su line: {line[:120]}')
         if kind == 'static':
-            sizes[name] = (int(number), 'static')
+            _keep_larger(sizes, {name: (int(number), 'static')})
         elif kind.startswith('dynamic'):
-            sizes[name] = (int(number), 'dynamic')
+            _keep_larger(sizes, {name: (int(number), 'dynamic')})
         else:
             raise StackError(f'unknown .su frame kind in: {line[:120]}')
     return sizes
@@ -220,9 +302,9 @@ def worst_stack(sizes: dict, calls: dict, entries: list, tails: dict | None = No
         if name in stack:
             best['cycles'].append(stack[stack.index(name) :] + [name])
             return 0, []
-        recorded = name.split('@')[0]
-        size, kind = sizes.get(recorded, (0, 'static'))
-        if recorded not in sizes:
+        frame = _frame(sizes, name.split('@')[0])
+        size, kind = frame or (0, 'static')
+        if frame is None:
             unknown.add(name)
         elif kind == 'dynamic':
             dynamic.add(name)
@@ -258,7 +340,7 @@ def static_worst(elf: str, su_root: Path) -> dict:
     """The worst static stack for one ELF with .su files under su_root."""
     sizes: dict = {}
     for path in sorted(su_root.rglob('*.su')):
-        sizes.update(parse_su(path.read_text(encoding='utf-8')))
+        _keep_larger(sizes, parse_su(path.read_text(encoding='utf-8')))
     if not sizes:
         raise StackError(f'no .su files under {su_root}')
     tails: dict = {}
@@ -311,7 +393,7 @@ def collect(build_dir: Path) -> dict:
             # its own main, so only the firmware frames count.
             if any('CompilerId' in part for part in path.parts):
                 continue
-            sizes.update(parse_su(path.read_text(encoding='utf-8')))
+            _keep_larger(sizes, parse_su(path.read_text(encoding='utf-8')))
         if not sizes:
             raise StackError(f'no .su files beside {source}')
         tails: dict = {}

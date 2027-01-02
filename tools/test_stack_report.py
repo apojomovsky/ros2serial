@@ -287,6 +287,130 @@ def test_a_jump_into_a_function_body_ignores_a_foreign_symbol_name():
     assert stack_report.parse_calls(text) == {'loop': ['setup']}
 
 
+CALL_TRIGGER = (
+    'service.hpp:520:22:bool r2s::Client<Svc>::call(const Request&, r2s::Client<Svc>::Response&)'
+    ' [with Svc = std_srvs::srv::Trigger]\t97\tstatic\n'
+)
+CALL_SET_BOOL = CALL_TRIGGER.replace('Trigger', 'SetBool').replace('\t97\t', '\t41\t')
+
+
+def test_template_members_join_the_call_graph_with_their_own_frames(monkeypatch):
+    names = {
+        '_Zt': 'r2s::Client<std_srvs::srv::Trigger>::call(std_srvs::srv::Trigger_Request const&)',
+        '_Zs': 'r2s::Client<std_srvs::srv::SetBool>::call(std_srvs::srv::SetBool_Request const&)',
+    }
+    monkeypatch.setattr(stack_report, '_demangle', lambda raw: names)
+    text = (
+        '00000100 <_Zt>:\n 100:\t08 95 \tret\n'
+        '00000110 <_Zs>:\n 110:\t08 95 \tret\n'
+        '00000200 <main>:\n'
+        ' 200:\t0e 94 80 00 \tcall\t0x100\t; 0x100 <_Zt>\n'
+        '00000210 <loop>:\n'
+        ' 210:\t0e 94 88 00 \tcall\t0x110\t; 0x110 <_Zs>\n'
+    )
+    sizes = stack_report.parse_su(CALL_TRIGGER + CALL_SET_BOOL + 'main:2:static\nloop:2:static\n')
+    calls = stack_report.parse_calls(text)
+    trigger = stack_report.worst_stack(sizes, calls, ['main'])
+    set_bool = stack_report.worst_stack(sizes, calls, ['loop'])
+    assert (trigger['total'], trigger['unknown']) == (99, [])
+    assert (set_bool['total'], set_bool['unknown']) == (43, [])
+
+
+# Both spellings as avr-gcc 7.3.0 and its avr-c++filt print them.
+@pytest.mark.parametrize(
+    ('recorded', 'demangled', 'name'),
+    [
+        (
+            'void r2s::detail::dispatch_subscriber(void*, uint8_t) [with T = std_msgs::msg::Bool]',
+            'void r2s::detail::dispatch_subscriber<std_msgs::msg::Bool>(void*, unsigned char)',
+            'r2s::detail::dispatch_subscriber<std_msgs::msg::Bool>',
+        ),
+        (
+            'void ns::C<T>::mem(U) [with U = long int; T = ns::A]',
+            'void ns::C<ns::A>::mem<long>(long) [clone .isra.9]',
+            'ns::C<ns::A>::mem<long>',
+        ),
+        (
+            'void ns::D<T, N>::run() [with T = long unsigned int; unsigned char N = 200]',
+            'ns::D<unsigned long, (unsigned char)200>::run() [clone .isra.16]',
+            'ns::D<unsigned long, 200>::run',
+        ),
+        (
+            'void ns::freeu() [with unsigned int N = 5]',
+            'void ns::freeu<5u>()',
+            'ns::freeu<5>',
+        ),
+        (
+            'bool ns::C<T>::call(const T&) [with T = ns::Pair<ns::Pair<int> >]',
+            'ns::C<ns::Pair<ns::Pair<int> > >::call(ns::Pair<ns::Pair<int> > const&)',
+            'ns::C<ns::Pair<ns::Pair<int>>>::call',
+        ),
+        (
+            'ns::C<T>::C() [with T = const char*]',
+            'ns::C<char const*>::C()',
+            'ns::C<char const*>::C',
+        ),
+        (
+            'bool ns::C<T>::operator<(const ns::C<T>&) [with T = ns::A]',
+            'ns::C<ns::A>::operator<(ns::C<ns::A> const&) [clone .isra.12]',
+            'ns::C<ns::A>::operator<',
+        ),
+        (
+            'bool ns::C<T>::operator()(int) [with T = ns::A]',
+            'ns::C<ns::A>::operator()(int) [clone .isra.13]',
+            'ns::C<ns::A>::operator()',
+        ),
+        (
+            'ns::C<T>::operator bool() [with T = ns::A]',
+            'ns::C<ns::A>::operator bool() [clone .isra.11]',
+            'ns::C<ns::A>::operator bool',
+        ),
+    ],
+)
+def test_both_sources_spell_a_template_function_the_same(recorded, demangled, name):
+    assert list(stack_report.parse_su(f't.hpp:1:1:{recorded}\t4\tstatic\n')) == [name]
+    assert stack_report._canon(demangled) == name
+
+
+def test_a_compiler_clone_gets_the_frame_its_su_line_records():
+    sizes = stack_report.parse_su(
+        'session.c:534:13:send_ack.constprop\t3\tstatic\n'
+        'topics.c:69:21:bind.part.1\t29\tstatic\n'
+        'main.c:1:1:main\t2\tstatic\n'
+    )
+    calls = {'main': ['send_ack.constprop.2'], 'send_ack.constprop.2': ['bind.part.1']}
+    worst = stack_report.worst_stack(sizes, calls, ['main'])
+    assert worst['total'] == 34
+    assert worst['unknown'] == []
+
+
+def test_a_clone_from_a_cpp_unit_gets_the_frame_under_its_plain_name():
+    sizes = stack_report.parse_su(
+        'ros2serial.h:482:28:r2s_status_t r2s_publish_one(r2s_session_t*, uint8_t)\t26\tstatic\n'
+    )
+    calls = {'main': ['r2s_publish_one.constprop.1']}
+    worst = stack_report.worst_stack(sizes, calls, ['main'])
+    assert (worst['total'], worst['unknown']) == (26, ['main'])
+
+
+def test_clones_sharing_one_su_name_count_the_larger_frame():
+    # The .su file drops the number, so which line belongs to which clone is
+    # unknowable; only the larger frame is safe for both.
+    sizes = stack_report.parse_su(
+        'a.c:1:1:send.constprop\t40\tstatic\na.c:1:1:send.constprop\t3\tstatic\n'
+    )
+    calls = {'main': ['send.constprop.0'], 'loop': ['send.constprop.1']}
+    assert stack_report.worst_stack(sizes, calls, ['main'])['total'] == 40
+    assert stack_report.worst_stack(sizes, calls, ['loop'])['total'] == 40
+
+
+def test_a_frame_shared_between_su_files_keeps_the_larger(tmp_path, monkeypatch):
+    (tmp_path / 'a.su').write_text('main:48:static\n')
+    (tmp_path / 'b.su').write_text('main:10:static\n')
+    monkeypatch.setattr(stack_report, '_run', lambda *args: '00000100 <main>:\n')
+    assert stack_report.static_worst(str(tmp_path / 'firmware.elf'), tmp_path)['total'] == 48
+
+
 def test_anonymous_namespace_functions_count_as_separate_nodes(monkeypatch):
     names = {
         '_Zf': '(anonymous namespace)::find_publisher(unsigned char)',
