@@ -256,6 +256,29 @@ void test_tx_a_short_payload_is_cut_off_and_refused(void)
   TEST_ASSERT_EQUAL_UINT16(1, r2s_framer_counters()->dropped_frames);
 }
 
+/* The refused bytes would fill a chunk and still fit the declared payload, so
+ * only the mark can refuse them. */
+void test_tx_a_spoiled_frame_refuses_every_further_byte(void)
+{
+  const uint8_t cut_off[] = {0x10, 0x01, 0x11, 0x00};
+  uint16_t declared = (uint16_t)(2u * R2S_TX_CHUNK + 1u);
+  uint16_t len;
+  uint16_t i;
+  const uint8_t *tx;
+
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_begin(0x10, 0x01, declared));
+  TEST_ASSERT_EQUAL_INT8(R2S_OK, r2s_tx_byte(0x11));
+  r2s_tx_spoil();
+  for (i = 0u; i < 2u * R2S_TX_CHUNK; i++) {
+    TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_tx_byte(0x22));
+  }
+  TEST_ASSERT_EQUAL_INT8(R2S_ERR_BOUNDS, r2s_tx_end());
+  TEST_ASSERT_EQUAL_UINT16(1, r2s_tx_test_take_end_failures());
+
+  tx = fake_port_tx(&len);
+  R2S_ASSERT_BYTES(cut_off, sizeof cut_off, tx, len, "the cut-off frame");
+}
+
 void test_tx_starts_a_frame_only_when_none_is_active(void)
 {
   const uint8_t payload[] = {0x33};
