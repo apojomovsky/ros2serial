@@ -88,7 +88,7 @@ def test_no_scope_selects_the_default_task(tmp_path):
 
 
 def test_the_caller_environment_reaches_the_runner(tmp_path):
-    """The scope variables stay exported: the recorder sees what task would."""
+    """The scope variables stay exported for the command R2S_SUITE names."""
     _, seen = select(tmp_path, CORE='1', COMMIT_RANGE='origin/master..HEAD')
     assert 'CORE=1' in seen.splitlines()
     assert 'COMMIT_RANGE=origin/master..HEAD' in seen.splitlines()

@@ -12,11 +12,13 @@
 # R2S_FULL=1 forces all of them.
 # R2S_SUITE points the runner at another command (tests point it at a
 # recorder), which receives the task names as arguments; the scope
-# variables stay exported, so the command sees what `task` would.
+# variables stay exported for that command. `task` runs without them, because
+# each task sets its own scope and would run every other exported one again.
 set -uo pipefail
 
+scopes=(LINT COMMITS SCRIPTS CORE GEN BRIDGE AMENT_LINT CPP COVERAGE DOCS EXAMPLES ESP32 PIC PLATFORMIO STM32 RP2040 BUDGETS FUZZ ISOLATED README NIGHTLY SOAK)
 names=()
-for scope in LINT COMMITS SCRIPTS CORE GEN BRIDGE AMENT_LINT CPP COVERAGE DOCS EXAMPLES ESP32 PIC PLATFORMIO STM32 RP2040 BUDGETS FUZZ ISOLATED README NIGHTLY SOAK; do
+for scope in "${scopes[@]}"; do
   [ -n "${!scope:-}" ] && names+=("$(printf '%s' "$scope" | tr '[:upper:]' '[:lower:]')")
 done
 case "${E2E:-}" in
@@ -55,6 +57,7 @@ else
     exit 1
   }
   # One task at a time: sections share the suite lock and the build tree.
+  unset "${scopes[@]}" E2E
   # shellcheck disable=SC2068 # each task name is one argument.
   task --concurrency 1 ${args[@]+"${args[@]}"}
   rc=$?
