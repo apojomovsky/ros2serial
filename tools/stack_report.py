@@ -19,6 +19,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 import size_report
@@ -38,7 +39,10 @@ def _canon(name: str) -> str:
 
     avr-gcc records C++ frames with their full signature, while objdump
     labels the same function demangled; both reduce to the qualified name.
+    An anonymous namespace takes the .su spelling, which holds no bracket
+    that would end the name.
     """
+    name = name.replace('(anonymous namespace)', '{anonymous}')
     return name.split('(')[0].rsplit(' ', 1)[-1]
 
 
@@ -100,19 +104,34 @@ def _demangle(names: set) -> dict:
     return dict(pairs)
 
 
-def _target_label(
-    op: str, address: str, annotated: str | None, addresses: dict, entries: list
+def _name_nodes(addresses: dict) -> dict:
+    """Name the function at each address, one node per function.
+
+    Static functions in different files and C++ overloads reduce to one name.
+    Each of them carries its address, so a jump from one to another stays an
+    edge instead of reading as a jump inside one function.
+    """
+    demangled = _demangle(set(addresses.values()))
+    names = {at: _canon(demangled.get(raw, raw)) for at, raw in addresses.items()}
+    shared = Counter(names.values())
+    return {at: f'{name}@{at}' if shared[name] > 1 else name for at, name in names.items()}
+
+
+def _target_node(
+    op: str, address: str, annotated: str | None, addresses: dict, nodes: dict, entries: list
 ) -> str | None:
-    """The label of the function a call or jump targets, or None."""
-    if address in addresses:
-        return addresses[address]
-    if op in ('jmp', 'rjmp'):
-        # objdump names a target inside a function after the nearest symbol,
-        # which can be an absolute one such as __stack, so the function that
-        # holds the address gives the name.
-        held = bisect.bisect_right(entries, int(address, 16))
-        return addresses[f'{entries[held - 1]:x}'] if held else None
-    return OFFSET.sub('', annotated) if annotated is not None else None
+    """The node a call or jump targets, or None."""
+    if address in nodes:
+        return nodes[address]
+    held = bisect.bisect_right(entries, int(address, 16))
+    holder = f'{entries[held - 1]:x}' if held else None
+    label = OFFSET.sub('', annotated) if annotated is not None else None
+    # objdump names a jump target inside a function after the nearest symbol,
+    # which can be an absolute one such as __stack, so the function that
+    # holds the address gives the name.
+    if op in ('jmp', 'rjmp') or label in addresses.values():
+        return nodes[holder] if holder is not None else None
+    return _canon(label) if label is not None else None
 
 
 def parse_calls(text: str, tails: dict | None = None) -> dict:  # noqa: C901
@@ -127,18 +146,7 @@ def parse_calls(text: str, tails: dict | None = None) -> dict:  # noqa: C901
         match = LABEL.match(line)
         if match:
             addresses[match.group(1).lower().lstrip('0') or '0'] = match.group(2)
-    demangled = _demangle(set(addresses.values()))
-
-    def resolve(raw: str) -> str:
-        return _canon(demangled.get(raw, raw))
-
-    # Function entry addresses, by resolved name: a call into the middle of
-    # its own caller is folded identical code the linker shared, not
-    # recursion, since real recursion enters at the start address.
-    starts = {}
-    for address, raw in addresses.items():
-        starts.setdefault(resolve(raw), address)
-
+    nodes = _name_nodes(addresses)
     entries = sorted(int(address, 16) for address in addresses)
 
     calls: dict[str, list[str]] = {}
@@ -152,7 +160,8 @@ def parse_calls(text: str, tails: dict | None = None) -> dict:  # noqa: C901
             # The vector table's jumps are interrupt entries, not calls. A
             # guarded call to an absent weak function compiles to a jump to
             # address 0, so following them would report a false cycle.
-            caller = None if label.group(2) == '__vectors' else resolve(label.group(2))
+            start = label.group(1).lower().lstrip('0') or '0'
+            caller = None if label.group(2) == '__vectors' else nodes[start]
             continue
         insn = INSN.match(line)
         if insn is not None:
@@ -167,18 +176,20 @@ def parse_calls(text: str, tails: dict | None = None) -> dict:  # noqa: C901
             continue
         op, target, annotated = match.group(1), match.group(2), match.group(3)
         address = target.lower().lstrip('0') or '0'
-        callee = _target_label(op, address, annotated, addresses, entries)
+        callee = _target_node(op, address, annotated, addresses, nodes, entries)
         if callee is not None:
-            callee = resolve(callee)
             # A jump to another function is a tail call: the callee runs in
             # the caller's frame slot, so it is an edge. A jump back into
             # the same function is control flow, never a call.
             if op in ('jmp', 'rjmp') and callee == caller:
                 continue
             instruction = 4 if op in ('call', 'jmp') else 2
-            if int(address, 16) == at + instruction and address != starts.get(callee, None):
+            if int(address, 16) == at + instruction and address not in nodes:
                 continue
-            if callee == caller and address != starts.get(callee, address):
+            # A call into the middle of its own caller is folded identical
+            # code the linker shared, not recursion, since real recursion
+            # enters at the start address.
+            if callee == caller and address not in nodes:
                 continue
             if op in ('jmp', 'rjmp'):
                 jumped.setdefault(caller, set()).add(callee)
@@ -209,8 +220,9 @@ def worst_stack(sizes: dict, calls: dict, entries: list, tails: dict | None = No
         if name in stack:
             best['cycles'].append(stack[stack.index(name) :] + [name])
             return 0, []
-        size, kind = sizes.get(name, (0, 'static'))
-        if name not in sizes:
+        recorded = name.split('@')[0]
+        size, kind = sizes.get(recorded, (0, 'static'))
+        if recorded not in sizes:
             unknown.add(name)
         elif kind == 'dynamic':
             dynamic.add(name)
