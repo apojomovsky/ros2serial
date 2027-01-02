@@ -1,7 +1,7 @@
 # Release policy
 
-Audit: read against the tree at commit `56492f10` on 2026-12-20 for the
-0.7.0 release (ticket #1146). The next release starts from a
+Audit: read against the tree at commit `469a640a` on 2027-01-01 for the
+0.8.0 release (ticket #1258). The next release starts from a
 fresh read.
 
 This page states what each release supports and carries: the ROS distros, the
@@ -161,11 +161,17 @@ commit, that touches `VERSION` or the sign-off, fails the docs gate in step
    scope: ...
    ```
 
+   Update this page in the same pull request: point the audit line at the top
+   to the release commit, the date, the version and the audit ticket, and add
+   a row for `<version>` at the bottom of the
+   [compatibility table](#compatibility), with the protocol number from
+   `R2S_PROTOCOL_VERSION` in `core/include/r2s/r2s.h` at that commit.
+
    Open the audit pull request, watch its checks, and merge it:
 
    ```sh
    git switch -c docs/audit-v<version>
-   git add docs/release-signoff.md <audited files>
+   git add docs/release-signoff.md docs/releasing.md <audited files>
    git commit -m "docs: audit the <version> release commit and sign it off"
    git push -u origin HEAD
    gh pr create --base master --title "docs: audit the <version> release commit and sign it off" --body "Audit of the <version> release commit, with the docs sign-off."
@@ -236,6 +242,7 @@ checks it against the protocol version constant in the tree.
 | --- | --- |
 | 0.6.0 (first release) | 5 |
 | 0.7.0 | 5 |
+| 0.8.0 | 5 |
 
 Firmware and host packages from the same release speak the same protocol. A
 newer host keeps speaking to older firmware only while the protocol version
