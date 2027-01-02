@@ -303,11 +303,12 @@ def drain_as_live_host(master, host, duration):
     ping_id = 0
     last_ping = time.monotonic()
     stop = time.monotonic() + duration
-    while time.monotonic() < stop:
+    while True:
         last_ping, ping_id = ping_due(host, last_ping, ping_id)
-        ready, _, _ = select.select(
-            [master], [], [], min(KEEPALIVE_INTERVAL, stop - time.monotonic())
-        )
+        remaining = stop - time.monotonic()
+        if remaining <= 0:
+            break
+        ready, _, _ = select.select([master], [], [], min(KEEPALIVE_INTERVAL, remaining))
         if ready:
             os.read(master, 65536)
 
@@ -318,8 +319,10 @@ def collect_host_frames(read_fd, count):
     frames = []
     deadline = time.monotonic() + FRAME_TIMEOUT
     unit = bytearray()
-    while len(frames) < count and time.monotonic() < deadline:
+    while len(frames) < count:
         remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
         ready, _, _ = select.select([read_fd], [], [], remaining)
         assert ready, 'timed out waiting for the harness frames'
         for byte in os.read(read_fd, 4096):
