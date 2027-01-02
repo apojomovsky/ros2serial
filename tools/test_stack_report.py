@@ -384,6 +384,15 @@ def test_a_compiler_clone_gets_the_frame_its_su_line_records():
     assert worst['unknown'] == []
 
 
+def test_a_clone_from_a_cpp_unit_gets_the_frame_under_its_plain_name():
+    sizes = stack_report.parse_su(
+        'ros2serial.h:482:28:r2s_status_t r2s_publish_one(r2s_session_t*, uint8_t)\t26\tstatic\n'
+    )
+    calls = {'main': ['r2s_publish_one.constprop.1']}
+    worst = stack_report.worst_stack(sizes, calls, ['main'])
+    assert (worst['total'], worst['unknown']) == (26, ['main'])
+
+
 def test_clones_sharing_one_su_name_count_the_larger_frame():
     # The .su file drops the number, so which line belongs to which clone is
     # unknowable; only the larger frame is safe for both.
