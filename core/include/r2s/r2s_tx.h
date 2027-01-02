@@ -109,17 +109,19 @@ r2s_status_t r2s_tx_begin(uint8_t topic_id, uint8_t seq, uint16_t payload_len);
 /**
  * \param[in] byte the next payload byte.
  * \return R2S_OK, or R2S_ERR_BOUNDS, writing nothing, when there is no active
- * frame or its payload already holds the payload_len bytes r2s_tx_begin()
- * declared. A byte refused past that length also makes r2s_tx_end() cut the
- * frame off.
+ * frame, its payload already holds the payload_len bytes r2s_tx_begin()
+ * declared, or r2s_tx_spoil() marked the frame, which refuses every byte
+ * after the mark. A byte refused past the declared length also makes
+ * r2s_tx_end() cut the frame off.
  */
 r2s_status_t r2s_tx_byte(uint8_t byte);
 
 /// Marks the active frame as wrong, so r2s_tx_end() cuts it off.
 /**
  * For a sender that fails midway: the count of bytes fed cannot show the
- * failure when it comes after exactly the declared payload. Without an
- * active frame it does nothing.
+ * failure when it comes after exactly the declared payload. The frame takes
+ * no more bytes: r2s_tx_byte() refuses each one, even short of the declared
+ * payload. Without an active frame it does nothing.
  */
 void r2s_tx_spoil(void);
 
