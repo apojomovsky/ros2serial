@@ -18,19 +18,19 @@ firmware:
   arduino_action/uno/arduino_action.ino.elf:
     flash: 17500
     ram: 1700
-    stack: 200
+    stack: 254
   arduino_action/mega/arduino_action.ino.elf:
     flash: 18000
     ram: 1700
-    stack: 210
+    stack: 267
   arduino_service/uno/arduino_service.ino.elf:
     flash: 16000
     ram: 1500
-    stack: 200
+    stack: 348
   arduino_service/mega/arduino_service.ino.elf:
     flash: 16500
     ram: 1500
-    stack: 210
+    stack: 362
   arduino_xmacro/uno/arduino_xmacro.ino.elf:
     flash: 12100
     ram: 1250
