@@ -112,6 +112,7 @@ log="$R2S_TASK_LOG"
 [ -n "${RP2040:-}" ] && echo "stub RP2040=$RP2040" >> "$log"
 [ -n "${BUDGETS:-}" ] && echo "stub BUDGETS=$BUDGETS" >> "$log"
 [ -n "${FUZZ:-}" ] && echo "stub FUZZ=$FUZZ" >> "$log"
+[ -n "${ISOLATED:-}" ] && echo "stub ISOLATED=$ISOLATED" >> "$log"
 [ -n "${README:-}" ] && echo "stub README=$README" >> "$log"
 [ -n "${NIGHTLY:-}" ] && echo "stub NIGHTLY=$NIGHTLY" >> "$log"
 [ -n "${SOAK:-}" ] && echo "stub SOAK=$SOAK" >> "$log"
@@ -184,12 +185,23 @@ LEAKY_VARS = (
 
 
 def run_task(repo, *args, env_extra=None):
+    return run_logged(repo, ['task', '--concurrency', '1', *args], env_extra)
+
+
+def run_scopes(repo, script, **scopes):
+    """The sections a make entry point runs when the caller names `scopes`."""
+    for name in ('check.sh', 'run-tasks.sh'):
+        shutil.copy2(ROOT / 'scripts' / name, repo / 'scripts' / name)
+    return run_logged(repo, ['bash', f'scripts/{script}'], scopes)
+
+
+def run_logged(repo, command, env_extra=None):
     log = repo / 'ran.log'
     env = {key: value for key, value in os.environ.items() if key not in LEAKY_VARS}
     env['R2S_TASK_LOG'] = str(log)
     env.update(env_extra or {})
     proc = subprocess.run(
-        ['task', '--concurrency', '1', *args],
+        command,
         cwd=repo,
         capture_output=True,
         text=True,
@@ -439,6 +451,51 @@ def test_a_second_run_skips_everything_but_the_standing_gates(tmp_path):
     assert len(first) == len(default_tasks()), first
     second = run_task(repo)
     assert sorted(second) == ['COMMITS=1', 'LINT=1'], second
+
+
+# What `make check` and `make test` run inside the image.
+entry_points = pytest.mark.parametrize('script', ['check.sh', 'run-tasks.sh'])
+
+
+@needs_task
+@entry_points
+def test_two_named_scopes_run_each_section_once(tmp_path, script):
+    """A task that inherits its neighbor's scope would run that section too."""
+    ran = run_scopes(fixture(tmp_path), script, LINT='1', CORE='1')
+    assert ran == ['LINT=1', 'CORE=1'], ran
+
+
+@needs_task
+def test_naming_every_scope_runs_each_section_once(tmp_path):
+    scopes = [name for name in LEAKY_VARS if name != 'E2E' and not name.startswith('R2S_')]
+    ran = run_scopes(fixture(tmp_path), 'run-tasks.sh', **dict.fromkeys(scopes, '1'))
+    assert sorted(ran) == sorted(f'{name}=1' for name in scopes), ran
+
+
+@needs_task
+@entry_points
+def test_a_fresh_scope_is_skipped_next_to_a_stale_one(tmp_path, script):
+    repo = fixture(tmp_path)
+    assert run_scopes(repo, script, CORE='1', GEN='1') == ['CORE=1', 'GEN=1']
+    gen_tests = [p for p in includes(tasks()['gen']) if p.startswith('gen/tests/')]
+    edited = probe_for(gen_tests[0])
+    assert not matches(tasks()['core'], edited), f'{edited} also matches core'
+    (repo / edited).write_text('probe\nprobe again\n')
+    assert run_scopes(repo, script, CORE='1', GEN='1') == ['GEN=1']
+
+
+@needs_task
+@pytest.mark.parametrize(
+    ('backend', 'legs'),
+    [
+        ('posix', ['E2E=posix']),
+        ('avr', ['E2E=avr']),
+        ('both', ['E2E=avr', 'E2E=posix']),
+    ],
+)
+def test_a_backend_named_next_to_a_scope_runs_only_its_legs(tmp_path, backend, legs):
+    ran = run_scopes(fixture(tmp_path), 'run-tasks.sh', CORE='1', E2E=backend)
+    assert ran == ['CORE=1', *legs], ran
 
 
 @needs_task
