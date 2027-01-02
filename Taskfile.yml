@@ -603,10 +603,11 @@ tasks:
       - scripts/e2e-lease.sh
       - scripts/check-readme.sh
       - scripts/esp32-core.sh
-      # The walkthrough check drives both helpers directly: the retry
-      # wrapper around each ROS command and the tree killer behind a
-      # timed-out wait.
+      # The walkthrough checks drive these helpers directly: the retry
+      # wrapper around each ROS command, the wait for a complete topic
+      # list and the tree killer behind a timed-out wait.
       - scripts/with-retry.sh
+      - scripts/wait-topics.sh
       - scripts/kill-tree.sh
       # The walkthrough builds the posix firmware and the simavr harness
       # it drives, and pairs their ptys itself.

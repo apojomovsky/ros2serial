@@ -123,16 +123,8 @@ echo "check-tutorial: firmware on $pty"
 export ROS_DOMAIN_ID=${R2S_E2E_DOMAIN_ID:?e2e-lease.sh provides it}
 ros2 launch r2s_bridge r2s_bridge.launch.py port:="$pty" >"$work/bridge.log" 2>&1 &
 bridge_pid=$!
-seen=""
-for _ in $(seq 1 60); do
-  seen=$(ros2 topic list 2>/dev/null || true)
-  case "$seen" in *"/count"*) break ;; *) seen="" ;; esac
-  sleep 1
-done
-[ -n "$seen" ] || { echo "check-tutorial: /count never appeared" >&2; exit 1; }
-for topic in /count /led /diagnostics /parameter_events /rosout; do
-  grep -qx "$topic" <<<"$seen" || { echo "check-tutorial: $topic never appeared" >&2; exit 1; }
-done
+seen=$(bash scripts/wait-topics.sh --label check-tutorial --log "$work/bridge.log" -- \
+  /count /led /diagnostics /parameter_events /rosout) || exit 1
 echo "check-tutorial: topics announced"
 echo "$seen"
 
